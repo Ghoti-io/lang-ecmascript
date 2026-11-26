@@ -26,9 +26,10 @@ The engine is meant to sit underneath several kinds of program:
 - **A desktop application shell** in the manner of Electron: page script and
   privileged application script in separate realms or contexts, with the
   host deciding what each may reach.
-- **A standalone runtime** in the manner of Node.js or Deno: a command-line
-  host with modules loaded from files and the network, and a standard library
-  of its own.
+- **A command-line program**: a host that runs scripts and module graphs
+  loaded from files, and gives them whatever library of its own it chooses.
+  The engine supplies no such library, and being compatible with another
+  runtime's package ecosystem is not a goal.
 - **Any application that wants scripting**: configuration, plugins, rules,
   automation, where untrusted code must be stopped rather than trusted.
 
