@@ -81,6 +81,10 @@ struct GLECMA_Agent {
   uint64_t serial_next;
   uint64_t serial_limit;
 
+  /** The hash seed: draw 0 of the context's seed (runtime-core's seed
+   *  sequence), read at attach. Every string hash is under it. */
+  uint64_t hash_seed;
+
   /** The options, read at attach. */
   uint64_t options[GLECMA_OPTION_COUNT];
 

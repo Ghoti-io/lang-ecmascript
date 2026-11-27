@@ -162,3 +162,16 @@
 154|root-source-omits-the-agent-slots|The root source reports the handle stack and not the six agent root slots, so a value held only in one is freed|154-root-source-omits-the-agent-slots.patch|test
 155|budget-refusal-reported-as-out-of-memory|The heap's budget refusal is reported as out of memory, so a host cannot tell "raise the budget" from exhaustion|155-budget-refusal-reported-as-out-of-memory.patch|test
 156|torture-arm-loads-the-linked-heap|The torture arm loads the heap it was linked with, which never moves an object, instead of the relocation build|156-torture-arm-loads-the-linked-heap.patch|test-torture
+# Strings register 157 on. Append only.
+157|string-concat-operand-unrooted-across-allocation|Concatenation copies from its operands through pointers taken before its allocation, so a collection that moves an operand leaves the copy reading where it was|157-string-concat-operand-unrooted-across-allocation.patch|test-torture
+158|string-substring-parent-unrooted-across-allocation|A substring copies from its parent through a pointer taken before its allocation, so a collection that moves the parent leaves the copy reading where it was|158-string-substring-parent-unrooted-across-allocation.patch|test-torture
+159|string-units-cap-one-past|The string_units cap is checked one past its value, so a string one unit longer than the option allows is made|159-string-units-cap-one-past.patch|test
+160|string-concat-cap-unchecked|Concatenation does not apply the string_units cap, so two strings within it make one past it|160-string-concat-cap-unchecked.patch|test
+161|string-hash-differs-by-form|The Latin-1 form packs its units eight bits apart in the hash, so equal strings in the two forms hash differently|161-string-hash-differs-by-form.patch|test
+162|string-other-form-taken-as-other-string|Equality takes two strings in different forms as different, so equal units held in the two forms compare unequal|162-string-other-form-taken-as-other-string.patch|test
+163|string-latin1-order-signed|The code-unit order of two Latin-1 strings compares signed bytes, so a unit above 0x7F is ordered before ASCII|163-string-latin1-order-signed.patch|test
+164|string-utf8-fast-path-copies-short-input|Creation from UTF-8 copies a short input as Latin-1 bytes even when it is not ASCII, so a multi-byte character becomes its bytes|164-string-utf8-fast-path-copies-short-input.patch|test
+165|string-to-utf8-carries-under-replace|Conversion to UTF-8 carries an unpaired surrogate's three-byte form when the rule asks for U+FFFD, so the lossy conversion is not well-formed|165-string-to-utf8-carries-under-replace.patch|test
+166|string-conversion-buffer-leaked|Creation from long non-ASCII UTF-8 never frees the buffer the conversion was read into|166-string-conversion-buffer-leaked.patch|test
+167|string-substring-keeps-the-wide-form|A substring of sixteen-bit text keeps the sixteen-bit form when its units fit in Latin-1, so a string's form depends on how it was made|167-string-substring-keeps-the-wide-form.patch|test
+168|string-prefix-ordered-after|The code-unit order puts a proper prefix after the longer string|168-string-prefix-ordered-after.patch|test

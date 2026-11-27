@@ -98,11 +98,12 @@ documentation and tested as a choice.
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
 | Clause concordance | `documentation/clause-concordance.tsv`, `tools/ecma262/`, `tools/check-clauses.py` | The 16th-to-17th clause numbers, built from the editions' text, and a gate that fails a cited clause the 17th lacks |
 | Value word | `src/value/` (internal) | Every value and sentinel in one 64-bit word, NaN-boxed with references tagged; the codec every heap type and the root source name; the one Number constructor, with NaN canonicalized and the int32 form; Number::equal, sameValue and sameValueZero (see "The value word") |
-| Agent | `src/agent/` (internal) | The engine's one key, attach to the context's heap with its refusals named in the failure record's `reason`, the one root source with the six agent root slots, and the engine options `handle_scope_depth` and `handles` (see "The agent", "The engine options") |
+| Agent | `src/agent/` (internal) | The engine's one key, attach to the context's heap with its refusals named in the failure record's `reason`, the one root source with the six agent root slots, and the engine options `handle_scope_depth`, `handles` and `string_units` (see "The agent", "The engine options") |
 | Handle scopes | `src/agent/handles.c` (internal) | One 64-bit handle of a scope serial and an index, checked on every use; the per-agent scope stack, escaped handles (see "Handle scopes") |
 | Slot array | `src/heap/` (internal) | The first heap type, the out-of-line store tables are built from; the engine's allocation and store entries (see "The heap, and the rules the engine's code keeps") |
 | Torture gates | `make test-torture`, `make test-mark-torture`, `tests/agent_fixture.h`, `tools/check-gc-points.py` | Every heap-making suite under collection and relocation at every GC point with barrier verify, and under an interleaved mark, each under 4, 16 and 64 KiB page granules, with the GC points acted on reported by kind |
 | Value-word measurement | `bench/value_word.c`, `bench/measure.h` | The candidates for the word measured under the per-type codec; its parts are reused for the next representation measured (the string forms) |
+| Strings | `src/string/` (internal) | Immutable UTF-16 code-unit sequences in the Latin-1/UTF-16 dual form, with the rope and slice kinds reserved; creation from Latin-1, UTF-16 and UTF-8, length, code unit, concatenation, substring, equality, code-unit order, the cached hash and conversion to UTF-8 through cutil; the `string_units` option (see "Strings") |
 | String-representation measurement | `bench/string_repr.c` | Flat UTF-16 against the Latin-1/UTF-16 dual form over the corpus's names and string values and generated workloads (see "Choosing the representation") |
 
 The descriptor's callbacks are all NULL, which runtime-core reads as "the
@@ -1776,6 +1777,7 @@ the failure record's limit name (the names are registered, append-only, in
 | --- | --- | --- | --- |
 | `handle_scope_depth` | Nesting of handle scopes in one agent | 256 | 65,536 |
 | `handles` | Handles in one scope | 4,096 | 65,535 (the index has sixteen bits) |
+| `string_units` | Code units in one string | 2^30 - 1 | 2^31 - 1 (every length is an int32); see "Strings" |
 
 **Measured defaults.** A handle costs one 8-byte slot of the handle stack and
 a scope a 16-byte record; opening a scope, making eight handles and reading
@@ -1868,13 +1870,100 @@ against:
 | Options by key | `grcore_options_set_keyed`, `grcore_options_get_keyed` (`b/options.h`) |
 | Keyed slots, one root source per context | `grcore_context_register`, `grcore_context_slot`, `grcore_context_registration` (`b/context.h`); `grcore_context_add_root_source` (`b/roots.h`) |
 | Stable IDs, pins, a limit told from exhaustion | `grheap_id_of` (IDs from 1, never reused), `grheap_pin`, and `GRHEAP_ERR_LIMIT` (the budget refused, the refusal count rose) apart from `GRHEAP_ERR_OOM`, each with nothing changed (`id.h`, `roots.h`, `heap.h`) |
+| The hash seed | `grcore_context_seed_draw`, draw 0 of the context's seed (runtime-core `b/seeds.h`) |
+| UTF-8 conversion with a rule for an unpaired surrogate | `gcu_utf8_to_utf16_n`, `gcu_utf16_to_utf8_n`, `GCU_Utf_Rule` (`GCU_UTF_REFUSE`, `GCU_UTF_REPLACE`, `GCU_UTF_CARRY`) and `GCU_Utf_Status` (cutil `utf.h`) |
 | The allocator table, mutex, threads, the seeded hash | cutil's `allocator.h`, `mutex.h`, `thread.h`, `once.h`, `atomic.h` and the murmur3 hashes of `string.h` |
 
 ## Strings
 
-A String is a sequence of UTF-16 code units, lone surrogates and NUL
-included (clause 6.1.4). Its representation was chosen by measurement before
-it was built.
+A String is an immutable sequence of UTF-16 code units, lone surrogates and
+NUL included (clause 6.1.4), held as a heap cell under the String tag of the
+value word (`src/string/`). Its text is a movable heap object, so **no
+pointer into it is kept across a GC point**: every operation that allocates
+(making a string, concatenation, substring) takes its operands as handles and
+finds them again through the handles after its allocation, and the
+operations on words (length, code unit, equality, order, hash) never
+allocate. A test under relocation sees a string move and keep its units, and
+a planted concatenation that copies from an operand found before its
+allocation fails `make test-torture`.
+
+**The cell** is a sixteen-byte header and the text: a 32-bit length, an
+eight-bit kind, eight bits of flags, a cached 32-bit hash and reserved zero
+fields. Two kinds are built, the two flat forms chosen by the measurement
+below:
+
+| Kind | Value | Text |
+| --- | --- | --- |
+| `latin1` | 0 | one byte a code unit: every unit of the string is below 0x100 |
+| `utf16` | 1 | sixteen bits a code unit, in host byte order |
+| `rope` | 2 | reserved: a concatenation kept as its two parts, decided against the string-concatenation benchmark cases by the String built-ins' work |
+| `slice` | 3 | reserved: a substring sharing its parent's text, decided the same way against `substring` and `slice` |
+
+A static assertion keeps the reserved kinds outside the flat range, and
+nothing makes one. A string is made in the Latin-1 form exactly when its
+units fit: creation scans, a concatenation of two Latin-1 strings is Latin-1,
+and a substring of sixteen-bit text whose units fit is narrowed. Which form
+holds a string is **never observable**: equality and the code-unit order
+compare units, the hash is over units (four to a 64-bit chunk, built by
+shifts, so both forms and every byte order give the same value), and a test
+instrument (`glecma_string_set_latin1_form`) makes every string in the
+sixteen-bit form so that each operation is checked across every pair of
+forms. The hash is cached in the header under the agent's hash seed, which
+attach reads as draw 0 of the context's seed (runtime-core's seed sequence);
+a string restored from a heap image is read as not hashed. A concatenation
+with an empty operand gives the other operand, and the whole substring the
+string itself; strings are immutable, so the sharing cannot be seen.
+
+**Operations** (the engine's own interfaces; the host API publishes the text
+access a host needs): creation from Latin-1 bytes, from UTF-16 code units and
+from UTF-8; length; the code unit at an index; copying a range out;
+concatenation; substring; equality; the code-unit order of IsLessThan
+(clause 7.2.12: by code unit, not code point, and a proper prefix first);
+the hash; and conversion to UTF-8. Every one is checked against a reference
+model that holds a `std::u16string`, over generated strings with lone
+surrogates, NUL and astral pairs, in every pair of forms, under both torture
+modes.
+
+**UTF-8 is cutil's.** Conversion in either direction is cutil's
+length-delimited pair (`gcu_utf8_to_utf16_n`, `gcu_utf16_to_utf8_n`), with
+the caller's rule: `GCU_UTF_REFUSE` refuses ill-formed input (from UTF-8,
+`GLECMA_ERR_CORRUPT` with the byte offset of the first refused sequence; to
+UTF-8, an unpaired surrogate refused with its index, which is the
+well-formed conversion), `GCU_UTF_REPLACE` makes each ill-formed piece
+U+FFFD (to UTF-8 this is the specification's lossy rule, the one
+`String.prototype.toWellFormed` applies), and `GCU_UTF_CARRY` carries an
+unpaired surrogate in its three-byte form (WTF-8), so a string goes to UTF-8
+and back unchanged. The engine decodes no multi-byte form itself. ASCII is
+copied as it is (it is well-formed under every rule and one unit a byte);
+other UTF-8 is converted into a buffer of the context's memory (on the stack
+when short) and then scanned for its form; Latin-1 text goes to UTF-8 in
+pieces widened on the stack, each converted by cutil, measured first so that
+nothing is written unless all of it fits. The scan for the form reads code
+units and decodes nothing, so it is the engine's.
+
+**The length cap** is the engine option `string_units` (see "The engine
+options"): 2^30 - 1 code units by default, at most 2^31 - 1, so that every
+length and index is an int32 and a string's `length` is always a Number in
+the int32 form. Every operation whose result would be longer is refused with
+`GLECMA_ERR_LIMIT` naming `string_units`, before any of its input is read
+(for UTF-8, once cutil has measured it) and with nothing changed; a test
+accepts the cap and refuses one past it for every creation and for
+concatenation, and at the default refuses a request one past it whose input
+lies in a mapping that cannot be read. Script sees the refusal as a
+RangeError once runs exist.
+
+For comparison, the bounds the other engines publish, read from their own
+source headers on 2026-11-27 (constants only):
+
+| Engine | Bound, in code units | Where it is stated |
+| --- | --- | --- |
+| V8 | 2^29 - 24 (536,870,888) with 64-bit pointers, 2^28 - 16 (268,435,440) with 32-bit | `v8::String::kMaxLength`, `include/v8-primitive.h` |
+| SpiderMonkey | 2^30 - 2 (1,073,741,822), chosen so the bytes of a NUL-terminated two-byte string fit an `int32_t` | `JS::MaxStringLength`, `js/public/String.h` |
+| JavaScriptCore | 2^31 - 1 (2,147,483,647), `INT_MAX` | `JSString::MaxLength`, `Source/JavaScriptCore/runtime/JSString.h` |
+
+2^30 - 1 lies between them: above V8's and SpiderMonkey's, so a program that
+runs in either is not refused for its strings' length, and below
+JavaScriptCore's, whose bound is the ceiling of a signed 32-bit length.
 
 ### Choosing the representation
 
@@ -1882,8 +1971,7 @@ Two flat candidates were measured by one harness, `bench/string_repr.c`
 (`make bench` runs it; `make test` smoke-runs it), each a heap type with the
 same sixteen-byte header and the same hash over code units, so the figures
 differ by the representation alone: **F**, flat UTF-16 (every string sixteen
-bits a unit), and **D**, a Latin-1/UTF-16 dual (a string whose units all fit in eight bits
-held as one byte a unit, any other as sixteen bits). Ropes and slices are
+bits a unit), and **D**, the Latin-1/UTF-16 dual above. Ropes and slices are
 not flat forms and were not candidates; UTF-8 or WTF-8 with an index was
 rejected without measurement, because code-unit indexing is not constant time
 there and indexed access is the language's primitive.
@@ -1943,8 +2031,10 @@ What the figures say:
   `memcmp` against an inlined loop that stops at the first unit); it is no
   slower over the corpus's names.
 
-**Recommendation: D**, which the strings are built on; the owner's approval
-of the measurement is pending.
+**Recommendation: D**, which is what the engine is built on; the owner's
+approval of the measurement is pending, and the forms are invisible above
+`src/string/str.h` so that the approval, or the String built-ins' own
+measurement of ropes and slices, changes one module.
 
 ## The host API, as planned
 

@@ -1,0 +1,12 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -656,7 +656,8 @@
+   size_t at = 0;
+   GCU_Utf_Status st = GCU_UTF_OK;
+   if (s->kind == GLECMA_STRING_UTF16) {
+-    st = gcu_utf16_to_utf8_n(text16(s), s->length, out, capacity, rule, &need, &at);
++    st = gcu_utf16_to_utf8_n(text16(s), s->length, out, capacity, rule == GCU_UTF_REPLACE ? GCU_UTF_CARRY : rule,
++        &need, &at);
+   } else {
+     // Latin-1 holds no surrogate, so cutil converts it in pieces widened on
+     // the stack: measured first, so that nothing is written unless it fits.

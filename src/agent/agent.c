@@ -31,6 +31,7 @@
 
 #include <ghoti.io/runtime-core/b/budget.h>
 #include <ghoti.io/runtime-core/b/roots.h>
+#include <ghoti.io/runtime-core/b/seeds.h>
 #include <ghoti.io/runtime-heap/options.h>
 #include <ghoti.io/runtime-heap/store.h>
 
@@ -267,6 +268,7 @@ GLECMA_Result glecma_agent_attach(GRCORE_Context * context, GLECMA_Failure * fai
     agent->roots[i] = GLECMA_UNDEFINED;
   }
   memcpy(agent->options, options, sizeof(options));
+  agent->hash_seed = grcore_context_seed_draw(context, 0);
 
   refusals = grcore_context_memory_refusals(context);
   GRCORE_Result added = grcore_context_add_root_source(context, &agent_root_source, agent);

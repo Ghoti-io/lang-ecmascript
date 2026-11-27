@@ -30,8 +30,9 @@
  * the parser cases (parsing a source into a tree, with each builder, and
  * destroying a tree), and from M2 on the value-operation cases (making a
  * Number, testing a word's class, a handle scope with handles in it, a store
- * into a slot array through the heap's store entry, and making a slot array),
- * which run in an agent attached to a context and heap made as the test
+ * into a slot array through the heap's store entry, and making a slot array)
+ * and the string cases (concatenating two strings, and growing one by
+ * repeated appends), which run in an agent attached to a context and heap made as the test
  * fixture makes them, with the heap's instruments off.
  *
  * The calibration case is a fixed amount of integer work that touches no
@@ -72,6 +73,7 @@
 #include "agent/agent.h"
 #include "heap/heap.h"
 #include "lex/lexer.h"
+#include "string/str.h"
 #include "value/value.h"
 
 #include <ghoti.io/runtime-core/b/context.h>
@@ -767,6 +769,66 @@ static uint64_t slots_new_run(uint64_t iterations, double * elapsed) {
   return sink;
 }
 
+/* One unit: two strings of 64 Latin-1 units concatenated, in a scope of its
+ * own (an allocation, a GC point, and the copy of both operands). */
+static uint64_t string_concat_run(uint64_t iterations, double * elapsed) {
+  load_agent();
+  static const uint8_t text[65] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+  GLECMA_Handle a, b;
+  if (glecma_scope_open(value_agent, NULL) != GLECMA_OK ||
+      glecma_string_from_latin1(value_agent, text, 64, &a, NULL) != GLECMA_OK ||
+      glecma_string_from_latin1(value_agent, text, 64, &b, NULL) != GLECMA_OK) {
+    setup_failed("the strings");
+  }
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    GLECMA_Handle c;
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK || glecma_string_concat(value_agent, a, b, &c, NULL) != GLECMA_OK) {
+      setup_failed("a concatenation");
+    }
+    sink += c;
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  glecma_scope_close(value_agent);
+  return sink;
+}
+
+/* One unit: a string grown by appending an 8-unit piece 1024 times
+ * (`s = s + piece`), each step a new flat string: the baseline the rope
+ * decision is taken against. */
+static uint64_t string_append_run(uint64_t iterations, double * elapsed) {
+  load_agent();
+  static const uint8_t piece[9] = "pieces, ";
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    GLECMA_Handle s, p;
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK ||
+        glecma_string_from_latin1(value_agent, NULL, 0, &s, NULL) != GLECMA_OK ||
+        glecma_string_from_latin1(value_agent, piece, 8, &p, NULL) != GLECMA_OK) {
+      setup_failed("the strings");
+    }
+    for (unsigned i = 0; i < 1024; i++) {
+      GLECMA_Handle grown;
+      GLECMA_Value v;
+      if (glecma_scope_open(value_agent, NULL) != GLECMA_OK ||
+          glecma_string_concat(value_agent, s, p, &grown, NULL) != GLECMA_OK ||
+          glecma_handle_get(value_agent, grown, &v) != GLECMA_OK || glecma_handle_set(value_agent, s, v) != GLECMA_OK) {
+        setup_failed("an append");
+      }
+      glecma_scope_close(value_agent);
+    }
+    uint32_t n = 0;
+    glecma_string_length(value_agent, s, &n);
+    sink += n;
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
 static const Case cases[] = {
   {"calibration-xorshift", calibration_run, NULL, NULL, 200000000ull, 1000000ull},
   {"source-decode-utf8", decode_utf8_run, decode_utf8_bytes, NULL, 200ull, 1ull},
@@ -784,6 +846,8 @@ static const Case cases[] = {
   {"handle-scope-8", handle_scope_run, NULL, NULL, 10000000ull, 10ull},
   {"slots-store-256", slots_store_run, NULL, NULL, 200000ull, 1ull},
   {"slots-new-16", slots_new_run, NULL, NULL, 2000000ull, 10ull},
+  {"string-concat-64", string_concat_run, NULL, NULL, 2000000ull, 10ull},
+  {"string-append-1024", string_append_run, NULL, NULL, 200ull, 1ull},
 };
 
 static int compare_double(const void * a, const void * b) {

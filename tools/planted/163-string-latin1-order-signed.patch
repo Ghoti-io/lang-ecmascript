@@ -1,0 +1,18 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -513,9 +513,12 @@
+   uint32_t n = a->length < b->length ? a->length : b->length;
+   if (a->kind == GLECMA_STRING_LATIN1 && b->kind == GLECMA_STRING_LATIN1) {
+     // Bytes compare as unsigned, which is the code units' order.
+-    int c = n == 0 ? 0 : memcmp(a->text, b->text, n);
+-    if (c != 0) {
+-      return c < 0 ? -1 : 1;
++    for (uint32_t i = 0; i < n; i++) {
++      signed char x = (signed char)a->text[i];
++      signed char y = (signed char)b->text[i];
++      if (x != y) {
++        return x < y ? -1 : 1;
++      }
+     }
+   } else {
+     for (uint32_t i = 0; i < n; i++) {

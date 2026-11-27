@@ -1,0 +1,12 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -499,6 +499,9 @@
+     size_t width = a->kind == GLECMA_STRING_LATIN1 ? 1u : 2u;
+     return a->length == 0 || memcmp(a->text, b->text, (size_t)a->length * width) == 0;
+   }
++  if (a->kind != b->kind) {
++    return false;
++  }
+   const StringCell * narrow = a->kind == GLECMA_STRING_LATIN1 ? a : b;
+   const StringCell * wide = a->kind == GLECMA_STRING_LATIN1 ? b : a;
+   for (uint32_t i = 0; i < a->length; i++) {

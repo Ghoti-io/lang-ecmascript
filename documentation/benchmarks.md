@@ -27,6 +27,8 @@ under bench/" and exit status 2.
 | `handle-scope-8` | a handle scope opened, eight handles made and each read, and the scope closed | none |
 | `slots-store-256` | 256 words stored into a slot array through the heap's store entry, half of them references, half Numbers | one slot array, made at setup |
 | `slots-new-16` | a slot array of sixteen words made in a scope of its own: an allocation (a GC point) and sixteen initializing stores | none |
+| `string-concat-64` | two strings of 64 Latin-1 units concatenated in a scope of their own: an allocation (a GC point) and the copy of both operands | two strings, made at setup |
+| `string-append-1024` | a string grown from empty by appending an 8-unit piece 1,024 times (`s = s + piece`), each step a new flat string, so the unit's copying grows with the square of the steps: the baseline the rope decision is taken against | one piece |
 
 Creating a source decodes every code point and indexes its lines, which is
 the decoder's whole cost. The seed set is the three files under

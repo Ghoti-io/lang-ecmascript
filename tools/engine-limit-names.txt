@@ -10,3 +10,4 @@ option	handle_scope_depth
 option	handles
 budget	memory
 serials	handle_serials
+option	string_units

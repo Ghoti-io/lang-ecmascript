@@ -1,0 +1,11 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -154,7 +154,7 @@
+ }
+ 
+ static bool over_cap(const GLECMA_Agent * agent, uint64_t units) {
+-  return units > agent->options[GLECMA_OPTION_STRING_UNITS];
++  return units > agent->options[GLECMA_OPTION_STRING_UNITS] + 1;
+ }
+ 
+ /* ---- Making a cell ------------------------------------------------------------- */

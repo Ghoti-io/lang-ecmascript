@@ -1,0 +1,11 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -586,7 +586,7 @@
+   if (s->kind == GLECMA_STRING_LATIN1) {
+     const unsigned char * u = s->text;
+     for (; i + 4 <= n; i += 4) {
+-      c = (uint64_t)u[i] | (uint64_t)u[i + 1] << 16 | (uint64_t)u[i + 2] << 32 | (uint64_t)u[i + 3] << 48;
++      c = (uint64_t)u[i] | (uint64_t)u[i + 1] << 8 | (uint64_t)u[i + 2] << 16 | (uint64_t)u[i + 3] << 24;
+       HASH_STEP(h, c, seed);
+     }
+   } else {

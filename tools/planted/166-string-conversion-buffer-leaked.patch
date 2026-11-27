@@ -1,0 +1,12 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -340,9 +340,6 @@
+   st = gcu_utf8_to_utf16_n(bytes, n, buffer, units, rule, &units, NULL);
+   GLECMA_Result r = st == GCU_UTF_OK ? glecma_string_from_utf16(agent, buffer, units, out_handle, failure)
+                                      : invalid(failure, "The UTF-8 conversion did not repeat its measurement");
+-  if (buffer != small) {
+-    gcu_allocator_free(agent->allocator, buffer);
+-  }
+   return r;
+ }
+ 

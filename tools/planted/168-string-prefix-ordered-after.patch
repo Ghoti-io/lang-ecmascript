@@ -1,0 +1,11 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -526,7 +526,7 @@
+       }
+     }
+   }
+-  return a->length < b->length ? -1 : (a->length > b->length ? 1 : 0);
++  return a->length < b->length ? 1 : (a->length > b->length ? -1 : 0);
+ }
+ 
+ bool glecma_string_value_equal(GLECMA_Value a, GLECMA_Value b) {

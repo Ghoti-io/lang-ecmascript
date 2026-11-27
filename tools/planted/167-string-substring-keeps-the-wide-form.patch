@@ -1,0 +1,12 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -415,8 +415,7 @@
+   uint32_t length = end - start;
+   // A substring of sixteen-bit text whose units all fit is held as bytes, so
+   // that a string's form depends only on its units.
+-  GLECMA_StringKind kind = x->kind == GLECMA_STRING_LATIN1 ? GLECMA_STRING_LATIN1
+-                                                           : form_for(text16(x) + start, length);
++  GLECMA_StringKind kind = x->kind == GLECMA_STRING_LATIN1 ? GLECMA_STRING_LATIN1 : GLECMA_STRING_UTF16;
+   StringCell * s = NULL;
+   GLECMA_Result r = new_cell(agent, length, kind, out_handle, &s, failure);
+   if (r != GLECMA_OK) {

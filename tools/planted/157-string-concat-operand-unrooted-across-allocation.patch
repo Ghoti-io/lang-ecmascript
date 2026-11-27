@@ -1,0 +1,11 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -376,8 +376,6 @@
+   }
+   // The allocation was a GC point: the operands may have moved, so they are
+   // found again through their handles, never through a pointer taken before.
+-  x = string_of(agent, a);
+-  y = string_of(agent, b);
+   const StringCell * parts[2] = {x, y};
+   uint32_t at = 0;
+   for (int p = 0; p < 2; p++) {

@@ -1,0 +1,10 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -422,7 +422,6 @@
+   if (r != GLECMA_OK) {
+     return r;
+   }
+-  x = string_of(agent, h); // found again after the GC point
+   if (x->kind == GLECMA_STRING_LATIN1) {
+     if (kind == GLECMA_STRING_LATIN1) {
+       memcpy(s->text, x->text + start, length);
