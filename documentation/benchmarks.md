@@ -362,3 +362,46 @@ handle (the serial check, and the heap's check that the cell is a slot array)
 rather than the store entry; a handle costs about 12 ns, the scope's opening
 and closing the rest of the 112.
 
+
+Strings added the two string cases and the string-representation measurement
+(`bench/string_repr.c`, recorded in `documentation/design.md`, "Choosing the
+representation"). The "before" run was taken on the tree before the first
+change, the "after" run on the last; same compiler and machine class as
+above, the best of nine repeats.
+
+| Story | Case | Best | Median | Spread | Throughput | Calibration (best) |
+| --- | --- | --- | --- | --- | --- | --- |
+| M2.2 before | `calibration-xorshift` | 1.33 ns/step | 1.40 ns/step | 32.0% | | 1.33 ns/step |
+| M2.2 before | `source-decode-utf8` | 2.41 ms | 2.45 ms | 2.6% | 312 MiB/s | 1.33 ns/step |
+| M2.2 before | `tokenize-utf8` | 11.35 ms | 11.51 ms | 5.1% | | 1.33 ns/step |
+| M2.2 before | `parse-utf8` | 27.5 ms | 28.2 ms | 6.1% | | 1.33 ns/step |
+| M2.2 before | `parse-checking-utf8` | 27.3 ms | 27.5 ms | 5.7% | | 1.33 ns/step |
+| M2.2 before | `tree-destroy` | 0.532 ms | 0.542 ms | 10.2% | | 1.33 ns/step |
+| M2.2 before | `value-number-make` | 8.22 us | 8.34 us | 29.8% | | 1.33 ns/step |
+| M2.2 before | `value-classify` | 3.24 us | 3.29 us | 4.9% | | 1.33 ns/step |
+| M2.2 before | `handle-scope-8` | 117 ns | 121 ns | 40.0% | | 1.33 ns/step |
+| M2.2 before | `slots-store-256` | 4.74 us | 4.76 us | 9.7% | | 1.33 ns/step |
+| M2.2 before | `slots-new-16` | 211 ns | 214 ns | 2.1% | | 1.33 ns/step |
+| M2.2 after | `calibration-xorshift` | 1.31 ns/step | 1.33 ns/step | 1.4% | | 1.31 ns/step |
+| M2.2 after | `source-decode-utf8` | 2.36 ms | 2.38 ms | 1.3% | 319 MiB/s | 1.31 ns/step |
+| M2.2 after | `tokenize-utf8` | 9.41 ms | 9.50 ms | 2.0% | | 1.31 ns/step |
+| M2.2 after | `parse-utf8` | 27.0 ms | 27.1 ms | 0.7% | | 1.31 ns/step |
+| M2.2 after | `parse-checking-utf8` | 26.4 ms | 26.8 ms | 4.1% | | 1.31 ns/step |
+| M2.2 after | `tree-destroy` | 0.519 ms | 0.523 ms | 2.4% | | 1.31 ns/step |
+| M2.2 after | `value-number-make` | 8.56 us | 8.60 us | 1.1% | | 1.31 ns/step |
+| M2.2 after | `value-classify` | 3.20 us | 3.25 us | 2.2% | | 1.31 ns/step |
+| M2.2 after | `handle-scope-8` | 113 ns | 114 ns | 0.5% | | 1.31 ns/step |
+| M2.2 after | `slots-store-256` | 4.60 us | 4.61 us | 5.3% | | 1.31 ns/step |
+| M2.2 after | `slots-new-16` | 206 ns | 206 ns | 1.7% | | 1.31 ns/step |
+| M2.2 | `string-concat-64` | 160 ns | 161 ns | 0.8% | | 1.31 ns/step |
+| M2.2 | `string-append-1024` | 1.29 ms (1.26 us per append) | 1.30 ms | 0.7% | | 1.31 ns/step |
+
+No front-end or value code changed but the agent's attach, which reads its
+hash seed. The "before" run was the busier one (its calibration's spread was
+32%, and three of its rows were above 10%), and its rows are slower or equal;
+`tokenize-utf8` is 17% faster in the quieter run and `value-number-make` 4%
+slower, each within what the two runs' spreads allow, so no change is
+claimed. The string rows are a first measurement, not a budget. A
+concatenation of two 64-unit Latin-1 strings costs 160 ns, an allocation, a
+handle scope and a handle with 128 bytes copied; the repeated append makes 1,024 flat strings of up to 8,192 units and copies
+about four million bytes in all, which is the work a rope would not do.
