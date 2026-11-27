@@ -103,6 +103,7 @@ documentation and tested as a choice.
 | Slot array | `src/heap/` (internal) | The first heap type, the out-of-line store tables are built from; the engine's allocation and store entries (see "The heap, and the rules the engine's code keeps") |
 | Torture gates | `make test-torture`, `make test-mark-torture`, `tests/agent_fixture.h`, `tools/check-gc-points.py` | Every heap-making suite under collection and relocation at every GC point with barrier verify, and under an interleaved mark, each under 4, 16 and 64 KiB page granules, with the GC points acted on reported by kind |
 | Value-word measurement | `bench/value_word.c`, `bench/measure.h` | The candidates for the word measured under the per-type codec; its parts are reused for the next representation measured (the string forms) |
+| String-representation measurement | `bench/string_repr.c` | Flat UTF-16 against the Latin-1/UTF-16 dual form over the corpus's names and string values and generated workloads (see "Choosing the representation") |
 
 The descriptor's callbacks are all NULL, which runtime-core reads as "the
 engine has nothing to say": every slot is raw, frames have no source
@@ -1868,6 +1869,82 @@ against:
 | Keyed slots, one root source per context | `grcore_context_register`, `grcore_context_slot`, `grcore_context_registration` (`b/context.h`); `grcore_context_add_root_source` (`b/roots.h`) |
 | Stable IDs, pins, a limit told from exhaustion | `grheap_id_of` (IDs from 1, never reused), `grheap_pin`, and `GRHEAP_ERR_LIMIT` (the budget refused, the refusal count rose) apart from `GRHEAP_ERR_OOM`, each with nothing changed (`id.h`, `roots.h`, `heap.h`) |
 | The allocator table, mutex, threads, the seeded hash | cutil's `allocator.h`, `mutex.h`, `thread.h`, `once.h`, `atomic.h` and the murmur3 hashes of `string.h` |
+
+## Strings
+
+A String is a sequence of UTF-16 code units, lone surrogates and NUL
+included (clause 6.1.4). Its representation was chosen by measurement before
+it was built.
+
+### Choosing the representation
+
+Two flat candidates were measured by one harness, `bench/string_repr.c`
+(`make bench` runs it; `make test` smoke-runs it), each a heap type with the
+same sixteen-byte header and the same hash over code units, so the figures
+differ by the representation alone: **F**, flat UTF-16 (every string sixteen
+bits a unit), and **D**, a Latin-1/UTF-16 dual (a string whose units all fit in eight bits
+held as one byte a unit, any other as sixteen bits). Ropes and slices are
+not flat forms and were not candidates; UTF-8 or WTF-8 with an index was
+rejected without measurement, because code-unit indexing is not constant time
+there and indexed access is the language's primitive.
+
+The populations are the real-world corpus's identifier names (1,320,966
+occurrences, 57,110 distinct, every one ASCII) and string values (string
+literals and template parts' cooked values: 109,257 occurrences, 30,104
+distinct, of which 89.8% fit in Latin-1 and 89.5% are ASCII, the longest
+21,314 units), read with the engine's own tokenizer from all eighteen files,
+and generated strings of 8, 64 and 1,024 units, ASCII and with one unit above
+U+00FF ("wide").
+
+| | F: flat UTF-16 | D: Latin-1/UTF-16 dual | D/F |
+| --- | --- | --- | --- |
+| Heap bytes, distinct identifier names | 4,382,056 (76.7 a string) | 3,317,912 (58.1) | 0.76 |
+| ... distinct string values | 3,514,584 (116.8) | 2,374,888 (78.9) | 0.68 |
+| ... string value occurrences | 8,419,360 (77.1) | 6,551,776 (60.0) | 0.78 |
+| ... generated ASCII, 8 / 64 / 1,024 units | 64 / 192 / 2,562 | 48 / 112 / 1,282 | 0.75 / 0.58 / 0.50 |
+| Make from UTF-16, identifier names / string values | 32.6 / 41.9 ns | 42.3 / 49.1 ns | 1.30 / 1.17 |
+| Make from UTF-8, identifier names / string values | 102.1 / 149.8 ns | 39.3 / 52.3 ns | 0.38 / 0.35 |
+| Code unit at an index, names / values | 1.19 / 0.98 ns | 1.23 / 1.02 ns | 1.03 / 1.04 |
+| ... generated wide, 8 / 64 / 1,024 units | 1.02 / 0.88 / 0.88 ns | 1.20 / 1.13 / 1.11 ns | 1.18 / 1.28 / 1.26 |
+| Hash, per unit, names / values | 0.81 / 0.50 ns | 0.79 / 0.50 ns | 0.98 / 1.00 |
+| Equality of equal strings in distinct cells, names / values | 6.37 / 7.86 ns | 4.37 / 5.54 ns | 0.69 / 0.70 |
+| ... generated ASCII, 8 / 64 / 1,024 units | 2.68 / 6.04 / 90.3 ns | 3.38 / 3.61 / 38.1 ns | 1.26 / 0.60 / 0.42 |
+| Code-unit order of distinct strings, names / values | 6.60 / 5.50 ns | 6.43 / 6.63 ns | 0.97 / 1.21 |
+| ... generated ASCII, 8 / 64 units | 2.67 / 2.75 ns | 4.00 / 3.99 ns | 1.50 / 1.45 |
+| Concatenation, ASCII + ASCII, 8 / 64 / 1,024 units each | 33.4 / 75.2 / 949 ns | 30.6 / 52.8 / 478 ns | 0.92 / 0.70 / 0.50 |
+| ... ASCII + wide | 32.6 / 76.5 / 953 ns | 33.8 / 88.7 / 1,063 ns | 1.04 / 1.16 / 1.12 |
+| ... wide + wide | 34.2 / 73.5 / 918 ns | 34.2 / 73.6 / 932 ns | 1.00 / 1.00 / 1.02 |
+
+Heap bytes are the heap's own cell bytes, headers and rounding included. The
+times are the best of nine repeats, per string, unit, pair or concatenation,
+from one run built by GCC 16.2 at `-O2` (the suite's build image) on a
+12-thread x86-64 laptop with 16 GB, shared with other work; the calibration
+case of the same run was 1.25 ns per step (spread 10.1%). Several spreads
+were above 10% (the 64- and 1,024-unit cases most, up to 54% and one
+outlier repeat of 331%), so a ratio near 1 is read as no difference and only
+the order of the others is claimed. The figures are scoped to this harness,
+whose operations are inlined C over cells already found; the engine's own
+operations add a handle's check and the heap's type test to each.
+
+What the figures say:
+
+- D holds the corpus's strings in 22 to 32% less heap and long ASCII in
+  half, which is what the dual form is for; every identifier of the corpus
+  is ASCII.
+- Making a string from UTF-8, which is how source text and a host's text
+  arrive, is 2.6 to 2.9 times faster under D, because ASCII is copied and not
+  converted. Making one from UTF-16 is 17 to 30% slower, the cost of the scan
+  that chooses the form.
+- Reading a Latin-1 string costs what reading UTF-16 does; the sixteen-bit
+  arm pays a branch on the kind, about 20% on a unit read in a loop.
+  Equality and concatenation of Latin-1 strings move half the bytes and are
+  up to twice as fast; mixing the forms costs a widening copy, at most 16%.
+- The code-unit order of short Latin-1 strings is slower under D (a call of
+  `memcmp` against an inlined loop that stops at the first unit); it is no
+  slower over the corpus's names.
+
+**Recommendation: D**, which the strings are built on; the owner's approval
+of the measurement is pending.
 
 ## The host API, as planned
 
