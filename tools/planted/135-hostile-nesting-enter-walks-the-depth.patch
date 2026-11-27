@@ -6,7 +6,7 @@ index ce6f9b9..1d6f251 100644
    if (++p->depth > p->max_nesting) {
      parser_fail_limit(p, "nesting");
    }
-+  for (volatile size_t i = 0; i < p->depth * 8; i++) {
++  for (volatile size_t i = 0; i < p->depth * 32; i++) {
 +  }
    parser_check_stack(p);
  }
