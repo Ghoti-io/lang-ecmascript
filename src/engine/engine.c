@@ -29,6 +29,7 @@
 #include <ghoti.io/lang-ecmascript/engine.h>
 
 #include "core/core_internal.h"
+#include "value/value.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -36,10 +37,13 @@
 // Every callback is NULL until the interpreter has frames for it to describe:
 // runtime-core reads a NULL callback as "nothing to say" (every slot raw, no
 // location, hexadecimal inspection, no scopes, no roots beyond VALUE slots),
-// never as an error. The decoder's zero mask decodes nothing.
+// never as an error. The conservative decoder is the value word's: the
+// address is the low 48 bits, with no tag test, so a reference word
+// in a frame slot decodes to its cell and a Number may decode to a live
+// address and retain it (the rate is measured in documentation/design.md).
 static const GRCORE_EngineDescriptor glecma_descriptor =
     GRCORE_ENGINE_DESCRIPTOR_INIT(GLECMA_ENGINE_NAME, NULL, NULL, NULL,
-        {NULL, NULL, NULL}, {0, 0, 0}, NULL, NULL, NULL, NULL);
+        {NULL, NULL, NULL}, {GLECMA_VALUE_ADDRESS_MASK, 0, 0}, NULL, NULL, NULL, NULL);
 
 const GRCORE_EngineDescriptor * glecma_engine_descriptor(void) {
   return &glecma_descriptor;

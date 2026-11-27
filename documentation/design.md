@@ -4,8 +4,13 @@
 library registers an ECMAScript engine with a runtime-core context, reports
 its version and target edition, takes source text (a validated, owned copy
 with exact locations, under a size cap) and reads it into tokens by the
-whole lexical grammar. It does not yet parse or run any script. Everything below the "What exists" section describes intended
-work, and each part moves into "What exists" in the commit that builds it.
+whole lexical grammar, and parses it into a checked tree. The object model's
+first layer is built: the value word, the agent attached to the context's
+heap with its one root source, handle scopes, the engine options and the
+first heap type, under both torture gates. It does not yet run any script.
+Everything below the "What exists" section that is not marked built
+describes intended work, and each part moves into "What exists" in the commit
+that builds it.
 
 `lang-ecmascript` is an ECMAScript (JavaScript) engine for embedding: a
 library that a host program links to run script under budgets it sets. It
@@ -92,6 +97,12 @@ documentation and tested as a choice.
 | Planted defects | `tools/planted/`, `tools/check-planted.sh` | The registry of defects each gate must be seen to fail on, and the target that applies each to a scratch tree |
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
 | Clause concordance | `documentation/clause-concordance.tsv`, `tools/ecma262/`, `tools/check-clauses.py` | The 16th-to-17th clause numbers, built from the editions' text, and a gate that fails a cited clause the 17th lacks |
+| Value word | `src/value/` (internal) | Every value and sentinel in one 64-bit word, NaN-boxed with references tagged; the codec every heap type and the root source name; the one Number constructor, with NaN canonicalized and the int32 form; Number::equal, sameValue and sameValueZero (see "The value word") |
+| Agent | `src/agent/` (internal) | The engine's one key, attach to the context's heap with its refusals named in the failure record's `reason`, the one root source with the six agent root slots, and the engine options `handle_scope_depth` and `handles` (see "The agent", "The engine options") |
+| Handle scopes | `src/agent/handles.c` (internal) | One 64-bit handle of a scope serial and an index, checked on every use; the per-agent scope stack, escaped handles (see "Handle scopes") |
+| Slot array | `src/heap/` (internal) | The first heap type, the out-of-line store tables are built from; the engine's allocation and store entries (see "The heap, and the rules the engine's code keeps") |
+| Torture gates | `make test-torture`, `make test-mark-torture`, `tests/agent_fixture.h`, `tools/check-gc-points.py` | Every heap-making suite under collection and relocation at every GC point with barrier verify, and under an interleaved mark, each under 4, 16 and 64 KiB page granules, with the GC points acted on reported by kind |
+| Value-word measurement | `bench/value_word.c`, `bench/measure.h` | The candidates for the word measured under the per-type codec; its parts are reused for the next representation measured (the string forms) |
 
 The descriptor's callbacks are all NULL, which runtime-core reads as "the
 engine has nothing to say": every slot is raw, frames have no source
@@ -272,9 +283,11 @@ ill-formed byte) and `GLECMA_ERR_SYNTAX` (a point inside the offending
 construct); otherwise it is zero. Every string pointer in it is static, so
 the record needs no freeing; the one piece of the caller's text it carries,
 a feature name, is copied into a fixed array, so it does not depend on the
-caller's set outliving the call. The members after `limit` (`rule`, a
-padding word, `feature`) were appended in the order given, so a caller built
-against the shorter record is not written past.
+caller's set outliving the call. For a refused attach of the engine to a
+context, `reason` is the static name of the reason, from the fixed list in
+"The agent". The members after `limit` (`rule`, a padding word, `feature`,
+`reason`) were appended in the order given, so a caller built against the
+shorter record is not written past.
 
 The rule codes, `GLECMA_Rule`, are an append-only enumeration with explicit
 values: a host stores and compares the numbers, so a code is never
@@ -1518,21 +1531,343 @@ built.
    caches over object shapes for property access.
 5. **Baseline JIT**, later, as above.
 
-## Values
+## The value word
 
-How a value is represented in a frame slot and in the heap (NaN-boxing,
-pointer tagging or another scheme) is decided with the interpreter. The
-constraints it must meet are already fixed:
+Every ECMAScript language value, and each of the engine's internal
+sentinels, is one 64-bit word on every target (`src/value/value.h`), so a
+frame slot, an object slot, an element and an environment slot all hold one
+word, and the interpreter, compiled code and a snapshot share one layout.
 
+**The encoding is NaN-boxing with references tagged** (candidate A below),
+chosen by the measurement in "Choosing the word" and awaiting the owner's
+approval of that measurement. A Number that is not an int32 is its IEEE 754
+bit pattern, with every NaN canonicalized to `0x7FF8000000000000`; every
+other kind lives in the negative quiet-NaN space, which no canonical double
+occupies, with a tag in bits 48 to 63 and a payload in bits 0 to 47:
+
+| Bits 63..48 | Kind | Payload |
+| --- | --- | --- |
+| below `0xFFF8` | a Number held as a double (NaN only as `0x7FF8...`) | the rest of the bits |
+| `0xFFF8` | never a word: it is the NaN some hardware produces, kept out of the tag space so a missed canonicalization cannot forge a tag | |
+| `0xFFF9` | a Number held as an int32 | the int32 in bits 0 to 31 |
+| `0xFFFA` | undefined, null, false, true, and the sentinels: uninitialized (a binding in its temporal dead zone), hole (an empty element), absent (a result not yet produced) | a code |
+| `0xFFFB` | reserved: the spare reference-like tag | none; nothing makes it |
+| `0xFFFC` | an object, or an internal heap cell script never sees | the cell's address |
+| `0xFFFD` | a String | the cell's address |
+| `0xFFFE` | a Symbol | the cell's address |
+| `0xFFFF` | a BigInt | the cell's address |
+
+- **Address bits.** The word encodes **48 address bits** on every target: a
+  reference's address is its payload, with no shift and no base. That is the
+  user address space of x86-64 with four-level paging and of arm64 with
+  48-bit virtual addresses, and every address of a 32-bit target. Nothing
+  assumes the top byte of a pointer is zero: the engine checks, when it
+  attaches, that the heap's address range (which the heap enforces on every
+  block it is given) fits in 48 bits, and refuses a heap whose range is wider
+  with `GLECMA_ERR_UNSUPPORTED` and the reason `address_range` (see "The
+  agent").
+- **The codec.** runtime-heap carries a value codec per heap type, per root
+  source and per traced slot, so engines with different words share one heap.
+  This engine's codec (`glecma_value_codec`) is the reference tag test, one
+  mask compare (`word & 0xFFFC000000000000 == 0xFFFC000000000000`: exactly the
+  four reference tags pass it), and the decode `address = word &
+  0x0000FFFFFFFFFFFF`. Every heap type of the engine and its root source name
+  it. A Number or an immediate never passes the tag test, so precise tracing
+  never reads one as a reference.
+- **The conservative decoder.** The engine descriptor's decoder, which
+  runtime-core applies to a frame slot it cannot classify, is the same
+  address mask with no tag test. A reference word decodes to its cell; a
+  Number may decode to a live address and keep it alive (it is never moved
+  then). How often that happens is measured, not asserted.
+- **The int32 form.** An integral Number in int32 range other than -0 is
+  held under the int32 tag. Which form holds a Number is never observable:
+  the one constructor that makes a Number from a double (`glecma_number`)
+  chooses the form and canonicalizes NaN, and every operation that could
+  tell the forms apart is tested with the form forced on and forced off
+  (`glecma_value_set_int32_form`, a test instrument). Number::equal,
+  Number::sameValue and Number::sameValueZero (clauses 6.1.6.1.13 to
+  6.1.6.1.15) are built on the word.
+- **The spare tag** `0xFFFB` is reserved for an immediate the optimizing tier
+  may add (a small BigInt, if its measurement asks for one). It lies outside
+  both the reference tag test and the Number range, a static assertion keeps
+  it there, and nothing makes or reads it.
+- **One constructor for every double.** Every place a double reaches the
+  engine from outside its own arithmetic (a host's value, a typed array's
+  element) goes through `glecma_number`, so no payload can forge a tagged
+  word.
 - A Number is an IEEE 754 double, and the bits the interpreter computes must
   equal the bits compiled code computes. The library and its tests build with
   `-ffp-contract=off` and never `-ffast-math`, and a gate checks every flag
   set.
-- A slot holding a reference must be readable by runtime-core's conservative
-  decoder and reported precisely to runtime-heap.
 - Host-defined objects (a DOM node, a file handle) are values of the same
   representation with a host-described type, so that a host binding is not a
   second object model.
+
+The word is reached only through the functions of `src/value/value.h`, so a
+change of encoding is contained there.
+
+### Choosing the word
+
+Four candidates were considered. D, a two-word value (a tag word and a
+payload word), doubles every slot and element and does not fit a one-word
+guest slot, and was rejected without measurement. The other three were
+measured by one harness, `bench/value_word.c` (`make bench` runs it; `make
+test` smoke-runs it), each under the per-type codec: each candidate's
+elements store is a heap object of a type that names the candidate's codec,
+every store goes through the heap's store entry, and the mark-loop case puts a
+second engine's types (lang-tang's low-bit encoding, holding the candidate's
+words in slots traced with the candidate's codec) in the same heap.
+
+| | A: NaN-boxing, references tagged | B: NaN-boxing, pointer-favoring | C: low-bit tagging, doubles boxed |
+| --- | --- | --- | --- |
+| Sketch | as above | a reference is the raw pointer (high sixteen bits zero); int32 and the other immediates in [2^48, 2^49); a double is its bits plus 2^49 | the low four bits tag the word; a reference is an aligned address; an int32 is `(i << 32) | 1`; a double that is not an int32 is a heap box |
+| Address bits, 64-bit target | 48 | 48 | 64 (alignment frees the tag bits) |
+| Address bits, 32-bit target | 32 | 32 | 32 |
+| Store, load and class test, integers | 8.68 ns | 8.81 ns | 8.94 ns |
+| ... non-integer doubles | 8.15 ns | 8.55 ns | 43.05 ns, one allocation per value |
+| ... references | 8.58 ns | 8.64 ns | 12.11 ns |
+| ... mixed (40% integers, 30% doubles, 20% references, 10% undefined) | 17.66 ns | 18.36 ns | 32.44 ns, 0.30 allocations per value |
+| Bytes per value in an elements store, non-integer doubles | 8 | 8 | 40 (the word and a 32-byte box) |
+| ... mixed | 8 | 8 | 17.6 |
+| Collections per million non-integer Number results | 0 | 0 | 122 |
+| Mark loop, 100,000 nodes, one engine / two engines in one heap | 6.65 / 7.32 ms (1.10) | 6.81 / 7.31 ms (1.07) | 6.61 / 7.33 ms (1.11) |
+| F64 and I32 conversions at frame rebuilds, per 1000 operations of a generated arithmetic workload | none: every location is the word's bits | none | 153 F64 (each a box, so an allocation at a rebuild) and 167 I32, and 16 raw frame-state locations per rebuild that compiled code must carry |
+| False retention by the conservative decoder, 1,000,000 doubles of five distributions against 20,000 live cells | 0 of 1,000,000 in each | 0 in each | 0 in each (it boxes doubles; the row counts its int32 words) |
+
+The figures are the best of nine repeats, in ns per value, from one run of
+`bench/value_word.c` built by GCC 16.2 at `-O2` (the suite's build image) on a
+12-thread x86-64 laptop with 16 GB, shared with other work; the calibration
+case of the same run was 1.31 ns per step (spread 12.3%). Every spread was
+under 7% except C's non-integer doubles (87%: its collections fall in some
+repeats and not others) and B's one-engine mark loop (67%); those two figures
+are read as their order, not their value. The doubles of the false-retention
+case are drawn from five arithmetic-like distributions (uniform on [0, 1),
+prices in hundredths, a normal distribution with a standard deviation of
+1000, compound growth, and large integral values); no word of any of them
+fell inside a live cell. A figure is scoped to this harness: there is no
+interpreter yet, and the measurement is taken again under the real dispatch
+loop, which confirms the choice or reopens it.
+
+What the figures say:
+
+- C pays for every Number that is not an int32: five times the cost of a
+  store, load and test, an allocation, five times the memory in an elements
+  store, and a collection every eight thousand or so results; and compiled
+  code would need F64 and I32 conversions and raw frame-state locations at
+  every frame rebuild, which A and B never need. Its one advantage, the whole
+  64-bit address, is not needed by any heap the suite's targets give a user
+  process.
+- A and B differ by a few percent, in A's favor on every population. B's
+  free reference load is offset by a class test that has to read the cell for
+  the kind of a reference (B has one reference tag), and by the add on every
+  double. A's class tests are all on the word.
+- The second engine in the heap costs the mark loop 7 to 11% for every
+  candidate alike: that is the per-slot codec's cost, not the word's.
+- The 32-bit figures are not measured yet: runtime-heap does not build for a
+  32-bit target. Every candidate encodes the whole 32-bit address there, and
+  the harness's loops are taken again on the 32-bit cross gate once the heap
+  runs on one.
+
+**Recommendation: A**, which is what the engine is built on; the owner's
+approval of the measurement is pending, and the word is reached only through
+`src/value/value.h` so that the approval, or the measurement under the
+interpreter, can change it at one place.
+
+## The agent
+
+An agent is the engine's per-context state (`src/agent/`), registered on a
+runtime-core context under the engine's one static key: cardinality one, no
+poll phase, and a destructor that runs in the context's teardown order
+(reverse registration order). The key's name is the family `lang-ecmascript
+agent ` followed by the build's symbol namespace token, so two builds of the
+engine in one process have two keys of one family.
+
+The agent **attaches** to the context's heap. Whoever configured the context
+made the heap; the engine never creates or destroys one. Attach registers the
+key and the engine's one root source, reads the engine options stored under
+the key, and is **refused, not repaired**: a refusal changes nothing (the
+registrations, the root sources, the context's metered memory and the heap
+are as they were, which a test compares for each reason), and the failure
+record's `reason` names it from a fixed list:
+
+| Reason | Result | When |
+| --- | --- | --- |
+| `argument` | `GLECMA_ERR_INVALID` | A NULL context or output |
+| `context_state` | `GLECMA_ERR_INVALID` | The caller does not own the context, or it is running |
+| `no_heap` | `GLECMA_ERR_INVALID` | The context has no heap |
+| `already_attached` | `GLECMA_ERR_INVALID` | The context already has an agent of this build |
+| `another_build` | `GLECMA_ERR_INVALID` | The context already has an agent of another build of this engine (a key of the family with another namespace token) |
+| `heap_mode` | `GLECMA_ERR_UNSUPPORTED` | The heap's mode is not the collected mode (an arena's reset would free the agent's tables under it) |
+| `address_range` | `GLECMA_ERR_UNSUPPORTED` | The heap's address range is wider than the 48 bits the value word encodes |
+| `dependency_version` | `GLECMA_ERR_UNSUPPORTED` | A `free` dependency is another version than the one built against. In the list now; nothing produces it until the check is built with runs |
+| `options` | `GLECMA_ERR_INVALID` | The bytes under the key in the context's options are not this build's engine options |
+
+An attach that runs out of memory is not a refusal: `GLECMA_ERR_LIMIT` with
+the limit name `memory` when the context's budget refused it, `GLECMA_ERR_OOM`
+when the allocator returned NULL, and in either case nothing is left behind
+(a test fails each of attach's allocations in turn).
+
+**The root source.** The agent registers one root source with the context,
+naming the engine's codec, and it reports a bounded set: the six agent root
+slots, then every slot of the handle stack. The slots are precise 64-bit slots
+the collector may rewrite, and each agent root slot is empty (undefined) until
+the part of the engine that fills it exists:
+
+| Slot | Holds |
+| --- | --- |
+| `realm_table` | the realms |
+| `well_known_symbols` | a heap object holding the well-known symbols, the registered-symbol table, the atom table and the per-type root shapes |
+| `job_queue` | the jobs |
+| `pending_exception` | a thrown value |
+| `run_result` | a run's result |
+| `persistent_table` | the host's persistent handles |
+
+Every table that grows with the program or with host objects is a heap object
+reached from one of these, never a list of root slots, so the set reported
+does not grow with what the heap holds: a test finds the same six with one
+object and with a thousand. Nothing registers a second source and nothing
+adds a slot.
+
+## Handle scopes
+
+The handle-scope API is the only way the engine's C code keeps a value
+across a GC point. Scopes are entries of one per-agent scope stack; a scope
+holds handles, scopes nest, and a scope can return one value to its parent
+(`glecma_scope_close_escape`). A handle is **one 64-bit scalar**, passed and
+returned by value: a scope serial in bits 16 to 63 and an index in that scope
+in bits 0 to 15. Zero is no handle.
+
+- **The serial is checked on every use, in every build.** Serials come from
+  one process-wide sequence that never repeats (an agent takes them in blocks
+  of 4096), and the open scopes of an agent are sorted by serial, so a handle
+  names an open scope only if its serial is one, and its index is below that
+  scope's count. A handle whose scope has closed, or that another agent made,
+  names no open scope and is refused with `GLECMA_ERR_INVALID` without being
+  read. A planted read that skips the check fails the suite in a release
+  build.
+- **The sequence is bounded**: 2^48 serials in a process on a 64-bit target
+  and 2^44 on a 32-bit one. A scope opened past it is refused with
+  `GLECMA_ERR_LIMIT` and the limit name `handle_serials`; at a million scopes
+  a second that is nine years.
+- The handle stack is the context's memory, charged like an allocation: a
+  growth the budget refuses is `GLECMA_ERR_LIMIT` naming `memory`, and one the
+  allocator refuses is `GLECMA_ERR_OOM`; either changes nothing. The stack may
+  move when it grows, which is why a handle is an index and never an address.
+- A write to a handle slot or an agent root slot goes through the heap's store
+  entry, with no holder, as every reference store does.
+
+## The engine options
+
+Each cap of a running agent is an engine option, stored by the host in the
+context's options under the engine's key (`grcore_options_set_keyed`) before
+the context is made, through a setter and a getter per option
+(`glecma_options_set`, `glecma_options_get`; the engine's own interfaces,
+published with the host API). The bytes under the key are opaque and
+size-first; an unset option reads back its default, a setter refuses zero
+and a value above the option's maximum, and an agent reads the options once,
+at attach, so changing them afterwards changes nothing in an agent already
+attached. A refusal by a cap is `GLECMA_ERR_LIMIT` with the option's name as
+the failure record's limit name (the names are registered, append-only, in
+`tools/engine-limit-names.txt`, which `make check-limit-names` checks against
+`src/agent/options.def`).
+
+| Option | Bounds | Default | Largest |
+| --- | --- | --- | --- |
+| `handle_scope_depth` | Nesting of handle scopes in one agent | 256 | 65,536 |
+| `handles` | Handles in one scope | 4,096 | 65,535 (the index has sixteen bits) |
+
+**Measured defaults.** A handle costs one 8-byte slot of the handle stack and
+a scope a 16-byte record; opening a scope, making eight handles and reading
+each, and closing it takes 112 ns (the `handle-scope-8` case of the benchmark
+set). Nothing in the engine nests scopes deeper than its own C call depth,
+which the native-stack budget bounds; 256 levels is deeper than the
+recursion any engine routine is allowed. At the defaults the whole handle
+stack is at most 256 x 4,096 slots, 8 MiB, so the caps bound what a host
+that leaks handles into one scope can make an agent hold, and the memory
+budget bounds it before that. Both are host-level limits: script never sees
+them.
+
+## The heap, and the rules the engine's code keeps
+
+The engine's objects live in the context's one runtime-heap heap, beside other
+engines' types, and its C code is written from the first heap type to the
+rules a generational and incremental collector needs, so none of it is
+rewritten when the collector becomes one:
+
+- **A value is kept across a GC point only in a handle or a root slot.** An
+  allocation is a GC point (the heap's own, its slow path). The engine
+  declares any other point through the heap's GC-point entry and never
+  collects under a switch of its own; so far its C code has no point but the
+  allocation.
+- **Every reference store goes through the heap's store entry**, naming the
+  holder, an initializing store included (`glecma_store`), and nothing is
+  elided. A store is not a GC point: a test sees no GC point of any kind
+  counted across stores, handle writes and root writes.
+- **Every heap type names the engine's codec**, registers a trace function
+  that reports every word it holds, and has snapshot and restore hooks.
+- An allocation outside a run that the context's budget and reserve refuse is
+  `GLECMA_ERR_LIMIT` with the limit name `memory` (which is no option's name),
+  and `grcore_context_memory_refusals` has risen; the heap is unchanged and the
+  operation succeeds after the budget is raised. The allocator's NULL is
+  `GLECMA_ERR_OOM`. No result is appended for either.
+
+**The slot array** (`src/heap/slots.c`) is the first heap type: a length and
+that many value words, every one traced. It is the out-of-line store every
+growing table of the object model is built from: a store into it names the
+array as holder, and a table grows by `glecma_slots_resize`, which allocates
+the new array and then finds the old one again through its handle (the
+allocation may have moved it) and copies its words through the store entry.
+
+**The torture gates**, both in `make test`, run every suite that makes a heap
+(every suite that uses the fixture that stands for the host,
+`tests/agent_fixture.h`) again with the heap's instruments on, under a page
+provider of the system's granule, of 16 KiB and of 64 KiB; no constant of the
+engine assumes a page size.
+
+- `make test-torture`: a collection at every GC point, a move of every
+  unpinned object at every collection, and barrier verify set to abort. The
+  moving collector exists only in a runtime-heap built with `RELOCATE=yes`,
+  installed into a prefix of its own and named by `RELOCATE_PREFIX`; the gate
+  fails without it rather than run unmoved.
+- `make test-mark-torture`: a marking step at every GC point, the store
+  barrier checked against a stop-the-world mark, with barrier verify off, so a
+  store that is right only under stop-the-world is caught by the interleaving
+  alone.
+
+Each arm's report lists the GC points seen and acted on by kind
+(`tools/check-gc-points.py`) and fails when a kind the engine has
+(`tests/data-gc-point-kinds.tsv`) was not acted on, when a kind it does not
+list was seen, when a world ran under another granule than its arm, and,
+under torture, when the heap loaded does not relocate. Each was seen to fail
+on a planted defect (`tools/planted/`): a local held unrooted across an
+allocation, a field written without the barrier, a trace function that omits
+a field, and a type that names another engine's codec fail the first; an
+initializing store without the barrier fails the second; an arm without
+torture, one that ignores its granule, and one that loads the heap that never
+moves fail the report.
+
+**Two engines in one heap.** A second, test-only engine (`tests/second_engine.h`)
+shares the heap under a low-bit encoding: its pairs hold one of its own words
+and one of this engine's (traced with this engine's codec, slot by slot), and
+the engine's slot arrays hold references to its pairs. Both torture gates run
+over objects of both that reference each other, cycles included.
+
+**What the runtime provides that this rests on**, read from the installed
+headers of the runtime-heap and runtime-core versions the engine is built
+against:
+
+| Need | Where it is |
+| --- | --- |
+| A value codec per heap type and per root source, and per traced slot | `GRHEAP_Type.codec` and `GRHEAP_TYPE_INIT_CODEC`, `grheap_trace_word_with` (runtime-heap `type.h`); `GRCORE_RootSource.codec`, `GRCORE_ROOT_SOURCE_INIT_CODEC`, `grcore_root_source_codec`, `grcore_context_set_root_codec` (runtime-core `b/roots.h`) |
+| The attach check and the heap's address range | `grheap_attach_check` with `GRHEAP_Attach` and the reasons `GRHEAP_ATTACH_ADDRESS_RANGE` and `GRHEAP_ATTACH_MODE`, `grheap_address_bits`, `grheap_options_set_address_bits` (default 48 on a 64-bit target, 32 on a 32-bit one), enforced on every block taken (`heap.h`, `options.h`) |
+| The GC-point entry | `grheap_gc_point` for the kinds the heap does not own, and `grheap_gc_point_counts` for seen and acted counts of every kind (`heap.h`) |
+| The interleaved-mark torture | `grheap_options_set_mark_torture`, `GRHEAP_MARK_TORTURE=1` (abort) or `=count`, with `mark_steps`, `mark_cycles` and `mark_violations` in the stats (`options.h`, `heap.h`); an instrument over the stop-the-world collector, alternating insertion and deletion barriers |
+| Relocation torture | `relocate.h`, installed by a `RELOCATE=yes` build only; `grheap_relocation_available` in every build |
+| Page granules | `GRCORE_PageProvider.page_size`, the granule a provider reports (runtime-core `b/page.h`); the heap's block, card and mark geometry follows it |
+| Options by key | `grcore_options_set_keyed`, `grcore_options_get_keyed` (`b/options.h`) |
+| Keyed slots, one root source per context | `grcore_context_register`, `grcore_context_slot`, `grcore_context_registration` (`b/context.h`); `grcore_context_add_root_source` (`b/roots.h`) |
+| Stable IDs, pins, a limit told from exhaustion | `grheap_id_of` (IDs from 1, never reused), `grheap_pin`, and `GRHEAP_ERR_LIMIT` (the budget refused, the refusal count rose) apart from `GRHEAP_ERR_OOM`, each with nothing changed (`id.h`, `roots.h`, `heap.h`) |
+| The allocator table, mutex, threads, the seeded hash | cutil's `allocator.h`, `mutex.h`, `thread.h`, `once.h`, `atomic.h` and the murmur3 hashes of `string.h` |
 
 ## The host API, as planned
 
@@ -1599,9 +1934,13 @@ from the specification.
   programs (see "The Node differential").
 - **Planted defects**: every gate is shown to fail on a defect put where it
   looks, by a registry that `make check-planted` applies (`tools/planted/`).
-- **GC torture and a moving stack**: every suite also runs with a collection
-  at every allocation and a guest stack that moves on every push, so that a
-  missing root fails a test instead of corrupting memory later.
+- **GC torture and a moving stack**: every suite that makes a heap also runs
+  with a collection and a move of every object at every GC point and barrier
+  verify aborting, and with a marking step interleaved at every GC point, under
+  three page granules (built: see "The heap, and the rules the engine's code
+  keeps"); with the interpreter, a guest stack that moves on every push joins
+  them, so that a missing root fails a test instead of corrupting memory
+  later.
 - **Interpreter against compiled code**, once the JIT exists, compared frame
   by frame at every poll.
 - **Sanitizers**: ASan with UBSan, TSan and Valgrind, each a make target.
@@ -1618,12 +1957,12 @@ Another engine's behavior may be used as a test oracle, as above.
 | Result | Meaning here |
 | --- | --- |
 | `GLECMA_ERR_INVALID` | A bad caller argument: NULL where a pointer is required, a NULL text with a non-zero length, an allocator with a NULL function, an offset that is past the end or inside a code point, a context the caller does not own, a context that is running, or one that does not hold the engine (`glecma_engine_find`) |
-| `GLECMA_ERR_LIMIT` | A budget or limit refused the operation: a `GLECMA_Limits` field, named in the failure record; for registration, the context's memory budget refused the engine table |
+| `GLECMA_ERR_LIMIT` | A budget or limit refused the operation: a `GLECMA_Limits` field or an engine option, named in the failure record; the context's memory budget and reserve, with the limit name `memory`; the process's handle serials, with `handle_serials`; for registration, the context's memory budget refused the engine table |
 | `GLECMA_ERR_IO` | `glecma_source_dump`'s stream refused a write or a flush |
 | `GLECMA_ERR_CORRUPT` | The text is not well-formed UTF-8; the failure record locates the first ill-formed byte |
 | `GLECMA_ERR_OOM` | The allocator returned NULL. Source creation takes an allocator, not a context, so a runtime-core context's counting allocator refusing for the context's memory budget is reported here too; a host that passed one tells the two apart through the context |
 | `GLECMA_ERR_INTERNAL` | The library's own invariant failed, including a runtime-core result this library has no counterpart for |
 | `GLECMA_ERR_SYNTAX` | Appended after the shared nine: well-formed source text that is not valid ECMAScript for its goal, a grammar error or an early error. It departs from the suite's section 5 vocabulary, which calls a front end's compile error `ERR_FORMAT`, and its value is nine, as `GRCORE_ERR_GUEST`'s is, so a `GLECMA_Result` and a `GRCORE_Result` are never held in one variable (`core.h` says so) |
-| `GLECMA_ERR_UNSUPPORTED` | A feature the build does not define: a name in a feature set that the build lacks (every non-empty set, today), which the failure record names; and an operation a kind of stream cannot do (a seek or a size on a callback stream). It never means work not yet built: no such path remains |
+| `GLECMA_ERR_UNSUPPORTED` | A feature the build does not define: a name in a feature set that the build lacks (every non-empty set, today), which the failure record names; an operation a kind of stream cannot do (a seek or a size on a callback stream); and a heap the engine cannot attach to, its mode or its address range, which the failure record's `reason` names. It never means work not yet built: no such path remains |
 
 Outputs are written only on success, and a refusal changes nothing.

@@ -1,0 +1,311 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file
+ * @stability free
+ *
+ * The agent: this engine's per-context state, registered on a runtime-core
+ * context under the engine's one static key, and attached to the heap the
+ * context's configurer made. Never installed; the host API, when it is
+ * built, publishes the host's calls on it.
+ *
+ * In this form the agent holds the one root source, the six agent root slots
+ * it reports with the handle-scope stack, the scope stack and its handles, and
+ * the engine options read at attach. The agent record proper (atoms,
+ * symbols, realms) is built on it.
+ *
+ * Threads: an agent belongs to its context's owning thread, as the heap does.
+ */
+
+#ifndef GHOTI_IO_GLECMA_SRC_AGENT_AGENT_H
+#define GHOTI_IO_GLECMA_SRC_AGENT_AGENT_H
+
+#include <ghoti.io/lang-ecmascript/macros.h>
+
+#include <ghoti.io/lang-ecmascript/core.h>
+#include <ghoti.io/runtime-core/b/context.h>
+#include <ghoti.io/runtime-core/b/key.h>
+#include <ghoti.io/runtime-core/b/options.h>
+#include <ghoti.io/runtime-heap/heap.h>
+
+#include "value/value.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief An agent. Opaque outside src/agent. */
+typedef struct GLECMA_Agent GLECMA_Agent;
+
+/* ---- The key ------------------------------------------------------------ */
+
+/**
+ * @brief The family part of the key's name: every build of this engine names
+ *   its key with this, then the build's symbol namespace token. Attach refuses
+ *   a context whose registrations include a key of the family, of this build
+ *   or another.
+ */
+#define GLECMA_AGENT_KEY_FAMILY "lang-ecmascript agent "
+
+/** @brief The engine's one static key (cardinality one, no poll phase). */
+GLECMA_INTERNAL_API const GRCORE_Key * glecma_agent_key(void);
+
+/* ---- The agent root slots ------------------------------------------------ */
+
+/**
+ * @brief The six agent root slots, the fixed list the root source reports
+ *   with the handle-scope stack. Each is a precise 64-bit slot the collector
+ *   may rewrite, empty (undefined) until the work that fills it. Every table
+ *   that grows is a heap object reached from one of them; nothing adds a slot.
+ */
+typedef enum {
+  GLECMA_ROOT_REALM_TABLE = 0,       ///< Filled when realms exist.
+  GLECMA_ROOT_WELL_KNOWN_SYMBOLS,    ///< Filled when symbols exist (also holds the
+                                     ///< registered-symbol table, the atom
+                                     ///< table and the per-type root shapes).
+  GLECMA_ROOT_JOB_QUEUE,             ///< Filled when jobs exist.
+  GLECMA_ROOT_PENDING_EXCEPTION,     ///< Filled when a thrown value exists.
+  GLECMA_ROOT_RUN_RESULT,            ///< Filled when runs exist.
+  GLECMA_ROOT_PERSISTENT_TABLE,      ///< Filled when persistent handles exist.
+  GLECMA_ROOT_COUNT
+} GLECMA_RootSlot;
+
+/** @brief The stable name of a root slot, for a report; "" for none. */
+GLECMA_INTERNAL_API const char * glecma_root_slot_name(GLECMA_RootSlot slot);
+
+/** @brief Reads a root slot. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_agent_root(const GLECMA_Agent * agent,
+    GLECMA_RootSlot slot);
+
+/** @brief Writes a root slot through the heap's store entry (holder NULL: the
+ *  slot is not in a heap object). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_agent_set_root(GLECMA_Agent * agent,
+    GLECMA_RootSlot slot, GLECMA_Value value);
+
+/* ---- Attach ------------------------------------------------------------- */
+
+/**
+ * @brief The reasons an attach is refused, a fixed list. The failure record's
+ *   `reason` is the name of one (::glecma_attach_reason_name).
+ */
+typedef enum {
+  GLECMA_ATTACH_OK = 0,
+  /** A NULL context or output. ::GLECMA_ERR_INVALID. */
+  GLECMA_ATTACH_ARGUMENT,
+  /** The caller does not own the context, or it is running or tearing down.
+   *  ::GLECMA_ERR_INVALID. */
+  GLECMA_ATTACH_CONTEXT_STATE,
+  /** The context has no heap. ::GLECMA_ERR_INVALID. */
+  GLECMA_ATTACH_NO_HEAP,
+  /** The context already has an agent of this build. ::GLECMA_ERR_INVALID. */
+  GLECMA_ATTACH_ALREADY_ATTACHED,
+  /** The context already has an agent of another build of this engine (a key
+   *  of the family with another namespace token). ::GLECMA_ERR_INVALID. */
+  GLECMA_ATTACH_ANOTHER_BUILD,
+  /** The heap's mode is not one the engine runs in (the engine runs in the
+   *  collected mode only). ::GLECMA_ERR_UNSUPPORTED. */
+  GLECMA_ATTACH_HEAP_MODE,
+  /** The heap's address range is wider than the value word encodes
+   *  (::GLECMA_VALUE_ADDRESS_BITS). ::GLECMA_ERR_UNSUPPORTED. */
+  GLECMA_ATTACH_ADDRESS_RANGE,
+  /** A `free` dependency is another version than the one built against.
+   *  ::GLECMA_ERR_UNSUPPORTED. In the list now; nothing produces it until
+   *  the check of a free dependency's version is built with runs. */
+  GLECMA_ATTACH_DEPENDENCY_VERSION,
+  /** The engine options stored under the key are not this build's.
+   *  ::GLECMA_ERR_INVALID. */
+  GLECMA_ATTACH_OPTIONS,
+  GLECMA_ATTACH_REASON_COUNT
+} GLECMA_AttachReason;
+
+/** @brief The stable name of a reason ("no_heap", ...); NULL for OK or a
+ *  value outside the list. */
+GLECMA_INTERNAL_API const char * glecma_attach_reason_name(GLECMA_AttachReason reason);
+
+/**
+ * @brief Attaches the engine to a context and its heap.
+ *
+ * The context stands for the host: whoever configured it made its heap, and
+ * the engine never creates or destroys one. Attach registers the agent under
+ * the engine's key, its one root source, and reads the engine options stored
+ * under the key in the context's options. A refusal is not repaired and
+ * changes nothing; the failure record names the reason.
+ *
+ * @param context The context. The caller must own it.
+ * @param failure Written on every return when not NULL.
+ * @param out_agent Receives the agent, owned by the context. Written only on
+ *   success.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID or ::GLECMA_ERR_UNSUPPORTED for a
+ *   refusal (the record's `reason` says which); ::GLECMA_ERR_LIMIT with the
+ *   limit name `memory` when the context's budget refused the agent's
+ *   memory; ::GLECMA_ERR_OOM when the allocator returned NULL.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_agent_attach(GRCORE_Context * context,
+    GLECMA_Failure * failure, GLECMA_Agent ** out_agent);
+
+/** @brief The agent attached to a context; NULL when none (owner only). */
+GLECMA_INTERNAL_API GLECMA_Agent * glecma_agent_of(const GRCORE_Context * context);
+
+GLECMA_INTERNAL_API GRCORE_Context * glecma_agent_context(const GLECMA_Agent * agent);
+GLECMA_INTERNAL_API GRHEAP_Heap * glecma_agent_heap(const GLECMA_Agent * agent);
+
+/** @brief How many precise slots the root source reported at its last
+ *  enumeration that were agent root slots (always ::GLECMA_ROOT_COUNT), and
+ *  how many were handle slots. For the test that the set is bounded. */
+GLECMA_INTERNAL_API void glecma_agent_root_counts(const GLECMA_Agent * agent,
+    uint64_t * out_agent_slots, uint64_t * out_handle_slots);
+
+/* ---- The engine options -------------------------------------------------- */
+
+/**
+ * @brief The engine options, one row per option: its name (also the limit
+ *   name a refusal reports), its default, and the largest value a setter
+ *   accepts. Read once, at attach; changing them afterwards changes nothing
+ *   in an agent already attached.
+ */
+typedef enum {
+#define GLECMA_OPTION(id, name, def, max) GLECMA_OPTION_##id,
+#include "agent/options.def"
+#undef GLECMA_OPTION
+  GLECMA_OPTION_COUNT
+} GLECMA_Option;
+
+/** @brief An option's name; NULL for a value outside the list. */
+GLECMA_INTERNAL_API const char * glecma_option_name(GLECMA_Option option);
+/** @brief An option's documented default. */
+GLECMA_INTERNAL_API uint64_t glecma_option_default(GLECMA_Option option);
+/** @brief The largest value an option's setter accepts. */
+GLECMA_INTERNAL_API uint64_t glecma_option_max(GLECMA_Option option);
+
+/**
+ * @brief Sets an engine option on a context's options, before the context is
+ *   made: stored under the engine's key with `grcore_options_set_keyed`.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for NULL options, an unknown
+ *   option, zero, a value above the option's maximum, or bytes under the key
+ *   that are not this build's (nothing changes); ::GLECMA_ERR_OOM.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_options_set(GRCORE_Options * options,
+    GLECMA_Option option, uint64_t value);
+
+/** @brief An engine option as the options hold it: the default when unset. */
+GLECMA_INTERNAL_API uint64_t glecma_options_get(const GRCORE_Options * options,
+    GLECMA_Option option);
+
+/** @brief The value an attached agent read for an option. */
+GLECMA_INTERNAL_API uint64_t glecma_agent_option(const GLECMA_Agent * agent,
+    GLECMA_Option option);
+
+/* ---- Handle scopes ------------------------------------------------------- */
+
+/**
+ * @brief A handle: one 64-bit scalar holding a scope serial (bits 16 to 63)
+ *   and an index in that scope (bits 0 to 15), passed and returned by value.
+ *   Zero is no handle. The host API publishes this form as its handle.
+ */
+typedef uint64_t GLECMA_Handle;
+
+/** @brief No handle. */
+#define GLECMA_NO_HANDLE ((GLECMA_Handle)0)
+
+/** @brief Bits of a handle that hold the index. */
+#define GLECMA_HANDLE_INDEX_BITS 16u
+
+/** @brief The largest serial a scope can have; the next scope open past it is
+ *  refused with ::GLECMA_ERR_LIMIT naming `handle_serials`. */
+#define GLECMA_HANDLE_SERIAL_MAX ((UINT64_C(1) << (64u - GLECMA_HANDLE_INDEX_BITS)) - 1u)
+
+/**
+ * @brief Opens a scope on top of the agent's scope stack.
+ *
+ * Serials are drawn from one process-wide sequence and never reused, so a
+ * handle of a closed scope, or of another agent, never names an open one.
+ *
+ * @return ::GLECMA_OK; ::GLECMA_ERR_LIMIT naming `handle_scope_depth` when the
+ *   stack is at the cap, `handle_serials` when the sequence is spent, or
+ *   `memory` for the budget; ::GLECMA_ERR_OOM; ::GLECMA_ERR_INVALID for a
+ *   NULL agent or a thread that does not own it. A refusal changes nothing.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_scope_open(GLECMA_Agent * agent,
+    GLECMA_Failure * failure);
+
+/** @brief Closes the top scope; every handle of it is refused afterwards.
+ *  ::GLECMA_ERR_INVALID when no scope is open. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_scope_close(GLECMA_Agent * agent);
+
+/**
+ * @brief Closes the top scope and returns one of its values to the parent: an
+ *   escaped handle.
+ *
+ * @param handle A handle of the top scope.
+ * @param out_handle Receives the parent's handle. Written only on success.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for no parent, or a handle that is
+ *   not of the top scope (nothing is closed); ::GLECMA_ERR_LIMIT naming
+ *   `handles` when the parent is full (nothing is closed).
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_scope_close_escape(GLECMA_Agent * agent,
+    GLECMA_Handle handle, GLECMA_Handle * out_handle, GLECMA_Failure * failure);
+
+/** @brief How many scopes are open. */
+GLECMA_INTERNAL_API uint32_t glecma_scope_depth(const GLECMA_Agent * agent);
+
+/**
+ * @brief Makes a handle holding `value` in the top scope.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID with no scope open;
+ *   ::GLECMA_ERR_LIMIT naming `handles` when the scope is at the cap, or
+ *   `memory` for the budget; ::GLECMA_ERR_OOM. A refusal changes nothing.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_handle_new(GLECMA_Agent * agent,
+    GLECMA_Value value, GLECMA_Handle * out_handle, GLECMA_Failure * failure);
+
+/**
+ * @brief Reads the value a handle holds.
+ *
+ * The serial is checked on every use, in every build: a handle whose scope has
+ * closed, of another agent, or zero is refused and never read.
+ *
+ * @return ::GLECMA_OK, or ::GLECMA_ERR_INVALID (`*out_value` unwritten).
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_handle_get(const GLECMA_Agent * agent,
+    GLECMA_Handle handle, GLECMA_Value * out_value);
+
+/** @brief Points a handle at another value, checked as ::glecma_handle_get. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_handle_set(GLECMA_Agent * agent,
+    GLECMA_Handle handle, GLECMA_Value value);
+
+/* ---- Allocation outcomes ------------------------------------------------ */
+
+/**
+ * @brief Turns a heap result into this engine's, writing the record: the
+ *   budget's refusal is ::GLECMA_ERR_LIMIT with the limit name `memory`, the
+ *   allocator's NULL is ::GLECMA_ERR_OOM.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_agent_heap_result(GLECMA_Agent * agent,
+    GRHEAP_Result result, GLECMA_Failure * failure);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* GHOTI_IO_GLECMA_SRC_AGENT_AGENT_H */

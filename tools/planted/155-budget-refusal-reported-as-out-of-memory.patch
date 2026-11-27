@@ -1,0 +1,11 @@
+--- a/src/agent/agent.c
++++ b/src/agent/agent.c
+@@ -170,6 +170,8 @@
+       glecma_failure_set(failure, GLECMA_OK, NULL, NULL, NULL, 0, NULL);
+       return GLECMA_OK;
+     case GRHEAP_ERR_LIMIT:
++      glecma_failure_set(failure, GLECMA_ERR_OOM, NULL, NULL, NULL, 0, NULL);
++      return GLECMA_ERR_OOM;
+       // The heap answers LIMIT only when the context's refusal count rose
+       // during the attempt: the budget and the reserve refused it.
+       glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The context's memory budget refused the allocation",

@@ -1,0 +1,11 @@
+--- a/src/agent/handles.c
++++ b/src/agent/handles.c
+@@ -189,7 +189,7 @@
+     return invalid(failure, "No handle scope is open");
+   }
+   GLECMA_Scope * scope = &agent->scopes[agent->depth - 1];
+-  if ((uint64_t)scope->count >= agent->options[GLECMA_OPTION_HANDLES]) {
++  if ((uint64_t)scope->count > agent->options[GLECMA_OPTION_HANDLES]) {
+     return limit(failure, "handles", "The handle scope holds as many handles as the cap");
+   }
+   if (agent->slot_top == agent->slot_capacity) {

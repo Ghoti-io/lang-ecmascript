@@ -1,0 +1,11 @@
+--- a/src/heap/slots.c
++++ b/src/heap/slots.c
+@@ -43,7 +43,7 @@
+ 
+ static void slots_trace(GRHEAP_Tracer * tracer, void * payload) {
+   SlotArray * array = payload;
+-  for (uint64_t i = 0; i < array->length; i++) {
++  for (uint64_t i = 0; i + 1 < array->length; i++) {
+     grheap_trace_word(tracer, &array->words[i]);
+   }
+ }

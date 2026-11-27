@@ -144,8 +144,12 @@ TEST(AbiLayout, RuleAndFeatureAreAppendedAtTheEnd) {
       offsetof(GLECMA_Failure, rule) + sizeof(uint32_t));
   EXPECT_EQ(offsetof(GLECMA_Failure, feature),
       offsetof(GLECMA_Failure, reserved) + sizeof(uint32_t));
-  EXPECT_EQ(sizeof(GLECMA_Failure),
+  // The attach refusal's reason was appended after the feature name, with no
+  // padding between them on any target the suite builds for.
+  EXPECT_EQ(offsetof(GLECMA_Failure, reason),
       offsetof(GLECMA_Failure, feature) + GLECMA_FEATURE_NAME_MAX);
+  EXPECT_EQ(sizeof(GLECMA_Failure),
+      offsetof(GLECMA_Failure, reason) + sizeof(const char *));
   EXPECT_EQ(sizeof(GLECMA_Failure) % alignof(GLECMA_Failure), 0u);
   EXPECT_EQ(offsetof(GLECMA_Limits, tokens),
       offsetof(GLECMA_Limits, source_units) + sizeof(uint64_t));
@@ -165,7 +169,7 @@ TEST(AbiLayout, RuleAndFeatureAreAppendedAtTheEnd) {
   EXPECT_EQ(offsetof(GLECMA_ParseOptions, context),
       offsetof(GLECMA_ParseOptions, goal) + sizeof(uint32_t));
   EXPECT_EQ(sizeof(GLECMA_Failure), offsetof(GLECMA_Failure, limit) +
-      sizeof(const char *) + 8 + GLECMA_FEATURE_NAME_MAX);
+      sizeof(const char *) + 8 + GLECMA_FEATURE_NAME_MAX + sizeof(const char *));
   // ... and the eval context at the very end.
   EXPECT_EQ(offsetof(GLECMA_ParseOptions, eval_context),
       offsetof(GLECMA_ParseOptions, context) + sizeof(uint32_t));

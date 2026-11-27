@@ -96,8 +96,10 @@ extern "C" {
  *
  * ::GLECMA_ERR_UNSUPPORTED means a feature the build does not define: a
  * name in a ::GLECMA_FeatureSet that the build lacks (the failure record
- * names it), or an operation a kind of stream cannot do (a seek or a size on
- * a callback stream). It never means work that is not built yet.
+ * names it), an operation a kind of stream cannot do (a seek or a size on
+ * a callback stream), or a context's heap the engine cannot attach to (its
+ * mode or its address range; the failure record's `reason` names which). It
+ * never means work that is not built yet.
  *
  * **A ::GLECMA_Result and a `GRCORE_Result` are never held in one variable.**
  * ::GLECMA_ERR_SYNTAX has the value nine, as runtime-core's `GRCORE_ERR_GUEST`
@@ -369,11 +371,17 @@ typedef struct GLECMA_Failure {
                             ///< the build lacks, NUL-terminated; empty
                             ///< otherwise. A copy, because a feature name is
                             ///< the caller's text and the record outlives it.
+  const char * reason;      ///< For a refused attach of the engine to a
+                            ///< context, the static name of the reason, from
+                            ///< a fixed list (`no_heap`, `already_attached`,
+                            ///< `another_build`, `heap_mode`,
+                            ///< `address_range`, `dependency_version`, ...);
+                            ///< NULL otherwise. Appended after `feature`.
 } GLECMA_Failure;
 
 /** @brief Initializer for a ::GLECMA_Failure: sets `size`, zeroes the rest. */
 #define GLECMA_FAILURE_INIT                                                    \
-  { (uint32_t)sizeof(GLECMA_Failure), 0u, NULL, {0, 0, 0}, NULL, 0u, 0u, {0} }
+  { (uint32_t)sizeof(GLECMA_Failure), 0u, NULL, {0, 0, 0}, NULL, 0u, 0u, {0}, NULL }
 
 /**
  * @brief Static description of a result code.

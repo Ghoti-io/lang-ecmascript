@@ -27,8 +27,12 @@
  * case, the decoder-throughput cases (creating a source from UTF-8 and from
  * UTF-16 text, which decodes every code point and indexes its lines), the
  * tokenizer-throughput cases (reading a source to the end, token by token)
- * and the parser cases (parsing a source into a tree, with each builder, and
- * destroying a tree).
+ * the parser cases (parsing a source into a tree, with each builder, and
+ * destroying a tree), and from M2 on the value-operation cases (making a
+ * Number, testing a word's class, a handle scope with handles in it, a store
+ * into a slot array through the heap's store entry, and making a slot array),
+ * which run in an agent attached to a context and heap made as the test
+ * fixture makes them, with the heap's instruments off.
  *
  * The calibration case is a fixed amount of integer work that touches no
  * library code, run the same way every real case is, so a figure from a real
@@ -65,7 +69,15 @@
 
 #include <ghoti.io/lang-ecmascript/lang-ecmascript.h>
 
+#include "agent/agent.h"
+#include "heap/heap.h"
 #include "lex/lexer.h"
+#include "value/value.h"
+
+#include <ghoti.io/runtime-core/b/context.h>
+#include <ghoti.io/runtime-core/b/group.h>
+#include <ghoti.io/runtime-heap/heap.h>
+#include <ghoti.io/runtime-heap/options.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -593,6 +605,168 @@ static uint64_t reparse_bytes_per_iter(void) {
   return reparse_total_bytes;
 }
 
+/* ---- The value operations (M2 on) ---------------------------------------- */
+
+static GRCORE_Group * value_group = NULL;
+static GRCORE_Context * value_ctx = NULL;
+static GLECMA_Agent * value_agent = NULL;
+
+static void load_agent(void) {
+  if (value_agent != NULL) {
+    return;
+  }
+  GRHEAP_Options * h = NULL;
+  GRHEAP_Heap * heap = NULL;
+  if (grcore_group_create(NULL, NULL, &value_group) != GRCORE_OK ||
+      grcore_context_create(value_group, NULL, &value_ctx) != GRCORE_OK ||
+      grheap_options_create(NULL, &h) != GRHEAP_OK) {
+    setup_failed("a context for the value cases");
+  }
+  grheap_options_set_torture(h, false);
+  grheap_options_set_verify(h, GRHEAP_VERIFY_OFF);
+  grheap_options_set_mark_torture(h, GRHEAP_MARK_TORTURE_OFF);
+  if (grheap_heap_create(value_ctx, h, &heap) != GRHEAP_OK ||
+      glecma_agent_attach(value_ctx, NULL, &value_agent) != GLECMA_OK) {
+    setup_failed("a heap and an agent for the value cases");
+  }
+  grheap_options_destroy(h);
+  if (glecma_scope_open(value_agent, NULL) != GLECMA_OK) {
+    setup_failed("a scope for the value cases");
+  }
+}
+
+#define VALUE_POP 4096u
+static double value_doubles[VALUE_POP];
+
+static void load_value_population(void) {
+  static bool ready = false;
+  if (ready) {
+    return;
+  }
+  uint64_t x = 0x9E3779B97F4A7C15ull;
+  for (unsigned i = 0; i < VALUE_POP; i++) {
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    /* Half integral (the int32 form), half not. */
+    value_doubles[i] = (i & 1u) ? (double)(int32_t)(x % 100000u) : (double)(x % 100000u) / 7.0;
+  }
+  ready = true;
+}
+
+/* One unit: a Number made from each double of the population. */
+static uint64_t value_number_run(uint64_t iterations, double * elapsed) {
+  load_value_population();
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    for (unsigned i = 0; i < VALUE_POP; i++) {
+      sink += glecma_number(value_doubles[i]);
+    }
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
+/* One unit: every word of the population classed and read as its kind. */
+static uint64_t value_classify_run(uint64_t iterations, double * elapsed) {
+  load_value_population();
+  static GLECMA_Value words[VALUE_POP];
+  for (unsigned i = 0; i < VALUE_POP; i++) {
+    words[i] = (i % 3u) == 0 ? glecma_number(value_doubles[i]) : (i % 3u) == 1 ? GLECMA_TRUE : GLECMA_UNDEFINED;
+  }
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    double sum = 0.0;
+    for (unsigned i = 0; i < VALUE_POP; i++) {
+      GLECMA_Value v = words[i];
+      if (glecma_value_is_number(v)) {
+        sum += glecma_number_value(v);
+      } else if (glecma_value_is_boolean(v)) {
+        sink += v == GLECMA_TRUE;
+      } else if (glecma_value_is_reference(v)) {
+        sink += 3;
+      }
+    }
+    sink += (uint64_t)sum;
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
+/* One unit: a scope opened, eight handles made and read, the scope closed. */
+static uint64_t handle_scope_run(uint64_t iterations, double * elapsed) {
+  load_agent();
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK) {
+      setup_failed("a scope");
+    }
+    for (unsigned i = 0; i < 8; i++) {
+      GLECMA_Handle h;
+      GLECMA_Value v;
+      if (glecma_handle_new(value_agent, GLECMA_TRUE, &h, NULL) != GLECMA_OK ||
+          glecma_handle_get(value_agent, h, &v) != GLECMA_OK) {
+        setup_failed("a handle");
+      }
+      sink += v;
+    }
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
+/* One unit: 256 words stored into a slot array through the store entry, half
+ * of them references. */
+static uint64_t slots_store_run(uint64_t iterations, double * elapsed) {
+  load_agent();
+  load_value_population();
+  GLECMA_Handle a, b;
+  if (glecma_scope_open(value_agent, NULL) != GLECMA_OK || glecma_slots_new(value_agent, 256, &a, NULL) != GLECMA_OK ||
+      glecma_slots_new(value_agent, 1, &b, NULL) != GLECMA_OK) {
+    setup_failed("the slot arrays");
+  }
+  GLECMA_Value ref;
+  glecma_handle_get(value_agent, b, &ref);
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    for (uint32_t i = 0; i < 256; i++) {
+      GLECMA_Value v = (i & 1u) ? ref : glecma_number(value_doubles[i]);
+      if (glecma_slots_set(value_agent, a, i, v) != GLECMA_OK) {
+        setup_failed("a store");
+      }
+    }
+    GLECMA_Value v;
+    glecma_slots_get(value_agent, a, (uint32_t)(it % 256u), &v);
+    sink += v;
+  }
+  *elapsed = now_ns() - start;
+  glecma_scope_close(value_agent);
+  return sink;
+}
+
+/* One unit: a slot array of sixteen words made in a scope of its own (an
+ * allocation, a GC point, and sixteen initializing stores). */
+static uint64_t slots_new_run(uint64_t iterations, double * elapsed) {
+  load_agent();
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    GLECMA_Handle a;
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK || glecma_slots_new(value_agent, 16, &a, NULL) != GLECMA_OK) {
+      setup_failed("a slot array");
+    }
+    sink += a;
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
 static const Case cases[] = {
   {"calibration-xorshift", calibration_run, NULL, NULL, 200000000ull, 1000000ull},
   {"source-decode-utf8", decode_utf8_run, decode_utf8_bytes, NULL, 200ull, 1ull},
@@ -605,6 +779,11 @@ static const Case cases[] = {
   {"tree-destroy", tree_destroy_run, tokenize_utf8_bytes, NULL, 50ull, 1ull},
   {"parse-module-utf8", parse_module_run, module_bytes_per_iter, NULL, 50ull, 1ull},
   {"reparse-functions-utf8", reparse_run, reparse_bytes_per_iter, NULL, 50ull, 1ull},
+  {"value-number-make", value_number_run, NULL, NULL, 20000ull, 1ull},
+  {"value-classify", value_classify_run, NULL, NULL, 20000ull, 1ull},
+  {"handle-scope-8", handle_scope_run, NULL, NULL, 10000000ull, 10ull},
+  {"slots-store-256", slots_store_run, NULL, NULL, 200000ull, 1ull},
+  {"slots-new-16", slots_new_run, NULL, NULL, 2000000ull, 10ull},
 };
 
 static int compare_double(const void * a, const void * b) {
@@ -673,6 +852,10 @@ int main(int argc, char ** argv) {
   if (ran == 0) {
     fprintf(stderr, "bench: no case matched\n");
     return 2;
+  }
+  if (value_ctx != NULL && (grcore_context_destroy(value_ctx) != GRCORE_OK || grcore_group_destroy(value_group) != GRCORE_OK)) {
+    fprintf(stderr, "bench: the value cases' context did not tear down\n");
+    return 1;
   }
   return 0;
 }

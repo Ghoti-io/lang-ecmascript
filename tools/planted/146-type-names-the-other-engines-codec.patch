@@ -1,0 +1,13 @@
+--- a/src/heap/slots.c
++++ b/src/heap/slots.c
+@@ -67,8 +67,9 @@
+   return GRHEAP_OK;
+ }
+ 
++static const GRCORE_ValueCodec other_codec = {0x7, 0x1, ~UINT64_C(0x7), 0, 0};
+ static const GRHEAP_Type slots_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript slots",
+-    sizeof(SlotArray), slots_trace, NULL, NULL, slots_snapshot, slots_restore, &glecma_value_codec);
++    sizeof(SlotArray), slots_trace, NULL, NULL, slots_snapshot, slots_restore, &other_codec);
+ 
+ const GRHEAP_Type * glecma_slots_type(void) {
+   return &slots_type;

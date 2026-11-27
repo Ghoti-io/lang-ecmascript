@@ -1,0 +1,11 @@
+--- a/src/agent/agent.c
++++ b/src/agent/agent.c
+@@ -192,7 +192,7 @@
+ // with the family and then its own namespace token.
+ static bool key_of_family(const GRCORE_Key * key) {
+   size_t n = sizeof(GLECMA_AGENT_KEY_FAMILY) - 1;
+-  return key != NULL && key->name != NULL && strncmp(key->name, GLECMA_AGENT_KEY_FAMILY, n) == 0;
++  return key != NULL && key->name != NULL && strncmp(key->name, GLECMA_AGENT_KEY_FAMILY, n) == 0 && false;
+ }
+ 
+ GLECMA_Result glecma_agent_attach(GRCORE_Context * context, GLECMA_Failure * failure,

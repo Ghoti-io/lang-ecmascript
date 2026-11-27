@@ -1,0 +1,11 @@
+--- a/src/agent/agent.c
++++ b/src/agent/agent.c
+@@ -99,7 +99,7 @@
+   if (visitor->slot == NULL) {
+     return;
+   }
+-  for (unsigned i = 0; i < GLECMA_ROOT_COUNT; i++) {
++  for (unsigned i = GLECMA_ROOT_COUNT; i < GLECMA_ROOT_COUNT; i++) {
+     visitor->slot(visitor->user, &agent->roots[i]);
+   }
+   for (size_t i = 0; i < agent->slot_top; i++) {

@@ -1,0 +1,11 @@
+--- a/src/heap/slots.c
++++ b/src/heap/slots.c
+@@ -177,7 +177,7 @@
+   if (array == NULL || index >= array->length) {
+     return GLECMA_ERR_INVALID;
+   }
+-  glecma_store(agent, array, &array->words[index], value);
++  array->words[index] = value;
+   return GLECMA_OK;
+ }
+ 

@@ -1,0 +1,17 @@
+--- a/src/heap/slots.c
++++ b/src/heap/slots.c
+@@ -192,13 +192,13 @@
+     return GLECMA_ERR_INVALID;
+   }
+   SlotArray * grown = NULL;
++  SlotArray * old = array_of(agent, handle);
+   GLECMA_Result r = new_array(agent, length, out_handle, &grown, failure);
+   if (r != GLECMA_OK) {
+     return r;
+   }
+   // The allocation was a GC point: the old array may have moved, so it is
+   // found again through its handle, never through a pointer taken before.
+-  SlotArray * old = array_of(agent, handle);
+   uint64_t n = old->length < length ? old->length : length;
+   for (uint64_t i = 0; i < n; i++) {
+     glecma_store(agent, grown, &grown->words[i], old->words[i]);

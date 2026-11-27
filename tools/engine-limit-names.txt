@@ -1,0 +1,12 @@
+# The limit names a GLECMA_Failure::limit can carry from the engine's object
+# model, beside those of GLECMA_Limits (tools/limit-names.txt), one per line in
+# the order they were added: the kind, then the name. Append only: a host may
+# match on a name, so one is never removed or renamed.
+#
+#   option  an engine option (src/agent/options.def), named by its option name
+#   budget  the context's memory budget and reserve, which is no option
+#   serials a process-wide sequence that is spent, which is no option
+option	handle_scope_depth
+option	handles
+budget	memory
+serials	handle_serials

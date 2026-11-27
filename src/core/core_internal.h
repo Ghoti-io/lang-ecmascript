@@ -196,6 +196,15 @@ GLECMA_INTERNAL_API void glecma_failure_set(GLECMA_Failure * failure,
     const char * feature);
 
 /**
+ * @brief Writes the failure record's `reason`, after ::glecma_failure_set has
+ *   written the rest; nothing when the caller's `size` does not reach it.
+ * @param failure The record, or NULL (which does nothing).
+ * @param reason A static reason name, or NULL.
+ */
+GLECMA_INTERNAL_API void glecma_failure_set_reason(GLECMA_Failure * failure,
+    const char * reason);
+
+/**
  * @brief The static message for a rule code.
  *
  * @param rule A rule code.

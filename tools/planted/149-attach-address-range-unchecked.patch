@@ -1,0 +1,11 @@
+--- a/src/agent/agent.c
++++ b/src/agent/agent.c
+@@ -229,7 +229,7 @@
+   }
+   // The engine runs in the collected mode only (an arena reset would free
+   // the agent's tables under it), and every address must fit the word.
+-  const GRHEAP_Attach needs = GRHEAP_ATTACH_INIT("lang-ecmascript", GLECMA_VALUE_ADDRESS_BITS,
++  const GRHEAP_Attach needs = GRHEAP_ATTACH_INIT("lang-ecmascript", 64u,
+       GRHEAP_ATTACH_MODE_COLLECTED);
+   GRHEAP_AttachReason why = GRHEAP_ATTACH_OK;
+   GRHEAP_Result checked = grheap_attach_check(heap, &needs, &why);

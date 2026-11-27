@@ -145,3 +145,20 @@
 138|hostile-node-cap-sixty-four-times-too-lax|The node cap is checked at sixty-four times its value, so a refused parse holds memory in proportion to its input|138-hostile-node-cap-sixty-four-times-too-lax.patch|test
 139|unsupported-answered-for-a-pattern-regex-does-not-read|A regular expression literal's pattern that regex answers "unsupported" for is reported as GLECMA_ERR_UNSUPPORTED, so work that is not built answers a result that means a feature the build lacks|139-unsupported-answered-for-a-pattern-regex-does-not-read.patch|check-unsupported
 140|regexp-node-cap-reported-as-out-of-memory|A regular expression literal's pattern that meets the node cap by one is reported as out of memory when regex says so, though no allocation was refused|140-regexp-node-cap-reported-as-out-of-memory.patch|test
+# The heap, the value word and the rooting discipline register 141 on. Append only.
+141|handle-serial-check-skipped|A handle is read without its serial being checked, so a handle whose scope has closed, or of another agent, names whatever now sits at its index|141-handle-serial-check-skipped.patch|test
+142|local-unrooted-across-allocation|Resizing a slot array holds the old array in a C variable across the allocation of the new one, so a collection that moves it leaves the copy reading the old address|142-local-unrooted-across-allocation.patch|test-torture
+143|field-written-without-the-barrier|A word is written into a slot array directly, not through the heap's store entry|143-field-written-without-the-barrier.patch|test-torture
+144|trace-omits-a-field|The slot array's trace function stops one word short, so a cell held only in the last word is freed while it is reachable|144-trace-omits-a-field.patch|test-torture
+145|initializing-store-without-the-barrier|Resizing copies the words into the new array by plain assignment: right under a stop-the-world collector, and a reference lost when marking interleaves with the copy|145-initializing-store-without-the-barrier.patch|test-mark-torture
+146|type-names-the-other-engines-codec|The slot array's heap type names a low-bit codec, another engine's, so its words are never read as references and what only they reach is freed|146-type-names-the-other-engines-codec.patch|test-torture
+147|torture-arm-acts-at-no-gc-point|The torture arm runs without the heap's torture, so no GC point that exists is acted on and the suites pass without being tortured|147-torture-arm-acts-at-no-gc-point.patch|test-torture
+148|page-granule-not-applied|The torture arms name a page granule and run every suite under the system's, so the 16 KiB and 64 KiB arms prove nothing|148-page-granule-not-applied.patch|test-mark-torture
+149|attach-address-range-unchecked|Attach describes the value word as encoding 64 address bits, so a heap wider than the 48 it encodes is accepted|149-attach-address-range-unchecked.patch|test
+150|attach-another-build-unseen|Attach does not recognize another build's key, so two builds of the engine attach to one context|150-attach-another-build-unseen.patch|test
+151|negative-zero-as-int32|The Number constructor holds -0 as the int32 0, so the int32 form is observable and -0 is lost|151-negative-zero-as-int32.patch|test
+152|nan-not-canonicalized|The Number constructor keeps a NaN's payload, so a double from outside can forge a tagged word|152-nan-not-canonicalized.patch|test
+153|handles-cap-one-past|The handles cap is checked one past its value, so a scope holds one handle more than the option allows|153-handles-cap-one-past.patch|test
+154|root-source-omits-the-agent-slots|The root source reports the handle stack and not the six agent root slots, so a value held only in one is freed|154-root-source-omits-the-agent-slots.patch|test
+155|budget-refusal-reported-as-out-of-memory|The heap's budget refusal is reported as out of memory, so a host cannot tell "raise the budget" from exhaustion|155-budget-refusal-reported-as-out-of-memory.patch|test
+156|torture-arm-loads-the-linked-heap|The torture arm loads the heap it was linked with, which never moves an object, instead of the relocation build|156-torture-arm-loads-the-linked-heap.patch|test-torture

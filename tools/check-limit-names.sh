@@ -41,3 +41,30 @@ if git -C "$root" rev-parse --git-dir >/dev/null 2>&1 &&
   done
 fi
 printf 'check-limit-names: %s names, all members registered\n' "$(printf '%s\n' "$names" | wc -l)"
+
+# The engine's limit names: every option of src/agent/options.def is an
+# `option` row, in order, every `option` row is an option, and the file is
+# append-only against the committed copy.
+engine=$root/tools/engine-limit-names.txt
+defs=$root/src/agent/options.def
+[ -f "$engine" ] || fail "$engine is missing"
+[ -f "$defs" ] || fail "$defs is missing"
+options=$(sed -n 's/^GLECMA_OPTION([A-Z_]*, *"\([a-z_]*\)".*/\1/p' "$defs")
+[ -n "$options" ] || fail "found no option in $defs; the pattern has rotted"
+listed=$(grep -v '^#' "$engine" | awk -F'\t' '$1 == "option" {print $2}')
+[ "$options" = "$listed" ] || fail "the options of $defs ($(echo $options)) and the option rows of $engine ($(echo $listed)) differ"
+erows=$(grep -v '^#' "$engine" | grep -v '^[[:space:]]*$')
+for n in $(printf '%s\n' "$erows" | cut -f2); do
+  printf '%s\n' "$names" | grep -qx "$n" && fail "'$n' is both a GLECMA_Limits name and an engine limit name"
+done
+if git -C "$root" rev-parse --git-dir >/dev/null 2>&1 &&
+    git -C "$root" cat-file -e HEAD:tools/engine-limit-names.txt 2>/dev/null; then
+  old=$(git -C "$root" show HEAD:tools/engine-limit-names.txt | grep -v '^#' | grep -v '^[[:space:]]*$')
+  i=0
+  printf '%s\n' "$old" | while IFS= read -r o; do
+    i=$((i + 1))
+    now=$(printf '%s\n' "$erows" | sed -n "${i}p")
+    [ "$now" = "$o" ] || { printf 'check-limit-names: committed engine row %s (%s) is now %s: the file is append-only\n' "$i" "$o" "${now:-<missing>}" >&2; exit 1; }
+  done || exit 1
+fi
+printf 'check-limit-names: %s engine limit names, every option registered\n' "$(printf '%s\n' "$erows" | wc -l)"

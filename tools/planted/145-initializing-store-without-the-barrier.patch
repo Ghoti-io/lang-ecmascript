@@ -1,0 +1,11 @@
+--- a/src/heap/slots.c
++++ b/src/heap/slots.c
+@@ -201,7 +201,7 @@
+   SlotArray * old = array_of(agent, handle);
+   uint64_t n = old->length < length ? old->length : length;
+   for (uint64_t i = 0; i < n; i++) {
+-    glecma_store(agent, grown, &grown->words[i], old->words[i]);
++    grown->words[i] = old->words[i];
+   }
+   glecma_failure_set(failure, GLECMA_OK, NULL, NULL, NULL, 0, NULL);
+   return GLECMA_OK;

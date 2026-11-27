@@ -22,6 +22,11 @@ under bench/" and exit status 2.
 | `tree-destroy` | every seed's tree released; the parse that made it is not in the clock | the same |
 | `parse-module-utf8` | one generated module (imports with attributes, exports of declarations, lists and `default`, and statements) parsed under the Module goal with the tree builder; the clock stops before the tree is released | the generated module, about 256 KiB |
 | `reparse-functions-utf8` | every function of the five parse seeds read again with `glecma_parse_function`, from its range and a context derived from the tree; the first trees and the list of functions are built at setup | the five seeds (the same as `parse-utf8`) |
+| `value-number-make` | a Number made with `glecma_number` from each of 4,096 doubles, half integral (the int32 form) and half not | a generated population |
+| `value-classify` | each of 4,096 words classed (Number, Boolean, reference, other) and a Number read as a double | the same population as words, a third Numbers |
+| `handle-scope-8` | a handle scope opened, eight handles made and each read, and the scope closed | none |
+| `slots-store-256` | 256 words stored into a slot array through the heap's store entry, half of them references, half Numbers | one slot array, made at setup |
+| `slots-new-16` | a slot array of sixteen words made in a scope of its own: an allocation (a GC point) and sixteen initializing stores | none |
 
 Creating a source decodes every code point and indexes its lines, which is
 the decoder's whole cost. The seed set is the three files under
@@ -314,3 +319,44 @@ MB (12.4 per byte at worst). The process's resident-size high-water mark above
 the text of that file, in a fresh process per case: decode 9.0 MiB (17.9 from
 UTF-16), tokenize 9.2, parse 75.8 (84.1 from UTF-16), checking 28.5. No budget
 is asserted.
+
+The value operations (the object model's first layer: the value word, the
+agent, handle scopes and the slot array) added the five value cases above and
+the value-word measurement (`bench/value_word.c`, recorded in
+`documentation/design.md`, "Choosing the word"). The value cases run in an
+agent attached to a context and heap made as the test fixture makes them, with
+the heap's instruments off. The "before" run was taken on the tree before the
+first change, the "after" run after the last; same compiler and machine class
+as above, the best of nine repeats.
+
+| Story | Case | Best | Median | Spread | Throughput | Calibration (best) |
+| --- | --- | --- | --- | --- | --- | --- |
+| M2.1 before | `calibration-xorshift` | 1.30 ns/step | 1.31 ns/step | 0.7% | | 1.30 ns/step |
+| M2.1 before | `source-decode-utf8` | 2.41 ms | 2.42 ms | 0.9% | 312 MiB/s | 1.30 ns/step |
+| M2.1 before | `tokenize-utf8` | 9.32 ms | 9.36 ms | 0.5% | 134 MiB/s, 42.9 Mtokens/s | 1.30 ns/step |
+| M2.1 before | `parse-utf8` | 27.1 ms | 27.2 ms | 2.6% | 46.3 MiB/s, 14.8 Mtokens/s | 1.30 ns/step |
+| M2.1 before | `parse-checking-utf8` | 26.6 ms | 26.7 ms | 0.5% | 47.1 MiB/s | 1.30 ns/step |
+| M2.1 before | `tree-destroy` | 0.465 ms | 0.514 ms | 20.2% | 2,689 MiB/s | 1.30 ns/step |
+| M2.1 after | `calibration-xorshift` | 1.28 ns/step | 1.28 ns/step | 14.2% | | 1.28 ns/step |
+| M2.1 after | `source-decode-utf8` | 2.25 ms | 2.36 ms | 9.2% | 333 MiB/s | 1.28 ns/step |
+| M2.1 after | `tokenize-utf8` | 9.00 ms | 9.02 ms | 5.2% | 139 MiB/s | 1.28 ns/step |
+| M2.1 after | `parse-utf8` | 27.5 ms | 28.5 ms | 11.2% | 45.4 MiB/s | 1.28 ns/step |
+| M2.1 after | `parse-checking-utf8` | 28.0 ms | 28.3 ms | 4.3% | 44.6 MiB/s | 1.28 ns/step |
+| M2.1 after | `tree-destroy` | 0.530 ms | 0.551 ms | 12.0% | 2,361 MiB/s | 1.28 ns/step |
+| M2.1 | `value-number-make` | 8.25 us (2.01 ns per Number) | 8.27 us | 3.6% | | 1.28 ns/step |
+| M2.1 | `value-classify` | 3.19 us (0.78 ns per word) | 3.21 us | 3.9% | | 1.28 ns/step |
+| M2.1 | `handle-scope-8` | 112 ns | 114 ns | 2.5% | | 1.28 ns/step |
+| M2.1 | `slots-store-256` | 4.47 us (17.5 ns per store) | 4.67 us | 7.9% | | 1.28 ns/step |
+| M2.1 | `slots-new-16` | 201 ns | 206 ns | 9.7% | | 1.28 ns/step |
+
+No front-end code changed (the engine descriptor gained its conservative
+decoder, which nothing reads before frames exist), and the front-end rows
+moved within the noise of a busier second run: the calibration's spread went
+from 0.7% to 14.2%, and the rows that are slower (`parse-checking-utf8` 5%,
+`tree-destroy` 14%) are the ones whose spreads are widest. So no change in
+them is claimed. The value rows are a first measurement, not a budget. A store
+into a slot array costs 17.5 ns, most of it in finding the array from its
+handle (the serial check, and the heap's check that the cell is a slot array)
+rather than the store entry; a handle costs about 12 ns, the scope's opening
+and closing the rest of the 112.
+

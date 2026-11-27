@@ -76,6 +76,15 @@ void glecma_failure_set(GLECMA_Failure * failure, GLECMA_Result result,
       strncpy(failure->feature, feature, sizeof(failure->feature) - 1);
     }
   }
+  if (FAILURE_WITHIN(failure, reason)) {
+    failure->reason = NULL;
+  }
+}
+
+void glecma_failure_set_reason(GLECMA_Failure * failure, const char * reason) {
+  if (failure != NULL && FAILURE_WITHIN(failure, reason)) {
+    failure->reason = reason;
+  }
 }
 
 // One row per rule. The index is the rule's number, so a row out of place is

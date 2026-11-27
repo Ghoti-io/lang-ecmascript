@@ -1,0 +1,216 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file
+ *
+ * The engine's allocation entry and the slot array: a heap object of a
+ * registered type holding a length and that many value words, every one
+ * traced with this engine's codec.
+ */
+
+#include <ghoti.io/lang-ecmascript/macros.h>
+
+#include "agent/agent_internal.h"
+#include "core/core_internal.h"
+#include "heap/heap.h"
+
+#include <ghoti.io/runtime-heap/heap.h>
+
+#include <stddef.h>
+
+typedef struct {
+  uint64_t length;      ///< Plain data: the number of words.
+  GLECMA_Value words[]; ///< Traced, every one.
+} SlotArray;
+
+static void slots_trace(GRHEAP_Tracer * tracer, void * payload) {
+  SlotArray * array = payload;
+  for (uint64_t i = 0; i < array->length; i++) {
+    grheap_trace_word(tracer, &array->words[i]);
+  }
+}
+
+// The payload holds a length and value words and no host pointer, so an image
+// needs nothing named: the hooks write and read nothing.
+static GRHEAP_Result slots_snapshot(GRCORE_Context * context, void * payload,
+    GRHEAP_ImageWriter * writer) {
+  (void)context;
+  (void)payload;
+  (void)writer;
+  return GRHEAP_OK;
+}
+
+static GRHEAP_Result slots_restore(GRCORE_Context * context, void * payload,
+    GRHEAP_ImageReader * reader, void * user) {
+  (void)context;
+  (void)payload;
+  (void)reader;
+  (void)user;
+  return GRHEAP_OK;
+}
+
+static const GRHEAP_Type slots_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript slots",
+    sizeof(SlotArray), slots_trace, NULL, NULL, slots_snapshot, slots_restore, &glecma_value_codec);
+
+const GRHEAP_Type * glecma_slots_type(void) {
+  return &slots_type;
+}
+
+GLECMA_Result glecma_alloc(GLECMA_Agent * agent, const GRHEAP_Type * type, size_t bytes,
+    void ** out_cell, GLECMA_Failure * failure) {
+  void * cell = NULL;
+  GRHEAP_Result r = grheap_alloc_sized(agent->heap, type, bytes, &cell);
+  GLECMA_Result result = glecma_agent_heap_result(agent, r, failure);
+  if (result == GLECMA_OK) {
+    *out_cell = cell;
+  }
+  return result;
+}
+
+// Takes back the handle just made at the top of the top scope, so that a
+// refusal after it leaves the scope as it was.
+static void drop_last_handle(GLECMA_Agent * agent) {
+  GLECMA_Scope * scope = &agent->scopes[agent->depth - 1];
+  scope->count--;
+  agent->slot_top--;
+}
+
+static SlotArray * array_of(const GLECMA_Agent * agent, GLECMA_Handle handle) {
+  GLECMA_Value v;
+  if (glecma_handle_get(agent, handle, &v) != GLECMA_OK || !glecma_value_is_object(v)) {
+    return NULL;
+  }
+  void * cell = glecma_value_cell(v);
+  if (grheap_type_of(agent->heap, cell) != &slots_type) {
+    return NULL;
+  }
+  return cell;
+}
+
+// Allocates an array of `length` words, every one undefined, and points the
+// handle made for it at it. The handle is made first, so that once the array
+// exists nothing can fail.
+static GLECMA_Result new_array(GLECMA_Agent * agent, uint32_t length, GLECMA_Handle * out_handle,
+    SlotArray ** out_array, GLECMA_Failure * failure) {
+  if (length > GLECMA_SLOTS_MAX) {
+    glecma_failure_set(failure, GLECMA_ERR_INVALID, "A slot array longer than the most it holds", NULL,
+        NULL, 0, NULL);
+    return GLECMA_ERR_INVALID;
+  }
+  GLECMA_Handle handle;
+  GLECMA_Result r = glecma_handle_new(agent, GLECMA_UNDEFINED, &handle, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  void * cell = NULL;
+  r = glecma_alloc(agent, &slots_type, offsetof(SlotArray, words) + (size_t)length * sizeof(GLECMA_Value),
+      &cell, failure);
+  if (r != GLECMA_OK) {
+    drop_last_handle(agent);
+    return r;
+  }
+  SlotArray * array = cell;
+  array->length = length;
+  for (uint32_t i = 0; i < length; i++) {
+    glecma_store(agent, array, &array->words[i], GLECMA_UNDEFINED);
+  }
+  (void)glecma_handle_set(agent, handle, glecma_value_from_cell(GLECMA_TAG_OBJECT, array));
+  *out_handle = handle;
+  *out_array = array;
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_slots_new(GLECMA_Agent * agent, uint32_t length, GLECMA_Handle * out_handle,
+    GLECMA_Failure * failure) {
+  if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
+    return GLECMA_ERR_INVALID;
+  }
+  if (agent == NULL || out_handle == NULL) {
+    glecma_failure_set(failure, GLECMA_ERR_INVALID, "A NULL agent or output", NULL, NULL, 0, NULL);
+    return GLECMA_ERR_INVALID;
+  }
+  SlotArray * array = NULL;
+  return new_array(agent, length, out_handle, &array, failure);
+}
+
+GLECMA_Result glecma_slots_length(const GLECMA_Agent * agent, GLECMA_Handle handle,
+    uint32_t * out_length) {
+  SlotArray * array = array_of(agent, handle);
+  if (array == NULL || out_length == NULL) {
+    return GLECMA_ERR_INVALID;
+  }
+  *out_length = (uint32_t)array->length;
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_slots_get(const GLECMA_Agent * agent, GLECMA_Handle handle, uint32_t index,
+    GLECMA_Value * out_value) {
+  SlotArray * array = array_of(agent, handle);
+  if (array == NULL || out_value == NULL || index >= array->length) {
+    return GLECMA_ERR_INVALID;
+  }
+  *out_value = array->words[index];
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_slots_set(GLECMA_Agent * agent, GLECMA_Handle handle, uint32_t index,
+    GLECMA_Value value) {
+  SlotArray * array = array_of(agent, handle);
+  if (array == NULL || index >= array->length) {
+    return GLECMA_ERR_INVALID;
+  }
+  glecma_store(agent, array, &array->words[index], value);
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_slots_resize(GLECMA_Agent * agent, GLECMA_Handle handle, uint32_t length,
+    GLECMA_Handle * out_handle, GLECMA_Failure * failure) {
+  if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
+    return GLECMA_ERR_INVALID;
+  }
+  if (agent == NULL || out_handle == NULL || array_of(agent, handle) == NULL) {
+    glecma_failure_set(failure, GLECMA_ERR_INVALID, "A NULL agent or output, or a handle that is not a slot array",
+        NULL, NULL, 0, NULL);
+    return GLECMA_ERR_INVALID;
+  }
+  SlotArray * grown = NULL;
+  GLECMA_Result r = new_array(agent, length, out_handle, &grown, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  // The allocation was a GC point: the old array may have moved, so it is
+  // found again through its handle, never through a pointer taken before.
+  SlotArray * old = array_of(agent, handle);
+  uint64_t n = old->length < length ? old->length : length;
+  for (uint64_t i = 0; i < n; i++) {
+    glecma_store(agent, grown, &grown->words[i], old->words[i]);
+  }
+  glecma_failure_set(failure, GLECMA_OK, NULL, NULL, NULL, 0, NULL);
+  return GLECMA_OK;
+}
+
+void * glecma_slots_cell(const GLECMA_Agent * agent, GLECMA_Value value) {
+  if (agent == NULL || !glecma_value_is_object(value)) {
+    return NULL;
+  }
+  void * cell = glecma_value_cell(value);
+  return grheap_type_of(agent->heap, cell) == &slots_type ? cell : NULL;
+}

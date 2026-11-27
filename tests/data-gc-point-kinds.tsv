@@ -1,0 +1,7 @@
+# The kinds of GC point that exist in the engine at this point of its history,
+# one per line: the kind's name as tools/check-gc-points.py spells it, then the
+# story that added it. The torture gates fail when a kind listed here was not
+# acted on, and when a kind not listed here was seen at all (a new kind must be
+# listed in the commit that declares it). The interpreter adds polls, frame
+# pushes, calls out of guest code and nested-activation entries.
+allocation	the heap's allocation slow path, from the first heap type (the engine's C code declares no other point yet)

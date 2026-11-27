@@ -1,0 +1,21 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ */
+
+/*
+ * The engine options, one row each: GLECMA_OPTION(id, name, default, max).
+ * The name is the limit name a refusal reports, registered in
+ * tools/engine-limit-names.txt (append-only). Rows are only appended; each is
+ * added in the commit that enforces it, with a test that accepts the cap and
+ * refuses one past it. The defaults and their measurement are in
+ * documentation/design.md, "The engine options".
+ */
+
+/* Nesting of handle scopes in one agent. */
+GLECMA_OPTION(HANDLE_SCOPE_DEPTH, "handle_scope_depth", UINT64_C(256), UINT64_C(65536))
+/* Handles in one scope; the index of a handle has sixteen bits. */
+GLECMA_OPTION(HANDLES, "handles", UINT64_C(4096), UINT64_C(65535))

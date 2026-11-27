@@ -1,0 +1,12 @@
+--- a/src/agent/handles.c
++++ b/src/agent/handles.c
+@@ -149,7 +149,8 @@
+   uint32_t index = (uint32_t)(handle & ((UINT64_C(1) << GLECMA_HANDLE_INDEX_BITS) - 1u));
+   const GLECMA_Scope * found = NULL;
+   const GLECMA_Scope * top = &agent->scopes[agent->depth - 1];
+-  if (top->serial == serial) {
++  if (true) {
++    (void)serial;
+     found = top;
+   } else {
+     // The open scopes' serials rise from the bottom of the stack to the top.

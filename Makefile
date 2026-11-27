@@ -245,7 +245,7 @@ LIBOBJECTS := $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-aliasing check-stamps check-fp-contract check-labels check-edges check-bench check-limit-names check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-gtest-full fuzz-replay
+TEST_GATES ?= check-symbols check-aliasing check-stamps check-fp-contract check-labels check-edges check-bench check-limit-names check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-gtest-full fuzz-replay test-torture test-mark-torture
 
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
@@ -352,7 +352,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-limit-names check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses fetch-test262 fetch-ecma262
 .PHONY: check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential fetch-node-oracle
-.PHONY: all install test test-quiet test-asan test-tsan test-valgrind uninstall
+.PHONY: all install test test-quiet test-asan test-tsan test-valgrind test-torture test-mark-torture uninstall
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
 check-aliasing: ## Fail if -Wstrict-aliasing is not armed at level 1
@@ -533,6 +533,68 @@ ifeq ($(OS_NAME), Linux)
 else
 	@printf 'Valgrind is only available on Linux\n' >&2; exit 1
 endif
+
+####################################################################
+# The torture gates: every suite that makes a heap, run again with
+# the heap's instruments on, under a page provider of the system's granule,
+# of 16 KiB and of 64 KiB. The engine collects under no switch
+# of its own: the heap acts at the GC points it declares, and each arm's report
+# lists them by kind and fails when a kind that exists was not acted on
+# (tools/check-gc-points.py, tests/data-gc-point-kinds.tsv).
+#
+# test-torture: a collection, and a move of every unpinned object, at every
+# GC point, with barrier verify aborting. Relocation exists only in a
+# runtime-heap built with RELOCATE=yes, installed into a prefix of its own;
+# RELOCATE_PREFIX names it, and the arm loads that heap ahead of the one it
+# was linked with. Without it the gate fails, and never runs unmoved.
+#
+# test-mark-torture: a marking step at every GC point, the store barrier
+# checked against a stop-the-world mark, with barrier verify off, so a
+# store that is right only under stop-the-world is caught by the interleaving
+# alone.
+####################################################################
+
+# A suite makes a heap exactly when it uses the fixture that stands for the
+# host; the front end's suites make none, and the modes would act on nothing.
+TORTURE_SUITES := $(shell grep -l 'agent_fixture.h' tests/unit/test_*.cpp 2>/dev/null | sort | while read f; do \
+	basename "$$f" .cpp | sed 's/test_/test/; s/^test\([a-z]\)/test\U\1/'; done)
+TORTURE_EXECUTABLES := $(addprefix $(APP_DIR)/,$(addsuffix $(EXE_EXTENSION),$(TORTURE_SUITES)))
+# 0 is the system's own granule.
+TORTURE_GRANULES ?= 0 16384 65536
+RELOCATE_PREFIX ?=
+RELOCATE_LIBDIR = $(abspath $(RELOCATE_PREFIX))/lib/$(SUITE)
+TORTURE_ENV_CLEAN := env -u GRHEAP_TORTURE -u GRHEAP_VERIFY -u GRHEAP_RELOCATE -u GRHEAP_MARK_TORTURE -u GLECMA_TEST_PAGE_GRANULE -u GLECMA_TEST_GC_REPORT
+
+test-torture: $(TORTURE_EXECUTABLES) ## Every heap-making suite with collection and relocation at every GC point and verify aborting, under each page granule (needs RELOCATE_PREFIX)
+	@if [ -z "$(RELOCATE_PREFIX)" ]; then \
+		printf 'test-torture: RELOCATE_PREFIX is not set. It names the prefix of a runtime-heap built and installed with RELOCATE=yes (make install RELOCATE=yes PREFIX=<it> in runtime-heap); without it nothing moves, and the gate would pass for the wrong reason.\n' >&2; exit 1; \
+	fi
+	@if [ -z "$(strip $(TORTURE_SUITES))" ]; then printf 'test-torture: no suite makes a heap, so this gate measures nothing\n' >&2; exit 1; fi
+	@mkdir -p $(BUILD_DIR)
+	@for g in $(TORTURE_GRANULES); do \
+		report=$(BUILD_DIR)/torture-$$g.report; : > $$report; \
+		if [ $$g = 0 ]; then want=$$(getconf PAGESIZE); genv=; else want=$$g; genv=GLECMA_TEST_PAGE_GRANULE=$$g; fi; \
+		for t in $(TORTURE_SUITES); do \
+			printf '\n### %s under torture, relocation and verify, granule %s ###\n\n' "$$t" "$$want"; \
+			$(TORTURE_ENV_CLEAN) $$genv GRHEAP_TORTURE=1 GRHEAP_VERIFY=1 GRHEAP_RELOCATE=1 GLECMA_TEST_GC_REPORT=$$report \
+				LD_LIBRARY_PATH="$(RELOCATE_LIBDIR):$(TEST_LD_PATH)" tools/run-gtest-full.sh $(APP_DIR)/$$t$(EXE_EXTENSION) || exit 1; \
+		done; \
+		python3 tools/check-gc-points.py --mode torture --granule $$want --report $$report --kinds tests/data-gc-point-kinds.tsv || exit 1; \
+	done
+
+test-mark-torture: $(TORTURE_EXECUTABLES) ## Every heap-making suite with a marking step at every GC point, under each page granule
+	@if [ -z "$(strip $(TORTURE_SUITES))" ]; then printf 'test-mark-torture: no suite makes a heap, so this gate measures nothing\n' >&2; exit 1; fi
+	@mkdir -p $(BUILD_DIR)
+	@for g in $(TORTURE_GRANULES); do \
+		report=$(BUILD_DIR)/mark-torture-$$g.report; : > $$report; \
+		if [ $$g = 0 ]; then want=$$(getconf PAGESIZE); genv=; else want=$$g; genv=GLECMA_TEST_PAGE_GRANULE=$$g; fi; \
+		for t in $(TORTURE_SUITES); do \
+			printf '\n### %s under the interleaved mark, granule %s ###\n\n' "$$t" "$$want"; \
+			$(TORTURE_ENV_CLEAN) $$genv GRHEAP_MARK_TORTURE=1 GLECMA_TEST_GC_REPORT=$$report \
+				LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $(APP_DIR)/$$t$(EXE_EXTENSION) || exit 1; \
+		done; \
+		python3 tools/check-gc-points.py --mode mark --granule $$want --report $$report --kinds tests/data-gc-point-kinds.tsv || exit 1; \
+	done
 
 examples: $(EXAMPLE_EXECUTABLES) ## Build and run every example
 	@for example in $(EXAMPLE_EXECUTABLES); do \

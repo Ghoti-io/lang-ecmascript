@@ -7,8 +7,9 @@
 # GLECMA_ERR_UNSUPPORTED, which never passes a negative test of the conformance
 # suite. It no longer may: the result means a feature the build does not define
 # (a name in a feature set the build lacks, answered by the parse and tokenizer
-# entries) or an operation a kind of stream cannot do (a seek or a size on a
-# callback stream), and nothing else. So the source files that mention it are
+# entries), an operation a kind of stream cannot do (a seek or a size on a
+# callback stream), or a context's heap the engine cannot attach to (its mode,
+# its address range, a dependency's version), and nothing else. So the source files that mention it are
 # named here, one by one, with the reason, and a file that mentions it and is
 # not named fails; so does a named file that no longer mentions it (a stale
 # row says a path is there that is not).
@@ -23,10 +24,12 @@ ROOT="${1:?usage: check-unsupported.sh <root>}"
 cd "$ROOT"
 
 # file: why it may say GLECMA_ERR_UNSUPPORTED
-allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/source/stream.c"
+allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/source/stream.c src/agent/agent.c src/agent/agent.h"
 # (core.c: the name of the result and the conversion of runtime-core's own;
 #  entry.c, lexer.c and lexer.h: a feature set naming a feature the build
-#  lacks; stream.c: seek and size on a callback stream.)
+#  lacks; stream.c: seek and size on a callback stream; agent.c and agent.h:
+#  a refused attach to a heap whose mode or address range the engine cannot
+#  use, or a free dependency of another version.)
 
 total=0
 found=
@@ -37,7 +40,7 @@ for file in $(find src -type f \( -name '*.c' -o -name '*.h' \) | sort); do
     case " $allowed " in
       *" $file "*) ;;
       *)
-        printf 'check-unsupported: %s mentions GLECMA_ERR_UNSUPPORTED, and it is not a place that can mean a feature the build lacks or an operation a stream cannot do\n' "$file" >&2
+        printf 'check-unsupported: %s mentions GLECMA_ERR_UNSUPPORTED, and it is not a place that can mean a feature the build lacks, an operation a stream cannot do or a heap the engine cannot use\n' "$file" >&2
         exit 1 ;;
     esac
   fi
@@ -51,5 +54,5 @@ for file in $allowed; do
       exit 1 ;;
   esac
 done
-printf 'check-unsupported: %d source files, %d name GLECMA_ERR_UNSUPPORTED, each for a feature the build lacks or a stream operation\n' \
+printf 'check-unsupported: %d source files, %d name GLECMA_ERR_UNSUPPORTED, each for a feature the build lacks, a stream operation or a heap the engine cannot use\n' \
   "$total" "$(printf '%s\n' $found | wc -l)"

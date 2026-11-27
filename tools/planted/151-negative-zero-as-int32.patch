@@ -1,0 +1,11 @@
+--- a/src/value/value.c
++++ b/src/value/value.c
+@@ -79,7 +79,7 @@
+   // undefined.
+   if (int32_form && d >= -2147483648.0 && d <= 2147483647.0) {
+     int32_t i = (int32_t)d;
+-    if ((double)i == d && !(i == 0 && signbit(d))) {
++    if ((double)i == d) {
+       return glecma_value_tagged(GLECMA_TAG_INT32, (uint32_t)i);
+     }
+   }

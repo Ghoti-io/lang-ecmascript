@@ -1,0 +1,11 @@
+--- a/Makefile
++++ b/Makefile
+@@ -587,7 +587,7 @@
+ 	@mkdir -p $(BUILD_DIR)
+ 	@for g in $(TORTURE_GRANULES); do \
+ 		report=$(BUILD_DIR)/mark-torture-$$g.report; : > $$report; \
+-		if [ $$g = 0 ]; then want=$$(getconf PAGESIZE); genv=; else want=$$g; genv=GLECMA_TEST_PAGE_GRANULE=$$g; fi; \
++		if [ $$g = 0 ]; then want=$$(getconf PAGESIZE); genv=; else want=$$g; genv=; fi; \
+ 		for t in $(TORTURE_SUITES); do \
+ 			printf '\n### %s under the interleaved mark, granule %s ###\n\n' "$$t" "$$want"; \
+ 			$(TORTURE_ENV_CLEAN) $$genv GRHEAP_MARK_TORTURE=1 GLECMA_TEST_GC_REPORT=$$report \
