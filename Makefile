@@ -245,7 +245,7 @@ LIBOBJECTS := $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-aliasing check-stamps check-fp-contract check-labels check-edges check-bench check-limit-names check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-gtest-full fuzz-replay test-torture test-mark-torture
+TEST_GATES ?= check-symbols check-aliasing check-stamps check-fp-contract check-labels check-edges check-bench check-limit-names check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-gtest-full fuzz-replay test-torture test-mark-torture check-sanitizer-build
 
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
@@ -352,7 +352,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-limit-names check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses fetch-test262 fetch-ecma262
 .PHONY: check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential fetch-node-oracle
-.PHONY: all install test test-quiet test-asan test-tsan test-valgrind test-torture test-mark-torture uninstall
+.PHONY: all install test test-quiet test-asan test-tsan test-valgrind test-torture test-mark-torture uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
 check-aliasing: ## Fail if -Wstrict-aliasing is not armed at level 1
@@ -806,6 +806,26 @@ fuzz-replay-asan: $(ASAN_FUZZ_REPLAYS) ## Replay the corpus under ASan and UBSan
 		LD_LIBRARY_PATH="$(ASAN_APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)" \
 			$$r @$(ASAN_APP_DIR)/fuzz/inputs.txt || { printf 'fuzz-replay-asan: %s failed\n' "$$r" >&2; exit 1; }; \
 	done
+
+# The sanitizer trees are built with their own flags (-O1 and the
+# instrumentation), and with -Werror a warning that only those flags raise
+# fails test-asan or test-tsan while `make test` passes; that goes unseen until
+# someone runs one of them, because nothing else builds those trees. So `make
+# test` builds every ASan+UBSan and ThreadSanitizer test program and the
+# ASan+UBSan fuzz replay programs (test-asan runs them through
+# fuzz-replay-asan; that target's own run is left to test-asan), library
+# objects and test objects and the link, without running them: running is
+# test-asan's and test-tsan's job. test-tsan links against the plain
+# dependencies in PREFIX, so the link needs nothing built with ThreadSanitizer.
+# Linux only, where both sanitizers are part of the toolchain.
+check-sanitizer-build: ## Fail if the ASan+UBSan or ThreadSanitizer test programs stop building
+ifeq ($(OS_NAME), Linux)
+check-sanitizer-build: $(ASAN_TEST_EXECUTABLES) $(ASAN_FUZZ_REPLAYS) \
+		$(TSAN_TEST_EXECUTABLES)
+	@printf 'The ASan+UBSan and ThreadSanitizer test programs and the ASan+UBSan fuzz replays build.\n'
+else
+	@printf 'check-sanitizer-build: skipped (Linux only)\n'
+endif
 
 
 FUZZ_CC ?= clang
