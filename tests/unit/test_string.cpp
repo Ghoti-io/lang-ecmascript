@@ -498,11 +498,9 @@ TEST(StringCreate, RefusalsChangeNothing) {
     GLECMA_Failure f = GLECMA_FAILURE_INIT;
     EXPECT_EQ(glecma_string_from_latin1(w.agent, big.data(), big.size(), &h, &f), GLECMA_ERR_OOM);
     EXPECT_EQ(f.limit, nullptr);
-    // The heap may keep a bookkeeping block it grew before the mapping was
-    // refused, so the context's live blocks are not compared here.
-    HeapState after = HeapState::of(w);
-    after.live_blocks = before.live_blocks;
-    EXPECT_TRUE(after == before);
+    // The whole state, the context's live blocks included: a refused
+    // allocation leaves no table of the heap grown.
+    EXPECT_TRUE(HeapState::of(w) == before);
     w.pages.fail = false;
   }
   {
