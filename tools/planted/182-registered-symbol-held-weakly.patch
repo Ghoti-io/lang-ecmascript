@@ -1,0 +1,11 @@
+--- a/src/key/symbol.c
++++ b/src/key/symbol.c
+@@ -129,7 +129,7 @@
+   if (glecma_value_is_object(v)) {
+     return true;
+   }
+-  return glecma_value_is_symbol(v) && !glecma_symbol_value_is_registered(v);
++  return glecma_value_is_symbol(v);
+ }
+ 
+ uint64_t glecma_agent_symbol_serial(const GLECMA_Agent * agent) {

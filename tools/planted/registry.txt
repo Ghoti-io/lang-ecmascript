@@ -175,3 +175,21 @@
 166|string-conversion-buffer-leaked|Creation from long non-ASCII UTF-8 never frees the buffer the conversion was read into|166-string-conversion-buffer-leaked.patch|test
 167|string-substring-keeps-the-wide-form|A substring of sixteen-bit text keeps the sixteen-bit form when its units fit in Latin-1, so a string's form depends on how it was made|167-string-substring-keeps-the-wide-form.patch|test
 168|string-prefix-ordered-after|The code-unit order puts a proper prefix after the longer string|168-string-prefix-ordered-after.patch|test
+# Atoms, symbols, BigInt, keys and the value identities register 169 on. Append only.
+169|atom-slot-read-plainly|The atom table's lookup loads a slot directly instead of through the heap's weak-read entry, which is wrong for any heap that keeps a weak slot in another form|169-atom-slot-read-plainly.patch|test-weak-poison
+170|atom-table-held-strongly|The atom table is an ordinary traced array, so an atom nothing else reaches is never collected and the table grows without bound|170-atom-table-held-strongly.patch|test-quiet
+171|string-hash-ignores-the-seed|The string hash takes no part of the seed, so a set of names chosen to collide collides in every agent|171-string-hash-ignores-the-seed.patch|test-quiet
+172|atom-table-unrooted-across-allocation|Interning holds the table in a C variable across the allocation of the new atom, so a collection that moves the table leaves the atom written where it was|172-atom-table-unrooted-across-allocation.patch|test-torture
+173|rehash-keeps-the-epoch|A rehash commits the new seed without a new epoch, so a hash a string cached under the old seed is read as current and its atom is not found|173-rehash-keeps-the-epoch.patch|test-quiet
+174|key-leading-zero-taken-as-index|"01" is taken as the index 1, so two keys that are different strings name one property|174-key-leading-zero-taken-as-index.patch|test-quiet
+175|key-two-to-the-53-taken-as-index|The integer-index range is checked one past 2^53 - 1, so "9007199254740992" is taken as an index|175-key-two-to-the-53-taken-as-index.patch|test-quiet
+176|value-hash-splits-the-zeros|The value hash takes a Number's bits as they are, so +0 and -0, which SameValueZero equates, hash differently|176-value-hash-splits-the-zeros.patch|test-quiet
+177|same-value-conflates-the-zeros|SameValue compares Numbers as SameValueZero does, so +0 and -0 are the same value|177-same-value-conflates-the-zeros.patch|test-quiet
+178|bigint-equal-by-address|BigInt equality compares the cells, so two BigInts of one value are unequal|178-bigint-equal-by-address.patch|test-quiet
+179|bigint-bits-cap-one-past|The bigint_bits cap is checked one past its value, so a BigInt one bit longer than the option allows is made|179-bigint-bits-cap-one-past.patch|test-quiet
+180|registry-keyed-by-identity|The registered-symbol table compares a key by its string's identity, so Symbol.for of an equal string made separately returns a new symbol|180-registry-keyed-by-identity.patch|test-quiet
+181|value-hash-swallows-an-id-failure|The value hash ignores a stable ID the heap could not issue and returns a hash of garbage as success|181-value-hash-swallows-an-id-failure.patch|test-quiet
+182|registered-symbol-held-weakly|CanBeHeldWeakly accepts a registered symbol, which can be made again from its key and so can never be collected|182-registered-symbol-held-weakly.patch|test-quiet
+183|index-without-the-lifetime-hint|The hash indexes are allocated without the long-lifetime hint|183-index-without-the-lifetime-hint.patch|test-quiet
+184|bigint-negative-zero|A zero magnitude keeps its sign, so a negative zero BigInt exists and is unequal to zero|184-bigint-negative-zero.patch|test-quiet
+185|intern-writes-the-handle-on-refusal|Interning writes the caller's handle before its allocations, so a refusal leaves the output naming a handle the scope took back|185-intern-writes-the-handle-on-refusal.patch|test-quiet

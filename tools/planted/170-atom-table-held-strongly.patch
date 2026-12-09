@@ -1,0 +1,32 @@
+--- a/src/key/atom.c
++++ b/src/key/atom.c
+@@ -108,12 +108,15 @@
+ 
+ _Static_assert(offsetof(GLECMA_AtomTable, slots) == GLECMA_ATOM_TABLE_SLOTS, "the slots' offset as published");
+ 
+-static const GRHEAP_WeakSpec atom_table_weak = {
+-    GRHEAP_WEAK_ARRAY, offsetof(GLECMA_AtomTable, slots), 0, 0, true, NULL};
++static void atom_table_trace(GRHEAP_Tracer * tracer, void * payload) {
++  GLECMA_AtomTable * table = payload;
++  for (uint32_t i = 0; i < table->used; i++) {
++    grheap_trace_word(tracer, &table->slots[i]);
++  }
++}
+ 
+-// No trace function: the header is plain data and the slots are the heap's.
+ static const GRHEAP_Type atom_table_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript atom table",
+-    sizeof(GLECMA_AtomTable), NULL, NULL, &atom_table_weak, no_snapshot, no_restore, &glecma_value_codec);
++    sizeof(GLECMA_AtomTable), atom_table_trace, NULL, NULL, no_snapshot, no_restore, &glecma_value_codec);
+ 
+ static const GRHEAP_Type hash_index_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript hash index",
+     sizeof(GLECMA_HashIndex), NULL, NULL, NULL, no_snapshot, no_restore, &glecma_value_codec);
+@@ -243,7 +246,8 @@
+ // An atom's word, read through the weak-read entry: 0 when the slot was never
+ // filled or a collection cleared it.
+ static GLECMA_Value read_slot(const GLECMA_Agent * agent, const GLECMA_AtomTable * table, uint32_t i) {
+-  return grheap_weak_read_word(agent->heap, table, &table->slots[i]);
++  (void)agent;
++  return table->slots[i];
+ }
+ 
+ typedef struct {

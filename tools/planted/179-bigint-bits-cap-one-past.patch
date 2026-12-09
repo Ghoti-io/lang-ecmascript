@@ -1,0 +1,11 @@
+--- a/src/bigint/bigint.c
++++ b/src/bigint/bigint.c
+@@ -156,7 +156,7 @@
+   if (count > 0) {
+     uint64_t bits = (uint64_t)(count - 1) * GLECMA_BIGINT_LIMB_BITS + limb_bits(limbs[count - 1]);
+     if (count - 1 > (size_t)(UINT64_MAX / GLECMA_BIGINT_LIMB_BITS) ||
+-        bits > agent->options[GLECMA_OPTION_BIGINT_BITS]) {
++        bits > agent->options[GLECMA_OPTION_BIGINT_BITS] + 1u) {
+       return too_big(failure);
+     }
+   }

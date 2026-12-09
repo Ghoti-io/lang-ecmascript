@@ -1,0 +1,11 @@
+--- a/src/key/atom.c
++++ b/src/key/atom.c
+@@ -216,7 +216,7 @@
+     GLECMA_Failure * failure) {
+   void * cell = NULL;
+   GLECMA_Result r = glecma_alloc_with(agent, &hash_index_type,
+-      offsetof(GLECMA_HashIndex, bucket) + (size_t)buckets * sizeof(GLECMA_Bucket), GRHEAP_LIFETIME_LONG, &cell,
++      offsetof(GLECMA_HashIndex, bucket) + (size_t)buckets * sizeof(GLECMA_Bucket), GRHEAP_LIFETIME_DEFAULT, &cell,
+       failure);
+   if (r != GLECMA_OK) {
+     return r;

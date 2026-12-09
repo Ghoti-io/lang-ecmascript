@@ -1,0 +1,11 @@
+--- a/src/bigint/bigint.c
++++ b/src/bigint/bigint.c
+@@ -124,7 +124,7 @@
+   }
+   BigIntCell * b = cell;
+   b->count = (uint32_t)count;
+-  b->negative = (uint8_t)(negative && count > 0);
++  b->negative = (uint8_t)negative;
+   memset(b->reserved, 0, sizeof(b->reserved));
+   if (count > 0) {
+     memcpy(b->limbs, limbs, count * sizeof(GLECMA_BigIntLimb));

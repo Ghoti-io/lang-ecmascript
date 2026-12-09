@@ -1,0 +1,20 @@
+--- a/src/key/atom.c
++++ b/src/key/atom.c
+@@ -421,13 +421,16 @@
+   }
+   // The string is the last allocation: once it exists nothing can fail, and
+   // nothing is a GC point until it is in the table.
++  GLECMA_AtomTable * held = table_of(glecma_agent_record(agent));
+   r = glecma_string_make_word(agent, name.units, n, wide, GRHEAP_LIFETIME_LONG, &atom, failure);
+   if (r != GLECMA_OK) {
+     glecma_handle_drop_last(agent);
+     return r;
+   }
+   glecma_string_value_mark_atom(atom);
+-  insert(agent, atom, hash);
++  uint32_t slot = held->used++;
++  (void)grheap_store_word(agent->heap, held, &held->slots[slot], atom);
++  glecma_hash_index_put(index_of(glecma_agent_record(agent)->atom_index), slot, hash);
+   (void)glecma_handle_set(agent, result, atom);
+   *out_handle = result;
+   return ok(failure);

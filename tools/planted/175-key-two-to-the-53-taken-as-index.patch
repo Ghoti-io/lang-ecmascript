@@ -1,0 +1,11 @@
+--- a/src/key/key.c
++++ b/src/key/key.c
+@@ -68,7 +68,7 @@
+     }
+     value = value * 10u + (uint64_t)(c - '0');
+   }
+-  if (value > GLECMA_KEY_INDEX_MAX) {
++  if (value > GLECMA_KEY_INDEX_MAX + 1u) {
+     return false;
+   }
+   if (out_index != NULL) {

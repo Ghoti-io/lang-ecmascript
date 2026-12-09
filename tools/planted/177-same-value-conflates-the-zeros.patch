@@ -1,0 +1,11 @@
+--- a/src/value/equal.c
++++ b/src/value/equal.c
+@@ -54,7 +54,7 @@
+ 
+ bool glecma_same_value(GLECMA_Value x, GLECMA_Value y) {
+   if (glecma_value_is_number(x) || glecma_value_is_number(y)) {
+-    return glecma_value_is_number(x) && glecma_value_is_number(y) && glecma_number_same_value(x, y);
++    return glecma_value_is_number(x) && glecma_value_is_number(y) && glecma_number_same_value_zero(x, y);
+   }
+   return same_non_number(x, y);
+ }

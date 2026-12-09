@@ -1,0 +1,11 @@
+--- a/src/key/symbol.c
++++ b/src/key/symbol.c
+@@ -276,7 +276,7 @@
+        i = glecma_hash_index_next(index->buckets, i)) {
+     if (index->bucket[i].hash == hash) {
+       GLECMA_Value symbol = words[index->bucket[i].entry - 1u];
+-      if (glecma_string_value_equal(cell_of(symbol)->description, key)) {
++      if (cell_of(symbol)->description == key) {
+         return symbol;
+       }
+     }

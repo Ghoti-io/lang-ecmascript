@@ -1,0 +1,10 @@
+--- a/src/key/atom.c
++++ b/src/key/atom.c
+@@ -412,6 +412,7 @@
+   if (r != GLECMA_OK) {
+     return r;
+   }
++  *out_handle = result;
+   if (!has_room(agent)) {
+     r = rebuild(agent, failure);
+     if (r != GLECMA_OK) {

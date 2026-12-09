@@ -1,0 +1,11 @@
+--- a/src/value/equal.c
++++ b/src/value/equal.c
+@@ -93,7 +93,7 @@
+     // Both forms, and both zeros, as the double SameValueZero compares; every
+     // NaN is already the one canonical NaN.
+     double d = glecma_number_value(v);
+-    hash = glecma_hash_word(seed, (d == 0.0 ? 0u : glecma_double_bits(d)) ^ SALT_NUMBER);
++    hash = glecma_hash_word(seed, glecma_double_bits(d) ^ SALT_NUMBER);
+   } else if (glecma_value_is_string(v)) {
+     hash = glecma_string_value_hash(agent, v);
+   } else if (glecma_value_is_bigint(v)) {

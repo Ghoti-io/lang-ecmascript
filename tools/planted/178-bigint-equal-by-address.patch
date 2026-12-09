@@ -1,0 +1,11 @@
+--- a/src/bigint/bigint.c
++++ b/src/bigint/bigint.c
+@@ -242,7 +242,7 @@
+ bool glecma_bigint_value_equal(GLECMA_Value x, GLECMA_Value y) {
+   const BigIntCell * a = cell_of(x);
+   const BigIntCell * b = cell_of(y);
+-  if (a->count != b->count || a->negative != b->negative) {
++  if (a != b) {
+     return false;
+   }
+   return a->count == 0 || memcmp(a->limbs, b->limbs, (size_t)a->count * sizeof(GLECMA_BigIntLimb)) == 0;

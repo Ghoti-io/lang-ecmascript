@@ -1,0 +1,12 @@
+--- a/src/key/atom.c
++++ b/src/key/atom.c
+@@ -243,7 +243,8 @@
+ // An atom's word, read through the weak-read entry: 0 when the slot was never
+ // filled or a collection cleared it.
+ static GLECMA_Value read_slot(const GLECMA_Agent * agent, const GLECMA_AtomTable * table, uint32_t i) {
+-  return grheap_weak_read_word(agent->heap, table, &table->slots[i]);
++  (void)agent;
++  return table->slots[i];
+ }
+ 
+ typedef struct {

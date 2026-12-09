@@ -1,0 +1,10 @@
+--- a/src/key/atom.c
++++ b/src/key/atom.c
+@@ -599,7 +599,6 @@
+   }
+   // Nothing below allocates: commit the seed, and fill each index under it.
+   agent->hash_seed = seed;
+-  agent->hash_epoch++;
+   record = glecma_agent_record(agent);
+   GLECMA_Value word;
+   if (atoms_index != GLECMA_NO_HANDLE) {

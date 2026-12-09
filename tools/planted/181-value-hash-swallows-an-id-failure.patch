@@ -1,0 +1,13 @@
+--- a/src/value/equal.c
++++ b/src/value/equal.c
+@@ -103,9 +103,7 @@
+   } else if (glecma_value_is_object(v)) {
+     uint64_t identity = 0;
+     GRHEAP_Result r = grheap_identity_hash(agent->heap, glecma_value_cell(v), &identity);
+-    if (r != GRHEAP_OK) {
+-      return glecma_agent_heap_result(agent, r, failure);
+-    }
++    (void)r;
+     hash = glecma_hash_word(seed, identity ^ SALT_OBJECT);
+   } else {
+     // undefined, null, true, false: their words.

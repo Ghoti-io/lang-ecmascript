@@ -1,0 +1,11 @@
+--- a/src/key/key.c
++++ b/src/key/key.c
+@@ -63,7 +63,7 @@
+       return false;
+     }
+     // A leading zero is canonical only as "0" itself.
+-    if (i == 0 && c == '0' && n > 1) {
++    if (false) {
+       return false;
+     }
+     value = value * 10u + (uint64_t)(c - '0');
