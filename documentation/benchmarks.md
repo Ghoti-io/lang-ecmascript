@@ -29,6 +29,8 @@ under bench/" and exit status 2.
 | `slots-new-16` | a slot array of sixteen words made in a scope of its own: an allocation (a GC point) and sixteen initializing stores | none |
 | `string-concat-64` | two strings of 64 Latin-1 units concatenated in a scope of their own: an allocation (a GC point) and the copy of both operands | two strings, made at setup |
 | `string-append-1024` | a string grown from empty by appending an 8-unit piece 1,024 times (`s = s + piece`), each step a new flat string, so the unit's copying grows with the square of the steps: the baseline the rope decision is taken against | one piece |
+| `atom-intern-hit-256` | 256 names of eight Latin-1 units that are atoms already interned again from their units: a hash, a probe of the index and a compare, no allocation | the 256 atoms, made and held at setup |
+| `atom-intern-new-256` | 256 names that are not atoms interned in a handle scope of their own and dropped: an allocation per name, and in time the table's builds and the collection of the dead atoms | none (the names count on, so each is new) |
 
 Creating a source decodes every code point and indexes its lines, which is
 the decoder's whole cost. The seed set is the three files under
@@ -405,3 +407,56 @@ claimed. The string rows are a first measurement, not a budget. A
 concatenation of two 64-unit Latin-1 strings costs 160 ns, an allocation, a
 handle scope and a handle with 128 bytes copied; the repeated append makes 1,024 flat strings of up to 8,192 units and copies
 about four million bytes in all, which is the work a rope would not do.
+
+Atoms, symbols, BigInt and property keys added the two atom cases and the
+atom-table measurement (`bench/atom_table.c`, recorded in
+`documentation/design.md`, "The atom table"). "Before" is e2a1a67 and
+"after" 7fa0126, each `make bench` in a fresh clone,
+GCC 16.2 in the suite's build image, one run each, the best of the case's
+repeats. Machine class as above, and busy both times: other builds were
+running, the "before" calibration is 2.62 ns/step and the "after" 1.63, and
+a third of the "after" rows have a spread above 40%.
+
+| Story | Case | Best | Median | Spread | Throughput | Calibration (best) |
+| --- | --- | --- | --- | --- | --- | --- |
+| M2.3 before | `calibration-xorshift` | 2.62 ns/step | 2.65 ns/step | 7.8% | | 2.62 ns/step |
+| M2.3 before | `source-decode-utf8` | 6.75 ms | 6.86 ms | 3.8% | | 2.62 ns/step |
+| M2.3 before | `tokenize-utf8` | 21.1 ms | 21.4 ms | 3.4% | | 2.62 ns/step |
+| M2.3 before | `parse-utf8` | 60.7 ms | 62.4 ms | 8.0% | | 2.62 ns/step |
+| M2.3 before | `parse-checking-utf8` | 57.5 ms | 59.7 ms | 9.2% | | 2.62 ns/step |
+| M2.3 before | `tree-destroy` | 1.18 ms | 1.48 ms | 23.8% | | 2.62 ns/step |
+| M2.3 before | `parse-module-utf8` | 12.1 ms | 13.1 ms | 14.4% | | 2.62 ns/step |
+| M2.3 before | `value-number-make` | 20.5 us | 20.8 us | 3.7% | | 2.62 ns/step |
+| M2.3 before | `value-classify` | 9.17 us | 9.30 us | 3.6% | | 2.62 ns/step |
+| M2.3 before | `handle-scope-8` | 246 ns | 257 ns | 5.9% | | 2.62 ns/step |
+| M2.3 before | `slots-store-256` | 10.1 us | 10.8 us | 21.2% | | 2.62 ns/step |
+| M2.3 before | `slots-new-16` | 434 ns | 453 ns | 10.8% | | 2.62 ns/step |
+| M2.3 before | `string-concat-64` | 282 ns | 390 ns | 30.1% | | 2.62 ns/step |
+| M2.3 before | `string-append-1024` | 2.75 ms | 2.85 ms | 9.4% | | 2.62 ns/step |
+| M2.3 after | `calibration-xorshift` | 1.63 ns/step | 1.65 ns/step | 39.1% | | 1.63 ns/step |
+| M2.3 after | `source-decode-utf8` | 5.72 ms | 5.89 ms | 6.0% | | 1.63 ns/step |
+| M2.3 after | `tokenize-utf8` | 14.6 ms | 17.4 ms | 21.8% | | 1.63 ns/step |
+| M2.3 after | `parse-utf8` | 55.6 ms | 57.9 ms | 4.8% | | 1.63 ns/step |
+| M2.3 after | `parse-checking-utf8` | 33.9 ms | 44.4 ms | 42.5% | | 1.63 ns/step |
+| M2.3 after | `tree-destroy` | 0.697 ms | 0.739 ms | 72.6% | | 1.63 ns/step |
+| M2.3 after | `parse-module-utf8` | 6.88 ms | 7.53 ms | 47.6% | | 1.63 ns/step |
+| M2.3 after | `value-number-make` | 12.0 us | 16.1 us | 42.9% | | 1.63 ns/step |
+| M2.3 after | `value-classify` | 3.99 us | 5.88 us | 87.3% | | 1.63 ns/step |
+| M2.3 after | `handle-scope-8` | 153 ns | 158 ns | 16.7% | | 1.63 ns/step |
+| M2.3 after | `slots-store-256` | 6.26 us | 6.41 us | 5.9% | | 1.63 ns/step |
+| M2.3 after | `slots-new-16` | 268 ns | 274 ns | 48.0% | | 1.63 ns/step |
+| M2.3 after | `string-concat-64` | 225 ns | 263 ns | 33.3% | | 1.63 ns/step |
+| M2.3 after | `string-append-1024` | 1.67 ms | 1.99 ms | 45.1% | | 1.63 ns/step |
+| M2.3 | `atom-intern-hit-256` | 16.0 us (62 ns per name) | 20.7 us | 75.0% | | 1.63 ns/step |
+| M2.3 | `atom-intern-new-256` | 58.0 us (227 ns per name) | 107 us | 62.0% | | 1.63 ns/step |
+
+Every "after" row is faster than its "before" row, by about as much as the
+calibration is (it measures no library code), so the difference is the
+machine's load, and no change is claimed either way: the story changed the
+string module only where an atom is made and touched no front-end or value
+path a case runs. The atom rows are a first measurement on a busy machine,
+not a budget. Interning a name that is an atom already costs about 62 ns (a
+hash of eight units, a probe and a compare of the units); a new name costs
+about 227 ns, an allocation and an index insertion plus its share of the
+table's builds and of the collections that clear the dropped atoms. Both are
+to be retaken on a quiet machine before a budget is set.
