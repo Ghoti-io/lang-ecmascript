@@ -31,8 +31,9 @@
  * destroying a tree), and from M2 on the value-operation cases (making a
  * Number, testing a word's class, a handle scope with handles in it, a store
  * into a slot array through the heap's store entry, and making a slot array)
- * and the string cases (concatenating two strings, and growing one by
- * repeated appends), which run in an agent attached to a context and heap made as the test
+ * the string cases (concatenating two strings, and growing one by repeated
+ * appends) and the atom cases (interning names that are atoms already, and
+ * names that are not), which run in an agent attached to a context and heap made as the test
  * fixture makes them, with the heap's instruments off.
  *
  * The calibration case is a fixed amount of integer work that touches no
@@ -73,6 +74,7 @@
 #include "agent/agent.h"
 #include "heap/heap.h"
 #include "lex/lexer.h"
+#include "key/key.h"
 #include "string/str.h"
 #include "value/value.h"
 
@@ -829,6 +831,82 @@ static uint64_t string_append_run(uint64_t iterations, double * elapsed) {
   return sink;
 }
 
+/* The 256 names the atom cases intern: eight Latin-1 bytes each, the
+ * little-endian bytes of a counter (every byte value is a Latin-1 unit). */
+static void atom_name(uint64_t counter, uint8_t name[8]) {
+  for (unsigned b = 0; b < 8; b++) {
+    name[b] = (uint8_t)(counter >> (8 * b));
+  }
+}
+
+/* One unit: 256 names that are already atoms interned again from their
+ * Latin-1 units (a hash, a probe and a comparison of the units, a handle):
+ * the lookup a property access by name pays when its name is not yet a key. */
+static uint64_t atom_hit_run(uint64_t iterations, double * elapsed) {
+  load_agent();
+  GLECMA_Handle keep;
+  if (glecma_scope_open(value_agent, NULL) != GLECMA_OK || glecma_slots_new(value_agent, 256, &keep, NULL) != GLECMA_OK) {
+    setup_failed("the slot array");
+  }
+  for (uint32_t i = 0; i < 256; i++) {
+    uint8_t name[8];
+    GLECMA_Handle a;
+    GLECMA_Value v;
+    atom_name(i, name);
+    if (glecma_atom_from_latin1(value_agent, name, 8, &a, NULL) != GLECMA_OK ||
+        glecma_handle_get(value_agent, a, &v) != GLECMA_OK || glecma_slots_set(value_agent, keep, i, v) != GLECMA_OK) {
+      setup_failed("an atom");
+    }
+  }
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK) {
+      setup_failed("a scope");
+    }
+    for (uint32_t i = 0; i < 256; i++) {
+      uint8_t name[8];
+      GLECMA_Handle a;
+      atom_name(i, name);
+      if (glecma_atom_from_latin1(value_agent, name, 8, &a, NULL) != GLECMA_OK) {
+        setup_failed("an intern");
+      }
+      sink += a;
+    }
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  glecma_scope_close(value_agent);
+  return sink;
+}
+
+/* One unit: 256 names that are not atoms interned in a scope of their own and
+ * dropped (a miss, a string made with the long-lifetime hint, a slot filled,
+ * and in time the table's builds and the collection of the dead atoms). */
+static uint64_t atom_new_run(uint64_t iterations, double * elapsed) {
+  load_agent();
+  static uint64_t counter = UINT64_C(1) << 32; /* past the hit case's names */
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK) {
+      setup_failed("a scope");
+    }
+    for (uint32_t i = 0; i < 256; i++) {
+      uint8_t name[8];
+      GLECMA_Handle a;
+      atom_name(counter++, name);
+      if (glecma_atom_from_latin1(value_agent, name, 8, &a, NULL) != GLECMA_OK) {
+        setup_failed("an intern");
+      }
+      sink += a;
+    }
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
 static const Case cases[] = {
   {"calibration-xorshift", calibration_run, NULL, NULL, 200000000ull, 1000000ull},
   {"source-decode-utf8", decode_utf8_run, decode_utf8_bytes, NULL, 200ull, 1ull},
@@ -848,6 +926,8 @@ static const Case cases[] = {
   {"slots-new-16", slots_new_run, NULL, NULL, 2000000ull, 10ull},
   {"string-concat-64", string_concat_run, NULL, NULL, 2000000ull, 10ull},
   {"string-append-1024", string_append_run, NULL, NULL, 200ull, 1ull},
+  {"atom-intern-hit-256", atom_hit_run, NULL, NULL, 200000ull, 10ull},
+  {"atom-intern-new-256", atom_new_run, NULL, NULL, 20000ull, 10ull},
 };
 
 static int compare_double(const void * a, const void * b) {

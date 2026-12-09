@@ -46,6 +46,7 @@
 
 #include "agent/agent.h"
 
+#include <ghoti.io/runtime-heap/heap.h>
 #include <ghoti.io/runtime-heap/store.h>
 #include <ghoti.io/runtime-heap/type.h>
 
@@ -74,6 +75,14 @@ static inline void glecma_store(GLECMA_Agent * agent, void * holder, GLECMA_Valu
 GLECMA_INTERNAL_API GLECMA_Result glecma_alloc(GLECMA_Agent * agent, const GRHEAP_Type * type,
     size_t bytes, void ** out_cell, GLECMA_Failure * failure);
 
+/**
+ * @brief As ::glecma_alloc, with the heap's lifetime hint: ::GRHEAP_LIFETIME_LONG
+ *   for what is expected to live as long as the agent (its tables, the atoms).
+ *   A hint changes what an allocation costs, never what it means.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_alloc_with(GLECMA_Agent * agent, const GRHEAP_Type * type,
+    size_t bytes, GRHEAP_Lifetime lifetime, void ** out_cell, GLECMA_Failure * failure);
+
 /* ---- The slot array ----------------------------------------------------- */
 
 /** @brief The most words one slot array holds. */
@@ -91,6 +100,10 @@ GLECMA_INTERNAL_API const GRHEAP_Type * glecma_slots_type(void);
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_slots_new(GLECMA_Agent * agent, uint32_t length,
     GLECMA_Handle * out_handle, GLECMA_Failure * failure);
+
+/** @brief As ::glecma_slots_new, with the heap's lifetime hint. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_slots_new_with(GLECMA_Agent * agent, uint32_t length,
+    GRHEAP_Lifetime lifetime, GLECMA_Handle * out_handle, GLECMA_Failure * failure);
 
 /** @brief The words a slot array holds. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_slots_length(const GLECMA_Agent * agent,
@@ -111,6 +124,11 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_slots_set(GLECMA_Agent * agent, GLECMA_
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_slots_resize(GLECMA_Agent * agent, GLECMA_Handle array,
     uint32_t length, GLECMA_Handle * out_handle, GLECMA_Failure * failure);
+
+/** @brief The words of a slot array, from its word (no handle, no check):
+ *  for the tables built on it, which hold the word in a traced slot. Valid
+ *  until the next GC point. */
+GLECMA_INTERNAL_API GLECMA_Value * glecma_slots_value_words(GLECMA_Value array, uint32_t * out_length);
 
 /** @brief The cell a slot-array word names, for a test; NULL when `value` is
  *  not a reference to a live slot array. */

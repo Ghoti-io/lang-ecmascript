@@ -107,6 +107,38 @@ GLECMA_Result glecma_options_set(GRCORE_Options * options, GLECMA_Option option,
   return r == GRCORE_OK ? GLECMA_OK : GLECMA_ERR_INVALID;
 }
 
+GLECMA_Result glecma_options_set_hash_seed(GRCORE_Options * options, uint64_t seed) {
+  if (options == NULL) {
+    return GLECMA_ERR_INVALID;
+  }
+  GLECMA_OptionsBytes bytes;
+  if (!read_bytes(options, &bytes)) {
+    return GLECMA_ERR_INVALID;
+  }
+  bytes.flags |= GLECMA_OPTIONS_HASH_SEED_SET;
+  bytes.hash_seed = seed;
+  GRCORE_Result r = grcore_options_set_keyed(options, glecma_agent_key(), &bytes, sizeof(bytes));
+  if (r == GRCORE_ERR_OOM) {
+    return GLECMA_ERR_OOM;
+  }
+  return r == GRCORE_OK ? GLECMA_OK : GLECMA_ERR_INVALID;
+}
+
+bool glecma_options_read_hash_seed(const GRCORE_Options * options, uint64_t * out_seed) {
+  GLECMA_OptionsBytes bytes;
+  if (!read_bytes(options, &bytes) || (bytes.flags & GLECMA_OPTIONS_HASH_SEED_SET) == 0) {
+    return false;
+  }
+  if (out_seed != NULL) {
+    *out_seed = bytes.hash_seed;
+  }
+  return true;
+}
+
+bool glecma_options_get_hash_seed(const GRCORE_Options * options, uint64_t * out_seed) {
+  return glecma_options_read_hash_seed(options, out_seed);
+}
+
 uint64_t glecma_options_get(const GRCORE_Options * options, GLECMA_Option option) {
   if ((unsigned)option >= GLECMA_OPTION_COUNT) {
     return 0;

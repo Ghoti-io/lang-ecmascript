@@ -41,16 +41,21 @@
 #include <stddef.h>
 #include <string.h>
 
-/** The flag bit that says `hash` holds the string's hash. */
+/** The flag bit that says `hash` holds the string's hash, under the seed of
+ *  the agent's hash epoch `hash_epoch`. */
 #define FLAG_HASHED 0x01u
+/** The flag bit that says the string is an atom: the one string of its code
+ *  units in the agent's atom table. */
+#define FLAG_ATOM 0x02u
 
 typedef struct {
   uint32_t length;    ///< Code units.
   uint8_t kind;       ///< A GLECMA_StringKind, a flat one.
-  uint8_t flags;      ///< FLAG_HASHED.
+  uint8_t flags;      ///< FLAG_HASHED, FLAG_ATOM.
   uint16_t reserved;  ///< Zero.
-  uint32_t hash;      ///< Valid when FLAG_HASHED is set.
-  uint32_t reserved2; ///< Zero.
+  uint32_t hash;      ///< Valid when FLAG_HASHED is set and `hash_epoch` is
+                      ///< the agent's.
+  uint32_t hash_epoch; ///< The agent's hash epoch `hash` was taken under.
   unsigned char text[]; ///< At offset 16: bytes, or uint16_t in host order.
 } StringCell;
 
@@ -74,7 +79,10 @@ static uint16_t * text16_mut(StringCell * s) {
 }
 
 // The payload is plain data. A heap image copies it as it is; the cached hash
-// is the old agent's seed's, so a restored string is read as not hashed.
+// is the old agent's seed's, so a restored string is read as not hashed. An
+// atom stays an atom: the atom table that holds it is restored with it (an
+// atom the image holds is reached from somewhere, so its table slot was
+// written, not cleared).
 static GRHEAP_Result string_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
   (void)context;
   (void)payload;
@@ -159,13 +167,6 @@ static bool over_cap(const GLECMA_Agent * agent, uint64_t units) {
 
 /* ---- Making a cell ------------------------------------------------------------- */
 
-// Takes back the handle just made at the top of the top scope.
-static void drop_last_handle(GLECMA_Agent * agent) {
-  GLECMA_Scope * scope = &agent->scopes[agent->depth - 1];
-  scope->count--;
-  agent->slot_top--;
-}
-
 // Makes a handle and then a cell of `length` units of `kind`, the header
 // written and the text not; points the handle at it. The handle is made
 // first, so that once the cell exists nothing can fail. The allocation is a
@@ -181,7 +182,7 @@ static GLECMA_Result new_cell(GLECMA_Agent * agent, uint32_t length, GLECMA_Stri
   void * cell = NULL;
   r = glecma_alloc(agent, &string_type, bytes, &cell, failure);
   if (r != GLECMA_OK) {
-    drop_last_handle(agent);
+    glecma_handle_drop_last(agent);
     return r;
   }
   StringCell * s = cell;
@@ -190,7 +191,7 @@ static GLECMA_Result new_cell(GLECMA_Agent * agent, uint32_t length, GLECMA_Stri
   s->flags = 0;
   s->reserved = 0;
   s->hash = 0;
-  s->reserved2 = 0;
+  s->hash_epoch = 0;
   (void)glecma_handle_set(agent, handle, glecma_value_from_cell(GLECMA_TAG_STRING, s));
   *out_handle = handle;
   *out_cell = s;
@@ -623,12 +624,110 @@ uint32_t glecma_string_hash_units(uint64_t seed, const uint16_t * units, size_t 
 
 uint32_t glecma_string_value_hash(const GLECMA_Agent * agent, GLECMA_Value v) {
   StringCell * s = glecma_value_cell(v);
-  if ((s->flags & FLAG_HASHED) == 0) {
-    // Plain data, not a reference: no store entry is needed.
+  if ((s->flags & FLAG_HASHED) == 0 || s->hash_epoch != agent->hash_epoch) {
+    // Plain data, not a reference: no store entry is needed. A hash taken
+    // under an earlier seed (before a rehash) is taken again.
     s->hash = hash_cell(agent->hash_seed, s);
+    s->hash_epoch = agent->hash_epoch;
     s->flags |= FLAG_HASHED;
   }
   return s->hash;
+}
+
+uint32_t glecma_string_hash_latin1(uint64_t seed, const uint8_t * units, size_t n) {
+  uint64_t h = finish(seed) ^ ((uint64_t)n * UINT64_C(0x9E3779B97F4A7C15));
+  size_t i = 0;
+  uint64_t c;
+  for (; i + 4 <= n; i += 4) {
+    c = (uint64_t)units[i] | (uint64_t)units[i + 1] << 16 | (uint64_t)units[i + 2] << 32 |
+        (uint64_t)units[i + 3] << 48;
+    HASH_STEP(h, c, seed);
+  }
+  c = 0;
+  for (unsigned k = 0; i < n; i++, k++) {
+    c |= (uint64_t)units[i] << (16u * k);
+  }
+  HASH_STEP(h, c, seed);
+  return (uint32_t)(finish(h) >> 32);
+}
+
+uint32_t glecma_string_value_hash_under(uint64_t seed, GLECMA_Value v) {
+  return hash_cell(seed, cell_of(v));
+}
+
+/* ---- Atoms ------------------------------------------------------------------------- */
+
+bool glecma_string_value_is_atom(GLECMA_Value v) {
+  return (cell_of(v)->flags & FLAG_ATOM) != 0;
+}
+
+void glecma_string_value_mark_atom(GLECMA_Value v) {
+  // Plain data in an immutable string: no store entry is needed.
+  ((StringCell *)glecma_value_cell(v))->flags |= FLAG_ATOM;
+}
+
+bool glecma_string_value_equals_units(GLECMA_Value v, const void * units, size_t n, bool wide) {
+  const StringCell * s = cell_of(v);
+  if ((size_t)s->length != n) {
+    return false;
+  }
+  if (!wide) {
+    const uint8_t * u = units;
+    if (s->kind == GLECMA_STRING_LATIN1) {
+      return n == 0 || memcmp(s->text, u, n) == 0;
+    }
+    for (size_t i = 0; i < n; i++) {
+      if (text16(s)[i] != u[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+  const uint16_t * u = units;
+  if (s->kind == GLECMA_STRING_UTF16) {
+    return n == 0 || memcmp(s->text, u, n * sizeof(uint16_t)) == 0;
+  }
+  for (size_t i = 0; i < n; i++) {
+    if (s->text[i] != u[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+GLECMA_Result glecma_string_make_word(GLECMA_Agent * agent, const void * units, size_t n, bool wide,
+    GRHEAP_Lifetime lifetime, GLECMA_Value * out_word, GLECMA_Failure * failure) {
+  GLECMA_StringKind kind = !wide ? (latin1_form ? GLECMA_STRING_LATIN1 : GLECMA_STRING_UTF16)
+                                 : form_for(units, n);
+  size_t bytes = offsetof(StringCell, text) + n * (kind == GLECMA_STRING_LATIN1 ? 1u : 2u);
+  void * cell = NULL;
+  GLECMA_Result r = glecma_alloc_with(agent, &string_type, bytes, lifetime, &cell, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  StringCell * s = cell;
+  s->length = (uint32_t)n;
+  s->kind = (uint8_t)kind;
+  s->flags = 0;
+  s->reserved = 0;
+  s->hash = 0;
+  s->hash_epoch = 0;
+  if (!wide) {
+    const uint8_t * u = units;
+    if (kind == GLECMA_STRING_LATIN1) {
+      if (n > 0) {
+        memcpy(s->text, u, n);
+      }
+    } else {
+      for (size_t i = 0; i < n; i++) {
+        text16_mut(s)[i] = u[i];
+      }
+    }
+  } else {
+    write_units(s, units, n);
+  }
+  *out_word = glecma_value_from_cell(GLECMA_TAG_STRING, s);
+  return GLECMA_OK;
 }
 
 GLECMA_Result glecma_string_hash(GLECMA_Agent * agent, GLECMA_Handle h, uint32_t * out_hash) {

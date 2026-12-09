@@ -278,3 +278,9 @@ void glecma_agent_handles_release(GLECMA_Agent * agent) {
   agent->depth = 0;
   agent->slot_top = 0;
 }
+
+void glecma_handle_drop_last(GLECMA_Agent * agent) {
+  GLECMA_Scope * scope = &agent->scopes[agent->depth - 1];
+  scope->count--;
+  agent->slot_top--;
+}

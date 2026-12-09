@@ -268,7 +268,13 @@ GLECMA_Result glecma_agent_attach(GRCORE_Context * context, GLECMA_Failure * fai
     agent->roots[i] = GLECMA_UNDEFINED;
   }
   memcpy(agent->options, options, sizeof(options));
-  agent->hash_seed = grcore_context_seed_draw(context, 0);
+  // The host's seed replaces draw 0 when it supplied one; nothing is seeded
+  // from a clock.
+  if (!glecma_options_read_hash_seed(grcore_context_options(context), &agent->hash_seed)) {
+    agent->hash_seed = grcore_context_seed_draw(context, 0);
+  }
+  agent->hash_epoch = 1;
+  agent->symbol_serial = 1;
 
   refusals = grcore_context_memory_refusals(context);
   GRCORE_Result added = grcore_context_add_root_source(context, &agent_root_source, agent);
@@ -321,6 +327,10 @@ GRCORE_Context * glecma_agent_context(const GLECMA_Agent * agent) {
 
 GRHEAP_Heap * glecma_agent_heap(const GLECMA_Agent * agent) {
   return agent == NULL ? NULL : agent->heap;
+}
+
+uint64_t glecma_agent_hash_seed(const GLECMA_Agent * agent) {
+  return agent == NULL ? 0 : agent->hash_seed;
 }
 
 uint64_t glecma_agent_option(const GLECMA_Agent * agent, GLECMA_Option option) {

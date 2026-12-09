@@ -105,6 +105,13 @@ documentation and tested as a choice.
 | Value-word measurement | `bench/value_word.c`, `bench/measure.h` | The candidates for the word measured under the per-type codec; its parts are reused for the next representation measured (the string forms) |
 | Strings | `src/string/` (internal) | Immutable UTF-16 code-unit sequences in the Latin-1/UTF-16 dual form, with the rope and slice kinds reserved; creation from Latin-1, UTF-16 and UTF-8, length, code unit, concatenation, substring, equality, code-unit order, the cached hash and conversion to UTF-8 through cutil; the `string_units` option (see "Strings") |
 | String-representation measurement | `bench/string_repr.c` | Flat UTF-16 against the Latin-1/UTF-16 dual form over the corpus's names and string values and generated workloads (see "Choosing the representation") |
+| Atoms and the agent record | `src/key/atom.c` (internal) | The heap object the `well_known_symbols` root slot names; the atom table, one weak array of the heap with a hash index beside it; interning by content; the hash seed and the rehash under a new one (see "Atoms, symbols, BigInt and property keys") |
+| Symbols | `src/key/symbol.c` (internal) | Symbol values with a never-reused serial, the thirteen well-known symbols, the registered-symbol table (`Symbol.for`, KeyForSymbol) and CanBeHeldWeakly |
+| Property keys | `src/key/key.c` (internal) | A key is an integer index, an atom or a symbol, canonicalized once when it is made, from a string, an integer or a symbol |
+| BigInt | `src/bigint/` (internal) | The heap representation behind limb accessors, canonical (no high zero limb, no negative zero); equality, order and hash by value; the `bigint_bits` option |
+| Value identities and hash | `src/value/equal.c` (internal) | SameValue, SameValueZero and IsStrictlyEqual over every kind of value, and the value hash that agrees with SameValueZero, which returns a refusal when an object's stable ID cannot be issued |
+| Weak-slot poison gate | `make test-weak-poison` | Every heap-making suite with the heap's weak slots kept poisoned in memory, so a read of one that is not the weak-read entry reads a wrong word |
+| Atom-table measurement | `bench/atom_table.c` | The atom table's bytes and collection time per atom against one weak cell per atom (see "The atom table") |
 
 The descriptor's callbacks are all NULL, which runtime-core reads as "the
 engine has nothing to say": every slot is raw, frames have no source
@@ -1718,7 +1725,7 @@ the part of the engine that fills it exists:
 | Slot | Holds |
 | --- | --- |
 | `realm_table` | the realms |
-| `well_known_symbols` | a heap object holding the well-known symbols, the registered-symbol table, the atom table and the per-type root shapes |
+| `well_known_symbols` | the agent record: a heap object holding the well-known symbols, the registered-symbol table, the atom table and (when objects exist) the per-type root shapes; filled at the first atom or symbol |
 | `job_queue` | the jobs |
 | `pending_exception` | a thrown value |
 | `run_result` | a run's result |
@@ -1778,6 +1785,12 @@ the failure record's limit name (the names are registered, append-only, in
 | `handle_scope_depth` | Nesting of handle scopes in one agent | 256 | 65,536 |
 | `handles` | Handles in one scope | 4,096 | 65,535 (the index has sixteen bits) |
 | `string_units` | Code units in one string | 2^30 - 1 | 2^31 - 1 (every length is an int32); see "Strings" |
+| `bigint_bits` | Bits in one BigInt's magnitude | 2^30 | 2^32; see "BigInt" |
+
+Beside the caps, the options carry one value that is not a cap: the hash
+seed (`glecma_options_set_hash_seed`, `glecma_options_get_hash_seed`), which
+replaces the seed an agent would draw (see "The hash seed"). Unset, an agent
+draws its own.
 
 **Measured defaults.** A handle costs one 8-byte slot of the handle stack and
 a scope a 16-byte record; opening a scope, making eight handles and reading
@@ -1871,6 +1884,9 @@ against:
 | Keyed slots, one root source per context | `grcore_context_register`, `grcore_context_slot`, `grcore_context_registration` (`b/context.h`); `grcore_context_add_root_source` (`b/roots.h`) |
 | Stable IDs, pins, a limit told from exhaustion | `grheap_id_of` (IDs from 1, never reused), `grheap_pin`, and `GRHEAP_ERR_LIMIT` (the budget refused, the refusal count rose) apart from `GRHEAP_ERR_OOM`, each with nothing changed (`id.h`, `roots.h`, `heap.h`) |
 | The hash seed | `grcore_context_seed_draw`, draw 0 of the context's seed (runtime-core `b/seeds.h`) |
+| A weak table in one object | `GRHEAP_WEAK_ARRAY` in `GRHEAP_WeakSpec` (`type.h`); `grheap_weak_read_word`, the only read of a weak slot, and `grheap_weak_cleared_next` (`weak.h`); the poison arm, `grheap_options_set_weak_poison` or `GRHEAP_WEAK_POISON=1` (`options.h`) |
+| The lifetime hint | `grheap_alloc_with` with `GRHEAP_LIFETIME_LONG`, counted in the stats' `long_lived_allocations` (`heap.h`) |
+| An object's hash | `grheap_identity_hash`, from the stable ID, which can be refused (`id.h`) |
 | UTF-8 conversion with a rule for an unpaired surrogate | `gcu_utf8_to_utf16_n`, `gcu_utf16_to_utf8_n`, `GCU_Utf_Rule` (`GCU_UTF_REFUSE`, `GCU_UTF_REPLACE`, `GCU_UTF_CARRY`) and `GCU_Utf_Status` (cutil `utf.h`) |
 | The allocator table, mutex, threads, the seeded hash | cutil's `allocator.h`, `mutex.h`, `thread.h`, `once.h`, `atomic.h` and the murmur3 hashes of `string.h` |
 
@@ -2036,6 +2052,196 @@ approval of the measurement is pending, and the forms are invisible above
 `src/string/str.h` so that the approval, or the String built-ins' own
 measurement of ropes and slices, changes one module.
 
+## Atoms, symbols, BigInt and property keys
+
+**The agent record.** The `well_known_symbols` root slot names one heap
+object, the agent record (`src/key/atom.c`), made at the first atom or
+symbol an agent needs. It holds the thirteen well-known symbols, the atom
+table and its hash index, and the registered-symbol table and its index;
+the per-type root shapes join it when objects exist. Every one of its words
+is traced, and nothing else is a root: a test interns a million names and
+finds the root source still reporting six agent slots. The record, both
+tables and both indexes are allocated with the heap's long-lifetime hint
+(`grheap_alloc_with`, `GRHEAP_LIFETIME_LONG`), as is every atom's string;
+a test reads the heap's `long_lived_allocations` rise.
+
+### Atoms
+
+An atom is the one string an agent holds for a sequence of code units: equal
+units, whatever they were made from (Latin-1, UTF-16 or an existing string)
+and in whichever form, give the same atom, so two property names are the
+same key exactly when their words are equal. A string with no atom yet
+becomes the atom itself (strings are immutable, so nothing can tell it from
+a copy); interning an atom gives itself. The `string_units` cap applies to a
+name interned from units, and not to the engine's own names (the well-known
+symbols' descriptions), which exist under any cap.
+
+**The atom table is one weak array of the heap**, not one weak cell per
+atom: a heap object whose payload after an eight-byte header is a run of
+slots, each holding an atom's word or 0 (`GRHEAP_WEAK_ARRAY`, `encoded`).
+The collector clears a slot whose atom nothing else reaches, so a name the
+program no longer uses is collected; a test drops a hundred atoms, collects,
+and counts them gone. Slots are filled in order and not reused until the
+table is built again, which happens when every slot is filled: the live
+atoms are copied in their order into half as many slots again (sixteen at
+least), so a table just built is two thirds full. The copy reads each slot
+through the weak-read entry and writes it through the store entry, never as
+a block. Beside the table is a **hash index**, a separate plain-data object
+(a weak array's slots must run to the end of its payload) of twice as many
+eight-byte buckets as the table has slots, each a slot number and that
+slot's hash, probed linearly from the bucket the hash's high bits choose; a
+probe reads a slot only when the bucket's hash matches, and passes over a
+slot a collection cleared. The heap can also report which slots a collection
+cleared (`grheap_weak_cleared_next`, from the array's `cleared` function);
+the table does not use it, because a cleared slot is found by the read that
+would have read it, and `cleared` is given the payload and not the heap, so
+it could not call the report without a global.
+
+**Every read of a slot is the heap's weak-read entry**
+(`grheap_weak_read_word`), never a plain load: a heap may keep a weak slot
+in another form than the word, and the heap's poison arm does exactly that,
+keeping every slot XORed with a mask only the weak-read entry removes.
+`make test-weak-poison` (part of `make test`) runs every heap-making suite
+with the arm on and the heap's verify aborting, and a planted lookup that
+loads a slot directly fails it.
+
+**The atom table.** Its cost per entry, measured by `bench/atom_table.c`
+(GCC 16.2 at `-O2` in the suite's build image, on a 12-thread x86-64 laptop
+shared with other work; calibration 1.62 ns per step), with N short names
+held:
+
+| N | Table and index, bytes per atom (just built / full) | One weak cell per atom, bytes per atom | Collection time per atom over the names alone: table / cells |
+| --- | --- | --- | --- |
+| 1,000 | 29.2 / 24.1 | 40.2 | +7.0 ns / +19.1 ns |
+| 64,000 | 26.5 / 24.0 | 40.0 | +10.4 ns / +36.1 ns |
+| 1,000,000 | 29.0 / 24.0 | 40.0 | +15.1 ns / +50.9 ns |
+
+The weak array's own cost is its eight-byte slot (twelve bytes per atom
+just after a build); the rest is the index, sixteen bytes per slot. One weak
+cell per atom costs a 32-byte cell and the eight-byte reference a table of
+them holds, and it needs the same index besides, so the array is the smaller
+by about 30 bytes an atom, and a collection judges its slots three times
+faster. The collection times are the heap's work and are scoped to the
+runtime-heap version the engine is built against; they are the best of nine
+repeats.
+
+### The hash seed
+
+Every hash the engine keys a table by (a string's, a symbol's, a BigInt's,
+an index key's, an object's) is taken under the agent's hash seed. The seed
+is **draw 0 of the context's seed** (`grcore_context_seed_draw`), so two
+agents of one group hash the same name differently and a group given a fixed
+master seed hashes the same on every run and every target (a test pins the
+seed and one hash). A host that stores a seed in the engine options
+(`glecma_options_set_hash_seed`) replaces the draw, zero included. Nothing
+else feeds it: no clock, no callback for entropy.
+
+**The rehash** (`glecma_agent_rehash`) builds every index again under a new
+seed. It allocates the new indexes first, so a refusal changes nothing, and
+then commits the seed and a new **hash epoch**: a string caches its hash with
+the epoch it was taken under and takes it again when the epoch has moved on.
+Epochs are never reused; past 2^32 - 1 a rehash is refused with
+`GLECMA_ERR_LIMIT` naming `hash_epochs`. Nothing a program can observe
+depends on the seed: a test rehashes a table of six hundred atoms and a
+hundred registered symbols under three seeds and finds every name's atom,
+every key's symbol and each table's order as they were. A set of names
+chosen to share a bucket under one seed shares few under another.
+
+### Symbols
+
+A symbol is a heap cell under the Symbol tag: its description (a string or
+undefined) and a serial, from a per-agent sequence that is never reused, from
+which its hash is made (an address is never hashed; past 2^64 - 1 serials a
+new symbol is refused, naming `symbol_serials`). `glecma_symbol_new` makes a
+new symbol whatever its description. **The well-known symbols** are the
+thirteen of the pinned edition's table (clause 6.1.5.1), from
+`Symbol.asyncIterator` to `Symbol.unscopables`, listed in
+`src/key/wellknown.def`: one each for the agent's life, each described by an
+atom, none registered. **The registered-symbol table** (`Symbol.for`, clause
+20.4.2.2) is a slot array of the registered symbols, in the order they were
+registered, held strongly (a registered symbol can be made again from its
+key, so collecting it would be observable), with a hash index of its keys'
+hashes: a key is matched by its code units, never by its string's identity.
+KeyForSymbol (clause 20.4.5.1) gives the key back. CanBeHeldWeakly (clause
+9.13) is true of an object and of a symbol that is not registered.
+
+### Property keys
+
+A property key is one of three word shapes, canonicalized once, when the key
+is made (`src/key/key.c`), so that two ways to the same property reach the
+same word and a lookup compares words:
+
+- **An integer index**, 0 to 2^53 - 1: the canonical decimal string of such
+  an integer (CanonicalNumericIndexString, clause 7.1.21, restricted to the
+  non-negative integers), held as the integer's bits as a double. Those order
+  as the integers do, so whether a key is an index, and whether it is an
+  array index (0 to 2^32 - 2, clause 6.1.7), is one comparison each. "01",
+  "-0", "1.0", "1e3", " 1" and "9007199254740992" are not indices; they are
+  names.
+- **An atom**: every other string.
+- **A symbol**: itself.
+
+Keys come from strings, symbols and integers (`glecma_key_from_uint64` and
+`glecma_key_from_int64`; a negative integer, or one past 2^53 - 1, is the
+atom of its decimal digits). A Number that is not an integer becomes a key
+through ToString, which the Number built-ins bring; the engine takes no math
+dependency for it now. The ordering OrdinaryOwnPropertyKeys gives (clause
+10.1.11.1) is array indices ascending, then strings in creation order (an
+integer index above the array-index range among them, as a string), then
+symbols in creation order; the object model keeps it.
+
+### BigInt
+
+A BigInt is a heap cell under the BigInt tag holding a sign and a magnitude
+of 64-bit limbs, least significant first (`src/bigint/`). The form is
+**canonical**: no high zero limb and no negative zero, so equal values have
+one form whatever they were made from, and equality (BigInt::equal, clause
+6.1.6.2.13), order (BigInt::lessThan, clause 6.1.6.2.12) and the hash are by
+value. The limb width and order are private to the module: the arithmetic
+reads and writes a BigInt only through `glecma_bigint_read_limbs` and
+`glecma_bigint_from_limbs`, so either can change in one place. A test checks
+every operation against a 128-bit reference.
+
+**The `bigint_bits` option** caps a magnitude's bit length: 2^30 bits (128
+MiB) by default, at most 2^32. A request past it is refused with
+`GLECMA_ERR_LIMIT` naming `bigint_bits`, having read only the limbs above its
+highest non-zero one (a test passes 2^24 + 1 limbs whose every limb but the
+top is unreadable memory). The default sits with the other engines' published
+bounds, read from their constants on 2026-12-09 (no implementation read):
+
+| Engine | Constant | Largest BigInt |
+| --- | --- | --- |
+| V8 | `BigInt::kMaxLengthBits` = 2^30 (`src/objects/bigint.h`) | 2^30 - 64 bits on a 64-bit target |
+| SpiderMonkey | `BigInt::MaxBitLength` = 2^20 (`js/src/vm/BigIntType.h`) | 1,048,576 bits |
+| JavaScriptCore | `JSBigInt::maxLengthBits` = 2^20 (`Source/JavaScriptCore/runtime/JSBigInt.h`) | 1,048,576 bits |
+
+### Value identities and the value hash
+
+SameValue (clause 7.2.9), SameValueZero (clause 7.2.10) and IsStrictlyEqual
+(clause 7.2.14) are defined over every kind of value (`src/value/equal.c`):
+a Number by the clause's rule for NaN and the zeros, in either of its forms;
+a String by its code units; a BigInt by its value; a Symbol, an Object and
+the rest by their words (SameValueNonNumber, clause 7.2.11). A test checks
+the three over a table of every kind of value.
+
+**The value hash** agrees with SameValueZero: two values it calls the same
+hash equally (both zeros, every NaN, both forms of a Number, equal strings in
+distinct cells, equal BigInts). An object is hashed by the heap's stable ID
+(`grheap_identity_hash`), never by its address, and issuing an ID can be
+refused, so the hash returns a result: `GLECMA_ERR_LIMIT` naming `memory` or
+`GLECMA_ERR_OOM` when the ID cannot be issued, with no hash written. A test
+refuses each allocation of the ID's issue in turn.
+
+### Images
+
+The record, the tables, symbols and BigInts hold no host pointer, so their
+snapshot and restore hooks write and read nothing. The atom table is written
+as weak by the heap itself, a slot whose atom the image does not hold being
+written cleared; a string's atom flag travels with the string. A restore that
+keeps the stored seed reads the indexes as they are, and one that draws a
+new seed rehashes. A BigInt's limbs are written in the host's order now; the
+fixed-order image form is the image format's, as the string text's is.
+
 ## The host API, as planned
 
 The embedding API follows the specification's own structure, so that a host
@@ -2124,7 +2330,7 @@ Another engine's behavior may be used as a test oracle, as above.
 | Result | Meaning here |
 | --- | --- |
 | `GLECMA_ERR_INVALID` | A bad caller argument: NULL where a pointer is required, a NULL text with a non-zero length, an allocator with a NULL function, an offset that is past the end or inside a code point, a context the caller does not own, a context that is running, or one that does not hold the engine (`glecma_engine_find`) |
-| `GLECMA_ERR_LIMIT` | A budget or limit refused the operation: a `GLECMA_Limits` field or an engine option, named in the failure record; the context's memory budget and reserve, with the limit name `memory`; the process's handle serials, with `handle_serials`; for registration, the context's memory budget refused the engine table |
+| `GLECMA_ERR_LIMIT` | A budget or limit refused the operation: a `GLECMA_Limits` field or an engine option, named in the failure record; the context's memory budget and reserve, with the limit name `memory`; the process's handle serials, with `handle_serials`; an agent's hash epochs and symbol serials, with `hash_epochs` and `symbol_serials`; for registration, the context's memory budget refused the engine table |
 | `GLECMA_ERR_IO` | `glecma_source_dump`'s stream refused a write or a flush |
 | `GLECMA_ERR_CORRUPT` | The text is not well-formed UTF-8; the failure record locates the first ill-formed byte |
 | `GLECMA_ERR_OOM` | The allocator returned NULL. Source creation takes an allocator, not a context, so a runtime-core context's counting allocator refusing for the context's memory budget is reported here too; a host that passed one tells the two apart through the context |

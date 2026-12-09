@@ -213,6 +213,23 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_options_set(GRCORE_Options * options,
 GLECMA_INTERNAL_API uint64_t glecma_options_get(const GRCORE_Options * options,
     GLECMA_Option option);
 
+/**
+ * @brief Supplies the agent's hash seed in place of draw 0 of the context's
+ *   seed: the host's override, for a run that must be reproduced. Any value,
+ *   zero included. Stored under the engine's key like the options, before
+ *   the context is made, and read at attach.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for NULL options or bytes under
+ *   the key that are not this build's (nothing changes); ::GLECMA_ERR_OOM.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_options_set_hash_seed(GRCORE_Options * options, uint64_t seed);
+
+/** @brief Whether the options carry the host's hash seed, and which. */
+GLECMA_INTERNAL_API bool glecma_options_get_hash_seed(const GRCORE_Options * options, uint64_t * out_seed);
+
+/** @brief The agent's hash seed: the host's when it supplied one, otherwise
+ *  draw 0 of the context's seed; a rehash replaces it. */
+GLECMA_INTERNAL_API uint64_t glecma_agent_hash_seed(const GLECMA_Agent * agent);
+
 /** @brief The value an attached agent read for an option. */
 GLECMA_INTERNAL_API uint64_t glecma_agent_option(const GLECMA_Agent * agent,
     GLECMA_Option option);

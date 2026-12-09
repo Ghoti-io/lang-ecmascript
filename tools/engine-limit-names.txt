@@ -5,9 +5,12 @@
 #
 #   option  an engine option (src/agent/options.def), named by its option name
 #   budget  the context's memory budget and reserve, which is no option
-#   serials a process-wide sequence that is spent, which is no option
+#   serials a sequence that is spent (process-wide, or an agent's own), which is no option
 option	handle_scope_depth
 option	handles
 budget	memory
 serials	handle_serials
 option	string_units
+option	bigint_bits
+serials	hash_epochs
+serials	symbol_serials

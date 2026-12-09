@@ -76,8 +76,13 @@ const GRHEAP_Type * glecma_slots_type(void) {
 
 GLECMA_Result glecma_alloc(GLECMA_Agent * agent, const GRHEAP_Type * type, size_t bytes,
     void ** out_cell, GLECMA_Failure * failure) {
+  return glecma_alloc_with(agent, type, bytes, GRHEAP_LIFETIME_DEFAULT, out_cell, failure);
+}
+
+GLECMA_Result glecma_alloc_with(GLECMA_Agent * agent, const GRHEAP_Type * type, size_t bytes,
+    GRHEAP_Lifetime lifetime, void ** out_cell, GLECMA_Failure * failure) {
   void * cell = NULL;
-  GRHEAP_Result r = grheap_alloc_sized(agent->heap, type, bytes, &cell);
+  GRHEAP_Result r = grheap_alloc_with(agent->heap, type, bytes, lifetime, &cell);
   GLECMA_Result result = glecma_agent_heap_result(agent, r, failure);
   if (result == GLECMA_OK) {
     *out_cell = cell;
@@ -108,8 +113,8 @@ static SlotArray * array_of(const GLECMA_Agent * agent, GLECMA_Handle handle) {
 // Allocates an array of `length` words, every one undefined, and points the
 // handle made for it at it. The handle is made first, so that once the array
 // exists nothing can fail.
-static GLECMA_Result new_array(GLECMA_Agent * agent, uint32_t length, GLECMA_Handle * out_handle,
-    SlotArray ** out_array, GLECMA_Failure * failure) {
+static GLECMA_Result new_array(GLECMA_Agent * agent, uint32_t length, GRHEAP_Lifetime lifetime,
+    GLECMA_Handle * out_handle, SlotArray ** out_array, GLECMA_Failure * failure) {
   if (length > GLECMA_SLOTS_MAX) {
     glecma_failure_set(failure, GLECMA_ERR_INVALID, "A slot array longer than the most it holds", NULL,
         NULL, 0, NULL);
@@ -121,8 +126,8 @@ static GLECMA_Result new_array(GLECMA_Agent * agent, uint32_t length, GLECMA_Han
     return r;
   }
   void * cell = NULL;
-  r = glecma_alloc(agent, &slots_type, offsetof(SlotArray, words) + (size_t)length * sizeof(GLECMA_Value),
-      &cell, failure);
+  r = glecma_alloc_with(agent, &slots_type, offsetof(SlotArray, words) + (size_t)length * sizeof(GLECMA_Value),
+      lifetime, &cell, failure);
   if (r != GLECMA_OK) {
     drop_last_handle(agent);
     return r;
@@ -140,6 +145,11 @@ static GLECMA_Result new_array(GLECMA_Agent * agent, uint32_t length, GLECMA_Han
 
 GLECMA_Result glecma_slots_new(GLECMA_Agent * agent, uint32_t length, GLECMA_Handle * out_handle,
     GLECMA_Failure * failure) {
+  return glecma_slots_new_with(agent, length, GRHEAP_LIFETIME_DEFAULT, out_handle, failure);
+}
+
+GLECMA_Result glecma_slots_new_with(GLECMA_Agent * agent, uint32_t length, GRHEAP_Lifetime lifetime,
+    GLECMA_Handle * out_handle, GLECMA_Failure * failure) {
   if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
     return GLECMA_ERR_INVALID;
   }
@@ -148,7 +158,7 @@ GLECMA_Result glecma_slots_new(GLECMA_Agent * agent, uint32_t length, GLECMA_Han
     return GLECMA_ERR_INVALID;
   }
   SlotArray * array = NULL;
-  return new_array(agent, length, out_handle, &array, failure);
+  return new_array(agent, length, lifetime, out_handle, &array, failure);
 }
 
 GLECMA_Result glecma_slots_length(const GLECMA_Agent * agent, GLECMA_Handle handle,
@@ -192,7 +202,7 @@ GLECMA_Result glecma_slots_resize(GLECMA_Agent * agent, GLECMA_Handle handle, ui
     return GLECMA_ERR_INVALID;
   }
   SlotArray * grown = NULL;
-  GLECMA_Result r = new_array(agent, length, out_handle, &grown, failure);
+  GLECMA_Result r = new_array(agent, length, GRHEAP_LIFETIME_DEFAULT, out_handle, &grown, failure);
   if (r != GLECMA_OK) {
     return r;
   }
@@ -213,4 +223,12 @@ void * glecma_slots_cell(const GLECMA_Agent * agent, GLECMA_Value value) {
   }
   void * cell = glecma_value_cell(value);
   return grheap_type_of(agent->heap, cell) == &slots_type ? cell : NULL;
+}
+
+GLECMA_Value * glecma_slots_value_words(GLECMA_Value value, uint32_t * out_length) {
+  SlotArray * array = glecma_value_cell(value);
+  if (out_length != NULL) {
+    *out_length = (uint32_t)array->length;
+  }
+  return array->words;
 }

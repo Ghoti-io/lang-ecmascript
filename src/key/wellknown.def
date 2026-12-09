@@ -1,0 +1,26 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ */
+
+/*
+ * The well-known symbols of ECMA-262, 17th edition, clause 6.1.5.1 (Table 1),
+ * in the table's order: the enum's name and the symbol's [[Description]].
+ * Every agent makes each once; its realms share them.
+ */
+GLECMA_WELL_KNOWN(ASYNC_ITERATOR, "Symbol.asyncIterator")
+GLECMA_WELL_KNOWN(HAS_INSTANCE, "Symbol.hasInstance")
+GLECMA_WELL_KNOWN(IS_CONCAT_SPREADABLE, "Symbol.isConcatSpreadable")
+GLECMA_WELL_KNOWN(ITERATOR, "Symbol.iterator")
+GLECMA_WELL_KNOWN(MATCH, "Symbol.match")
+GLECMA_WELL_KNOWN(MATCH_ALL, "Symbol.matchAll")
+GLECMA_WELL_KNOWN(REPLACE, "Symbol.replace")
+GLECMA_WELL_KNOWN(SEARCH, "Symbol.search")
+GLECMA_WELL_KNOWN(SPECIES, "Symbol.species")
+GLECMA_WELL_KNOWN(SPLIT, "Symbol.split")
+GLECMA_WELL_KNOWN(TO_PRIMITIVE, "Symbol.toPrimitive")
+GLECMA_WELL_KNOWN(TO_STRING_TAG, "Symbol.toStringTag")
+GLECMA_WELL_KNOWN(UNSCOPABLES, "Symbol.unscopables")

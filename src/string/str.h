@@ -55,6 +55,7 @@
 #include "value/value.h"
 
 #include <ghoti.io/cutil/utf.h>
+#include <ghoti.io/runtime-heap/heap.h>
 #include <ghoti.io/runtime-heap/type.h>
 
 #include <stdbool.h>
@@ -240,6 +241,41 @@ GLECMA_INTERNAL_API uint32_t glecma_string_value_hash(const GLECMA_Agent * agent
 /** @brief The hash of code units under a seed, the function the cached hash
  *  is: for a test's reference. */
 GLECMA_INTERNAL_API uint32_t glecma_string_hash_units(uint64_t seed, const uint16_t * units, size_t n);
+
+/** @brief The same hash of units that each fit in a byte (the code unit of
+ *  each byte's value): equal to ::glecma_string_hash_units of the same units. */
+GLECMA_INTERNAL_API uint32_t glecma_string_hash_latin1(uint64_t seed, const uint8_t * units, size_t n);
+
+/** @brief The hash of a string word under a seed, not cached: what a rehash
+ *  computes before it commits the seed. */
+GLECMA_INTERNAL_API uint32_t glecma_string_value_hash_under(uint64_t seed, GLECMA_Value s);
+
+/* ---- For the atom table ---------------------------------------------------- */
+
+/** @brief Whether a string word is an atom: the one string of its code units
+ *  in the agent's atom table (src/key/). */
+GLECMA_INTERNAL_API bool glecma_string_value_is_atom(GLECMA_Value s);
+
+/** @brief Makes a string word the atom of its units. Only the atom table
+ *  calls it, in the same step that puts the word in the table. */
+GLECMA_INTERNAL_API void glecma_string_value_mark_atom(GLECMA_Value s);
+
+/** @brief Whether a string word holds exactly these `n` units: bytes when
+ *  `wide` is false (each the unit of its value), UTF-16 otherwise. */
+GLECMA_INTERNAL_API bool glecma_string_value_equals_units(GLECMA_Value s, const void * units, size_t n,
+    bool wide);
+
+/**
+ * @brief Makes a string of `n` units (bytes when `wide` is false, UTF-16
+ *   otherwise) and returns its word, with no handle: the caller puts the word
+ *   where the collector finds it before its next GC point. The caller applies
+ *   the `string_units` cap (the engine's own names, the well-known symbols'
+ *   descriptions, are made whatever it is).
+ * @return ::GLECMA_OK; ::GLECMA_ERR_LIMIT naming `memory`; ::GLECMA_ERR_OOM.
+ *   The allocation is a GC point.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_string_make_word(GLECMA_Agent * agent, const void * units, size_t n,
+    bool wide, GRHEAP_Lifetime lifetime, GLECMA_Value * out_word, GLECMA_Failure * failure);
 
 #ifdef __cplusplus
 }

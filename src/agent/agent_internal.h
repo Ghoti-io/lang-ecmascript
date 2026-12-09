@@ -52,9 +52,14 @@ typedef struct {
  */
 typedef struct {
   uint32_t size;
-  uint32_t reserved;
+  uint32_t flags;      ///< GLECMA_OPTIONS_HASH_SEED_SET.
   uint64_t values[GLECMA_OPTION_COUNT];
+  uint64_t hash_seed;  ///< The host's hash seed, when the flag says so.
 } GLECMA_OptionsBytes;
+
+/** @brief The flag of ::GLECMA_OptionsBytes that says the host supplied the
+ *  hash seed (any value, zero included). */
+#define GLECMA_OPTIONS_HASH_SEED_SET 0x1u
 
 struct GLECMA_Agent {
   GRCORE_Context * context;
@@ -82,8 +87,17 @@ struct GLECMA_Agent {
   uint64_t serial_limit;
 
   /** The hash seed: draw 0 of the context's seed (runtime-core's seed
-   *  sequence), read at attach. Every string hash is under it. */
+   *  sequence), read at attach, or the host's when it supplied one. Every
+   *  hash of the agent's tables is under it. A rehash replaces it. */
   uint64_t hash_seed;
+  /** Which seed a string's cached hash was taken under: it rises at every
+   *  rehash, so a hash cached before one is taken again. */
+  uint32_t hash_epoch;
+  /** Whether the agent record exists with every well-known symbol in it. */
+  bool record_ready;
+  /** The next symbol serial: a symbol's identity for its hash, never reused
+   *  in the agent. */
+  uint64_t symbol_serial;
 
   /** The options, read at attach. */
   uint64_t options[GLECMA_OPTION_COUNT];
@@ -93,6 +107,10 @@ struct GLECMA_Agent {
   uint64_t reported_handle_slots;
 };
 
+/** @brief Takes back the handle just made at the top of the top scope, so
+ *  that a refusal after it leaves the scope as it was. */
+GLECMA_INTERNAL_API void glecma_handle_drop_last(GLECMA_Agent * agent);
+
 /** @brief Frees what the handle machinery holds (the key's destructor). */
 GLECMA_INTERNAL_API void glecma_agent_handles_release(GLECMA_Agent * agent);
 
@@ -100,6 +118,11 @@ GLECMA_INTERNAL_API void glecma_agent_handles_release(GLECMA_Agent * agent);
  *  not this build's. Absent bytes read as every default. */
 GLECMA_INTERNAL_API bool glecma_options_read(const GRCORE_Options * options,
     uint64_t out[GLECMA_OPTION_COUNT]);
+
+/** @brief Reads the host's hash seed under the key: true with the seed when
+ *  the host supplied one; false when it did not or the bytes are not this
+ *  build's. */
+GLECMA_INTERNAL_API bool glecma_options_read_hash_seed(const GRCORE_Options * options, uint64_t * out_seed);
 
 /** @brief The result of an allocation through the context's allocator that
  *  returned NULL: the budget's refusal (the context's refusal count rose

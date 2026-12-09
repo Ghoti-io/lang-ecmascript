@@ -27,6 +27,7 @@
 #include <ghoti.io/runtime-core/b/group.h>
 #include <ghoti.io/runtime-core/b/options.h>
 #include <ghoti.io/runtime-core/b/page.h>
+#include <ghoti.io/runtime-core/b/seeds.h>
 #include <ghoti.io/runtime-heap/heap.h>
 #include <ghoti.io/runtime-heap/options.h>
 
@@ -106,6 +107,9 @@ struct WorldConfig {
   int verify = -1;   // 0 off, 1 count, 2 abort
   int relocate = -1;
   int mark_torture = -1;
+  int weak_poison = -1; // 0 off, 1 on
+  bool master_seeded = false; // supply `master_seed` as the group's
+  uint64_t master_seed = 0;
   std::function<void(GRCORE_Options *)> engine_options;
 };
 
@@ -135,6 +139,9 @@ struct World {
 
   explicit World(const WorldConfig & config = WorldConfig()) : pages(test_page_granule()) {
     EXPECT_EQ(grcore_group_create(allocator.get(), &pages.vtable, &group), GRCORE_OK);
+    if (config.master_seeded) {
+      EXPECT_EQ(grcore_group_seed(group, config.master_seed), GRCORE_OK);
+    }
     GRCORE_Options * o = nullptr;
     EXPECT_EQ(grcore_options_create(nullptr, &o), GRCORE_OK);
     EXPECT_EQ(grcore_options_set_memory_bytes(o, config.memory), GRCORE_OK);
@@ -158,6 +165,9 @@ struct World {
         grheap_options_set_verify(h, config.verify == 0   ? GRHEAP_VERIFY_OFF
                                      : config.verify == 1 ? GRHEAP_VERIFY_COUNT
                                                           : GRHEAP_VERIFY_ABORT);
+      }
+      if (config.weak_poison >= 0) {
+        EXPECT_EQ(grheap_options_set_weak_poison(h, config.weak_poison != 0), GRHEAP_OK);
       }
       if (config.mark_torture >= 0) {
         grheap_options_set_mark_torture(h, static_cast<GRHEAP_MarkTorture>(config.mark_torture));

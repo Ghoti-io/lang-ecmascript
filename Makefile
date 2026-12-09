@@ -245,7 +245,7 @@ LIBOBJECTS := $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-aliasing check-stamps check-fp-contract check-labels check-edges check-bench check-limit-names check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-gtest-full fuzz-replay test-torture test-mark-torture check-sanitizer-build
+TEST_GATES ?= check-symbols check-aliasing check-stamps check-fp-contract check-labels check-edges check-bench check-limit-names check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-gtest-full fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
 
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
@@ -352,7 +352,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-limit-names check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses fetch-test262 fetch-ecma262
 .PHONY: check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential fetch-node-oracle
-.PHONY: all install test test-quiet test-asan test-tsan test-valgrind test-torture test-mark-torture uninstall check-sanitizer-build
+.PHONY: all install test test-quiet test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
 check-aliasing: ## Fail if -Wstrict-aliasing is not armed at level 1
@@ -563,7 +563,7 @@ TORTURE_EXECUTABLES := $(addprefix $(APP_DIR)/,$(addsuffix $(EXE_EXTENSION),$(TO
 TORTURE_GRANULES ?= 0 16384 65536
 RELOCATE_PREFIX ?=
 RELOCATE_LIBDIR = $(abspath $(RELOCATE_PREFIX))/lib/$(SUITE)
-TORTURE_ENV_CLEAN := env -u GRHEAP_TORTURE -u GRHEAP_VERIFY -u GRHEAP_RELOCATE -u GRHEAP_MARK_TORTURE -u GLECMA_TEST_PAGE_GRANULE -u GLECMA_TEST_GC_REPORT
+TORTURE_ENV_CLEAN := env -u GRHEAP_TORTURE -u GRHEAP_VERIFY -u GRHEAP_RELOCATE -u GRHEAP_MARK_TORTURE -u GRHEAP_WEAK_POISON -u GLECMA_TEST_PAGE_GRANULE -u GLECMA_TEST_GC_REPORT
 
 test-torture: $(TORTURE_EXECUTABLES) ## Every heap-making suite with collection and relocation at every GC point and verify aborting, under each page granule (needs RELOCATE_PREFIX)
 	@if [ -z "$(RELOCATE_PREFIX)" ]; then \
@@ -594,6 +594,14 @@ test-mark-torture: $(TORTURE_EXECUTABLES) ## Every heap-making suite with a mark
 				LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $(APP_DIR)/$$t$(EXE_EXTENSION) || exit 1; \
 		done; \
 		python3 tools/check-gc-points.py --mode mark --granule $$want --report $$report --kinds tests/data-gc-point-kinds.tsv || exit 1; \
+	done
+
+test-weak-poison: $(TORTURE_EXECUTABLES) ## Every heap-making suite with weak slots poisoned in memory: a read of one that is not the weak-read entry reads a wrong word
+	@if [ -z "$(strip $(TORTURE_SUITES))" ]; then printf 'test-weak-poison: no suite makes a heap, so this gate measures nothing\n' >&2; exit 1; fi
+	@for t in $(TORTURE_SUITES); do \
+		printf '\n### %s with weak slots poisoned and verify aborting ###\n\n' "$$t"; \
+		$(TORTURE_ENV_CLEAN) GRHEAP_WEAK_POISON=1 GRHEAP_VERIFY=2 \
+			LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $(APP_DIR)/$$t$(EXE_EXTENSION) || exit 1; \
 	done
 
 examples: $(EXAMPLE_EXECUTABLES) ## Build and run every example
