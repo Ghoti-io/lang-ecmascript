@@ -72,9 +72,11 @@
 #include <ghoti.io/lang-ecmascript/lang-ecmascript.h>
 
 #include "agent/agent.h"
+#include "agent/agent_internal.h"
 #include "heap/heap.h"
 #include "lex/lexer.h"
 #include "key/key.h"
+#include "object/object.h"
 #include "string/str.h"
 #include "value/value.h"
 
@@ -907,6 +909,273 @@ static uint64_t atom_new_run(uint64_t iterations, double * elapsed) {
   return sink;
 }
 
+/* ---- Objects -------------------------------------------------------------------------- */
+
+static GLECMA_Handle object_keys = GLECMA_NO_HANDLE;  /* p0..p7 as key words, in a slot array */
+static GLECMA_Handle object_eight = GLECMA_NO_HANDLE; /* an object with p0..p7 */
+static GLECMA_Handle object_deep = GLECMA_NO_HANDLE;  /* four levels below one with "deep" */
+static GLECMA_Handle object_deep_key = GLECMA_NO_HANDLE;
+
+static GLECMA_Handle object_key(uint32_t i) {
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  GLECMA_Handle h;
+  if (glecma_slots_get(value_agent, object_keys, i, &v) != GLECMA_OK ||
+      glecma_handle_new(value_agent, v, &h, NULL) != GLECMA_OK) {
+    setup_failed("a key handle");
+  }
+  return h;
+}
+
+static void object_add(GLECMA_Handle o, GLECMA_Handle k, int32_t v) {
+  GLECMA_Handle vh;
+  bool ok = false;
+  if (glecma_handle_new(value_agent, glecma_number_from_int32(v), &vh, NULL) != GLECMA_OK) {
+    setup_failed("a value handle");
+  }
+  GLECMA_PropertyDescriptor d = {GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_ENUMERABLE |
+                                     GLECMA_DESC_CONFIGURABLE,
+      true, true, true, vh, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  if (glecma_object_define_own_property(value_agent, o, k, &d, &ok, NULL) != GLECMA_OK || !ok) {
+    setup_failed("a define");
+  }
+}
+
+static void load_objects(void) {
+  load_agent();
+  if (object_keys != GLECMA_NO_HANDLE) {
+    return;
+  }
+  if (glecma_slots_new(value_agent, 8, &object_keys, NULL) != GLECMA_OK) {
+    setup_failed("the keys");
+  }
+  for (uint32_t i = 0; i < 8; i++) {
+    uint8_t name[2] = {'p', (uint8_t)('0' + i)};
+    GLECMA_Handle k;
+    GLECMA_Value v;
+    if (glecma_key_from_latin1(value_agent, name, 2, &k, NULL) != GLECMA_OK ||
+        glecma_handle_get(value_agent, k, &v) != GLECMA_OK || glecma_slots_set(value_agent, object_keys, i, v) != GLECMA_OK) {
+      setup_failed("a key");
+    }
+  }
+  if (glecma_object_new(value_agent, GLECMA_OBJECT_TYPE_ORDINARY, GLECMA_NO_HANDLE, &object_eight, NULL) != GLECMA_OK) {
+    setup_failed("an object");
+  }
+  for (uint32_t i = 0; i < 8; i++) {
+    object_add(object_eight, object_key(i), (int32_t)i);
+  }
+  if (glecma_key_from_latin1(value_agent, (const uint8_t *)"deep", 4, &object_deep_key, NULL) != GLECMA_OK) {
+    setup_failed("a key");
+  }
+  GLECMA_Handle top;
+  if (glecma_object_new(value_agent, GLECMA_OBJECT_TYPE_ORDINARY, GLECMA_NO_HANDLE, &top, NULL) != GLECMA_OK) {
+    setup_failed("an object");
+  }
+  object_add(top, object_deep_key, 4);
+  object_deep = top;
+  for (int i = 0; i < 4; i++) {
+    GLECMA_Handle below;
+    if (glecma_object_new(value_agent, GLECMA_OBJECT_TYPE_ORDINARY, object_deep, &below, NULL) != GLECMA_OK) {
+      setup_failed("an object");
+    }
+    object_add(below, object_key(0), i);
+    object_deep = below;
+  }
+}
+
+/* One unit: an object made and given eight data properties, in a scope of
+ * its own (after the first, every transition is found in the table). */
+static uint64_t object_create_run(uint64_t iterations, double * elapsed) {
+  load_objects();
+  GLECMA_Handle keys[8];
+  for (uint32_t i = 0; i < 8; i++) {
+    keys[i] = object_key(i);
+  }
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK) {
+      setup_failed("a scope");
+    }
+    GLECMA_Handle o;
+    if (glecma_object_new(value_agent, GLECMA_OBJECT_TYPE_ORDINARY, GLECMA_NO_HANDLE, &o, NULL) != GLECMA_OK) {
+      setup_failed("an object");
+    }
+    for (uint32_t i = 0; i < 8; i++) {
+      object_add(o, keys[i], (int32_t)i);
+    }
+    sink += o;
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
+/* One unit: 256 gets of own data properties of an eight-property object. */
+static uint64_t object_get_own_run(uint64_t iterations, double * elapsed) {
+  load_objects();
+  GLECMA_Handle keys[8];
+  for (uint32_t i = 0; i < 8; i++) {
+    keys[i] = object_key(i);
+  }
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK) {
+      setup_failed("a scope");
+    }
+    for (uint32_t i = 0; i < 256; i++) {
+      GLECMA_GetResult r;
+      if (glecma_object_get(value_agent, object_eight, keys[i & 7u], object_eight, &r, NULL) != GLECMA_OK) {
+        setup_failed("a get");
+      }
+      sink += r.handle;
+    }
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
+/* One unit: 256 gets of a property four prototypes up. */
+static uint64_t object_get_chain_run(uint64_t iterations, double * elapsed) {
+  load_objects();
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK) {
+      setup_failed("a scope");
+    }
+    for (uint32_t i = 0; i < 256; i++) {
+      GLECMA_GetResult r;
+      if (glecma_object_get(value_agent, object_deep, object_deep_key, object_deep, &r, NULL) != GLECMA_OK) {
+        setup_failed("a get");
+      }
+      sink += r.handle;
+    }
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
+/* One unit: 256 sets of existing writable data properties. */
+static uint64_t object_set_run(uint64_t iterations, double * elapsed) {
+  load_objects();
+  GLECMA_Handle keys[8];
+  for (uint32_t i = 0; i < 8; i++) {
+    keys[i] = object_key(i);
+  }
+  GLECMA_Handle v;
+  if (glecma_handle_new(value_agent, glecma_number_from_int32(9), &v, NULL) != GLECMA_OK) {
+    setup_failed("a value");
+  }
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK) {
+      setup_failed("a scope");
+    }
+    for (uint32_t i = 0; i < 256; i++) {
+      GLECMA_SetResult r;
+      if (glecma_object_set(value_agent, object_eight, keys[i & 7u], v, object_eight, &r, NULL) != GLECMA_OK || !r.ok) {
+        setup_failed("a set");
+      }
+      sink += r.ok;
+    }
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
+/* One unit: 256 loads through one location record (lookup once per unit). */
+static uint64_t object_location_run(uint64_t iterations, double * elapsed) {
+  load_objects();
+  GLECMA_Handle k = object_key(5);
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK) {
+      setup_failed("a scope");
+    }
+    GLECMA_PropertyLocation loc;
+    if (glecma_object_lookup(value_agent, object_eight, k, &loc, NULL) != GLECMA_OK || !loc.issued) {
+      setup_failed("a lookup");
+    }
+    for (uint32_t i = 0; i < 256; i++) {
+      bool taken = false;
+      GLECMA_Handle v;
+      if (glecma_location_load(value_agent, &loc, &taken, &v, NULL) != GLECMA_OK || !taken) {
+        setup_failed("a load");
+      }
+      sink += v;
+      glecma_handle_drop_last(value_agent);
+    }
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
+/* One unit: a dictionary object given 64 properties, each deleted again in
+ * the order made (entries emptied from the front, then compacted). */
+static uint64_t object_dictionary_run(uint64_t iterations, double * elapsed) {
+  load_objects();
+  GLECMA_ShapeThresholds saved, dict;
+  glecma_agent_shape_thresholds(value_agent, &saved);
+  dict = saved;
+  dict.dictionary_properties = 0;
+  glecma_agent_set_shape_thresholds(value_agent, &dict);
+  GLECMA_Handle keys;
+  if (glecma_slots_new(value_agent, 64, &keys, NULL) != GLECMA_OK) {
+    setup_failed("the keys");
+  }
+  for (uint32_t i = 0; i < 64; i++) {
+    GLECMA_Handle k;
+    GLECMA_Value v;
+    if (glecma_key_from_uint64(value_agent, 1000u + i, &k, NULL) != GLECMA_OK ||
+        glecma_handle_get(value_agent, k, &v) != GLECMA_OK || glecma_slots_set(value_agent, keys, i, v) != GLECMA_OK) {
+      setup_failed("a key");
+    }
+  }
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK) {
+      setup_failed("a scope");
+    }
+    GLECMA_Handle o;
+    if (glecma_object_new(value_agent, GLECMA_OBJECT_TYPE_ORDINARY, GLECMA_NO_HANDLE, &o, NULL) != GLECMA_OK) {
+      setup_failed("an object");
+    }
+    for (uint32_t i = 0; i < 64; i++) {
+      GLECMA_Value v;
+      GLECMA_Handle k;
+      glecma_slots_get(value_agent, keys, i, &v);
+      glecma_handle_new(value_agent, v, &k, NULL);
+      object_add(o, k, (int32_t)i); /* the value's handle, then the key's, taken back */
+      glecma_handle_drop_last(value_agent);
+      glecma_handle_drop_last(value_agent);
+    }
+    for (uint32_t i = 0; i < 64; i++) {
+      GLECMA_Value v;
+      GLECMA_Handle k;
+      bool ok = false;
+      glecma_slots_get(value_agent, keys, i, &v);
+      glecma_handle_new(value_agent, v, &k, NULL);
+      if (glecma_object_delete(value_agent, o, k, &ok, NULL) != GLECMA_OK || !ok) {
+        setup_failed("a delete");
+      }
+      glecma_handle_drop_last(value_agent);
+      sink += ok;
+    }
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  glecma_agent_set_shape_thresholds(value_agent, &saved);
+  return sink;
+}
+
 static const Case cases[] = {
   {"calibration-xorshift", calibration_run, NULL, NULL, 200000000ull, 1000000ull},
   {"source-decode-utf8", decode_utf8_run, decode_utf8_bytes, NULL, 200ull, 1ull},
@@ -928,6 +1197,12 @@ static const Case cases[] = {
   {"string-append-1024", string_append_run, NULL, NULL, 200ull, 1ull},
   {"atom-intern-hit-256", atom_hit_run, NULL, NULL, 200000ull, 10ull},
   {"atom-intern-new-256", atom_new_run, NULL, NULL, 20000ull, 10ull},
+  {"object-create-add-8", object_create_run, NULL, NULL, 200000ull, 10ull},
+  {"object-get-own-256", object_get_own_run, NULL, NULL, 50000ull, 10ull},
+  {"object-get-chain4-256", object_get_chain_run, NULL, NULL, 50000ull, 10ull},
+  {"object-set-existing-256", object_set_run, NULL, NULL, 50000ull, 10ull},
+  {"object-location-load-256", object_location_run, NULL, NULL, 50000ull, 10ull},
+  {"object-dictionary-add-delete-64", object_dictionary_run, NULL, NULL, 5000ull, 2ull},
 };
 
 static int compare_double(const void * a, const void * b) {
