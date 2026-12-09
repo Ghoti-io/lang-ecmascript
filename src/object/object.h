@@ -1,0 +1,524 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file
+ * @stability free
+ *
+ * Ordinary objects and their named properties: shapes, transitions, slot
+ * storage, attributes and the dictionary form, the location record, validity
+ * cells and the invalidation report, the two watch bits, and the lazy data
+ * slot. Never installed.
+ *
+ * **An object** is a heap cell under the Object tag. It names its shape, its
+ * out-of-line named store (or, in the dictionary form, its dictionary), its
+ * element store (reserved; undefined until indexed elements exist) and, when
+ * it is used as a prototype, its prototype info; then a fixed run of inline
+ * slots. Its identity, and any hash of it, is the heap's stable ID.
+ *
+ * **A shape** maps keys to slots and attributes, in insertion order, and
+ * carries the prototype, the object's type (by its ordinal in the agent's
+ * type table, never a descriptor address), the extensibility flag and the two
+ * watch bits. A shape another object can hold is never changed: every change
+ * is a transition to another shape, which a parent holds weakly (in a weak
+ * array of the heap, read only through the weak-read entry) and a child holds
+ * its parent strongly. A dictionary shape belongs to one object and is
+ * changed in place; its properties live in the object's dictionary, an
+ * insertion-ordered hash table. Each object type has its own root shape,
+ * reached from the agent record.
+ *
+ * **Every function here takes and returns handles.** A function that
+ * allocates is a GC point; the raw words a caller held before it are stale
+ * after it. A refusal (`GLECMA_ERR_OOM`, or `GLECMA_ERR_LIMIT` naming
+ * `memory` or `object_properties`) changes nothing: the object, its shape,
+ * its key order and the caller's scope are as they were.
+ *
+ * These are the storage operations the ordinary internal methods are built
+ * from. They complete in C: a getter or setter found is returned, never
+ * called, and nothing here runs script (AD-23).
+ */
+
+#ifndef GHOTI_IO_GLECMA_SRC_OBJECT_OBJECT_H
+#define GHOTI_IO_GLECMA_SRC_OBJECT_OBJECT_H
+
+#include <ghoti.io/lang-ecmascript/macros.h>
+
+#include "agent/agent.h"
+#include "value/value.h"
+
+#include <ghoti.io/runtime-heap/type.h>
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- Attributes and kinds ---------------------------------------------------- */
+
+/** @brief The attribute bits of a property. */
+#define GLECMA_ATTR_WRITABLE 0x1u
+#define GLECMA_ATTR_ENUMERABLE 0x2u
+#define GLECMA_ATTR_CONFIGURABLE 0x4u
+#define GLECMA_ATTR_ALL 0x7u
+
+/** @brief The kinds of a property slot: the property-kind switch. */
+typedef enum {
+  GLECMA_PROP_DATA = 0,     ///< The slot holds the value.
+  GLECMA_PROP_ACCESSOR = 1, ///< The slot holds the accessor pair.
+  GLECMA_PROP_LAZY = 2,     ///< A data property not yet made: the slot holds
+                            ///< the materializer's argument word.
+} GLECMA_PropKind;
+
+/** @brief The two watch bits, on a shape and on a key. */
+#define GLECMA_WATCH_WRITE 0x1u
+#define GLECMA_WATCH_READ 0x2u
+
+/** @brief The integrity levels (clause 7.3.15). */
+typedef enum {
+  GLECMA_INTEGRITY_SEALED = 1,
+  GLECMA_INTEGRITY_FROZEN = 2,
+} GLECMA_IntegrityLevel;
+
+/* ---- Object types --------------------------------------------------------------- */
+
+/**
+ * @brief An object type's identity: the whole tuple of contract 13.1. Two
+ *   registrations of one tuple are one type; any difference is another type,
+ *   with its own root shape, so two types never share a shape.
+ */
+typedef struct {
+  uint64_t registry_id;
+  uint64_t registry_generation;
+  const char * name; ///< Copied at registration.
+  uint32_t version;
+} GLECMA_ObjectTypeIdentity;
+
+/** @brief The ordinal of the ordinary object type in every agent. */
+#define GLECMA_OBJECT_TYPE_ORDINARY 0u
+
+/**
+ * @brief Registers an object type in the agent's type table, or finds the one
+ *   registered with the same identity, and gives its ordinal. The type gets
+ *   its own root shape when its first object is made. Registries are a later
+ *   story's; until then a test's registration stand-in calls this.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for a NULL argument or name;
+ *   ::GLECMA_ERR_LIMIT naming `memory`; ::GLECMA_ERR_OOM.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_type_register(GLECMA_Agent * agent,
+    const GLECMA_ObjectTypeIdentity * identity, uint32_t * out_type, GLECMA_Failure * failure);
+
+/** @brief The number of object types the agent has registered (the ordinary
+ *  type included). */
+GLECMA_INTERNAL_API uint32_t glecma_object_type_count(const GLECMA_Agent * agent);
+
+/* ---- The thresholds -------------------------------------------------------------- */
+
+/** @brief The storage thresholds. Each has a measured default
+ *  (documentation/design.md) and a test instrument that sets it, so that every
+ *  sequence a test runs can run in both forms. */
+typedef struct {
+  uint32_t dictionary_properties; ///< A shape with more properties than this is not made: the object becomes a dictionary.
+  uint32_t transition_fanout;     ///< A shape with this many live transitions makes no more: the object becomes a dictionary.
+  uint32_t inline_slots;          ///< Inline slots of an object made from now on.
+} GLECMA_ShapeThresholds;
+
+#define GLECMA_SHAPE_DICTIONARY_PROPERTIES 128u
+#define GLECMA_SHAPE_TRANSITION_FANOUT 64u
+#define GLECMA_OBJECT_INLINE_SLOTS 4u
+/** @brief The most inline slots an object can have. */
+#define GLECMA_OBJECT_INLINE_SLOTS_MAX 64u
+
+GLECMA_INTERNAL_API void glecma_agent_shape_thresholds(const GLECMA_Agent * agent, GLECMA_ShapeThresholds * out);
+/** @brief The test instrument. ::GLECMA_ERR_INVALID for inline slots above the
+ *  most. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_agent_set_shape_thresholds(GLECMA_Agent * agent,
+    const GLECMA_ShapeThresholds * thresholds);
+
+/* ---- The internal hooks table ----------------------------------------------------------- */
+
+/**
+ * @brief The agent's internal hooks: rows of plain C the engine calls, each
+ *   with its own user word, in a size-first table laid out as the host hooks
+ *   table will be (a row is added at the end). A row runs no script, does not
+ *   poll, allocates nothing in the heap and is not a GC point (AD-23).
+ */
+typedef struct {
+  uint32_t size; ///< sizeof(GLECMA_InternalHooks) as the caller knows it.
+  /** The invalidation report: given each validity cell a store invalidated,
+   *  once per cell. NULL drops the report. */
+  void (*invalidated)(void * user, GLECMA_Agent * agent, GLECMA_Value cell);
+  void * invalidated_user;
+} GLECMA_InternalHooks;
+
+/** @brief Replaces the agent's internal hooks (copied). ::GLECMA_ERR_INVALID
+ *  for a NULL table or a size smaller than the first row's end. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_agent_set_internal_hooks(GLECMA_Agent * agent,
+    const GLECMA_InternalHooks * hooks);
+
+/* ---- Making objects ------------------------------------------------------------------------- */
+
+/** @brief The heap types of the object model, for the type gate and the tests. */
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_object_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_shape_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_property_table_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_transition_table_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_named_store_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_dictionary_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_accessor_pair_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_proto_info_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_cell_dependents_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_validity_cell_type(void);
+
+/**
+ * @brief OrdinaryObjectCreate (clause 10.1.12) for an object of a registered
+ *   type: a new extensible object with no properties whose prototype is the
+ *   object in `proto`, or null for ::GLECMA_NO_HANDLE or a handle holding
+ *   null.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for a type not registered, a
+ *   prototype that is neither an object nor null, or no open scope;
+ *   ::GLECMA_ERR_LIMIT naming `handles` or `memory`; ::GLECMA_ERR_OOM.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_new(GLECMA_Agent * agent, uint32_t type, GLECMA_Handle proto,
+    GLECMA_Handle * out_handle, GLECMA_Failure * failure);
+
+/** @brief Whether a word is an object of this engine's ordinary layout. */
+GLECMA_INTERNAL_API bool glecma_value_is_ordinary_object(const GLECMA_Agent * agent, GLECMA_Value v);
+
+/* ---- Descriptors ---------------------------------------------------------------------------- */
+
+/** @brief Which fields of a ::GLECMA_PropertyDescriptor are present. */
+#define GLECMA_DESC_VALUE 0x01u
+#define GLECMA_DESC_WRITABLE 0x02u
+#define GLECMA_DESC_GET 0x04u
+#define GLECMA_DESC_SET 0x08u
+#define GLECMA_DESC_ENUMERABLE 0x10u
+#define GLECMA_DESC_CONFIGURABLE 0x20u
+
+/**
+ * @brief A Property Descriptor (clause 6.2.6) as a C struct: the fields
+ *   present, the three booleans, and the three values as handles (unused
+ *   ones ::GLECMA_NO_HANDLE).
+ */
+typedef struct {
+  uint32_t fields;
+  bool writable;
+  bool enumerable;
+  bool configurable;
+  GLECMA_Handle value;
+  GLECMA_Handle get;
+  GLECMA_Handle set;
+} GLECMA_PropertyDescriptor;
+
+/* ---- The operations ------------------------------------------------------------------------- */
+
+/**
+ * @brief OrdinaryGetOwnProperty (clause 10.1.5.1): a complete descriptor in
+ *   handles of the top scope, or `*out_found` false. A lazy data property is
+ *   made first, and reported as the data property it is.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_LIMIT or ::GLECMA_ERR_OOM when making a
+ *   lazy value or a handle was refused (nothing changed: the property is
+ *   still lazy); ::GLECMA_ERR_INVALID for a handle that is not an ordinary
+ *   object or a key.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_get_own_property(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle key, bool * out_found, GLECMA_PropertyDescriptor * out_desc, GLECMA_Failure * failure);
+
+/**
+ * @brief OrdinaryDefineOwnProperty (clause 10.1.6.1) with
+ *   ValidateAndApplyPropertyDescriptor (clause 10.1.6.3): `*out_ok` false
+ *   when the descriptor is incompatible with the property or the object is
+ *   not extensible, with nothing changed.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_LIMIT naming `object_properties` for a
+ *   new property past the cap, or `memory`; ::GLECMA_ERR_OOM;
+ *   ::GLECMA_ERR_INVALID. A refusal changes nothing.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_define_own_property(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle key, const GLECMA_PropertyDescriptor * desc, bool * out_ok, GLECMA_Failure * failure);
+
+/** @brief OrdinaryDelete (clause 10.1.10.1): `*out_ok` false for a
+ *  non-configurable property. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_delete(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle key, bool * out_ok, GLECMA_Failure * failure);
+
+/** @brief OrdinaryHasProperty (clause 10.1.7.1), walking the chain. Never
+ *  allocates. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_has_property(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle key, bool * out_has, GLECMA_Failure * failure);
+
+/** @brief The result of ::glecma_object_get: a value, or a getter to call
+ *  with the receiver (never called here). */
+typedef struct {
+  bool getter;          ///< `handle` holds a getter to call with the receiver.
+  GLECMA_Handle handle; ///< The value, or the getter.
+} GLECMA_GetResult;
+
+/** @brief OrdinaryGet (clause 10.1.8.1): the value found on the object or its
+ *  chain (undefined when absent, or for an accessor with no getter), or the
+ *  getter. A lazy value found is made. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_get(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
+    GLECMA_Handle receiver, GLECMA_GetResult * out, GLECMA_Failure * failure);
+
+/** @brief The result of ::glecma_object_set: done with true or false, or a
+ *  setter to call with the receiver and the value (never called here; the
+ *  operation's answer is then true). */
+typedef struct {
+  bool setter;
+  bool ok;              ///< When not a setter.
+  GLECMA_Handle handle; ///< The setter.
+} GLECMA_SetResult;
+
+/** @brief OrdinarySet (clause 10.1.9.1) with OrdinarySetWithOwnDescriptor
+ *  (clause 10.1.9.2). `receiver` may hold any value; a receiver that is not
+ *  an object refuses. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_set(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
+    GLECMA_Handle value, GLECMA_Handle receiver, GLECMA_SetResult * out, GLECMA_Failure * failure);
+
+/** @brief OrdinaryOwnPropertyKeys (clause 10.1.11.1): a slot array, in a
+ *  handle of the top scope, of the keys: array indices ascending, then
+ *  strings (an integer index above the array-index range among them) in
+ *  creation order, then symbols in creation order. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_own_keys(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle * out_keys, GLECMA_Failure * failure);
+
+/** @brief OrdinaryGetPrototypeOf (clause 10.1.1.1): the prototype, or null. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_get_prototype(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle * out_proto, GLECMA_Failure * failure);
+
+/** @brief OrdinarySetPrototypeOf (clause 10.1.2.1): `*out_ok` false for a
+ *  non-extensible object (unless the prototype is unchanged) or a cycle.
+ *  `proto` holds an object or null. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_set_prototype(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle proto, bool * out_ok, GLECMA_Failure * failure);
+
+/** @brief OrdinaryIsExtensible (clause 10.1.3.1). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_is_extensible(GLECMA_Agent * agent, GLECMA_Handle object,
+    bool * out_extensible, GLECMA_Failure * failure);
+
+/** @brief OrdinaryPreventExtensions (clause 10.1.4.1); always true. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_prevent_extensions(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Failure * failure);
+
+/** @brief SetIntegrityLevel (clause 7.3.15) of an ordinary object; it always
+ *  succeeds when not refused. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_set_integrity(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_IntegrityLevel level, GLECMA_Failure * failure);
+
+/** @brief TestIntegrityLevel (clause 7.3.16). Never allocates. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_test_integrity(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_IntegrityLevel level, bool * out_result, GLECMA_Failure * failure);
+
+/* ---- The location record ----------------------------------------------------------------- */
+
+/**
+ * @brief Where a lookup found a property: the holder (the object or one on its
+ *   chain), the holder's shape at the lookup, the slot, its attributes and
+ *   kind. The record names the shape by a traced reference word, kept in a
+ *   handle; it stays valid exactly as long as that shape is the holder's.
+ *
+ *   A record is **issued** only for what a cache may keep: never for a
+ *   dictionary-form holder (whose shape changes in place), a holder whose
+ *   shape carries either watch bit, or a lazy slot not yet made. `issued`
+ *   false with `found` true means the property exists and every access to it
+ *   goes through the operations above.
+ */
+typedef struct {
+  bool found;
+  bool issued;
+  uint8_t attributes;
+  uint8_t kind;         ///< ::GLECMA_PropKind.
+  uint32_t slot;
+  GLECMA_Handle holder; ///< When issued.
+  GLECMA_Handle shape;  ///< When issued.
+} GLECMA_PropertyLocation;
+
+/** @brief Looks `key` up on the object and its chain. Never allocates (the
+ *  record's two handles are made in the top scope). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_lookup(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle key, GLECMA_PropertyLocation * out, GLECMA_Failure * failure);
+
+/** @brief Whether an issued record is still valid: its holder's shape is the
+ *  shape it names. */
+GLECMA_INTERNAL_API bool glecma_location_valid(const GLECMA_Agent * agent, const GLECMA_PropertyLocation * location);
+
+/**
+ * @brief The fast load: through an issued, valid record, the data value or
+ *   the accessor's getter, with no lookup. Declines (`*out_taken` false) a
+ *   record not issued or no longer valid, and any holder whose shape carries
+ *   a watch bit or is a dictionary's.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_location_load(GLECMA_Agent * agent, const GLECMA_PropertyLocation * location,
+    bool * out_taken, GLECMA_Handle * out_value, GLECMA_Failure * failure);
+
+/** @brief The fast store into a writable data slot through a record; declines
+ *  as ::glecma_location_load, and for a slot that is not writable data. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_location_store(GLECMA_Agent * agent, const GLECMA_PropertyLocation * location,
+    GLECMA_Handle value, bool * out_taken);
+
+/* ---- Validity cells ------------------------------------------------------------------------- */
+
+/** @brief The named cells, one per row of cells.def. */
+typedef enum {
+#define GLECMA_CELL(id, name, fact) GLECMA_CELL_##id,
+#define GLECMA_CELL_STORE(cell, id, name, test)
+#include "object/cells.def"
+#undef GLECMA_CELL
+#undef GLECMA_CELL_STORE
+  GLECMA_CELL_COUNT
+} GLECMA_CellKind;
+
+/** @brief The stores that invalidate a named cell, one per store row of
+ *  cells.def. */
+typedef enum {
+#define GLECMA_CELL(id, name, fact)
+#define GLECMA_CELL_STORE(cell, id, name, test) GLECMA_CELL_STORE_##cell##_##id,
+#include "object/cells.def"
+#undef GLECMA_CELL
+#undef GLECMA_CELL_STORE
+  GLECMA_CELL_STORE_COUNT
+} GLECMA_CellStore;
+
+/** @brief A cell's name, a store's name, its cell, and the test a row names. */
+GLECMA_INTERNAL_API const char * glecma_cell_name(GLECMA_CellKind kind);
+GLECMA_INTERNAL_API const char * glecma_cell_store_name(GLECMA_CellStore store);
+GLECMA_INTERNAL_API GLECMA_CellKind glecma_cell_store_cell(GLECMA_CellStore store);
+GLECMA_INTERNAL_API const char * glecma_cell_store_test(GLECMA_CellStore store);
+
+/** @brief How many times, in the process, each store has invalidated a valid
+ *  cell: what the suite reads to fail a store a row names that no test
+ *  performs. */
+GLECMA_INTERNAL_API uint64_t glecma_cell_store_count(GLECMA_CellStore store);
+
+/** @brief Whether a cell word names a valid cell; false for anything that is
+ *  not a cell. */
+GLECMA_INTERNAL_API bool glecma_cell_value_valid(const GLECMA_Agent * agent, GLECMA_Value cell);
+
+/** @brief A cell word's kind; ::GLECMA_CELL_COUNT for anything that is not a
+ *  cell. */
+GLECMA_INTERNAL_API GLECMA_CellKind glecma_cell_value_kind(const GLECMA_Agent * agent, GLECMA_Value cell);
+
+/**
+ * @brief The prototype-chain cell of an object used as a prototype: valid
+ *   while nothing on the chain from the object upward changes in a way a
+ *   lookup through it could see. The object's current cell, or a new one,
+ *   registered with every object above it. A handle in the top scope, or
+ *   ::GLECMA_NO_HANDLE when the chain cannot be cached: a dictionary-form
+ *   object, or a shape with a watch bit, on it.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_LIMIT naming `handles` or `memory`;
+ *   ::GLECMA_ERR_OOM (the object keeps the cell it had).
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_chain_cell(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle * out_cell, GLECMA_Failure * failure);
+
+/* ---- The watch bits -------------------------------------------------------------------------- */
+
+/**
+ * @brief Moves the object to the variant of its shape whose key carries
+ *   exactly the watch bits `bits` (::GLECMA_WATCH_WRITE, ::GLECMA_WATCH_READ):
+ *   a transition, so every other object that shares the shape is untouched,
+ *   and the shape carries a bit while any key does. `*out_found` false when
+ *   the object has no own property `key`. The hook that a watch reaches, and
+ *   set and clear proper, are built on this by a later story; nothing but a
+ *   test calls it now.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_set_watch_bits(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle key, uint32_t bits, bool * out_found, GLECMA_Failure * failure);
+
+/** @brief The watch bits on the object's shape. */
+GLECMA_INTERNAL_API uint32_t glecma_object_watch_bits(const GLECMA_Agent * agent, GLECMA_Handle object);
+
+/* ---- Lazy data slots ----------------------------------------------------------------------- */
+
+/** @brief The registered materializers, one per row of materializers.def. */
+typedef enum {
+#define GLECMA_MATERIALIZER(id, name, fn) GLECMA_MATERIALIZER_##id,
+#include "object/materializers.def"
+#undef GLECMA_MATERIALIZER
+  GLECMA_MATERIALIZER_COUNT
+} GLECMA_Materializer;
+
+/** @brief A materializer: engine C code that makes a lazy slot's value from
+ *  its argument word into the handle `out`. It runs no script and calls no
+ *  internal method that could; it may allocate, and a refusal is returned. */
+typedef GLECMA_Result (*GLECMA_MaterializeFn)(GLECMA_Agent * agent, GLECMA_Value argument, GLECMA_Handle out,
+    GLECMA_Failure * failure);
+
+/** @brief A materializer's name and function, by id; NULL outside the list.
+ *  An image names a materializer by its id. */
+GLECMA_INTERNAL_API const char * glecma_materializer_name(GLECMA_Materializer id);
+GLECMA_INTERNAL_API GLECMA_MaterializeFn glecma_materializer_fn(GLECMA_Materializer id);
+
+/**
+ * @brief Adds a lazy data property: a new own property `key` with
+ *   `attributes`, whose value the materializer makes from `argument` on first
+ *   touch. `*out_ok` false when the key exists or the object is not
+ *   extensible (nothing changed). `argument` is a value word that is not a
+ *   reference (a Number, a Boolean, undefined or null).
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_define_lazy(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle key, uint32_t attributes, GLECMA_Materializer materializer, GLECMA_Value argument, bool * out_ok,
+    GLECMA_Failure * failure);
+
+/* ---- What a test reads ------------------------------------------------------------------- */
+
+/** @brief An own property as storage holds it, without making a lazy value:
+ *  for the differential's comparison. `*out_value` is the data value, the
+ *  accessor pair, or the lazy argument word. */
+typedef struct {
+  bool found;
+  uint8_t attributes;
+  uint8_t kind;
+  uint8_t watch;
+  uint32_t materializer;
+} GLECMA_OwnPeek;
+GLECMA_INTERNAL_API GLECMA_OwnPeek glecma_object_peek(const GLECMA_Agent * agent, GLECMA_Value object,
+    GLECMA_Value key, GLECMA_Value * out_value);
+
+/** @brief The object's shape word, whether it is a dictionary, and its
+ *  property count. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_object_shape_value(GLECMA_Value object);
+GLECMA_INTERNAL_API bool glecma_object_is_dictionary(GLECMA_Value object);
+GLECMA_INTERNAL_API uint32_t glecma_object_property_count(GLECMA_Value object);
+
+/** @brief The getter and setter of an accessor pair word. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_accessor_pair_get(GLECMA_Value pair);
+GLECMA_INTERNAL_API GLECMA_Value glecma_accessor_pair_set(GLECMA_Value pair);
+
+/** @brief The type ordinal, prototype and flags a shape word holds. */
+GLECMA_INTERNAL_API uint32_t glecma_shape_value_type(GLECMA_Value shape);
+GLECMA_INTERNAL_API GLECMA_Value glecma_shape_value_root(const GLECMA_Agent * agent, uint32_t type);
+
+/** @brief What the shape tree costs: the live children a shape's transition
+ *  table holds (read through the weak-read entry) and its slots. */
+GLECMA_INTERNAL_API void glecma_shape_transition_stats(const GLECMA_Agent * agent, GLECMA_Value shape,
+    uint32_t * out_live, uint32_t * out_capacity);
+
+/** @brief How many shapes the agent has made, and how many dictionary
+ *  objects. */
+GLECMA_INTERNAL_API uint64_t glecma_agent_shapes_made(const GLECMA_Agent * agent);
+GLECMA_INTERNAL_API uint64_t glecma_agent_dictionaries_made(const GLECMA_Agent * agent);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* GHOTI_IO_GLECMA_SRC_OBJECT_OBJECT_H */

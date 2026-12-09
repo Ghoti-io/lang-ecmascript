@@ -14,3 +14,4 @@ option	string_units
 option	bigint_bits
 serials	hash_epochs
 serials	symbol_serials
+option	object_properties

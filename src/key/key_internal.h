@@ -41,7 +41,8 @@ extern "C" {
 /**
  * @brief The agent record: every word traced. The atom table and its index,
  *   the registry (a slot array of the registered symbols in the order they
- *   were registered) and its index are undefined until first made.
+ *   were registered) and its index, and the root shapes are undefined until
+ *   first made.
  */
 typedef struct {
   GLECMA_Value well_known[GLECMA_WELL_KNOWN_COUNT];
@@ -49,11 +50,12 @@ typedef struct {
   GLECMA_Value atom_index;
   GLECMA_Value registry;
   GLECMA_Value registry_index;
+  GLECMA_Value root_shapes; ///< A slot array: the root shape of each object type, by ordinal.
   uint64_t registry_used; ///< Plain data: registered symbols in `registry`.
 } GLECMA_AgentRecord;
 
 /** @brief The traced words at the start of the record. */
-#define GLECMA_RECORD_WORDS (GLECMA_WELL_KNOWN_COUNT + 4u)
+#define GLECMA_RECORD_WORDS (GLECMA_WELL_KNOWN_COUNT + 5u)
 
 /** @brief Where the atom table's slots begin in its payload. */
 #define GLECMA_ATOM_TABLE_SLOTS 8u

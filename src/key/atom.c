@@ -76,7 +76,7 @@ static void record_trace(GRHEAP_Tracer * tracer, void * payload) {
   }
 }
 
-_Static_assert(offsetof(GLECMA_AgentRecord, registry_index) ==
+_Static_assert(offsetof(GLECMA_AgentRecord, root_shapes) ==
         (GLECMA_RECORD_WORDS - 1u) * sizeof(GLECMA_Value),
     "the record's traced words are its first GLECMA_RECORD_WORDS");
 

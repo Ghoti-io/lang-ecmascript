@@ -98,7 +98,7 @@ documentation and tested as a choice.
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
 | Clause concordance | `documentation/clause-concordance.tsv`, `tools/ecma262/`, `tools/check-clauses.py` | The 16th-to-17th clause numbers, built from the editions' text, and a gate that fails a cited clause the 17th lacks |
 | Value word | `src/value/` (internal) | Every value and sentinel in one 64-bit word, NaN-boxed with references tagged; the codec every heap type and the root source name; the one Number constructor, with NaN canonicalized and the int32 form; Number::equal, sameValue and sameValueZero (see "The value word") |
-| Agent | `src/agent/` (internal) | The engine's one key, attach to the context's heap with its refusals named in the failure record's `reason`, the one root source with the six agent root slots, and the engine options `handle_scope_depth`, `handles` and `string_units` (see "The agent", "The engine options") |
+| Agent | `src/agent/` (internal) | The engine's one key, attach to the context's heap with its refusals named in the failure record's `reason`, the one root source with the six agent root slots, and the engine options (see "The agent", "The engine options"), and the per-agent shape thresholds and internal hooks (see "Objects and shapes") |
 | Handle scopes | `src/agent/handles.c` (internal) | One 64-bit handle of a scope serial and an index, checked on every use; the per-agent scope stack, escaped handles (see "Handle scopes") |
 | Slot array | `src/heap/` (internal) | The first heap type, the out-of-line store tables are built from; the engine's allocation and store entries (see "The heap, and the rules the engine's code keeps") |
 | Torture gates | `make test-torture`, `make test-mark-torture`, `tests/agent_fixture.h`, `tools/check-gc-points.py` | Every heap-making suite under collection and relocation at every GC point with barrier verify, and under an interleaved mark, each under 4, 16 and 64 KiB page granules, with the GC points acted on reported by kind |
@@ -112,6 +112,9 @@ documentation and tested as a choice.
 | Value identities and hash | `src/value/equal.c` (internal) | SameValue, SameValueZero and IsStrictlyEqual over every kind of value, and the value hash that agrees with SameValueZero, which returns a refusal when an object's stable ID cannot be issued |
 | Weak-slot poison gate | `make test-weak-poison` | Every heap-making suite with the heap's weak slots kept poisoned in memory, so a read of one that is not the weak-read entry reads a wrong word |
 | Atom-table measurement | `bench/atom_table.c` | The atom table's bytes and collection time per atom against one weak cell per atom (see "The atom table") |
+| Objects and shapes | `src/object/` (internal) | Ordinary objects with their prototype in the shape, immutable shared shapes reached by transitions in weak tables, property tables shared along a chain, the dictionary form, per-type root shapes, validity cells with `cells.def`, the two watch bits, location records, lazy data slots with `materializers.def`, and the `object_properties` option (see "Objects and shapes") |
+| Object differential | `tests/unit/test_objdiff.cpp` | Generated operation sequences run against the engine and a plain model of the same clauses, compared after every step, under six threshold settings and under torture |
+| Object-storage measurement | `bench/object_shapes.c`, `tools/measure-shape-placement.py` | The transition table's bytes and collection time per child against one weak cell per child, the bytes per property in each form, and the shape counts with the prototype in the shape against in the object |
 
 The descriptor's callbacks are all NULL, which runtime-core reads as "the
 engine has nothing to say": every slot is raw, frames have no source
@@ -1786,6 +1789,7 @@ the failure record's limit name (the names are registered, append-only, in
 | `handles` | Handles in one scope | 4,096 | 65,535 (the index has sixteen bits) |
 | `string_units` | Code units in one string | 2^30 - 1 | 2^31 - 1 (every length is an int32); see "Strings" |
 | `bigint_bits` | Bits in one BigInt's magnitude | 2^30 | 2^32; see "BigInt" |
+| `object_properties` | Own properties of one object | 2^24 | 2^30; see "Objects and shapes" |
 
 Beside the caps, the options carry one value that is not a cap: the hash
 seed (`glecma_options_set_hash_seed`, `glecma_options_get_hash_seed`), which
@@ -1885,6 +1889,7 @@ against:
 | Stable IDs, pins, a limit told from exhaustion | `grheap_id_of` (IDs from 1, never reused), `grheap_pin`, and `GRHEAP_ERR_LIMIT` (the budget refused, the refusal count rose) apart from `GRHEAP_ERR_OOM`, each with nothing changed (`id.h`, `roots.h`, `heap.h`) |
 | The hash seed | `grcore_context_seed_draw`, draw 0 of the context's seed (runtime-core `b/seeds.h`) |
 | A weak table in one object | `GRHEAP_WEAK_ARRAY` in `GRHEAP_WeakSpec` (`type.h`); `grheap_weak_read_word`, the only read of a weak slot, and `grheap_weak_cleared_next` (`weak.h`); the poison arm, `grheap_options_set_weak_poison` or `GRHEAP_WEAK_POISON=1` (`options.h`) |
+| Clearing slots a count is about to drop | `grheap_clear_range(heap, holder, first, bytes)`, a store of the empty word over a run of aligned slots, given as the first slot's address and a length in bytes (`store.h`); barrier-verify fails a slot that left the trace still holding a reference |
 | The lifetime hint | `grheap_alloc_with` with `GRHEAP_LIFETIME_LONG`, counted in the stats' `long_lived_allocations` (`heap.h`) |
 | An object's hash | `grheap_identity_hash`, from the stable ID, which can be refused (`id.h`) |
 | UTF-8 conversion with a rule for an unpaired surrogate | `gcu_utf8_to_utf16_n`, `gcu_utf16_to_utf8_n`, `GCU_Utf_Rule` (`GCU_UTF_REFUSE`, `GCU_UTF_REPLACE`, `GCU_UTF_CARRY`) and `GCU_Utf_Status` (cutil `utf.h`) |
@@ -2057,8 +2062,8 @@ measurement of ropes and slices, changes one module.
 **The agent record.** The `well_known_symbols` root slot names one heap
 object, the agent record (`src/key/atom.c`), made at the first atom or
 symbol an agent needs. It holds the thirteen well-known symbols, the atom
-table and its hash index, and the registered-symbol table and its index;
-the per-type root shapes join it when objects exist. Every one of its words
+table and its hash index, the registered-symbol table and its index, and
+the per-type root shapes (see "Objects and shapes"). Every one of its words
 is traced, and nothing else is a root: a test interns a million names and
 finds the root source still reporting six agent slots. The record, both
 tables and both indexes are allocated with the heap's long-lifetime hint
@@ -2241,6 +2246,176 @@ written cleared; a string's atom flag travels with the string. A restore that
 keeps the stored seed reads the indexes as they are, and one that draws a
 new seed rehashes. A BigInt's limbs are written in the host's order now; the
 fixed-order image form is the image format's, as the string text's is.
+
+## Objects and shapes
+
+Ordinary objects (clause 10.1) live in `src/object/` (internal): the object,
+its shape, the storage of its named properties in two forms, the transition
+tables that let objects with the same history share a shape, and three
+things later tiers rest on that are built into the shape now: validity cells,
+two watch bits, and the lazy data slot. Indexed elements are reserved (the
+object's `elements` word) and not yet used: an integer-index key is a named
+property like any other until the array story gives elements their own
+storage.
+
+**The layouts.** An object is four traced words (its shape, its named-slot
+store or dictionary, its elements, its prototype info), two counts, and its
+inline slots. A shape is five traced words (parent, prototype, the key of
+the transition that made it, its transition table, its property table) and
+six plain ones (the object type's ordinal, the property count, the flags,
+how it was made, the transition's entry info, one spare): 96 bytes on
+the heap. Property i of an object whose shape is not a dictionary's is in
+slot i, inline when i is below the object's inline capacity
+(`GLECMA_OBJECT_INLINE_SLOTS`, 4, fixed when it is made), otherwise in the
+out-of-line named store. An entry's attributes, its kind (data, accessor,
+lazy), its watch bits and, for a lazy slot, its materializer's id share one
+32-bit info word. An accessor property is one slot holding an accessor pair
+(a small heap object with the getter and setter, 48 bytes), so a
+property is always one slot and slot i is always property i.
+
+**Where the prototype lives** was measured before the shape was built
+(`tools/measure-shape-placement.py`): the transition rules simulated over
+seven generated workloads, counting the shapes each placement makes and the
+bytes it costs (a shape against a word in every object).
+
+| Workload | Objects | Shapes, in the shape | Shapes, in the object | Bytes, in the shape less in the object |
+| --- | --- | --- | --- | --- |
+| class instances | 10,050 | 277 | 264 | -79,152 |
+| object literals | 10,000 | 168 | 167 | -79,904 |
+| per-call prototypes | 6,000 | 4,004 | 6 | +335,808 |
+| `Object.create`, shared prototypes | 5,020 | 13 | 7 | -39,584 |
+| prototype set after building | 2,010 | 10 | 7 | -15,792 |
+| objects used as maps | 200 | 130 | 129 | -1,504 |
+| generated operation sequences | 4,963 | 2,080 | 621 | +100,360 |
+
+In the shape, the typical workloads (class instances, object literals,
+`Object.create` with shared prototypes) make about as many shapes as in the
+object and save the eight-byte word in every object; a shape check is then
+also a prototype check, which is what an inline cache wants. The case it
+loses is a prototype made per call (a constructor's fresh prototype each
+time), which makes a shape per prototype: 4,004 against 6 shapes, 336 KB
+more for 6,000 objects. The prototype is in the shape. An object made with a
+prototype starts at that prototype's initial shape, kept in the prototype's
+info, so objects made from one prototype share their shapes; a prototype
+change is a transition labelled with the new prototype.
+
+**Shapes are immutable once shared.** A change to an object moves it to
+another shape by a transition; nothing writes a shape another object may
+have. The one shape changed in place is a dictionary's, which belongs to one
+object. A transition is found in the parent's transition table by the
+child's own label (how it was made, its key, its entry info or its
+prototype), compared as words, so no table is keyed by a shape's address.
+Shapes along one chain of additions share one property table: a shape that
+adds a property appends to its parent's table in place when the parent is
+the table's newest shape and the table has room, so n additions cost one
+table of n entries. Entries [0, n) of a table are never rewritten, so every
+shape of n properties naming it reads the same n. A table of nine or more
+entries has a hash index under the agent's hash epoch, rebuilt in place at
+the next lookup after a rehash (plain data, no allocation), so a new seed
+reaches every shape without a list of them.
+
+**The transition table** is a weak array of the heap (`GRHEAP_WEAK_ARRAY`):
+a parent holds its children weakly, a child its parent strongly, so a shape
+no object and no child reaches is collected and its slot cleared, and a
+million objects each with a key of its own leave the heap bounded (a test
+makes them). Every read of a slot is the weak-read entry
+(`grheap_weak_read_word`); the poison gate catches a plain load (planted
+defect 186). Slots are filled in order, and a full table is built again with
+its live children only, at twice their number, never more than the fan-out
+threshold. Its bytes and the collection time it adds per child, against
+one weak cell per child, are measured by `bench/object_shapes.c`
+(`benchmarks.md`).
+
+**The two forms.** An object leaves the shape form for the dictionary form,
+an insertion-ordered hash table of (key, value) pairs and info words owned by
+the object with a dictionary shape of its own, when it would have more
+properties than `dictionary_properties` (128), when its shape already has
+`transition_fanout` (64) live children and a new transition is wanted, or
+when a property other than the last one added is deleted. Deleting the last
+property added takes the object back to its parent shape. The thresholds are
+per agent and settable by a test (`glecma_agent_set_shape_thresholds`), and
+the differential runs every sequence under the defaults, with every object a
+dictionary, with a dictionary past three properties, with a fan-out of one,
+and with no and with eight inline slots. The bytes per property of each form
+are measured by `bench/object_shapes.c`.
+
+**A reference leaves the traced set only through a store.** Every count a
+trace function reads (an object's inline slots in use, the named store's
+`used`, a dictionary's entries) falls only after the slots it drops were
+cleared through `grheap_clear_range`; a deleted dictionary entry in the
+middle is marked deleted in its info (a key word cannot mark it: the word of
+the index key 0 is 0) and its two words cleared. Barrier-verify, which the
+torture gate runs aborting, fails a slot that fell out of the trace still
+holding its last value (planted defects 187 and 188). No type yet traces a
+byte range (`trace_range`); the heap then traces the whole object, which is
+correct and costs a large dictionary its whole table at a remembered store.
+
+**Object types and root shapes.** An object type is registered by its
+identity (a registry id and generation, a name, a version), the ordinary
+object being type 0; each type has a root shape of its own, made on first
+use and kept in the agent record's `root_shapes` word, a slot array by type
+ordinal. A shape carries its type's ordinal, so no two types share a shape
+(planted defect 197).
+
+**Validity cells** (`object/cells.def`). A cell is a small heap object with a
+valid bit; it is never made valid again. The prototype-chain cell of an
+object stands for "nothing on the chain from this object upward has changed
+in a way a lookup through it could see". It is kept in the object's
+prototype info and registered with every object above it, in a weak list of
+dependents, so a cell nobody holds is collected. A change to an object
+invalidates its own cell and every cell registered with it: exactly the
+cells at and below the change. Each row of `cells.def` is a store that
+invalidates a cell (a property added, deleted or reconfigured, which
+includes an integrity level that changes an attribute; a prototype changed;
+the dictionary form entered; a watch bit changed) and the test that performs
+it. A value written, an extension prevented and a lazy value made change
+nothing a lookup through the object can see, and invalidate nothing: the
+holder's shape still changes for the last two, so a location record naming
+it is no longer valid. Each invalidation is
+reported, once per cell, to the agent's internal hook (`invalidated`, plain C,
+no script; the tests are its only recipient), and counted per store. The cells
+suite performs each store at each position of a chain of four and fails when
+a row's store was never performed or its named test did not run and pass. No
+cell is given for a chain with a dictionary or a watched shape on it.
+
+**The watch bits.** A key's entry carries two bits, write and read, and a
+shape carries their union in the flags word every access reads. Setting a
+key's bits is a transition, so other objects with the shape are untouched.
+No location record is issued for a watched shape, and both fast paths decline
+one even when handed a record that names it exactly (planted defects 190 and
+191). What a watch calls is a later story's; the bits are its seam.
+
+**The location record.** A lookup returns where it found a property: the
+holder (the object or one on its chain), the holder's shape at the lookup,
+the slot, its attributes and kind. A record is issued only for what a cache
+may keep: never for a dictionary holder, a watched shape, or a lazy slot not
+yet made. It is valid exactly while the holder has the shape it names, and
+the fast load and store go through it with no lookup.
+
+**Lazy data slots** (`object/materializers.def`). A lazy slot holds an
+argument word and names a registered materializer by id (never by address,
+so an image can name it): engine C code that runs no script and makes the
+value on first touch, wherever the clauses read the property
+([[GetOwnProperty]], a get or set reaching it, a define of it). The property
+then becomes the data property it stood for, by a transition. A refusal
+leaves the slot lazy and the object as it was (planted defect 195). Until
+made, the slot is found but issues no record. A test reads a lazy object and
+a plain one through every reflection path and finds no difference; the
+differential's model has the plain data property.
+
+**The `object_properties` option** caps the own properties of one object:
+2^24 by default, 2^30 at most (a dictionary's buckets, twice its entries,
+fit 32 bits). An object at the default cap holds at least 448 MiB of
+dictionary (28 bytes an entry: the key and value words, an info word, two
+4-byte buckets), so on most hosts the memory budget refuses first; it is a
+host-level limit, as the handle caps are. A define, a set or a lazy define
+past it is `GLECMA_ERR_LIMIT` naming `object_properties`, with nothing
+changed.
+
+**Images.** Nothing of the object model holds a host pointer (a type is an
+ordinal, a materializer an id), so every new type's snapshot and restore
+hooks write and read nothing; the transition tables and the cell dependents
+are weak arrays, written weak by the heap itself.
 
 ## The host API, as planned
 

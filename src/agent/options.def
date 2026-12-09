@@ -25,3 +25,5 @@ GLECMA_OPTION(STRING_UNITS, "string_units", UINT64_C(0x3FFFFFFF), UINT64_C(0x7FF
 /* Bits in the magnitude of one BigInt. 2^30 by default; at most 2^32, so that
  * a bit length and a limb count each fit 32 bits. */
 GLECMA_OPTION(BIGINT_BITS, "bigint_bits", UINT64_C(0x40000000), UINT64_C(0x100000000))
+/* Own properties of one object; a dictionary holds at most 2^30 entries. */
+GLECMA_OPTION(OBJECT_PROPERTIES, "object_properties", UINT64_C(0x1000000), UINT64_C(0x40000000))

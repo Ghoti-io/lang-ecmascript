@@ -1,0 +1,47 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ */
+
+/*
+ * The named validity cells, and for each the stores that must invalidate it.
+ *
+ *   GLECMA_CELL(id, name, fact)
+ *   GLECMA_CELL_STORE(cell, id, name, test)
+ *
+ * A cell row names the cell and the fact a valid cell stands for. Each store
+ * row under it names one store that falsifies the fact, and so must
+ * invalidate the cell and report it to the agent, and the test
+ * (Suite.Name) that performs that store and checks it does. The engine
+ * passes the store row's id to every invalidation it makes, and counts it;
+ * the cells suite fails for a store row that no test performed, and for a
+ * row whose test did not run and pass. A cell nobody invalidates is a wrong
+ * answer, which is why its stores are written here, where it is declared.
+ *
+ * Rows are only appended. Later stories add the cells of contract 35: no
+ * indexed property on Array.prototype or Object.prototype, a native
+ * function's entry, a global binding not reassigned, and the initial state
+ * of each built-in group's prototypes.
+ */
+
+/* The prototype chain: nothing on the chain from the object that carries
+ * the cell upward has changed in a way a lookup through it could see. Any
+ * object used as a prototype can carry one; a dictionary-form object, or a
+ * shape with a watch bit, on the chain means no cell is made. */
+GLECMA_CELL(PROTOTYPE_CHAIN, "prototype_chain",
+    "Nothing on the chain from this object upward has changed in a way a lookup through it could see")
+GLECMA_CELL_STORE(PROTOTYPE_CHAIN, PROPERTY_ADDED, "property_added",
+    "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")
+GLECMA_CELL_STORE(PROTOTYPE_CHAIN, PROPERTY_DELETED, "property_deleted",
+    "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")
+GLECMA_CELL_STORE(PROTOTYPE_CHAIN, PROPERTY_RECONFIGURED, "property_reconfigured",
+    "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")
+GLECMA_CELL_STORE(PROTOTYPE_CHAIN, PROTOTYPE_CHANGED, "prototype_changed",
+    "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")
+GLECMA_CELL_STORE(PROTOTYPE_CHAIN, DICTIONARY_ENTERED, "dictionary_entered",
+    "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")
+GLECMA_CELL_STORE(PROTOTYPE_CHAIN, WATCH_CHANGED, "watch_changed",
+    "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")

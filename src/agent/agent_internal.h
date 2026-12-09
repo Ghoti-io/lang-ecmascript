@@ -31,6 +31,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "agent/agent.h"
+#include "object/object.h"
 
 #include <ghoti.io/runtime-core/allocator.h>
 
@@ -102,6 +103,21 @@ struct GLECMA_Agent {
   /** The options, read at attach. */
   uint64_t options[GLECMA_OPTION_COUNT];
 
+  /** The storage thresholds of the object model (measured defaults; a test
+   *  sets them so that every sequence runs in both forms). */
+  GLECMA_ShapeThresholds thresholds;
+  /** The internal hooks: the invalidation report (and, later, the watch
+   *  hook). */
+  GLECMA_InternalHooks hooks;
+  /** The object types registered past the ordinary one: ordinal i + 1 is
+   *  `types[i]`, its name owned by the agent. */
+  GLECMA_ObjectTypeIdentity * types;
+  uint32_t type_count;
+  uint32_t type_capacity;
+  /** What the object model has made: for the measurements and the tests. */
+  uint64_t shapes_made;
+  uint64_t dictionaries_made;
+
   /** What the last enumeration of the root source reported. */
   uint64_t reported_agent_slots;
   uint64_t reported_handle_slots;
@@ -110,6 +126,9 @@ struct GLECMA_Agent {
 /** @brief Takes back the handle just made at the top of the top scope, so
  *  that a refusal after it leaves the scope as it was. */
 GLECMA_INTERNAL_API void glecma_handle_drop_last(GLECMA_Agent * agent);
+
+/** @brief Frees the object type table (the key's destructor). */
+GLECMA_INTERNAL_API void glecma_agent_types_release(GLECMA_Agent * agent);
 
 /** @brief Frees what the handle machinery holds (the key's destructor). */
 GLECMA_INTERNAL_API void glecma_agent_handles_release(GLECMA_Agent * agent);

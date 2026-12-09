@@ -275,6 +275,10 @@ GLECMA_Result glecma_agent_attach(GRCORE_Context * context, GLECMA_Failure * fai
   }
   agent->hash_epoch = 1;
   agent->symbol_serial = 1;
+  agent->thresholds.dictionary_properties = GLECMA_SHAPE_DICTIONARY_PROPERTIES;
+  agent->thresholds.transition_fanout = GLECMA_SHAPE_TRANSITION_FANOUT;
+  agent->thresholds.inline_slots = GLECMA_OBJECT_INLINE_SLOTS;
+  agent->hooks.size = (uint32_t)sizeof(agent->hooks);
 
   refusals = grcore_context_memory_refusals(context);
   GRCORE_Result added = grcore_context_add_root_source(context, &agent_root_source, agent);
@@ -311,6 +315,7 @@ static void agent_destroy(GRCORE_Context * context, void * value) {
   GLECMA_Agent * agent = value;
   (void)grcore_context_remove_root_source(context, &agent_root_source, agent);
   glecma_agent_handles_release(agent);
+  glecma_agent_types_release(agent);
   gcu_allocator_free(agent->allocator, agent);
 }
 

@@ -1,0 +1,28 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ */
+
+/*
+ * The registered materializers of lazy data slots:
+ *
+ *   GLECMA_MATERIALIZER(id, name, function)
+ *
+ * A lazy slot names its materializer by the row's id, so an image names it
+ * by id and never by address. A materializer is engine C code (lazy.c): it
+ * runs no script and calls no internal method that could (AD-23). Rows are
+ * only appended.
+ *
+ * The two rows here are test-only: the lazy property the tests and the
+ * differential use. A materializer a feature needs is added by the story
+ * whose measurement asks for one.
+ */
+
+/* The string of the decimal digits of an int32 argument. */
+GLECMA_MATERIALIZER(TEST_DIGITS, "test_digits", glecma_materialize_test_digits)
+/* A Latin-1 string of as many 'z' as the int32 argument: large enough, at a
+ * mebibyte, that its allocation is a block of its own a budget can refuse. */
+GLECMA_MATERIALIZER(TEST_LARGE, "test_large", glecma_materialize_test_large)
