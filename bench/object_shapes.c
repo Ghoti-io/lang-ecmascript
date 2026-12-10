@@ -25,7 +25,8 @@
  *
  * - the transition table per entry: the bytes of the weak array per live
  *   child, and the collection time it adds per child, against one weak cell
- *   per child held in a slot array (the other way to hold children weakly);
+ *   per child held in a slot array (the other way to hold children weakly),
+ *   and the time a collection takes to clear and report children that died;
  * - a shape, a property table entry, and an accessor pair, in heap bytes;
  * - the bytes per property of an object in shape form and in the dictionary
  *   form, for objects that share their shape, which is where the
@@ -244,6 +245,49 @@ static void measure_transitions(uint32_t n) {
       t_base, t_table, (t_table - t_base) / (double)n, t_cells, (t_cells - t_base) / (double)n);
 }
 
+/* N children made and dropped, then one collection that collects them: with
+ * the parent's table, whose slots it clears and reports to the table, or
+ * with the table cut away. The best over the repeats, each in a world of its
+ * own. */
+static double dropped_children_best(uint32_t n, bool table) {
+  double ns[MEASURE_REPEATS];
+  for (int r = 0; r < repeats(); r++) {
+    World a;
+    world_open(&a);
+    set_thresholds(&a, GLECMA_SHAPE_DICTIONARY_PROPERTIES, n + 1u);
+    GLECMA_Handle proto, parent, shape;
+    if (glecma_object_new(a.agent, GLECMA_OBJECT_TYPE_ORDINARY, GLECMA_NO_HANDLE, &proto, NULL) != GLECMA_OK ||
+        glecma_object_new(a.agent, GLECMA_OBJECT_TYPE_ORDINARY, proto, &parent, NULL) != GLECMA_OK ||
+        glecma_handle_new(a.agent, glecma_object_shape_value(word(&a, parent)), &shape, NULL) != GLECMA_OK ||
+        glecma_scope_open(a.agent, NULL) != GLECMA_OK) {
+      measure_setup_failed("the prototype");
+    }
+    (void)children(&a, proto, n);
+    if (!table) {
+      GLECMA_Shape * s = glecma_value_cell(word(&a, shape));
+      glecma_store(a.agent, s, &s->transitions, GLECMA_UNDEFINED);
+    }
+    glecma_scope_close(a.agent);
+    double start = measure_now_ns();
+    if (grheap_collect(a.w.heap) != GRHEAP_OK) {
+      measure_setup_failed("a collection");
+    }
+    ns[r] = measure_now_ns() - start;
+    world_close(&a);
+  }
+  return measure_figure(ns, repeats(), 1.0).best;
+}
+
+/* What dying children cost the table: the collection with the table less
+ * the one without, per child, which is the clearing and the cleared report. */
+static void measure_transitions_dropped(uint32_t n) {
+  double t_table = dropped_children_best(n, true);
+  double t_base = dropped_children_best(n, false);
+  printf("transition table, N=%-7u dropped: collection with the table %.0f ns, without %.0f ns (%+.2f ns per cleared "
+         "child)\n",
+      n, t_table, t_base, (t_table - t_base) / (double)n);
+}
+
 /* ---- Bytes per property in each form ------------------------------------------------- */
 
 static void measure_forms(uint32_t objects, uint32_t properties) {
@@ -318,11 +362,15 @@ int main(int argc, char ** argv) {
       (unsigned long long)cell_bytes(GLECMA_OBJECT_HEADER), (unsigned long long)cell_bytes(GLECMA_PTABLE_KEYS));
   if (smoke) {
     measure_transitions(64);
+    measure_transitions_dropped(64);
     measure_forms(64, 8);
   } else {
     measure_transitions(64);
     measure_transitions(1000);
     measure_transitions(64000);
+    measure_transitions_dropped(64);
+    measure_transitions_dropped(1000);
+    measure_transitions_dropped(64000);
     measure_forms(10000, 4);
     measure_forms(10000, 16);
     measure_forms(2000, 128);

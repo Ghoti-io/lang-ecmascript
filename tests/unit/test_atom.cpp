@@ -141,6 +141,7 @@ TEST(AtomTypes, TheTableIsAWeakArrayOfEncodedWordsAndEveryTypeNamesTheCodec) {
   EXPECT_EQ(table->weak->kind, GRHEAP_WEAK_ARRAY) << "one weak array, not a weak cell per atom";
   EXPECT_TRUE(table->weak->encoded) << "the slots hold value words";
   EXPECT_EQ(table->weak->target_offset, GLECMA_ATOM_TABLE_SLOTS);
+  EXPECT_NE(table->weak->cleared, nullptr) << "the table counts its atoms from the heap's cleared report";
   EXPECT_EQ(table->trace, nullptr) << "the heap handles the weak slots; the header is plain data";
   for (const GRHEAP_Type * t : {table, glecma_hash_index_type(), glecma_record_type()}) {
     EXPECT_TRUE(grheap_type_valid(t));
@@ -302,6 +303,40 @@ TEST(AtomWeak, ABuildCopiesOnlyTheLiveAtomsInTheirOrder) {
     GLECMA_Value kept;
     ASSERT_EQ(glecma_slots_get(w.agent, keep, r, &kept), GLECMA_OK);
     EXPECT_EQ(listed[GLECMA_WELL_KNOWN_COUNT + r], kept) << r;
+  }
+}
+
+// The table counts its atoms from the heap's cleared report, not by scanning:
+// after every collection, whatever the environment's torture mode does, the
+// count is the number of atoms a weak read of every slot finds, through
+// interns, drops, builds and collections.
+TEST(AtomWeak, TheCountTheReportKeepsIsTheCountByWeakRead) {
+  World w;
+  Scope scope(w.agent);
+  const int rounds = tortured() ? 4 : 40;
+  GLECMA_Handle keep;
+  ASSERT_EQ(glecma_slots_new(w.agent, static_cast<uint32_t>(rounds), &keep, nullptr), GLECMA_OK);
+  auto by_read = [&]() {
+    size_t count = 0;
+    glecma_atom_list(w.agent, nullptr, 0, &count);
+    return static_cast<uint64_t>(count);
+  };
+  for (int r = 0; r < rounds; r++) {
+    {
+      Scope inner(w.agent);
+      for (int i = 0; i < 25 + r * 7; i++) {
+        atom(w.agent, "gone" + std::to_string(r) + "_" + std::to_string(i));
+      }
+      EXPECT_EQ(glecma_atom_count(w.agent), by_read()) << r << ": before the collection";
+    }
+    Scope inner(w.agent);
+    ASSERT_EQ(glecma_slots_set(w.agent, keep, static_cast<uint32_t>(r), atom(w.agent, "stays" + std::to_string(r))),
+        GLECMA_OK);
+    if (r % 3 != 2) {
+      ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
+      EXPECT_EQ(glecma_atom_count(w.agent), by_read()) << r << ": after the collection";
+      EXPECT_EQ(glecma_atom_count(w.agent), GLECMA_WELL_KNOWN_COUNT + static_cast<uint64_t>(r) + 1u) << r;
+    }
   }
 }
 

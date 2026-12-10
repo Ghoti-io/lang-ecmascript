@@ -209,3 +209,6 @@
 199|freeze-leaves-writable|Freezing an object in shape form leaves its data properties writable|199-freeze-leaves-writable.patch|test-quiet
 200|shape-unrooted-across-allocation|A transition uses the parent shape's word read before its allocations, which may have moved it|200-shape-unrooted-across-allocation.patch|test-torture
 201|cells-def-row-never-performed|cells.def names a store that no test performs|201-cells-def-row-never-performed.patch|test-quiet
+# The cleared report and the element layer register 202 on. Append only.
+202|atom-table-cleared-report-dropped|The atom table's cleared function reads no report, so its count keeps the atoms a collection cleared|202-atom-table-cleared-report-dropped.patch|test-quiet
+203|weak-list-cleared-report-dropped|The weak lists' cleared function reads no report, so a transition table counts children a collection cleared|203-weak-list-cleared-report-dropped.patch|test-quiet

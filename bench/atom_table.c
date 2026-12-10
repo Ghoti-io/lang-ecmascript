@@ -33,7 +33,10 @@
  *     of cells needs);
  *   - the time a full collection takes with the N names held by each, less
  *     the time with the N names held and no table at all, per atom: what the
- *     collector pays to judge and clear the weak slots.
+ *     collector pays to judge the weak slots;
+ *   - the time a collection takes that clears N atoms' slots (and reports
+ *     them to the table's `cleared` function) less one that collects N plain
+ *     strings, per atom, and the time to count N held atoms.
  * Every time is the best of nine repeats beside the calibration of the same
  * run. The heap's collector, not the engine, does the weak work, so the
  * figures are scoped to the runtime-heap version the engine is built against.
@@ -230,6 +233,67 @@ static void measure(uint32_t n) {
       t_base, t_table, (t_table - t_base) / (double)n, t_cells, (t_cells - t_base) / (double)n);
 }
 
+/* N names made and dropped (as atoms, or as plain strings), then one
+ * collection, which collects them and, for the atoms, clears their slots and
+ * reports them to the table: the best over the repeats, each on fresh
+ * garbage. */
+static double collect_dropped_best(World * w, uint32_t n, bool atoms) {
+  double ns[MEASURE_REPEATS];
+  for (int r = 0; r < repeats(); r++) {
+    if (glecma_scope_open(w->agent, NULL) != GLECMA_OK) {
+      measure_setup_failed("a scope");
+    }
+    for (uint32_t i = 0; i < n; i++) {
+      uint8_t name[24];
+      size_t len;
+      name_of((uint64_t)r * n + i + 1000000000u, name, &len);
+      GLECMA_Handle h;
+      if (glecma_scope_open(w->agent, NULL) != GLECMA_OK ||
+          (atoms ? glecma_atom_from_latin1(w->agent, name, len, &h, NULL)
+                 : glecma_string_from_latin1(w->agent, name, len, &h, NULL)) != GLECMA_OK) {
+        measure_setup_failed("a dropped name");
+      }
+      glecma_scope_close(w->agent);
+    }
+    glecma_scope_close(w->agent);
+    double start = measure_now_ns();
+    if (grheap_collect(w->w.heap) != GRHEAP_OK) {
+      measure_setup_failed("a collection");
+    }
+    ns[r] = measure_now_ns() - start;
+  }
+  return measure_figure(ns, repeats(), 1.0).best;
+}
+
+/* The cost of what dies: a collection that clears N atoms' slots (and reports
+ * them to the table) against one that collects N plain strings, per atom; and
+ * what counting the atoms costs with N held. */
+static void measure_cleared(uint32_t n) {
+  World s;
+  world_open(&s);
+  double t_strings = collect_dropped_best(&s, n, false);
+  world_close(&s);
+  World a;
+  world_open(&a);
+  (void)hold_names(&a, n, true);
+  double t_atoms = collect_dropped_best(&a, n, true);
+  double cnt[MEASURE_REPEATS];
+  uint64_t total = 0;
+  for (int r = 0; r < repeats(); r++) {
+    double start = measure_now_ns();
+    for (int k = 0; k < 1000; k++) {
+      total += glecma_atom_count(a.agent);
+    }
+    cnt[r] = measure_now_ns() - start;
+  }
+  MeasureFigure fcount = measure_figure(cnt, repeats(), 1000.0);
+  world_close(&a);
+  printf("N=%-8u dropped: collection clearing N atoms %.0f ns, N plain strings %.0f ns (%+.2f ns per cleared atom); "
+         "counting %llu held atoms %.1f ns\n",
+      n, t_atoms, t_strings, (t_atoms - t_strings) / (double)n, (unsigned long long)(total / (1000u * (uint64_t)repeats())),
+      fcount.best);
+}
+
 int main(int argc, char ** argv) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--smoke") == 0) {
@@ -250,10 +314,14 @@ int main(int argc, char ** argv) {
   printf("calibration-xorshift best %.2f ns/step  median %.2f  spread %.1f%%\n", fc.best, fc.median, fc.spread);
   if (smoke) {
     measure(256);
+    measure_cleared(256);
   } else {
     measure(1000);
     measure(64000);
     measure(1000000);
+    measure_cleared(1000);
+    measure_cleared(64000);
+    measure_cleared(1000000);
   }
   printf("(sink %llx)\n", (unsigned long long)sink);
   return 0;

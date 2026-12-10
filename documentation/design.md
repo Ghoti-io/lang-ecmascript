@@ -2097,11 +2097,24 @@ a block. Beside the table is a **hash index**, a separate plain-data object
 eight-byte buckets as the table has slots, each a slot number and that
 slot's hash, probed linearly from the bucket the hash's high bits choose; a
 probe reads a slot only when the bucket's hash matches, and passes over a
-slot a collection cleared. The heap can also report which slots a collection
-cleared (`grheap_weak_cleared_next`, from the array's `cleared` function);
-the table does not use it, because a cleared slot is found by the read that
-would have read it, and `cleared` is given the payload and not the heap, so
-it could not call the report without a global.
+slot a collection cleared. **The count of live atoms comes from the heap's
+cleared report**: the array's `cleared` function is called after each
+collection that cleared a slot, with the heap and the payload, and walks
+`grheap_weak_cleared_next` to take one from the table's count for each slot
+reported. Sizing a rebuild, and the statistics, read that count instead of
+reading every slot, so counting the live atoms is constant time however many
+the table holds. A cleared slot is still found by the read that would have
+read it, and a rebuild counts the atoms it copies and sets the count to that,
+so the two cannot drift apart past one rebuild; a test checks after each
+collection that the count equals the slots counted one by one through the
+weak-read entry, and a planted defect that drops the report (202) fails it.
+An image the heap restores is the one place the count can be high, since a
+restore does not replay the clears; the first rebuild after it makes the
+count exact, and the first engine image (M6) is where that is checked.
+Measured (`benchmarks.md`, "The cleared report"), counting a million live
+atoms went from 34.7 ms to a field read, and the report adds nothing to a
+collection that the run's noise can show (52 to 95 ns per cleared atom
+before and after); the count is eight bytes in the table's header.
 
 **Every read of a slot is the heap's weak-read entry**
 (`grheap_weak_read_word`), never a plain load: a heap may keep a weak slot
@@ -2323,7 +2336,14 @@ makes them). Every read of a slot is the weak-read entry
 (`grheap_weak_read_word`); the poison gate catches a plain load (planted
 defect 186). Slots are filled in order, and a full table is built again with
 its live children only, at twice their number, never more than the fan-out
-threshold. Measured by `bench/object_shapes.c` (`benchmarks.md`), the
+threshold. The number of live children comes from the heap's cleared
+report, as the atom table's does: the table's `cleared` function takes one
+from its count for each slot a collection cleared, so the fan-out check on
+every new transition and the size of a rebuild are constant time rather than
+a read of every slot. A test checks after each collection that the count
+equals the children counted through the weak-read entry, and a planted
+defect that drops the report (203) fails it. The weak list of cell
+dependents is the same object and keeps its count the same way. Measured by `bench/object_shapes.c` (`benchmarks.md`), the
 table costs 8 bytes per live child against 40 for one weak cell per child
 held in a slot array, and adds 12 to 22 ns per child to a collection against
 29 to 75 ns for the cells.

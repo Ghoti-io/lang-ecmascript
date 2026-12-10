@@ -233,6 +233,39 @@ TEST(Shapes, AShapeNothingReachesIsCollectedAndItsSlotCleared) {
   EXPECT_EQ(shape_of(w.agent, o2), shape_of(w.agent, o));
 }
 
+// A table counts its live children from the heap's cleared report: after
+// every collection the count is the number a weak read of every slot finds,
+// through children made, dropped, kept and tables built again, whatever the
+// environment's torture mode does.
+TEST(Shapes, TheChildCountTheReportKeepsIsTheCountByWeakRead) {
+  World w;
+  Scope scope(w.agent);
+  thresholds(w.agent, 128, 1u << 20, 4);
+  GLECMA_Handle root = hold(w.agent, shape_of(w.agent, new_object(w.agent)));
+  const int rounds = tortured() ? 3 : 30;
+  GLECMA_Handle keep;
+  ASSERT_EQ(glecma_slots_new(w.agent, static_cast<uint32_t>(rounds), &keep, nullptr), GLECMA_OK);
+  uint32_t kept = 0;
+  for (int r = 0; r < rounds; r++) {
+    {
+      Scope inner(w.agent);
+      for (int i = 0; i < 10 + r; i++) {
+        ASSERT_TRUE(put(w.agent, new_object(w.agent), name_key(w.agent, "d" + std::to_string(r) + "_" + std::to_string(i)), 1));
+      }
+    }
+    Scope inner(w.agent);
+    GLECMA_Handle o = new_object(w.agent);
+    ASSERT_TRUE(put(w.agent, o, name_key(w.agent, "k" + std::to_string(r)), 1));
+    ASSERT_EQ(glecma_slots_set(w.agent, keep, static_cast<uint32_t>(r), get(w.agent, o)), GLECMA_OK);
+    kept++;
+    collect(w);
+    uint32_t live = 0, capacity = 0;
+    glecma_shape_transition_stats(w.agent, get(w.agent, root), &live, &capacity);
+    EXPECT_EQ(live, glecma_shape_transition_count_by_read(w.agent, get(w.agent, root))) << r;
+    EXPECT_EQ(live, kept) << r;
+  }
+}
+
 // A million objects, each with a key of its own: the shapes they leave
 // behind are collected, so what the heap holds stays bounded however many
 // are made. A table that held its children strongly would keep every one.
@@ -251,6 +284,12 @@ TEST(Shapes, AMillionOneOffShapesLeaveTheHeapBounded) {
     if (i % every == every - 1) {
       collect(w);
       most = std::max(most, live_objects(w));
+      // The root's table is sized from its live count: a count that kept
+      // dead children would grow it with every rebuild.
+      uint32_t live = 0, capacity = 0;
+      glecma_shape_transition_stats(w.agent, glecma_shape_value_root(w.agent, GLECMA_OBJECT_TYPE_ORDINARY), &live,
+          &capacity);
+      ASSERT_LT(capacity, 4096u) << "at " << i << ": the table grew with children it no longer has";
     }
   }
   EXPECT_LT(most, uint64_t{4096}) << "the shapes of objects nobody holds were kept";

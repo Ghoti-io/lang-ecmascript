@@ -1,0 +1,11 @@
+--- a/src/key/atom.c
++++ b/src/key/atom.c
+@@ -120,7 +120,7 @@
+   GLECMA_AtomTable * table = payload;
+   size_t cursor = 0, index = 0;
+   while (grheap_weak_cleared_next(heap, payload, &cursor, &index)) {
+-    table->live--;
++    (void)table;
+   }
+ }
+ 

@@ -210,6 +210,7 @@ void glecma_chain_changed(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Cell
     // before the count falls.
     (void)grheap_clear_range(agent->heap, list, &list->slots[0], (size_t)list->used * sizeof(uint64_t));
     list->used = 0;
+    list->live = 0;
   }
 }
 

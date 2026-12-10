@@ -508,9 +508,15 @@ GLECMA_INTERNAL_API uint32_t glecma_shape_value_type(GLECMA_Value shape);
 GLECMA_INTERNAL_API GLECMA_Value glecma_shape_value_root(const GLECMA_Agent * agent, uint32_t type);
 
 /** @brief What the shape tree costs: the live children a shape's transition
- *  table holds (read through the weak-read entry) and its slots. */
+ *  table holds (its count, which the heap's cleared report keeps) and its
+ *  slots. */
 GLECMA_INTERNAL_API void glecma_shape_transition_stats(const GLECMA_Agent * agent, GLECMA_Value shape,
     uint32_t * out_live, uint32_t * out_capacity);
+
+/** @brief The live children of a shape's transition table counted slot by
+ *  slot through the weak-read entry: what the count the table keeps from the
+ *  heap's cleared report (::glecma_shape_transition_stats) must equal. */
+GLECMA_INTERNAL_API uint32_t glecma_shape_transition_count_by_read(const GLECMA_Agent * agent, GLECMA_Value shape);
 
 /** @brief How many shapes the agent has made, and how many dictionary
  *  objects. */

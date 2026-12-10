@@ -34,9 +34,14 @@
  * through the weak read and the store entry. A transition is matched by the
  * child's own label (how it was made, its key, its entry info or its
  * prototype), compared as words: no key and no code holds a shape's address.
- * The heap could report the cleared slots through `grheap_weak_cleared_next`,
- * but a weak array's `cleared` is given its payload and not the heap; a
- * cleared slot is found by the weak read that would read it instead.
+ * A table counts its live children: an append raises the count, and the
+ * array's `cleared` function lowers it by the slots the heap's report lists
+ * (`grheap_weak_cleared_next`), so the fan-out check and the size of the next
+ * build read a count, not a scan. A heap image writes a slot whose child it
+ * does not hold cleared without a report, so after a restore the count can
+ * be above the children held, never below, until the table is built again
+ * (which counts by weak read); a count above can only send an object to the
+ * dictionary form early, which nothing can observe.
  *
  * **The property table** holds a shape's keys and their info words in
  * insertion order. A shape that adds a property shares its parent's table
@@ -113,8 +118,19 @@ static const GRHEAP_Type shape_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript sh
 static const GRHEAP_Type ptable_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript property table",
     sizeof(GLECMA_PropertyTable), ptable_trace, NULL, NULL, no_snapshot, no_restore, &glecma_value_codec);
 
+// The heap's report of the slots a collection cleared: each held a referent
+// the count held. Plain C, with the heap busy: it reads the report and writes
+// the list's plain header, nothing else.
+static void weak_list_cleared(GRHEAP_Heap * heap, void * payload) {
+  GLECMA_WeakList * list = payload;
+  size_t cursor = 0, index = 0;
+  while (grheap_weak_cleared_next(heap, payload, &cursor, &index)) {
+    list->live--;
+  }
+}
+
 static const GRHEAP_WeakSpec weak_list_spec = {
-    GRHEAP_WEAK_ARRAY, offsetof(GLECMA_WeakList, slots), 0, 0, true, NULL};
+    GRHEAP_WEAK_ARRAY, offsetof(GLECMA_WeakList, slots), 0, 0, true, weak_list_cleared};
 
 // No trace function: the header is plain data and the slots are the heap's.
 static const GRHEAP_Type transition_table_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript transition table",
@@ -170,6 +186,8 @@ GLECMA_Result glecma_weak_list_new(GLECMA_Agent * agent, const GRHEAP_Type * typ
   GLECMA_WeakList * list = cell;
   list->capacity = capacity;
   list->used = 0;
+  list->live = 0;
+  list->reserved = 0;
   (void)glecma_handle_set(agent, h, glecma_value_from_cell(GLECMA_TAG_OBJECT, list));
   *out = h;
   return GLECMA_OK;
@@ -181,21 +199,18 @@ GLECMA_Value glecma_weak_list_read(const GLECMA_Agent * agent, GLECMA_Value list
 }
 
 uint32_t glecma_weak_list_live(const GLECMA_Agent * agent, GLECMA_Value list) {
+  (void)agent;
   if (!glecma_value_is_object(list)) {
     return 0;
   }
-  const GLECMA_WeakList * l = glecma_cell_of(list);
-  uint32_t live = 0;
-  for (uint32_t i = 0; i < l->used; i++) {
-    live += glecma_weak_list_read(agent, list, i) != 0;
-  }
-  return live;
+  return ((const GLECMA_WeakList *)glecma_cell_of(list))->live;
 }
 
 void glecma_weak_list_append(GLECMA_Agent * agent, GLECMA_Value list, GLECMA_Value v) {
   GLECMA_WeakList * l = glecma_cell_of(list);
   (void)grheap_store_word(agent->heap, l, &l->slots[l->used], v);
   l->used++;
+  l->live++;
 }
 
 void glecma_weak_list_copy(GLECMA_Agent * agent, GLECMA_Value from, GLECMA_Value to) {
@@ -756,6 +771,19 @@ void glecma_shape_transition_stats(const GLECMA_Agent * agent, GLECMA_Value shap
   *out_live = glecma_weak_list_live(agent, s->transitions);
   *out_capacity =
       glecma_value_is_object(s->transitions) ? ((const GLECMA_WeakList *)glecma_cell_of(s->transitions))->capacity : 0;
+}
+
+uint32_t glecma_shape_transition_count_by_read(const GLECMA_Agent * agent, GLECMA_Value shape) {
+  const GLECMA_Shape * s = glecma_cell_of(shape);
+  if (!glecma_value_is_object(s->transitions)) {
+    return 0;
+  }
+  const GLECMA_WeakList * l = glecma_cell_of(s->transitions);
+  uint32_t live = 0;
+  for (uint32_t i = 0; i < l->used; i++) {
+    live += glecma_weak_list_read(agent, s->transitions, i) != 0;
+  }
+  return live;
 }
 
 uint64_t glecma_agent_shapes_made(const GLECMA_Agent * agent) {

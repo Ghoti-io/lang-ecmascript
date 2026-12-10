@@ -140,16 +140,20 @@ struct GLECMA_PropertyTable {
 
 /** @brief A weak list: the transition table and a prototype's cell
  *  dependents. A weak array of the heap from `slots` to the end of the
- *  payload; filled in order, not reused until it is built again. */
+ *  payload; filled in order, not reused until it is built again. `live`
+ *  counts the slots that hold a referent: an append raises it, and the
+ *  heap's cleared report lowers it. */
 typedef struct GLECMA_WeakList GLECMA_WeakList;
 #ifndef __cplusplus
 struct GLECMA_WeakList {
   uint32_t capacity;
   uint32_t used;
+  uint32_t live;
+  uint32_t reserved;
   uint64_t slots[];
 };
 #endif
-#define GLECMA_WEAK_LIST_SLOTS 8u
+#define GLECMA_WEAK_LIST_SLOTS 16u
 
 /* ---- Objects -------------------------------------------------------------------------- */
 
@@ -258,7 +262,8 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_object_invalid(GLECMA_Failure * failure
  *  `capacity` slots and holds it in a new handle. A GC point. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_weak_list_new(GLECMA_Agent * agent, const GRHEAP_Type * type,
     uint32_t capacity, GLECMA_Handle * out, GLECMA_Failure * failure);
-/** @brief The live entries of a weak list, by weak read. */
+/** @brief The live entries of a weak list: its count, which the heap's
+ *  cleared report keeps exact after every collection. */
 GLECMA_INTERNAL_API uint32_t glecma_weak_list_live(const GLECMA_Agent * agent, GLECMA_Value list);
 /** @brief Copies a weak list's live entries, in order, into an empty one
  *  that has room (weak read, then the store entry). Not a GC point. */

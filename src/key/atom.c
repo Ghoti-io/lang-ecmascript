@@ -39,10 +39,15 @@
  * bucket whose slot was cleared stays until the next build and is skipped by
  * a probe, which reads the slot only when the hashes agree.
  *
- * The heap reports which slots a collection cleared (`grheap_weak_cleared_next`
- * inside the array's `cleared` function), but `cleared` is given the payload
- * and not the heap, and the table needs neither: a cleared slot is found by
- * the weak read that would have read it. So the spec names no `cleared`.
+ * The table counts the atoms it holds (`live`): an insert raises the count,
+ * and the array's `cleared` function, which the heap calls once after a
+ * collection cleared any of its slots, lowers it by the slots the heap's
+ * report lists (`grheap_weak_cleared_next`). So the count of atoms, and the
+ * size of the next build, cost no scan. The count is exact after every
+ * collection. A heap image writes a slot whose atom it does not hold cleared
+ * without a report, so after a restore the count can be above the atoms
+ * held, never below, until the next build counts them by weak read; nothing
+ * the count decides is visible (a build sized a little large).
  */
 
 #include <ghoti.io/lang-ecmascript/macros.h>
@@ -108,8 +113,19 @@ static const GRHEAP_Type record_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript a
 
 _Static_assert(offsetof(GLECMA_AtomTable, slots) == GLECMA_ATOM_TABLE_SLOTS, "the slots' offset as published");
 
+// The heap's report of the slots a collection cleared: each was an atom the
+// count held. Plain C, with the heap busy: it reads the report and writes the
+// table's plain header, nothing else.
+static void atom_table_cleared(GRHEAP_Heap * heap, void * payload) {
+  GLECMA_AtomTable * table = payload;
+  size_t cursor = 0, index = 0;
+  while (grheap_weak_cleared_next(heap, payload, &cursor, &index)) {
+    table->live--;
+  }
+}
+
 static const GRHEAP_WeakSpec atom_table_weak = {
-    GRHEAP_WEAK_ARRAY, offsetof(GLECMA_AtomTable, slots), 0, 0, true, NULL};
+    GRHEAP_WEAK_ARRAY, offsetof(GLECMA_AtomTable, slots), 0, 0, true, atom_table_cleared};
 
 // No trace function: the header is plain data and the slots are the heap's.
 static const GRHEAP_Type atom_table_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript atom table",
@@ -283,12 +299,9 @@ static GLECMA_Value lookup(const GLECMA_Agent * agent, const Name * name, uint32
 
 /* ---- Building the table ----------------------------------------------------- */
 
-static uint32_t live_atoms(const GLECMA_Agent * agent, const GLECMA_AtomTable * table) {
-  uint32_t live = 0;
-  for (uint32_t i = 0; table != NULL && i < table->used; i++) {
-    live += read_slot(agent, table, i) != 0;
-  }
-  return live;
+// The atoms the table holds: its count, which the cleared report keeps.
+static uint32_t live_atoms(const GLECMA_AtomTable * table) {
+  return table == NULL ? 0 : table->live;
 }
 
 // Builds the table again with room for more atoms: the live atoms copied in
@@ -300,7 +313,7 @@ static uint32_t live_atoms(const GLECMA_Agent * agent, const GLECMA_AtomTable * 
 // Two allocations, both GC points; nothing changes until both have
 // succeeded.
 static GLECMA_Result rebuild(GLECMA_Agent * agent, GLECMA_Failure * failure) {
-  uint32_t live = live_atoms(agent, table_of(glecma_agent_record(agent)));
+  uint32_t live = live_atoms(table_of(glecma_agent_record(agent)));
   uint64_t want = (uint64_t)live + (live / 2u > ATOM_TABLE_SLACK ? live / 2u : ATOM_TABLE_SLACK);
   if (want > ATOM_TABLE_MAX) {
     glecma_failure_set(failure, GLECMA_ERR_OOM, "The atom table cannot hold more atoms", NULL, NULL, 0, NULL);
@@ -336,6 +349,9 @@ static GLECMA_Result rebuild(GLECMA_Agent * agent, GLECMA_Failure * failure) {
   const GLECMA_AtomTable * old = table_of(record);
   table->capacity = capacity;
   table->used = 0;
+  table->live = 0;
+  table->reserved = 0;
+  // The atoms are counted again, by weak read, as they are copied.
   for (uint32_t i = 0; old != NULL && i < old->used; i++) {
     GLECMA_Value atom = read_slot(agent, old, i);
     if (atom == 0) {
@@ -344,6 +360,7 @@ static GLECMA_Result rebuild(GLECMA_Agent * agent, GLECMA_Failure * failure) {
     (void)grheap_store_word(agent->heap, table, &table->slots[table->used], atom);
     glecma_hash_index_put(index, table->used, glecma_string_value_hash(agent, atom));
     table->used++;
+    table->live++;
   }
   glecma_store(agent, record, &record->atoms, word);
   glecma_store(agent, record, &record->atom_index, glecma_value_from_cell(GLECMA_TAG_OBJECT, index));
@@ -361,6 +378,7 @@ static void insert(GLECMA_Agent * agent, GLECMA_Value atom, uint32_t hash) {
   GLECMA_AgentRecord * record = glecma_agent_record(agent);
   GLECMA_AtomTable * table = table_of(record);
   uint32_t slot = table->used++;
+  table->live++;
   (void)grheap_store_word(agent->heap, table, &table->slots[slot], atom);
   glecma_hash_index_put(index_of(record->atom_index), slot, hash);
 }
@@ -500,7 +518,7 @@ bool glecma_value_is_atom(const GLECMA_Agent * agent, GLECMA_Value v) {
 }
 
 uint64_t glecma_atom_count(const GLECMA_Agent * agent) {
-  return agent == NULL ? 0 : live_atoms(agent, table_of(glecma_agent_record(agent)));
+  return agent == NULL ? 0 : live_atoms(table_of(glecma_agent_record(agent)));
 }
 
 void glecma_atom_list(const GLECMA_Agent * agent, GLECMA_Value * out, size_t capacity, size_t * out_count) {

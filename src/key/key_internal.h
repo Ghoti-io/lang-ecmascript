@@ -58,7 +58,7 @@ typedef struct {
 #define GLECMA_RECORD_WORDS (GLECMA_WELL_KNOWN_COUNT + 5u)
 
 /** @brief Where the atom table's slots begin in its payload. */
-#define GLECMA_ATOM_TABLE_SLOTS 8u
+#define GLECMA_ATOM_TABLE_SLOTS 16u
 
 // The two variable-length layouts are C's: C++ (the tests) has no flexible
 // array member, and reaches the slots by GLECMA_ATOM_TABLE_SLOTS.
@@ -73,6 +73,8 @@ typedef struct GLECMA_HashIndex GLECMA_HashIndex;
 struct GLECMA_AtomTable {
   uint32_t capacity; ///< Slots.
   uint32_t used;     ///< Slots filled since the table was built, in order.
+  uint32_t live;     ///< Slots holding an atom: raised by an insert, lowered by the heap's cleared report.
+  uint32_t reserved; ///< Zero.
   uint64_t slots[];  ///< Weak, encoded with the engine's codec.
 };
 #endif

@@ -1,0 +1,11 @@
+--- a/src/object/shape.c
++++ b/src/object/shape.c
+@@ -125,7 +125,7 @@
+   GLECMA_WeakList * list = payload;
+   size_t cursor = 0, index = 0;
+   while (grheap_weak_cleared_next(heap, payload, &cursor, &index)) {
+-    list->live--;
++    (void)list;
+   }
+ }
+ 

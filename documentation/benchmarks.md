@@ -541,3 +541,27 @@ The bytes are exact (the heap's live bytes before and after); the times are
 on the loaded machine. The shape form's figure is the objects alone (their
 shapes are shared by all of them, so a shape's 96 bytes amortize to nothing);
 the dictionary's is the object and its own table.
+
+### The cleared report (before and after)
+
+The atom table and the transition tables were moved onto the heap's cleared
+report: each keeps its live count from the report the heap makes after a
+collection, where it had read every slot to count. `bench/atom_table.c` and
+`bench/object_shapes.c` gained a case that drops N entries, collects, and
+times the collection against one that drops N plain objects instead (the
+extra per cleared entry is the table's work, the report included), and a
+case that counts the live atoms. Both programs ran at the commit before the
+move with the new cases copied in, then with the move; the load was 10 to 22
+on 12 threads throughout, so only a large difference means anything.
+
+| Measurement | Before | After |
+| --- | --- | --- |
+| Collection time per cleared atom, N = 1,000 / 64,000 / 1,000,000 | +93.9 / +86.4 / +51.7 ns | +80.5 / +94.6 / +55.5 ns |
+| Counting the live atoms, 1,013 / 64,013 / 1,000,013 held | 45.1 us / 2.19 ms / 34.7 ms | 2.6 / 3.0 / 1.6 ns |
+| Collection time per cleared transition child, N = 64 / 1,000 / 64,000 | -48.6 / +24.5 / +74.0 ns | +11.8 / +26.4 / -36.5 ns |
+| Bytes per entry (atoms; transition children) | 24.0 to 29.2; 8.0 to 8.5 | unchanged: the count is eight bytes in each table's header |
+
+Counting, which a rebuild and the fan-out check on every new transition do,
+went from a read of every slot to a field; the cost of the report at
+collection is within the noise of the run, as it should be (it visits only
+the cleared slots, which the collector visited anyway).
