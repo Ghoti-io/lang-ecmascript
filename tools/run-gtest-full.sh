@@ -3,6 +3,11 @@
 #
 # Run one complete Google Test binary for a release gate. Caller-supplied
 # selection/sharding variables must not silently reduce the suite.
+#
+# GTEST_FULL_TIMEOUT bounds one binary's run in seconds (default 1800; 0
+# means no limit). A binary that runs past it is stopped and reported as
+# "run-gtest-full: TIMEOUT", exit status 124, so a hang fails its gate loudly
+# instead of blocking it, and a planted defect that hangs counts as caught.
 
 set -u
 
@@ -63,7 +68,15 @@ if [[ ${1:-} == --selftest ]]; then
         printf 'run-gtest-full: named-skip inventory was not counted\n' >&2
         exit 1
     fi
-    printf 'run-gtest-full: selection, zero-case, all-skipped, and named-skip controls passed\n'
+    hung=$(GTEST_FULL_TIMEOUT=1 "$0" bash -c '
+        printf "[==========] Running 1 test from 1 test suite.\n[ RUN      ] Probe.Hangs\n"
+        end=$((SECONDS + 30)); while (( SECONDS < end )); do :; done
+    ' 2>&1)
+    if [[ $? -ne 124 || "$hung" != *"run-gtest-full: TIMEOUT"* ]]; then
+        printf 'run-gtest-full: planted hang was not stopped and reported\n' >&2
+        exit 1
+    fi
+    printf 'run-gtest-full: selection, zero-case, all-skipped, named-skip and hang controls passed\n'
     exit 0
 fi
 
@@ -75,18 +88,36 @@ fi
 output=$(mktemp "${TMPDIR:-/tmp}/gtest-full.XXXXXXXX") || exit 2
 trap 'rm -f "$output"' EXIT
 
+limit=${GTEST_FULL_TIMEOUT:-1800}
+if [[ ! $limit =~ ^[0-9]+$ ]]; then
+    printf 'run-gtest-full: GTEST_FULL_TIMEOUT must be a whole number of seconds, not "%s"\n' "$limit" >&2
+    exit 2
+fi
+watch=()
+if (( limit > 0 )); then
+    if ! command -v timeout >/dev/null 2>&1; then
+        printf 'run-gtest-full: a time limit needs timeout(1); set GTEST_FULL_TIMEOUT=0 to run without one\n' >&2
+        exit 2
+    fi
+    watch=(timeout --kill-after=10 "$limit")
+fi
+
 child_preload=()
 if [[ ${GTEST_FULL_TEST_LD_PRELOAD+x} ]]; then
     child_preload=(LD_PRELOAD="$GTEST_FULL_TEST_LD_PRELOAD")
 fi
 
-env -u GTEST_FULL_TEST_LD_PRELOAD \
+"${watch[@]}" env -u GTEST_FULL_TEST_LD_PRELOAD -u GTEST_FULL_TIMEOUT \
     -u GTEST_FILTER -u GTEST_TOTAL_SHARDS -u GTEST_SHARD_INDEX \
     -u GTEST_SHARD_STATUS_FILE \
     -u GTEST_REPEAT -u GTEST_ALSO_RUN_DISABLED_TESTS \
     "${child_preload[@]}" \
     "$@" --gtest_brief=0 --gtest_color=no --gtest_filter='*' 2>&1 | tee "$output"
 statuses=("${PIPESTATUS[@]}")
+if (( limit > 0 && (statuses[0] == 124 || statuses[0] == 137) )); then
+    printf 'run-gtest-full: TIMEOUT: %s ran past its limit of %s s (GTEST_FULL_TIMEOUT) and was stopped\n' "$1" "$limit" >&2
+    exit 124
+fi
 if (( statuses[0] != 0 )); then
     exit "${statuses[0]}"
 fi

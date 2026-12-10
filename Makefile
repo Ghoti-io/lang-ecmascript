@@ -247,6 +247,9 @@ TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cfla
 
 TEST_GATES ?= check-symbols check-aliasing check-stamps check-fp-contract check-labels check-edges check-bench check-limit-names check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-gtest-full fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
 
+# One test binary's run is bounded (tools/run-gtest-full.sh, GTEST_FULL_TIMEOUT,
+# 1800 s unless set); Valgrind runs the slow tests too, at many times the speed.
+VALGRIND_TIMEOUT ?= 14400
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
 ECMALIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(CUTIL_LIBS)
@@ -352,7 +355,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-limit-names check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses fetch-test262 fetch-ecma262
 .PHONY: check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential fetch-node-oracle
-.PHONY: all install test test-quiet test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
+.PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
 check-aliasing: ## Fail if -Wstrict-aliasing is not armed at level 1
@@ -504,7 +507,7 @@ check-unsupported: ## Fail if GLECMA_ERR_UNSUPPORTED is returned for anything bu
 check-planted: ## Apply each planted defect to a scratch tree; its gate must fail (slow; run before closing a change that adds a check)
 	@tools/check-planted.sh
 
-check-gtest-full: ## Prove full-suite selection and zero-test rejection
+check-gtest-full: ## Prove full-suite selection, zero-test rejection and the per-binary time limit
 	@tools/run-gtest-full.sh --selftest
 
 test: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TEST_GATES) ## Build and run the tests
@@ -513,6 +516,8 @@ test: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TEST_GATES) ## Build and run th
 		printf '\n### Running %s ###\n\n' "$$test_name"; \
 		LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $$test_exe || exit 1; \
 	done
+
+test-build: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Build the library and every test binary, and run nothing
 
 test-quiet: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run tests, one line per suite
 	@for test_exe in $(TEST_EXECUTABLES); do \
@@ -528,7 +533,7 @@ test-valgrind: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run the tests under V
 ifeq ($(OS_NAME), Linux)
 	@for test_exe in $(TEST_EXECUTABLES); do \
 		printf '\n### Valgrind %s ###\n\n' "$$(basename $$test_exe)"; \
-		GLECMA_TEST_SLOW=1 LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh valgrind $(VALGRIND_FLAGS) $$test_exe || exit 1; \
+		GLECMA_TEST_SLOW=1 GTEST_FULL_TIMEOUT=$${GTEST_FULL_TIMEOUT:-$(VALGRIND_TIMEOUT)} LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh valgrind $(VALGRIND_FLAGS) $$test_exe || exit 1; \
 	done
 else
 	@printf 'Valgrind is only available on Linux\n' >&2; exit 1

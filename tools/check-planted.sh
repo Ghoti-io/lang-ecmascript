@@ -4,6 +4,14 @@
 # gate it runs that gate on the unmodified copy and requires it to pass, so a
 # gate that fails for some other reason proves nothing.
 #
+# A gate that runs the test binaries (test-quiet and the torture arms) fails
+# on a tree that does not compile as surely as on the defect, so for those the
+# planted tree must first build (make test-build): a plant that does not
+# compile is refused, not counted. Each test binary is bounded by
+# PLANT_TEST_TIMEOUT seconds (default 600; passed on as GTEST_FULL_TIMEOUT):
+# a plant that makes a binary hang is stopped and reported as caught by the
+# time limit, rather than blocking the run forever.
+#
 # Usage: check-planted.sh [--only ID[,ID...]] ; PREFIX and PKG_CONFIG_PATH as for make;
 # PLANT_JOBS=N runs each gate with make -jN.
 set -u
@@ -16,7 +24,11 @@ fail() { printf 'check-planted: %s\n' "$1" >&2; exit 1; }
 [ -n "${PREFIX:-}" ] || fail "PREFIX is not set (it is the prefix the dependencies are installed in)"
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/glecma-planted.XXXXXX") || fail "no scratch directory"
-trap 'rm -r "$scratch"' EXIT INT TERM
+trap 'rm -r "$scratch"' EXIT
+# A signal ends the run: an interrupted gate is never recorded as a catch.
+trap 'exit 130' INT TERM
+GTEST_FULL_TIMEOUT=${PLANT_TEST_TIMEOUT:-600}
+export GTEST_FULL_TIMEOUT
 
 fresh_copy() {
   work=$scratch/tree
@@ -55,10 +67,19 @@ while IFS='|' read -r id name defect patch gate; do
       fresh_copy ;;
   esac
   (cd "$work" && patch -p1 -s <"$root/tools/planted/$patch") || fail "$id ($name): the patch does not apply"
+  case $gate in
+    test-quiet|test-torture|test-mark-torture|test-weak-poison)
+      (cd "$work" && make ${PLANT_JOBS:+-j$PLANT_JOBS} test-build PREFIX="$PREFIX" >"$scratch/build.log" 2>&1) ||
+        { grep -m3 'error:' "$scratch/build.log" >&2; fail "$id ($name): the planted tree does not build, so its gate's failure would prove nothing"; } ;;
+  esac
   if (cd "$work" && make ${PLANT_JOBS:+-j$PLANT_JOBS} "$gate" PREFIX="$PREFIX" >"$scratch/plant.log" 2>&1); then
     fail "$id ($name): gate '$gate' PASSED with the defect planted: $defect"
   fi
-  printf 'check-planted: %s %s: gate %s failed, as it must\n' "$id" "$name" "$gate"
+  if grep -q '^run-gtest-full: TIMEOUT' "$scratch/plant.log"; then
+    printf 'check-planted: %s %s: gate %s failed by a test binary running past %s s, as it must\n' "$id" "$name" "$gate" "$GTEST_FULL_TIMEOUT"
+  else
+    printf 'check-planted: %s %s: gate %s failed, as it must\n' "$id" "$name" "$gate"
+  fi
 done <"$registry"
 [ "$total" -gt 0 ] || fail "no planted defect ran"
 printf 'check-planted: %s defects, every gate failed on its own\n' "$total"
