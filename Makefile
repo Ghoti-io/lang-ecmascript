@@ -347,11 +347,33 @@ endef
 $(foreach pair,$(TEST_PAIRS),\
 	$(eval $(call test-executable-rule,$(word 1,$(subst |, ,$(pair))),$(word 2,$(subst |, ,$(pair))))))
 
+# The timing suites (tests/timing/timing_*.cpp, named timingX): ratios of
+# wall-clock times, which move with the load of the host, so they are built by
+# `make test` and run only by `make test-timing`, meant for a quiet host.
+TIMING_PAIRS := $(shell find tests/timing -type f -name 'timing_*.cpp' 2>/dev/null | sort | while read f; do \
+	echo "$$f|$$(basename "$$f" .cpp | sed 's/timing_/timing/; s/^timing\([a-z]\)/timing\U\1/')"; done)
+TIMING_NAMES := $(foreach pair,$(TIMING_PAIRS),$(word 2,$(subst |, ,$(pair))))
+TIMING_EXECUTABLES := $(addprefix $(APP_DIR)/,$(addsuffix $(EXE_EXTENSION),$(TIMING_NAMES)))
+-include $(foreach pair,$(TIMING_PAIRS),$(OBJ_DIR)/timing/$(basename $(notdir $(word 1,$(subst |, ,$(pair))))).d)
+
+$(OBJ_DIR)/timing/%.o: tests/timing/%.cpp $(FLAGS_STAMP) | $(LIBVER_GEN)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -DGLECMA_TEST_BUILD $(INCLUDE) -c $< -MMD -MP -MF $(@:.o=.d) -o $@
+
+define timing-executable-rule
+$(APP_DIR)/$2$(EXE_EXTENSION): $(OBJ_DIR)/timing/$(basename $(notdir $1)).o $(APP_DIR)/$(STATIC_TARGET) | $(APP_DIR)/$(TARGET)
+	@mkdir -p $$(@D)
+	$(CXX) $(CXXFLAGS) -o $$@ $(OBJ_DIR)/timing/$(basename $(notdir $1)).o $(LDFLAGS) $(TEST_LDFLAGS) $(ECMALIBRARY) $(TESTFLAGS)
+endef
+
+$(foreach pair,$(TIMING_PAIRS),\
+	$(eval $(call timing-executable-rule,$(word 1,$(subst |, ,$(pair))),$(word 2,$(subst |, ,$(pair))))))
+
 $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) $(FLAGS_STAMP) | $(LIBVER_GEN)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDE) -o $@ $< $(LDFLAGS) $(ECMALIBRARY)
 
-.PHONY: clean cloc docs docs-pdf coverage check-symbols check-stamps check-aliasing check-labels check-edges
+.PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-stamps check-aliasing check-labels check-edges
 .PHONY: check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-limit-names check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses fetch-test262 fetch-ecma262
 .PHONY: check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential fetch-node-oracle
@@ -510,14 +532,21 @@ check-planted: ## Apply each planted defect to a scratch tree; its gate must fai
 check-gtest-full: ## Prove full-suite selection, zero-test rejection and the per-binary time limit
 	@tools/run-gtest-full.sh --selftest
 
-test: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TEST_GATES) ## Build and run the tests
+test: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TIMING_EXECUTABLES) $(TEST_GATES) ## Build and run the tests (the timing suites are built, not run)
 	@for test_exe in $(TEST_EXECUTABLES); do \
 		test_name=$$(basename $$test_exe $(EXE_EXTENSION)); \
 		printf '\n### Running %s ###\n\n' "$$test_name"; \
 		LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $$test_exe || exit 1; \
 	done
 
-test-build: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Build the library and every test binary, and run nothing
+test-build: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TIMING_EXECUTABLES) ## Build the library and every test binary, and run nothing
+
+test-timing: $(APP_DIR)/$(TARGET) $(TIMING_EXECUTABLES) ## Run the wall-clock ratio suites (tests/timing/); meant for a quiet host, never part of make test
+	@if [ -z "$(strip $(TIMING_EXECUTABLES))" ]; then printf 'test-timing: no suite under tests/timing, so this gate measures nothing\n' >&2; exit 1; fi
+	@for test_exe in $(TIMING_EXECUTABLES); do \
+		printf '\n### Timing %s ###\n\n' "$$(basename $$test_exe $(EXE_EXTENSION))"; \
+		LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $$test_exe || exit 1; \
+	done
 
 test-quiet: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run tests, one line per suite
 	@for test_exe in $(TEST_EXECUTABLES); do \

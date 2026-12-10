@@ -93,7 +93,7 @@ documentation and tested as a choice.
 | Benchmark harness | `bench/`, `benchmarks.md` | `make bench`, a smoke run and an empty-`bench/` gate in `make test`, a calibration case, and the decoder, tokenizer, parser, tree destruction, module and function re-parse cases over small seed files and, in `bench_corpus.c`, over the real-world corpus with each case's peak memory; no budget is asserted, and the first figures are in the history |
 | Real-world corpus | `tools/corpus/`, `tools/check-corpus.py`, `bench/bench_corpus.c` | Eighteen files of twelve packages fetched by hash and never committed; `check-corpus` parses each as its goal, in both encodings and with both builders, and reads every function again (see "The real-world corpus") |
 | Node differential | `tools/check-node-differential.py`, `tools/node-oracle/`, `tools/gen-programs.py`, `tests/data-node-differences.tsv` | The accept/refuse decision compared with a pinned Node over test262, the corpus, the fuzz seeds and generated programs, every disagreement classified (see "The Node differential") |
-| Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/fuzz/` | The doubling, depth, limit, allocation-failure and thread sweeps, and five fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
+| Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/timing/timing_hostile.cpp`, `tests/hostile_sweeps.h`, `tests/fuzz/` | The doubling (memory in `make test`, time in `make test-timing`), depth (`make test-timing`), limit, allocation-failure and thread sweeps, and five fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
 | Planted defects | `tools/planted/`, `tools/check-planted.sh` | The registry of defects each gate must be seen to fail on, and the target that applies each to a scratch tree; a planted tree must build before a test-running gate's failure counts, and a test binary that runs past its limit (600 s for a plant) is reported as caught by the limit |
 | Test runner | `tools/run-gtest-full.sh` | Runs one whole test binary for a gate: no inherited selection, no zero-test or all-skipped pass, and a time limit per binary (`GTEST_FULL_TIMEOUT`, 1800 s; 14,400 under Valgrind) past which the binary is stopped and the gate fails with a `TIMEOUT` line; `make check-gtest-full` plants each failure, a hang included |
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
@@ -1143,14 +1143,15 @@ to the parser, and what states each:
 | --- | --- | --- |
 | No input crashes it, leaks, or takes it past a limit | Five libFuzzer harnesses over every entry, run for hours each at the close; their seeds replayed in `make test` and under ASan and UBSan | "Fuzzing" |
 | Failing any allocation of any parse is `GLECMA_ERR_OOM` with nothing left held | `Hostile.EveryAllocationOf...` (every goal, both builders, three ways to make a source, a dynamic function), and the `fuzz_alloc` harness over the inputs a fuzzer finds | below |
-| Time and memory grow linearly with the size of the input, within a stated factor | `Hostile.DoublingTheInputKeepsTimeAndMemoryLinear`, sixty-eight families of input at six sizes each | below |
-| A nest costs a constant per level, except where the grammar must read it twice | `Hostile.DoublingTheDepthWithinTheCapKeepsTheCostPerLevelFlatOrLinearForTheCoverGrammars` | below |
+| Memory grows linearly with the size of the input, within a stated factor | `Hostile.DoublingTheInputKeepsMemoryLinear` (`make test`), sixty-eight families of input at six sizes each | below |
+| Time grows linearly with the size of the input, within a stated factor | `HostileTiming.DoublingTheInputKeepsTimeLinear` (`make test-timing`, on a quiet host), the same families and sizes | below |
+| A nest costs a constant per level, except where the grammar must read it twice | `HostileTiming.DoublingTheDepthWithinTheCapKeepsTheCostPerLevelFlatOrLinearForTheCoverGrammars` (`make test-timing`) | below |
 | A parse that is refused for a limit holds memory in proportion to the limit, not to the input | `Hostile.AParseRefusedForALimitHoldsMemory...` | below |
 | The deepest input the default limits admit parses on a thread with 1 MiB of stack, and a smaller grant is refused and never faults | `ParseLimits.TheDeepestInputTheDefaultNestingAcceptsParsesOnADefaultStack`, `AParseOnAThreadWithASmallStackNeverFaults` | "Recursive descent and the stack" |
 | Parses on separate threads are independent | `Hostile.ParsesOfEveryGoal...OnSeparateThreads...` and the older threaded tests, under `make test-tsan` | below |
 | Every one of these checks is seen to fail | planted defects 134 to 138, among the rest of the registry (`make check-planted`) | "Planted defects" |
 
-**The factor.** `Hostile.DoublingTheInputKeepsTimeAndMemoryLinear` makes sixty-eight
+**The factor.** The doubling sweep (`tests/hostile_sweeps.h`) makes sixty-eight
 families of input, each a size doubled five times (so the largest is thirty-two
 times the smallest, between 0.2 and 10 MB), and parses each with the metering
 allocator of `tests/test_helpers.h`, which counts every byte the library holds
@@ -1175,9 +1176,18 @@ Measured (GCC 16.2 `-O2`, a 12-thread x86-64 laptop shared with other work):
 the worst time factor over the sixty-eight families is 1.8 (the least, 1.0),
 and the worst memory factor 1.05. The memory is counted, not sampled, so it is
 the same on every machine of a word size; the time is the least of three to
-five runs of each size, which is why a loaded machine moves it by a few
-tenths and not by a factor. The tests assert time within **3.0** and memory
-within **2.5** (`kTimeFactor`, `kMemoryFactor` in `test_hostile.cpp`). The
+five runs of each size, which is why a loaded machine usually moves it by a
+few tenths and not by a factor. Usually is not always: a ratio of wall-clock
+times taken while other work comes and goes can pass any factor with no
+defect present, so the time is asserted only by **`make test-timing`**, a gate
+meant for a quiet host and not part of `make test`, which asserts the memory
+(the same on any host, loaded or not). The timing gate runs
+`HostileTiming.DoublingTheInputKeepsTimeLinear` and the depth sweep below; it
+is seen to fail on planted defects 134 (every name set's keys hashed to one
+slot, quadratic in a module's exports) and 135 (entering a nesting level walks
+the levels entered, quadratic in the depth), whose gate it is. Time is
+asserted within **3.0** and memory within **2.5** (`kTimeFactor`,
+`kMemoryFactor` in `hostile_sweeps.h`). The
 memory bound is wider than what is measured because the library's arenas double
 as they grow: a table that has just doubled holds up to twice what it needs.
 Under Valgrind and a sanitizer the sweep takes smaller sizes (the cost per byte
@@ -1193,7 +1203,7 @@ with a memo of the decisions made so that the reading again does not itself
 read nests again. A nest that is read again inside the reading again
 (`(a = (a = (a = x) => 0) => 0) => 0`) is read again at each level: its cost
 is quadratic in its depth and not in the size of the input, and the nesting
-cap bounds the depth. `Hostile.DoublingTheDepth...` holds the total number of
+cap bounds the depth. `HostileTiming.DoublingTheDepth...` (`make test-timing`) holds the total number of
 levels fixed and varies how they are divided into nests, from 6 levels deep
 to the deepest the default limits admit (127 to 254), and measures the cost
 per byte at each. Measured: `(a, b = (...) ...) => 0` costs 14 to 16 times

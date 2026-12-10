@@ -4,7 +4,7 @@
 # gate it runs that gate on the unmodified copy and requires it to pass, so a
 # gate that fails for some other reason proves nothing.
 #
-# A gate that runs the test binaries (test-quiet and the torture arms) fails
+# A gate that runs the test binaries (test-quiet, the torture arms and test-timing) fails
 # on a tree that does not compile as surely as on the defect, so for those the
 # planted tree must first build (make test-build): a plant that does not
 # compile is refused, not counted. Each test binary is bounded by
@@ -68,7 +68,7 @@ while IFS='|' read -r id name defect patch gate; do
   esac
   (cd "$work" && patch -p1 -s <"$root/tools/planted/$patch") || fail "$id ($name): the patch does not apply"
   case $gate in
-    test-quiet|test-torture|test-mark-torture|test-weak-poison)
+    test-quiet|test-torture|test-mark-torture|test-weak-poison|test-timing)
       (cd "$work" && make ${PLANT_JOBS:+-j$PLANT_JOBS} test-build PREFIX="$PREFIX" >"$scratch/build.log" 2>&1) ||
         { grep -m3 'error:' "$scratch/build.log" >&2; fail "$id ($name): the planted tree does not build, so its gate's failure would prove nothing"; } ;;
   esac

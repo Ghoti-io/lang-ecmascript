@@ -235,7 +235,12 @@ compares the accept and refuse decisions with a pinned Node in a container
 `tests/data-node-differences.tsv`. `make check-planted` applies
 each planted defect in `tools/planted/` to a scratch copy and requires its
 gate to fail. `make test-asan`, `make test-tsan` and `make test-valgrind`
-run the same tests under the sanitizers. `make help` lists every target.
+run the same tests under the sanitizers. `make test-timing` runs the checks
+that are ratios of wall-clock times (a parse's time linear in its input, and a
+nest's cost per level flat in its depth); a loaded host moves such a ratio, so
+they are meant for a quiet host and are not part of `make test`, which builds
+them and asserts the memory half of the same sweeps. `make help` lists every
+target.
 
 ## License
 
