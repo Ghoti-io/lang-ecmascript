@@ -1,6 +1,6 @@
 --- a/src/bigint/bigint.c
 +++ b/src/bigint/bigint.c
-@@ -124,7 +124,7 @@
+@@ -133,7 +133,7 @@
    }
    BigIntCell * b = cell;
    b->count = (uint32_t)count;

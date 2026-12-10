@@ -22,7 +22,9 @@
  * @file
  *
  * The BigInt cell: an eight-byte header (the limb count and the sign) and the
- * magnitude's limbs, least significant first, with no high zero limb.
+ * magnitude's 32-bit limbs, least significant first, with no high zero limb:
+ * the form the arithmetic reads and writes, so the cell's limbs are handed to
+ * it as they are.
  */
 
 #include <ghoti.io/lang-ecmascript/macros.h>
@@ -45,9 +47,10 @@ typedef struct {
   GLECMA_BigIntLimb limbs[]; ///< At offset 8, least significant first.
 } BigIntCell;
 
-_Static_assert(offsetof(BigIntCell, limbs) == 8, "the header is eight bytes, and the limbs are 8-aligned");
-_Static_assert(sizeof(GLECMA_BigIntLimb) * 8u == GLECMA_BIGINT_LIMB_BITS, "the limb width is its bits");
-// The largest cap is 2^32 bits, 2^26 limbs: a count fits the header.
+_Static_assert(offsetof(BigIntCell, limbs) == 8, "the header is eight bytes");
+_Static_assert(sizeof(GLECMA_BigIntLimb) == 4u && GLECMA_BIGINT_LIMB_BITS == 32u,
+    "32-bit limbs on every target: the arithmetic's width");
+// The largest cap is 2^32 bits, 2^27 limbs: a count fits the header.
 _Static_assert(GLECMA_BIGINT_BITS_MAX / GLECMA_BIGINT_LIMB_BITS <= UINT32_MAX, "a limb count fits the header");
 
 // The payload is plain data. A heap image copies it as it is; the fixed-endian
@@ -96,6 +99,12 @@ static unsigned limb_bits(GLECMA_BigIntLimb x) {
     x >>= 1;
   }
   return n;
+}
+
+// The low 64 bits of a magnitude: its first two limbs.
+static uint64_t low64(const BigIntCell * b) {
+  uint64_t low = b->count > 0 ? b->limbs[0] : 0u;
+  return b->count > 1 ? low | (uint64_t)b->limbs[1] << 32 : low;
 }
 
 static GLECMA_Result invalid(GLECMA_Failure * failure, const char * message) {
@@ -163,17 +172,23 @@ GLECMA_Result glecma_bigint_from_limbs(GLECMA_Agent * agent, bool negative, cons
   return make(agent, negative, limbs, count, out_handle, failure);
 }
 
+// A magnitude of 64 bits as two limbs, least significant first.
+static GLECMA_Result from_magnitude64(GLECMA_Agent * agent, bool negative, uint64_t magnitude,
+    GLECMA_Handle * out_handle, GLECMA_Failure * failure) {
+  GLECMA_BigIntLimb limbs[2] = {(GLECMA_BigIntLimb)magnitude, (GLECMA_BigIntLimb)(magnitude >> 32)};
+  return glecma_bigint_from_limbs(agent, negative, limbs, 2, out_handle, failure);
+}
+
 GLECMA_Result glecma_bigint_from_uint64(GLECMA_Agent * agent, uint64_t value, GLECMA_Handle * out_handle,
     GLECMA_Failure * failure) {
-  GLECMA_BigIntLimb limb = value;
-  return glecma_bigint_from_limbs(agent, false, &limb, 1, out_handle, failure);
+  return from_magnitude64(agent, false, value, out_handle, failure);
 }
 
 GLECMA_Result glecma_bigint_from_int64(GLECMA_Agent * agent, int64_t value, GLECMA_Handle * out_handle,
     GLECMA_Failure * failure) {
   // The magnitude of INT64_MIN is 2^63, which a uint64_t holds.
-  GLECMA_BigIntLimb limb = value < 0 ? (GLECMA_BigIntLimb)0 - (GLECMA_BigIntLimb)value : (GLECMA_BigIntLimb)value;
-  return glecma_bigint_from_limbs(agent, value < 0, &limb, 1, out_handle, failure);
+  uint64_t magnitude = value < 0 ? (uint64_t)0 - (uint64_t)value : (uint64_t)value;
+  return from_magnitude64(agent, value < 0, magnitude, out_handle, failure);
 }
 
 /* ---- Reading ----------------------------------------------------------------- */
@@ -218,23 +233,23 @@ uint64_t glecma_bigint_value_bit_length(GLECMA_Value v) {
 
 uint64_t glecma_bigint_value_to_uint64(GLECMA_Value v, bool * out_lossless) {
   const BigIntCell * b = cell_of(v);
-  uint64_t low = b->count == 0 ? 0 : b->limbs[0];
+  uint64_t low = low64(b);
   uint64_t result = b->negative ? (uint64_t)0 - low : low;
   if (out_lossless != NULL) {
-    *out_lossless = !b->negative && b->count <= 1;
+    *out_lossless = !b->negative && b->count <= 2;
   }
   return result;
 }
 
 int64_t glecma_bigint_value_to_int64(GLECMA_Value v, bool * out_lossless) {
   const BigIntCell * b = cell_of(v);
-  uint64_t low = b->count == 0 ? 0 : b->limbs[0];
+  uint64_t low = low64(b);
   uint64_t bits = b->negative ? (uint64_t)0 - low : low;
   // Two's complement of the low 64 bits, without a signed overflow.
   int64_t result = bits <= (uint64_t)INT64_MAX ? (int64_t)bits : -(int64_t)(~bits) - 1;
   if (out_lossless != NULL) {
     *out_lossless = b->count == 0 ||
-        (b->count == 1 && (b->negative ? low <= UINT64_C(0x8000000000000000) : low <= (uint64_t)INT64_MAX));
+        (b->count <= 2 && (b->negative ? low <= UINT64_C(0x8000000000000000) : low <= (uint64_t)INT64_MAX));
   }
   return result;
 }

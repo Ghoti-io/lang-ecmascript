@@ -29,9 +29,13 @@
  * This is the representation and its identity operations only: creation from
  * and conversion to `int64_t`/`uint64_t`, sign, bit length, equality, the
  * order of two BigInts, the hash, and the limb accessors that the integer
- * arithmetic, which is not this library's, is handed. The limb width and the
- * limb order are this header's and nobody else's (::GLECMA_BigIntLimb), so
- * the arithmetic's interface can change them.
+ * arithmetic, which is not this library's, is handed.
+ *
+ * The magnitude is held in the arithmetic's own form: 32-bit limbs on every
+ * target, least significant first, so the limbs in the heap are an operand
+ * the arithmetic reads, and a result it writes, with no conversion (the
+ * suite's integer arithmetic, `GMATH_Int` in libs/math, takes caller-owned
+ * limbs of this width and order).
  *
  * A BigInt is held canonically: a magnitude with no high zero limb, and a sign
  * that is never negative for zero, so equal values have equal cells and
@@ -58,12 +62,12 @@
 extern "C" {
 #endif
 
-/** @brief One limb of a magnitude. Private: its width and the order of the
- *  limbs (least significant first) are this module's to change. */
-typedef uint64_t GLECMA_BigIntLimb;
+/** @brief One limb of a magnitude: 32 bits on every target, least
+ *  significant limb first, as the arithmetic takes them. */
+typedef uint32_t GLECMA_BigIntLimb;
 
 /** @brief Bits in one limb. */
-#define GLECMA_BIGINT_LIMB_BITS 64u
+#define GLECMA_BIGINT_LIMB_BITS 32u
 
 /** @brief The largest value the `bigint_bits` option accepts. */
 #define GLECMA_BIGINT_BITS_MAX UINT64_C(0x100000000)

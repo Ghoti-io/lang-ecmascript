@@ -54,10 +54,11 @@ namespace {
 __extension__ typedef __int128 I128;
 __extension__ typedef unsigned __int128 U128;
 
-// The limbs of an __int128's magnitude, least significant first.
+// The 32-bit limbs of an __int128's magnitude, least significant first.
 std::vector<GLECMA_BigIntLimb> limbs_of(I128 v) {
   U128 m = v < 0 ? -static_cast<U128>(v) : static_cast<U128>(v);
-  return {static_cast<uint64_t>(m), static_cast<uint64_t>(m >> 64)};
+  return {static_cast<uint32_t>(m), static_cast<uint32_t>(m >> 32), static_cast<uint32_t>(m >> 64),
+      static_cast<uint32_t>(m >> 96)};
 }
 
 GLECMA_Handle big_h(GLECMA_Agent * agent, I128 v) {
@@ -74,11 +75,11 @@ GLECMA_Value big(GLECMA_Agent * agent, I128 v) {
 I128 value_of(GLECMA_Agent * agent, GLECMA_Value b) {
   GLECMA_Handle h;
   EXPECT_EQ(glecma_handle_new(agent, b, &h, nullptr), GLECMA_OK);
-  GLECMA_BigIntLimb l[2] = {0, 0};
+  GLECMA_BigIntLimb l[4] = {0, 0, 0, 0};
   size_t count = 0;
-  EXPECT_EQ(glecma_bigint_read_limbs(agent, h, l, 2, &count), GLECMA_OK);
-  EXPECT_LE(count, 2u);
-  U128 m = (static_cast<U128>(l[1]) << 64) | l[0];
+  EXPECT_EQ(glecma_bigint_read_limbs(agent, h, l, 4, &count), GLECMA_OK);
+  EXPECT_LE(count, 4u);
+  U128 m = (static_cast<U128>(l[3]) << 96) | (static_cast<U128>(l[2]) << 64) | (static_cast<U128>(l[1]) << 32) | l[0];
   return glecma_bigint_value_sign(b) < 0 ? -static_cast<I128>(m) : static_cast<I128>(m);
 }
 
@@ -114,7 +115,7 @@ TEST(BigIntModel, EveryValueRoundTripsThroughTheLimbAccessors) {
       bits++;
     }
     EXPECT_EQ(glecma_bigint_value_bit_length(b), bits);
-    EXPECT_EQ(glecma_bigint_value_limb_count(b), (bits + 63) / 64) << "no high zero limb";
+    EXPECT_EQ(glecma_bigint_value_limb_count(b), (bits + 31) / 32) << "no high zero limb";
     bool lossless = false;
     EXPECT_EQ(glecma_bigint_value_to_int64(b, &lossless), static_cast<int64_t>(static_cast<uint64_t>(v)));
     EXPECT_EQ(lossless, v >= INT64_MIN && v <= INT64_MAX);
@@ -123,9 +124,38 @@ TEST(BigIntModel, EveryValueRoundTripsThroughTheLimbAccessors) {
   }
   GLECMA_Handle a, b;
   ASSERT_EQ(glecma_bigint_from_int64(w.agent, INT64_MIN, &a, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_bigint_value_limb_count(get(w.agent, a)), 2u);
   EXPECT_TRUE(value_of(w.agent, get(w.agent, a)) == INT64_MIN);
   ASSERT_EQ(glecma_bigint_from_uint64(w.agent, UINT64_MAX, &b, nullptr), GLECMA_OK);
   EXPECT_TRUE(value_of(w.agent, get(w.agent, b)) == static_cast<I128>(UINT64_MAX));
+}
+
+// The cell holds the arithmetic's form: 32-bit limbs, least significant
+// first, read back exactly as they were given, whatever the target's word.
+TEST(BigIntModel, TheLimbsAreThirtyTwoBitsLeastSignificantFirst) {
+  World w;
+  Scope scope(w.agent);
+  EXPECT_EQ(sizeof(GLECMA_BigIntLimb), 4u);
+  EXPECT_EQ(GLECMA_BIGINT_LIMB_BITS, 32u);
+  GLECMA_Handle h;
+  ASSERT_EQ(glecma_bigint_from_uint64(w.agent, UINT64_C(0x0123456789ABCDEF), &h, nullptr), GLECMA_OK);
+  GLECMA_BigIntLimb l[3] = {0, 0, 0};
+  size_t count = 0;
+  ASSERT_EQ(glecma_bigint_read_limbs(w.agent, h, l, 3, &count), GLECMA_OK);
+  ASSERT_EQ(count, 2u);
+  EXPECT_EQ(l[0], 0x89ABCDEFu);
+  EXPECT_EQ(l[1], 0x01234567u);
+  const GLECMA_BigIntLimb three[] = {0xFFFFFFFFu, 0, 1};
+  ASSERT_EQ(glecma_bigint_from_limbs(w.agent, true, three, 3, &h, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_bigint_value_limb_count(get(w.agent, h)), 3u);
+  EXPECT_EQ(glecma_bigint_value_bit_length(get(w.agent, h)), 65u);
+  ASSERT_EQ(glecma_bigint_read_limbs(w.agent, h, l, 3, &count), GLECMA_OK);
+  EXPECT_EQ(l[0], 0xFFFFFFFFu);
+  EXPECT_EQ(l[1], 0u);
+  EXPECT_EQ(l[2], 1u);
+  bool lossless = true;
+  EXPECT_EQ(glecma_bigint_value_to_uint64(get(w.agent, h), &lossless), UINT64_MAX - 0xFFFFFFFEu);
+  EXPECT_FALSE(lossless);
 }
 
 // High zero limbs are dropped and a negative zero is zero: equal values have
@@ -205,16 +235,17 @@ TEST(BigIntBits, TheOptionHasItsDefaultMaximumSetterAndGetter) {
 // At a small cap: exactly the cap's bits is made and one more refused, from
 // every maker, with nothing changed.
 TEST(BigIntBits, TheCapIsAcceptedAndOnePastRefused) {
-  for (uint64_t cap : {uint64_t{1}, uint64_t{63}, uint64_t{64}, uint64_t{65}, uint64_t{200}}) {
+  for (uint64_t cap : {uint64_t{1}, uint64_t{31}, uint64_t{32}, uint64_t{33}, uint64_t{63}, uint64_t{64}, uint64_t{65},
+           uint64_t{200}}) {
     WorldConfig c;
     c.engine_options = [cap](GRCORE_Options * o) {
       ASSERT_EQ(glecma_options_set(o, GLECMA_OPTION_BIGINT_BITS, cap), GLECMA_OK);
     };
     World w(c);
     Scope scope(w.agent);
-    std::vector<GLECMA_BigIntLimb> at((cap + 63) / 64, 0), past((cap + 64) / 64, 0);
-    at[(cap - 1) / 64] = UINT64_C(1) << ((cap - 1) % 64);
-    past[cap / 64] = UINT64_C(1) << (cap % 64);
+    std::vector<GLECMA_BigIntLimb> at((cap + 31) / 32, 0), past((cap + 32) / 32, 0);
+    at[(cap - 1) / 32] = UINT32_C(1) << ((cap - 1) % 32);
+    past[cap / 32] = UINT32_C(1) << (cap % 32);
     GLECMA_Handle h = GLECMA_NO_HANDLE;
     ASSERT_EQ(glecma_bigint_from_limbs(w.agent, true, at.data(), at.size(), &h, nullptr), GLECMA_OK) << cap;
     EXPECT_EQ(glecma_bigint_value_bit_length(get(w.agent, h)), cap);
@@ -244,7 +275,7 @@ TEST(BigIntBits, TheDefaultCapIsRefusedHavingReadOnlyTheTopLimb) {
   World w;
   Scope scope(w.agent);
   const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-  const size_t count = (size_t{1} << 24) + 1; // 2^30 bits in 2^24 limbs, then one more limb
+  const size_t count = (size_t{1} << 25) + 1; // 2^30 bits in 2^25 limbs, then one more limb
   const size_t bytes = count * sizeof(GLECMA_BigIntLimb);
   const size_t mapped = (bytes + page - 1) / page * page + page;
   void * map = mmap(nullptr, mapped, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

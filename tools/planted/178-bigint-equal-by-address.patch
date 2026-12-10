@@ -1,6 +1,6 @@
 --- a/src/bigint/bigint.c
 +++ b/src/bigint/bigint.c
-@@ -242,7 +242,7 @@
+@@ -257,7 +257,7 @@
  bool glecma_bigint_value_equal(GLECMA_Value x, GLECMA_Value y) {
    const BigIntCell * a = cell_of(x);
    const BigIntCell * b = cell_of(y);

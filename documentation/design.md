@@ -2212,20 +2212,30 @@ symbols in creation order; the object model keeps it.
 ### BigInt
 
 A BigInt is a heap cell under the BigInt tag holding a sign and a magnitude
-of 64-bit limbs, least significant first (`src/bigint/`). The form is
-**canonical**: no high zero limb and no negative zero, so equal values have
-one form whatever they were made from, and equality (BigInt::equal, clause
-6.1.6.2.13), order (BigInt::lessThan, clause 6.1.6.2.12) and the hash are by
-value. The limb width and order are private to the module: the arithmetic
-reads and writes a BigInt only through `glecma_bigint_read_limbs` and
-`glecma_bigint_from_limbs`, so either can change in one place. A test checks
-every operation against a 128-bit reference.
+of **32-bit limbs on every target**, least significant first
+(`src/bigint/`): an eight-byte header (the limb count and the sign) and the
+limbs. The form is **canonical**: no high zero limb and no negative zero, so
+equal values have one form whatever they were made from, and equality
+(BigInt::equal, clause 6.1.6.2.13), order (BigInt::lessThan, clause
+6.1.6.2.12) and the hash are by value.
+
+The limbs are the integer arithmetic's own form. The suite's arithmetic
+(`GMATH_Int` in libs/math) takes caller-owned 32-bit limbs, sign and
+magnitude, least significant first, canonical; so the limbs in a cell are an
+operand it reads, and its result is copied into a cell, with no conversion
+of width or order on either side. The width is the same on every target so
+that a BigInt's cell, its hash and an image of it do not depend on the
+target's word. The arithmetic still reads and writes a BigInt only through
+`glecma_bigint_read_limbs` and `glecma_bigint_from_limbs`. A test checks
+every operation against a 128-bit reference, and one that a 64-bit value is
+two limbs read back least significant first.
 
 **The `bigint_bits` option** caps a magnitude's bit length: 2^30 bits (128
 MiB) by default, at most 2^32. A request past it is refused with
 `GLECMA_ERR_LIMIT` naming `bigint_bits`, having read only the limbs above its
-highest non-zero one (a test passes 2^24 + 1 limbs whose every limb but the
-top is unreadable memory). The default sits with the other engines' published
+highest non-zero one (a test passes 2^25 + 1 limbs whose every limb but the
+top is unreadable memory). At the largest cap a magnitude is 2^27 limbs,
+which the header's 32-bit count holds. The default sits with the other engines' published
 bounds, read from their constants on 2026-12-09 (no implementation read):
 
 | Engine | Constant | Largest BigInt |
