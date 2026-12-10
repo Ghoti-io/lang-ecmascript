@@ -1,0 +1,11 @@
+--- a/src/object/shape.c
++++ b/src/object/shape.c
+@@ -518,7 +518,7 @@
+   }
+   const GLECMA_WeakList * l = glecma_cell_of(from->transitions);
+   for (uint32_t i = 0; i < l->used; i++) {
+-    GLECMA_Value child = glecma_weak_list_read(agent, from->transitions, i);
++    GLECMA_Value child = l->slots[i];
+     if (child != 0 && label_matches(agent, glecma_cell_of(child), label)) {
+       return child;
+     }

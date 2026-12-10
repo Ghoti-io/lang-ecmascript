@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -1404,7 +1404,7 @@
+     loc.slot = w.index;
+     // Issued only for what a cache may keep: a shape that is not a
+     // dictionary's, carries no watch bit, and a slot that is not lazy.
+-    if (!w.dict && (s->flags & GLECMA_SHAPE_WATCH_MASK) == 0 && loc.kind != GLECMA_PROP_LAZY) {
++    if (!w.dict && s != NULL && loc.kind != GLECMA_PROP_LAZY) {
+       GLECMA_Value shape_word = ((const GLECMA_Object *)glecma_cell_of(o))->shape;
+       r = glecma_handle_new(agent, o, &loc.holder, failure);
+       if (r == GLECMA_OK) {

@@ -1,0 +1,10 @@
+--- a/src/object/cells.def
++++ b/src/object/cells.def
+@@ -43,5 +43,7 @@
+     "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")
+ GLECMA_CELL_STORE(PROTOTYPE_CHAIN, DICTIONARY_ENTERED, "dictionary_entered",
+     "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")
++GLECMA_CELL_STORE(PROTOTYPE_CHAIN, NEVER_PERFORMED, "never_performed",
++    "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")
+ GLECMA_CELL_STORE(PROTOTYPE_CHAIN, WATCH_CHANGED, "watch_changed",
+     "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")

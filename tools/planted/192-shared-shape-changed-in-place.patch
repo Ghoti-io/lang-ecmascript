@@ -1,0 +1,22 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -512,7 +512,7 @@
+     return r;
+   }
+   Own w = own_find(agent, glecma_hv(agent, object), glecma_hv(agent, key));
+-  if (!is_dict(o) && w.info != info) {
++  if (!is_dict(o) && w.info != info && is_dict(o)) {
+     GLECMA_Handle shape;
+     r = glecma_handle_new(agent, o->shape, &shape, failure);
+     if (r == GLECMA_OK) {
+@@ -538,6 +538,10 @@
+     dict_refresh_flags(o);
+   } else if (child != GLECMA_NO_HANDLE) {
+     glecma_store(agent, o, &o->shape, glecma_hv(agent, child));
++  } else {
++    GLECMA_Shape * s = shape_of(o);
++    glecma_ptable_info(glecma_cell_of(s->table))[w.index] = info;
++    s->flags |= glecma_info_watch(info) << GLECMA_SHAPE_WATCH_SHIFT;
+   }
+   (void)glecma_scope_close(agent);
+   if (store != GLECMA_CELL_STORE_COUNT) {

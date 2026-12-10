@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -567,7 +567,7 @@
+     r = fn == NULL ? glecma_object_invalid(failure, "A lazy slot names no materializer")
+                    : fn(agent, argument, value, failure);
+   }
+-  if (r == GLECMA_OK) {
++  if (r == GLECMA_OK || r == GLECMA_ERR_LIMIT) {
+     uint32_t info = glecma_info_make(glecma_info_attrs(w.info), GLECMA_PROP_DATA, glecma_info_watch(w.info), 0u);
+     r = own_change(agent, object, key, GLECMA_MADE_RECONFIGURE, info, info, value, GLECMA_CELL_STORE_COUNT, failure);
+   }

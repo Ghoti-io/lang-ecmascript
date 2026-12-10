@@ -1,0 +1,13 @@
+--- a/src/object/shape.c
++++ b/src/object/shape.c
+@@ -549,9 +549,7 @@
+ 
+ static uint32_t integrity_info(uint32_t info, uint32_t level) {
+   uint32_t out = info & ~GLECMA_ATTR_CONFIGURABLE;
+-  if (level == GLECMA_INTEGRITY_FROZEN && glecma_info_kind(info) != GLECMA_PROP_ACCESSOR) {
+-    out &= ~GLECMA_ATTR_WRITABLE;
+-  }
++  (void)level;
+   return out;
+ }
+ 

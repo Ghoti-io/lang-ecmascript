@@ -1,0 +1,12 @@
+--- a/src/object/shape.c
++++ b/src/object/shape.c
+@@ -443,6 +443,9 @@
+   if (type < length && glecma_value_is_object(roots[type])) {
+     return glecma_handle_new(agent, roots[type], out, failure);
+   }
++  if (length > 0 && glecma_value_is_object(roots[0])) {
++    return glecma_handle_new(agent, roots[0], out, failure);
++  }
+   // The table of roots, as long as the type table, then the root itself.
+   GLECMA_Handle table = GLECMA_NO_HANDLE;
+   uint32_t want = glecma_object_type_count(agent);

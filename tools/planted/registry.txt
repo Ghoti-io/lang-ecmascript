@@ -193,3 +193,19 @@
 183|index-without-the-lifetime-hint|The hash indexes are allocated without the long-lifetime hint|183-index-without-the-lifetime-hint.patch|test-quiet
 184|bigint-negative-zero|A zero magnitude keeps its sign, so a negative zero BigInt exists and is unequal to zero|184-bigint-negative-zero.patch|test-quiet
 185|intern-writes-the-handle-on-refusal|Interning writes the caller's handle before its allocations, so a refusal leaves the output naming a handle the scope took back|185-intern-writes-the-handle-on-refusal.patch|test-quiet
+186|transition-table-read-plainly|The transition table's slots are read with a plain load, not the heap's weak-read entry|186-transition-table-read-plainly.patch|test-weak-poison
+187|dictionary-delete-only-lowers-count|A dictionary delete marks the entry and lowers the count without clearing its words through the store entry|187-dictionary-delete-only-lowers-count.patch|test-torture
+188|named-slot-shrink-without-clear|Deleting the last property lowers the slot count without clearing the slot through the store entry|188-named-slot-shrink-without-clear.patch|test-torture
+189|proto-change-invalidates-no-cell|Changing an object's prototype invalidates no validity cell|189-proto-change-invalidates-no-cell.patch|test-quiet
+190|record-issued-for-watched-shape|A lookup issues a location record for a holder whose shape carries a watch bit|190-record-issued-for-watched-shape.patch|test-quiet
+191|fast-path-takes-watched-shape|The fast load and store take a record whose shape carries a watch bit|191-fast-path-takes-watched-shape.patch|test-quiet
+192|shared-shape-changed-in-place|Reconfiguring a property changes the shared shape's table in place instead of making a transition|192-shared-shape-changed-in-place.patch|test-quiet
+193|transition-table-held-strongly|The transition table holds its children strongly, so shapes nothing reaches are never collected|193-transition-table-held-strongly.patch|test-quiet
+194|record-issued-for-lazy-slot|A lookup issues a location record for a lazy slot not yet made|194-record-issued-for-lazy-slot.patch|test-quiet
+195|materializer-refusal-half-applies|A refused materializer still turns the lazy slot into a data slot, holding undefined|195-materializer-refusal-half-applies.patch|test-quiet
+196|object-properties-cap-one-past|The object_properties cap admits one property past it|196-object-properties-cap-one-past.patch|test-quiet
+197|two-types-share-a-root-shape|A second object type is given the first type's root shape|197-two-types-share-a-root-shape.patch|test-quiet
+198|dictionary-delete-reorders-keys|A dictionary delete moves the last entry into the vacated one, changing the order of keys|198-dictionary-delete-reorders-keys.patch|test-quiet
+199|freeze-leaves-writable|Freezing an object in shape form leaves its data properties writable|199-freeze-leaves-writable.patch|test-quiet
+200|shape-unrooted-across-allocation|A transition uses the parent shape's word read before its allocations, which may have moved it|200-shape-unrooted-across-allocation.patch|test-torture
+201|cells-def-row-never-performed|cells.def names a store that no test performs|201-cells-def-row-never-performed.patch|test-quiet

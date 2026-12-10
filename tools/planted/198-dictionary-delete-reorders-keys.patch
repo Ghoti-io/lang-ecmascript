@@ -1,0 +1,17 @@
+--- a/src/object/dict.c
++++ b/src/object/dict.c
+@@ -208,6 +208,14 @@
+ void glecma_dict_delete(GLECMA_Agent * agent, GLECMA_Value dict, uint32_t e) {
+   GLECMA_Dictionary * d = glecma_cell_of(dict);
+   uint32_t * info = glecma_dict_info(d);
++  uint32_t last = d->used - 1u;
++  if (e < last && (info[last] & GLECMA_INFO_DELETED) == 0) {
++    glecma_store(agent, d, &d->entries[2u * e], d->entries[2u * last]);
++    glecma_store(agent, d, &d->entries[2u * e + 1u], d->entries[2u * last + 1u]);
++    info[e] = info[last];
++    e = last;
++    d->epoch = 0;
++  }
+   // The entry's words leave the traced set through a store: cleared first.
+   (void)grheap_clear_range(agent->heap, d, &d->entries[2u * e], 2u * sizeof(GLECMA_Value));
+   info[e] |= GLECMA_INFO_DELETED;

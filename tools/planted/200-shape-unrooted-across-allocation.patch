@@ -1,0 +1,21 @@
+--- a/src/object/shape.c
++++ b/src/object/shape.c
+@@ -557,7 +557,8 @@
+ 
+ GLECMA_Result glecma_shape_transition(GLECMA_Agent * agent, GLECMA_Handle from_h, const GLECMA_Transition * label,
+     GLECMA_Handle * out_child, GLECMA_Failure * failure) {
+-  const GLECMA_Shape * from = glecma_cell_of(glecma_hv(agent, from_h));
++  GLECMA_Value stale_from = glecma_hv(agent, from_h);
++  const GLECMA_Shape * from = glecma_cell_of(stale_from);
+   GLECMA_Value existing = find_child(agent, from, label);
+   if (existing != 0) {
+     return glecma_handle_new(agent, existing, out_child, failure);
+@@ -624,7 +625,7 @@
+   }
+ 
+   // Nothing below is a GC point. Every cell is found again from its handle.
+-  GLECMA_Value from_word = glecma_hv(agent, from_h);
++  GLECMA_Value from_word = stale_from;
+   GLECMA_Shape * parent = glecma_cell_of(from_word);
+   GLECMA_Value child_word = glecma_hv(agent, child_h);
+   child = glecma_cell_of(child_word);

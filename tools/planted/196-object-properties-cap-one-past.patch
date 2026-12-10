@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -401,7 +401,7 @@
+     GLECMA_Handle value, GLECMA_Failure * failure) {
+   GLECMA_Object * o = obj_of(agent, object);
+   uint32_t n = own_count(o);
+-  if ((uint64_t)n + 1u > agent->options[GLECMA_OPTION_OBJECT_PROPERTIES]) {
++  if ((uint64_t)n > agent->options[GLECMA_OPTION_OBJECT_PROPERTIES]) {
+     return limit(failure, "The object would have more own properties than the object_properties cap",
+         "object_properties");
+   }
