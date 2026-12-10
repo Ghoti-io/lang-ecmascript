@@ -7,6 +7,7 @@
 #include "../agent_fixture.h"
 
 #include <ghoti.io/runtime-core/b/roots.h>
+#include <ghoti.io/runtime-core/b/snapshot.h>
 
 #include <gtest/gtest.h>
 
@@ -80,6 +81,32 @@ TEST(Agent, AttachRegistersTheKeyAndOneRootSource) {
   EXPECT_GT(name.size(), std::strlen(GLECMA_AGENT_KEY_FAMILY));
 }
 
+// The agent's state belongs in a context snapshot and its key has no
+// snapshot hooks yet, so a snapshot of its context is refused, naming the key,
+// rather than taken without the agent.
+TEST(Agent, ASnapshotOfAContextWithAnAgentIsRefusedNamingTheAgentKey) {
+  WorldConfig c = steady();
+  c.attach = false;
+  World w(c);
+  {
+    // The control: the same context before the agent attaches is taken.
+    GRCORE_Snapshot * s = nullptr;
+    ASSERT_EQ(grcore_context_snapshot(w.ctx, nullptr, &s), GRCORE_OK);
+    grcore_snapshot_release(s);
+  }
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  GLECMA_Agent * agent = nullptr;
+  ASSERT_EQ(glecma_agent_attach(w.ctx, &failure, &agent), GLECMA_OK);
+  EXPECT_NE(glecma_agent_key()->snapshot_identity, nullptr);
+  GRCORE_Snapshot * s = nullptr;
+  EXPECT_EQ(grcore_context_snapshot(w.ctx, nullptr, &s), GRCORE_ERR_INVALID);
+  EXPECT_EQ(s, nullptr);
+  GRCORE_SnapshotFailure f = {};
+  ASSERT_EQ(grcore_context_snapshot_failure(w.ctx, &f), GRCORE_OK);
+  EXPECT_STREQ(f.key, glecma_agent_key()->name);
+  EXPECT_STREQ(f.reason, "a key whose state a snapshot needs has no snapshot hooks");
+}
+
 TEST(Agent, AContextWithNoHeapIsRefused) {
   WorldConfig c = steady();
   c.create_heap = false;
@@ -97,7 +124,7 @@ TEST(Agent, AnotherBuildOfTheEngineIsRefused) {
   // A key of the family with another namespace token, as another build of the
   // engine names its own.
   static const GRCORE_Key other = GRCORE_KEY_INIT(GLECMA_AGENT_KEY_FAMILY "ghotiio_lang_ecmascript_7",
-      GRCORE_CARDINALITY_ONE, GRCORE_PHASE_NONE, nullptr, nullptr, nullptr, nullptr, nullptr);
+      GRCORE_CARDINALITY_ONE, GRCORE_PHASE_NONE, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
   static int value = 1;
   WorldConfig c = steady();
   c.attach = false;
@@ -108,7 +135,7 @@ TEST(Agent, AnotherBuildOfTheEngineIsRefused) {
 
 TEST(Agent, AKeyThatOnlySharesAPrefixOfTheFamilyIsNotAnotherBuild) {
   static const GRCORE_Key unrelated = GRCORE_KEY_INIT("lang-ecmascript agents of a host", GRCORE_CARDINALITY_ONE,
-      GRCORE_PHASE_NONE, nullptr, nullptr, nullptr, nullptr, nullptr);
+      GRCORE_PHASE_NONE, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
   static int value = 1;
   WorldConfig c = steady();
   c.attach = false;
@@ -380,7 +407,7 @@ void other_destroy(GRCORE_Context * context, void *) {
 // allocator ends at zero (the world checks it).
 TEST(Agent, TeardownRunsInReverseRegistrationOrderBesideAnotherEngine) {
   static const GRCORE_Key other = GRCORE_KEY_INIT("another engine", GRCORE_CARDINALITY_ONE, GRCORE_PHASE_NONE,
-      other_destroy, nullptr, nullptr, nullptr, nullptr);
+      other_destroy, nullptr, nullptr, nullptr, nullptr, nullptr);
   static int value = 1;
   std::vector<int> order;
   teardown_order = &order;

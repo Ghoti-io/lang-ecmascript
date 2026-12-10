@@ -25,6 +25,7 @@
  */
 
 #include <ghoti.io/lang-ecmascript/macros.h>
+#include <ghoti.io/lang-ecmascript/libver.h>
 
 #include "agent/agent_internal.h"
 #include "core/core_internal.h"
@@ -47,9 +48,17 @@ static void agent_destroy(GRCORE_Context * context, void * value);
 
 // The name carries the symbol namespace token, so two builds of the engine in
 // one process have two keys of one family, and attach finds the other by name.
+//
+// The agent's state belongs in a context snapshot, so the key has a snapshot
+// identity. It has no snapshot hooks yet, so runtime-core refuses a snapshot
+// of a context that holds it, naming the key, rather than leaving the agent
+// behind. The identity becomes the engine's build identity when the hooks
+// exist.
 static const GRCORE_Key agent_key = GRCORE_KEY_INIT(
     GLECMA_AGENT_KEY_FAMILY GLECMA_STRINGIFY(GHOTIIO_LANG_ECMASCRIPT_NAME),
-    GRCORE_CARDINALITY_ONE, GRCORE_PHASE_NONE, agent_destroy, NULL, NULL, NULL, NULL);
+    GRCORE_CARDINALITY_ONE, GRCORE_PHASE_NONE, agent_destroy, NULL, NULL, NULL, NULL,
+    GLECMA_AGENT_KEY_FAMILY GLECMA_STRINGIFY(GHOTIIO_LANG_ECMASCRIPT_NAME) " "
+    GLECMA_VERSION_STRING);
 
 const GRCORE_Key * glecma_agent_key(void) {
   return &agent_key;
