@@ -2323,9 +2323,10 @@ makes them). Every read of a slot is the weak-read entry
 (`grheap_weak_read_word`); the poison gate catches a plain load (planted
 defect 186). Slots are filled in order, and a full table is built again with
 its live children only, at twice their number, never more than the fan-out
-threshold. Its bytes and the collection time it adds per child, against
-one weak cell per child, are measured by `bench/object_shapes.c`
-(`benchmarks.md`).
+threshold. Measured by `bench/object_shapes.c` (`benchmarks.md`), the
+table costs 8 bytes per live child against 40 for one weak cell per child
+held in a slot array, and adds 12 to 22 ns per child to a collection against
+29 to 75 ns for the cells.
 
 **The two forms.** An object leaves the shape form for the dictionary form,
 an insertion-ordered hash table of (key, value) pairs and info words owned by
@@ -2337,8 +2338,10 @@ property added takes the object back to its parent shape. The thresholds are
 per agent and settable by a test (`glecma_agent_set_shape_thresholds`), and
 the differential runs every sequence under the defaults, with every object a
 dictionary, with a dictionary past three properties, with a fan-out of one,
-and with no and with eight inline slots. The bytes per property of each form
-are measured by `bench/object_shapes.c`.
+and with no and with eight inline slots. Measured, an object in the
+dictionary form costs 2.75 to 3.7 times the bytes per property of one in the
+shape form whose shape it shares with others (44 against 16 bytes at sixteen
+properties).
 
 **A reference leaves the traced set only through a store.** Every count a
 trace function reads (an object's inline slots in use, the named store's

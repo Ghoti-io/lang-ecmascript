@@ -31,6 +31,12 @@ under bench/" and exit status 2.
 | `string-append-1024` | a string grown from empty by appending an 8-unit piece 1,024 times (`s = s + piece`), each step a new flat string, so the unit's copying grows with the square of the steps: the baseline the rope decision is taken against | one piece |
 | `atom-intern-hit-256` | 256 names of eight Latin-1 units that are atoms already interned again from their units: a hash, a probe of the index and a compare, no allocation | the 256 atoms, made and held at setup |
 | `atom-intern-new-256` | 256 names that are not atoms interned in a handle scope of their own and dropped: an allocation per name, and in time the table's builds and the collection of the dead atoms | none (the names count on, so each is new) |
+| `object-create-add-8` | an ordinary object made in a scope of its own and given eight data properties by define; after the first unit every transition is found in its parent's table | eight keys, made at setup |
+| `object-get-own-256` | 256 gets of own data properties of an eight-property object (four inline, four in the named store) | the object, made at setup |
+| `object-get-chain4-256` | 256 gets of a property found four prototypes up | the chain, made at setup |
+| `object-set-existing-256` | 256 sets (OrdinarySet) of existing writable data properties | the eight-property object |
+| `object-location-load-256` | one lookup, then 256 loads through the location record it issued, each checking the holder's shape | the same object |
+| `object-dictionary-add-delete-64` | an object in the dictionary form (property threshold 0) given 64 properties, then each deleted in the order made, so entries are emptied from the front and compacted | 64 index keys, made at setup |
 
 Creating a source decodes every code point and indexes its lines, which is
 the decoder's whole cost. The seed set is the three files under
@@ -460,3 +466,78 @@ hash of eight units, a probe and a compare of the units); a new name costs
 about 227 ns, an allocation and an index insertion plus its share of the
 table's builds and of the collections that clear the dropped atoms. Both are
 to be retaken on a quiet machine before a budget is set.
+
+The object model added the six `object-` cases and `bench/object_shapes.c`
+(recorded in `documentation/design.md`, "Objects and shapes"). The "before"
+run was taken on the tree before the first change, the "after" run on the
+last, one after the other, same compiler; the machine was heavily loaded by
+unrelated work throughout (a load average near 30 on twelve threads), so the
+spreads are wide.
+
+| Story | Case | Best | Median | Spread | Throughput | Calibration (best) |
+| --- | --- | --- | --- | --- | --- | --- |
+| M2.4 before | `calibration-xorshift` | 2.10 ns/step | 2.16 ns/step | 14.2% | | 2.10 ns/step |
+| M2.4 before | `source-decode-utf8` | 3.53 ms | 5.59 ms | 56.0% | | 2.10 ns/step |
+| M2.4 before | `tokenize-utf8` | 21.0 ms | 21.5 ms | 5.1% | | 2.10 ns/step |
+| M2.4 before | `parse-utf8` | 64.5 ms | 67.7 ms | 9.8% | | 2.10 ns/step |
+| M2.4 before | `parse-checking-utf8` | 61.3 ms | 62.8 ms | 7.2% | | 2.10 ns/step |
+| M2.4 before | `tree-destroy` | 1.26 ms | 1.49 ms | 26.4% | | 2.10 ns/step |
+| M2.4 before | `parse-module-utf8` | 13.7 ms | 14.1 ms | 5.2% | | 2.10 ns/step |
+| M2.4 before | `value-number-make` | 20.8 us | 21.5 us | 9.7% | | 2.10 ns/step |
+| M2.4 before | `value-classify` | 10.5 us | 10.6 us | 5.7% | | 2.10 ns/step |
+| M2.4 before | `handle-scope-8` | 183 ns | 238 ns | 59.0% | | 2.10 ns/step |
+| M2.4 before | `slots-store-256` | 9.34 us | 9.93 us | 9.9% | | 2.10 ns/step |
+| M2.4 before | `slots-new-16` | 404 ns | 419 ns | 10.1% | | 2.10 ns/step |
+| M2.4 before | `string-concat-64` | 332 ns | 333 ns | 2.9% | | 2.10 ns/step |
+| M2.4 before | `string-append-1024` | 2.78 ms | 2.82 ms | 7.1% | | 2.10 ns/step |
+| M2.4 after | `calibration-xorshift` | 2.15 ns/step | 2.76 ns/step | 31.3% | | 2.15 ns/step |
+| M2.4 after | `source-decode-utf8` | 7.12 ms | 7.34 ms | 5.9% | | 2.15 ns/step |
+| M2.4 after | `tokenize-utf8` | 18.9 ms | 21.2 ms | 18.7% | | 2.15 ns/step |
+| M2.4 after | `parse-utf8` | 58.3 ms | 64.4 ms | 14.1% | | 2.15 ns/step |
+| M2.4 after | `parse-checking-utf8` | 60.9 ms | 61.7 ms | 8.4% | | 2.15 ns/step |
+| M2.4 after | `tree-destroy` | 1.27 ms | 1.56 ms | 39.0% | | 2.15 ns/step |
+| M2.4 after | `parse-module-utf8` | 12.5 ms | 12.8 ms | 18.2% | | 2.15 ns/step |
+| M2.4 after | `value-number-make` | 19.2 us | 22.0 us | 15.1% | | 2.15 ns/step |
+| M2.4 after | `value-classify` | 7.25 us | 7.73 us | 14.4% | | 2.15 ns/step |
+| M2.4 after | `handle-scope-8` | 241 ns | 258 ns | 17.6% | | 2.15 ns/step |
+| M2.4 after | `slots-store-256` | 5.65 us | 8.78 us | 75.3% | | 2.15 ns/step |
+| M2.4 after | `slots-new-16` | 448 ns | 479 ns | 16.0% | | 2.15 ns/step |
+| M2.4 after | `string-concat-64` | 398 ns | 423 ns | 11.2% | | 2.15 ns/step |
+| M2.4 after | `string-append-1024` | 3.61 ms | 3.71 ms | 4.8% | | 2.15 ns/step |
+| M2.4 | `object-create-add-8` | 3.42 us (427 ns per property) | 4.43 us | 29.1% | | 2.15 ns/step |
+| M2.4 | `object-get-own-256` | 38.9 us (152 ns per get) | 63.7 us | 64.2% | | 2.15 ns/step |
+| M2.4 | `object-get-chain4-256` | 64.3 us (251 ns per get) | 122 us | 207.7% | | 2.15 ns/step |
+| M2.4 | `object-set-existing-256` | 69.0 us (269 ns per set) | 97.0 us | 37.6% | | 2.15 ns/step |
+| M2.4 | `object-location-load-256` | 11.2 us (44 ns per load) | 17.6 us | 48.7% | | 2.15 ns/step |
+| M2.4 | `object-dictionary-add-delete-64` | 39.8 us (311 ns per add or delete) | 44.3 us | 18.3% | | 2.15 ns/step |
+
+The story touched no front-end, value or string path a case runs, and the
+existing rows moved both ways by about as much as their spreads (`parse-utf8`
+10% faster, `source-decode-utf8` twice as slow, `slots-store-256` faster with
+a spread of 75%), so no change is claimed either way. The object rows are a
+first measurement on a loaded machine, not a budget. A get through the
+generic path (a handle checked, the shape's property table searched, a
+result handle made) costs about 150 ns; through a location record the same
+load costs about 44 ns, with no lookup; where the rest of it goes has not
+been profiled. All of them are
+to be taken again on a quiet machine before a budget is set.
+
+`bench/object_shapes.c`, the same run:
+
+| Measurement | 64 children | 1,000 | 64,000 |
+| --- | --- | --- | --- |
+| Transition table, bytes per child | 8.5 | 8.0 | 8.0 |
+| One weak cell per child, bytes per child | 42.0 | 40.2 | 40.0 |
+| Collection time the table adds, per child | +14 ns | +12 ns | +22 ns |
+| Collection time the cells add, per child | +60 ns | +29 ns | +75 ns |
+
+| Objects of | Shape form, bytes per property | Dictionary form | Ratio |
+| --- | --- | --- | --- |
+| 4 properties (10,000 objects) | 24.0 | 88.0 | 3.66 |
+| 16 properties (10,000 objects) | 16.0 | 44.0 | 2.75 |
+| 128 properties (2,000 objects) | 10.9 | 33.5 | 3.09 |
+
+The bytes are exact (the heap's live bytes before and after); the times are
+on the loaded machine. The shape form's figure is the objects alone (their
+shapes are shared by all of them, so a shape's 96 bytes amortize to nothing);
+the dictionary's is the object and its own table.
