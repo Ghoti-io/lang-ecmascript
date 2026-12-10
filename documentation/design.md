@@ -114,7 +114,9 @@ documentation and tested as a choice.
 | Weak-slot poison gate | `make test-weak-poison` | Every heap-making suite with the heap's weak slots kept poisoned in memory, so a read of one that is not the weak-read entry reads a wrong word |
 | Atom-table measurement | `bench/atom_table.c` | The atom table's bytes and collection time per atom against one weak cell per atom (see "The atom table") |
 | Objects and shapes | `src/object/` (internal) | Ordinary objects with their prototype in the shape, immutable shared shapes reached by transitions in weak tables, property tables shared along a chain, the dictionary form, per-type root shapes, validity cells with `cells.def`, the two watch bits, location records, lazy data slots with `materializers.def`, and the `object_properties` option (see "Objects and shapes") |
-| Object differential | `tests/unit/test_objdiff.cpp` | Generated operation sequences run against the engine and a plain model of the same clauses, compared after every step, under six threshold settings and under torture |
+| Indexed elements | `src/object/elements.c` (internal), `make check-elements` | The one element layer: the none, packed, holey and sparse forms with the unboxed kinds reserved, the going-sparse rule, index masking in every bound-checked helper under the context policy, the truncate primitive, the `no_indexed_prototype` cell, and the `elements_length` and `sparse_elements` options (see "Indexed elements") |
+| Object differential | `tests/unit/test_objdiff.cpp` | Generated operation sequences run against the engine and a plain model of the same clauses, compared after every step, under eight threshold settings (two of them element thresholds) and under torture, with element truncation and the array-index boundary among the keys |
+| Element measurement | `bench/elements.c` | Index masking's cost per element read in two contexts of one group, and each element form's bytes and fill time per element (see "Indexed elements") |
 | Object-storage measurement | `bench/object_shapes.c`, `tools/measure-shape-placement.py` | The transition table's bytes and collection time per child against one weak cell per child, the bytes per property in each form, and the shape counts with the prototype in the shape against in the object |
 
 The descriptor's callbacks are all NULL, which runtime-core reads as "the
@@ -1800,7 +1802,9 @@ the failure record's limit name (the names are registered, append-only, in
 | `handles` | Handles in one scope | 4,096 | 65,535 (the index has sixteen bits) |
 | `string_units` | Code units in one string | 2^30 - 1 | 2^31 - 1 (every length is an int32); see "Strings" |
 | `bigint_bits` | Bits in one BigInt's magnitude | 2^30 | 2^32; see "BigInt" |
-| `object_properties` | Own properties of one object | 2^24 | 2^30; see "Objects and shapes" |
+| `object_properties` | Own named properties of one object (elements are not counted) | 2^24 | 2^30; see "Objects and shapes" |
+| `elements_length` | The length of one object's element vector | 2^27 | 2^32 - 1 (the array-index range); see "Indexed elements" |
+| `sparse_elements` | The entries of one object's element map | 2^24 | 2^30; see "Indexed elements" |
 
 Beside the caps, the options carry one value that is not a cap: the hash
 seed (`glecma_options_set_hash_seed`, `glecma_options_get_hash_seed`), which
@@ -2378,7 +2382,9 @@ property added takes the object back to its parent shape. The thresholds are
 per agent and settable by a test (`glecma_agent_set_shape_thresholds`), and
 the differential runs every sequence under the defaults, with every object a
 dictionary, with a dictionary past three properties, with a fan-out of one,
-and with no and with eight inline slots. Measured, an object in the
+with no and with eight inline slots, with every element in a map, and with
+vectors to 1,024 elements; under each it checks that every element form the
+setting allows was reached. Measured, an object in the
 dictionary form costs 2.75 to 3.7 times the bytes per property of one in the
 shape form whose shape it shares with others (44 against 16 bytes at sixteen
 properties).
@@ -2447,7 +2453,8 @@ made, the slot is found but issues no record. A test reads a lazy object and
 a plain one through every reflection path and finds no difference; the
 differential's model has the plain data property.
 
-**The `object_properties` option** caps the own properties of one object:
+**The `object_properties` option** caps the own named properties of one
+object (its elements have caps of their own, below):
 2^24 by default, 2^30 at most (a dictionary's buckets, twice its entries,
 fit 32 bits). An object at the default cap holds at least 448 MiB of
 dictionary (28 bytes an entry: the key and value words, an info word, two
@@ -2460,6 +2467,140 @@ changed.
 ordinal, a materializer an id), so every new type's snapshot and restore
 hooks write and read nothing; the transition tables and the cell dependents
 are weak arrays, written weak by the heap itself.
+
+## Indexed elements
+
+An object's properties whose keys are array indices (0 to 2^32 - 2) are its
+**elements**, and they are kept apart from its named properties, in an
+element store the object names (`src/object/elements.c`). An integer index of
+2^32 - 1 or more (2^53 - 1, say) is not an array index and is a named
+property like any string. `[[OwnPropertyKeys]]` lists the elements first,
+ascending, then the strings and the symbols in creation order, as the
+clauses order them; the differential's keys include 2^32 - 2, 2^32 - 1 and
+2^53 - 1 so that the boundary is compared under every threshold setting.
+
+**The forms.** The store is in one of four forms, read from its first 32-bit
+word, which is at offset 0 of every store so that one load tells a guard the
+form:
+
+| Form | When | Store |
+| --- | --- | --- |
+| None | No element | No store: the object's field is undefined |
+| Packed | Indices 0 to n - 1 all present, all plain (writable, enumerable, configurable data) | A vector: form, length, capacity, count, then the value words |
+| Holey | A vector with an absent index below its length | As packed, an absent entry holding the hole sentinel. Never packed again |
+| Sparse | An index far past the end, or any element that is not plain (other attributes, an accessor, a lazy value, a watch bit) | A map: the object model's insertion-ordered dictionary, keyed by index keys, holding each element's value and info word; indices listed ascending by a sort |
+
+Values 4 to 7 of the form are reserved for the unboxed int32 and double kinds
+(packed and holey each), which are a later milestone's: nothing makes them,
+and a static assertion keeps the four forms above below them (planted 208
+gives a form a reserved value and fails the build). A hole is absent: a get
+passes it to the prototype, `[[GetOwnProperty]]` finds nothing, and a
+present element holding undefined is a different thing, which a test shows.
+
+**The going-sparse rule.** A plain element stays in a vector while the
+vector's length would be at most `max(dense_min, sparse_ratio x population)`
+(16 and 4 by default, per agent, settable by a test); otherwise the store
+becomes a map. A map of plain elements becomes a vector again when its count
+reaches a power of two of at least 8 and its length is at most half that
+bound, so a store does not move back and forth at the edge. A vector grows
+by half again (at least 4 words, at most the cap). The rule is what bounds
+the memory an element costs whatever its index: a store at 2^32 - 2 on an
+empty object allocates a map of four entries, not a vector of four billion
+words, and a test asserts it in bytes allocated. A second test stores 20,000
+elements at random indices (dense from 0, spread over the whole range, and
+at four and eight indices per element, and with every element in a map) and
+asserts every single store allocates at most 64 bytes per element present
+plus a fixed header, and that what is kept after a collection is at most 64
+bytes per element.
+
+**One layer.** The element store is read and written by
+`src/object/elements.c` alone: the forms, the going-sparse rule, the caps,
+the masking and the clearing below are right only if every access goes
+through it, and a second path (a fast read in the object model, a builtin
+walking a vector) would skip them with no test of the layer failing. `make
+check-elements` (in `make test`) fails any other source under `src/`,
+`include/` or `bench/` that names the object's element field, takes its
+offset, or names a store's structure or heap type; planted 204, a fast path
+in the object model that reads the field directly, fails it. The gate fails
+on an empty population and when the layer itself no longer names the field
+(the pattern having drifted). The interpreter, the built-ins, the snapshot
+hooks and the serializer will go through the layer too.
+
+**Index masking.** Every helper of the layer that checks an index against a
+bound (get, write, add, remove, truncate, and the map's entry index) masks
+the index after the check with `grcore_index_masked`, so that a check the
+processor mispredicts cannot read or write past the store. The policy is
+runtime-core's, per context (`grcore_options_set_index_masking`, on by
+default, fixed when the context is made); an agent reads it once at attach
+(`grcore_context_index_masking`). It is not an option of the engine. The
+masking does not make a context or a realm a side-channel boundary. A test
+runs every helper's check and mask through `glecma_elements_probe` in two
+contexts of one group that differ only in the switch: past the bound the
+index is 0 with the policy on and itself with it off, and within it the same
+in both. Planted 205, a get helper that checks the bound and returns the
+index unmasked, fails it. The cost is a case of `bench/elements.c`, below.
+
+**Shrinking.** Removing an element and truncating the elements clear the
+vacated slots through the heap's range-clear entry (`grheap_clear_range`)
+before the length falls, so a reference leaves the traced set through a
+store. Removing the last element of a vector shortens it past the holes
+below it; removing one in the middle leaves a hole. Neither allocates: a
+vector is never shrunk on a delete, and the store goes when the count
+reaches zero. The truncate primitive, `glecma_elements_truncate(object,
+length)`, is what an array's `length` will use: it removes every element at
+the new length and above, highest first, and stops at the first that is not
+configurable, giving the length it stopped at (one past that element), as
+ArraySetLength does. Planted 206, a truncation that lowers the length without
+clearing, fails the heap's barrier-verify under the torture arm.
+
+**Prototype cells.** The `no_indexed_prototype` cell (`cells.def`) stands
+for "no object on this chain has an element", what an array's fast paths
+will check of `Array.prototype` and `Object.prototype`. It is kept in each
+object's prototype info and registered with every object of the chain, as
+the prototype-chain cell is, and an element added to any of them invalidates
+it: by a define, by a set, or by a lazy define, each a row of `cells.def`
+with its test (planted 207 adds an element and invalidates nothing). An
+element changed or removed does not invalidate it, and no element change
+invalidates a prototype-chain cell, which stands for named lookups. An
+element is found by a lookup but never issued a location record.
+
+**Integrity levels.** Sealing or freezing an object with elements moves a
+vector to a map first (the map's entries carry the attributes) and then
+takes the shape's step; the allocation comes before either change, so a
+refusal changes nothing.
+
+**The `elements_length` option** caps the length of one object's vector:
+2^27 by default, 2^32 - 1 at most (the array-index range ends at 2^32 - 2).
+A plain store the going-sparse rule would keep in a vector, but past the
+cap, is `GLECMA_ERR_LIMIT` naming `elements_length` with nothing changed; a
+store the rule sends to a map is not the vector's to refuse. **The
+`sparse_elements` option** caps the entries of one object's map: 2^24 by
+default, 2^30 at most (the dictionary's buckets fit 32 bits). A store past
+it is `GLECMA_ERR_LIMIT` naming `sparse_elements`. Tests set each cap,
+accept a store at it and refuse one past it, through a define, a set and a
+lazy define; planted 209 and 210 check each cap one past its value.
+
+**A refusal changes nothing.** Every allocation an element store makes (a
+vector grown, a vector made a map, a map grown, a vector sealed) comes before
+any change, and a test refuses each by the memory budget and finds the form,
+the count, the capacity and the attributes as they were.
+
+**Tracing.** A vector traces its words below its length, whole; a map traces
+its dictionary.
+
+**Measured.** `bench/elements.c` measures each form's bytes per element,
+counted exactly by the heap after the stores grown out of are collected: at
+64 elements a packed vector keeps 14.0 bytes per element (8 for the word, the
+rest the header and the half-again growth room), a holey one with every other
+index 20.0, and a map over the whole index range 32.8 (28 an entry and its
+header). These are the same on any host of the word size. Its masking case
+reads the elements of one packed vector at random indices, through the layer
+and through [[Get]], in a context with the policy on and in one of the same
+group with it off; a first run on a loaded host showed no difference the
+run could resolve (14.14 against 14.13 ns a read through the layer). The
+figures that set a budget are to be taken on a quiet host, at 64, 65,536 and
+4,194,304 elements, together with the benchmark set before and after this
+layer.
 
 ## The host API, as planned
 

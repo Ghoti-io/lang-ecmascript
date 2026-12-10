@@ -1,0 +1,10 @@
+--- a/src/object/elements.c
++++ b/src/object/elements.c
+@@ -717,7 +717,6 @@
+ static void vector_shorten(GLECMA_Agent * agent, GLECMA_Value object, uint32_t length) {
+   Vector * v = glecma_cell_of(store_of(object));
+   uint32_t keep = trimmed(v, length);
+-  (void)grheap_clear_range(agent->heap, v, &v->words[keep], (size_t)(v->length - keep) * sizeof(GLECMA_Value));
+   v->length = keep;
+   if (v->count == 0) {
+     set_store(agent, object, GLECMA_UNDEFINED);

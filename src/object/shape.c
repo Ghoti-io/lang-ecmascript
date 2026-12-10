@@ -314,6 +314,18 @@ GLECMA_Result glecma_agent_set_shape_thresholds(GLECMA_Agent * agent, const GLEC
   return GLECMA_OK;
 }
 
+void glecma_agent_element_thresholds(const GLECMA_Agent * agent, GLECMA_ElementThresholds * out) {
+  *out = agent->element_thresholds;
+}
+
+GLECMA_Result glecma_agent_set_element_thresholds(GLECMA_Agent * agent, const GLECMA_ElementThresholds * thresholds) {
+  if (agent == NULL || thresholds == NULL) {
+    return GLECMA_ERR_INVALID;
+  }
+  agent->element_thresholds = *thresholds;
+  return GLECMA_OK;
+}
+
 /* ---- Making shapes and tables --------------------------------------------------------- */
 
 // A new shape, every word undefined and the rest zero, in a new handle. A GC

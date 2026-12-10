@@ -21,10 +21,9 @@
  * row whose test did not run and pass. A cell nobody invalidates is a wrong
  * answer, which is why its stores are written here, where it is declared.
  *
- * Rows are only appended. Later stories add the cells of contract 35: no
- * indexed property on Array.prototype or Object.prototype, a native
- * function's entry, a global binding not reassigned, and the initial state
- * of each built-in group's prototypes.
+ * Rows are only appended. Later stories add the rest of contract 35's
+ * cells: a native function's entry, a global binding not reassigned, and the
+ * initial state of each built-in group's prototypes.
  */
 
 /* The prototype chain: nothing on the chain from the object that carries
@@ -45,3 +44,16 @@ GLECMA_CELL_STORE(PROTOTYPE_CHAIN, DICTIONARY_ENTERED, "dictionary_entered",
     "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")
 GLECMA_CELL_STORE(PROTOTYPE_CHAIN, WATCH_CHANGED, "watch_changed",
     "ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt")
+
+/* No indexed property: none of the objects the cell names has an element (an
+ * array-index key). Story 7 names each realm's Object.prototype and
+ * Array.prototype; until then a test names the objects. An element added to
+ * any of them, by any route, invalidates it. */
+GLECMA_CELL(NO_INDEXED_PROTOTYPE, "no_indexed_prototype",
+    "None of the objects the cell names (Object.prototype and Array.prototype) has an indexed property")
+GLECMA_CELL_STORE(NO_INDEXED_PROTOTYPE, ELEMENT_DEFINED, "element_defined",
+    "IndexedCells.AnElementDefinedOnANamedObjectInvalidatesTheCell")
+GLECMA_CELL_STORE(NO_INDEXED_PROTOTYPE, ELEMENT_SET, "element_set",
+    "IndexedCells.AnElementASetMakesOnANamedObjectInvalidatesTheCell")
+GLECMA_CELL_STORE(NO_INDEXED_PROTOTYPE, ELEMENT_LAZY_DEFINED, "element_lazy_defined",
+    "IndexedCells.ALazyElementDefinedOnANamedObjectInvalidatesTheCell")

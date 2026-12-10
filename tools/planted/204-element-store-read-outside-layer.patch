@@ -1,0 +1,13 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -208,6 +208,10 @@
+ static Own own_find(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key) {
+   Own w = {false, false, 0, 0, false, false};
+   if (element_key(key)) {
++    if (((const GLECMA_Object *)glecma_cell_of(object))->elements == GLECMA_UNDEFINED) {
++      w.element = true; // no store: nothing to find (a fast path past the layer)
++      return w;
++    }
+     GLECMA_ElementFound f = glecma_elements_find(agent, object, element_index(key));
+     w.found = f.found;
+     w.index = f.entry;

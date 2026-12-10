@@ -27,3 +27,10 @@ GLECMA_OPTION(STRING_UNITS, "string_units", UINT64_C(0x3FFFFFFF), UINT64_C(0x7FF
 GLECMA_OPTION(BIGINT_BITS, "bigint_bits", UINT64_C(0x40000000), UINT64_C(0x100000000))
 /* Own properties of one object; a dictionary holds at most 2^30 entries. */
 GLECMA_OPTION(OBJECT_PROPERTIES, "object_properties", UINT64_C(0x1000000), UINT64_C(0x40000000))
+/* Words in one object's vector of elements (its dense element storage). 2^27
+ * by default (1 GiB of words); at most 2^32 - 1, one past the largest array
+ * index. Inside a run, reaching it is the RangeError Array raises. */
+GLECMA_OPTION(ELEMENTS_LENGTH, "elements_length", UINT64_C(0x8000000), UINT64_C(0xFFFFFFFF))
+/* Entries in one object's map of elements (its sparse element storage); a
+ * dictionary holds at most 2^30 entries. */
+GLECMA_OPTION(SPARSE_ELEMENTS, "sparse_elements", UINT64_C(0x1000000), UINT64_C(0x40000000))

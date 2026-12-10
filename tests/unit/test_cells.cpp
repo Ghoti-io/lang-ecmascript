@@ -127,12 +127,19 @@ void perform(GLECMA_Agent * agent, GLECMA_CellStore store, GLECMA_Handle o) {
 
 TEST(ProtoCells, TheCellsAreNamedByTheirRows) {
   EXPECT_STREQ(glecma_cell_name(GLECMA_CELL_PROTOTYPE_CHAIN), "prototype_chain");
+  EXPECT_STREQ(glecma_cell_name(GLECMA_CELL_NO_INDEXED_PROTOTYPE), "no_indexed_prototype");
+  EXPECT_EQ(glecma_cell_name(GLECMA_CELL_COUNT), nullptr);
+  int per_cell[GLECMA_CELL_COUNT] = {};
   for (int s = 0; s < GLECMA_CELL_STORE_COUNT; s++) {
     auto store = static_cast<GLECMA_CellStore>(s);
     EXPECT_NE(glecma_cell_store_name(store), nullptr);
-    EXPECT_EQ(glecma_cell_store_cell(store), GLECMA_CELL_PROTOTYPE_CHAIN);
+    ASSERT_LT(glecma_cell_store_cell(store), GLECMA_CELL_COUNT);
+    per_cell[glecma_cell_store_cell(store)]++;
     EXPECT_NE(glecma_cell_store_test(store), nullptr);
   }
+  EXPECT_EQ(per_cell[GLECMA_CELL_PROTOTYPE_CHAIN], 6);
+  EXPECT_EQ(per_cell[GLECMA_CELL_NO_INDEXED_PROTOTYPE], 3);
+  EXPECT_EQ(glecma_cell_store_cell(GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET), GLECMA_CELL_NO_INDEXED_PROTOTYPE);
   EXPECT_EQ(glecma_cell_store_name(GLECMA_CELL_STORE_COUNT), nullptr);
 }
 
@@ -143,6 +150,9 @@ TEST(ProtoCells, TheCellsAreNamedByTheirRows) {
 TEST(ProtoCells, EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt) {
   for (int s = 0; s < GLECMA_CELL_STORE_COUNT; s++) {
     auto store = static_cast<GLECMA_CellStore>(s);
+    if (glecma_cell_store_cell(store) != GLECMA_CELL_PROTOTYPE_CHAIN) {
+      continue; // the indexed cell's stores are the IndexedCells suite's
+    }
     for (int at = 0; at < 4; at++) {
       World w;
       Scope scope(w.agent);
@@ -247,6 +257,156 @@ TEST(ProtoCells, CellsNobodyHoldsAreCollected) {
     Scope each(w.agent);
     GLECMA_Handle o = new_object(w.agent, top);
     ASSERT_NE(chain_cell(w.agent, o), GLECMA_NO_HANDLE);
+    if (i % 1000 == 999) {
+      collect(w);
+      most = std::max(most, w.stats().live_objects);
+    }
+  }
+  EXPECT_LT(most, uint64_t{2000});
+}
+
+/* ---- The no-indexed-property cell --------------------------------------------------------- */
+
+namespace {
+
+// Adds an element at index 5 to the object by one route.
+void add_element(GLECMA_Agent * agent, GLECMA_CellStore route, GLECMA_Handle o) {
+  bool ok = false;
+  switch (route) {
+    case GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED:
+      ASSERT_TRUE(define(agent, o, index_key(agent, 5), data_desc(num(agent, 1), false, false, false)));
+      break;
+    case GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET:
+      ASSERT_TRUE(set_value(agent, o, index_key(agent, 5), num(agent, 1)));
+      break;
+    case GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_LAZY_DEFINED:
+      ASSERT_EQ(glecma_object_define_lazy(agent, o, index_key(agent, 5), GLECMA_ATTR_ALL,
+                    GLECMA_MATERIALIZER_TEST_DIGITS, glecma_number_from_int32(5), &ok, nullptr),
+          GLECMA_OK);
+      ASSERT_TRUE(ok);
+      break;
+    default:
+      FAIL() << "a store this test does not perform: " << glecma_cell_store_name(route);
+  }
+}
+
+GLECMA_Handle indexed_cell(GLECMA_Agent * agent, std::vector<GLECMA_Handle> objects) {
+  GLECMA_Handle c = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_object_no_indexed_cell(agent, objects.data(), static_cast<uint32_t>(objects.size()), &c, nullptr),
+      GLECMA_OK);
+  return c;
+}
+
+// One route, on each of the two named objects in turn (a stand-in for
+// Object.prototype and one for Array.prototype above it): the cell naming
+// them is invalidated and reported once, counted under the route's store; a
+// cell naming other objects, and every chain cell, is untouched. Before it,
+// what is not an element added changes nothing: a named property added, an
+// element added to another object, an integer index past the array range.
+void indexed_route(GLECMA_CellStore route) {
+  for (int which = 0; which < 2; which++) {
+    World w;
+    Scope scope(w.agent);
+    Recipient r;
+    r.install(w.agent);
+    GLECMA_Handle object_proto = new_object(w.agent);
+    GLECMA_Handle array_proto = new_object(w.agent, object_proto);
+    GLECMA_Handle other = new_object(w.agent, array_proto);
+    GLECMA_Handle mine = indexed_cell(w.agent, {object_proto, array_proto});
+    ASSERT_NE(mine, GLECMA_NO_HANDLE);
+    EXPECT_EQ(glecma_cell_value_kind(w.agent, get(w.agent, mine)), GLECMA_CELL_NO_INDEXED_PROTOTYPE);
+    GLECMA_Handle theirs = indexed_cell(w.agent, {other});
+    GLECMA_Handle chain = chain_cell(w.agent, other);
+    ASSERT_NE(chain, GLECMA_NO_HANDLE);
+    for (GLECMA_Handle c : {mine, theirs, chain}) {
+      r.cells.push_back(c);
+      r.reports.push_back(0);
+    }
+    GLECMA_Handle target = which == 0 ? object_proto : array_proto;
+    ASSERT_TRUE(put(w.agent, target, name_key(w.agent, "named"), 1));
+    ASSERT_TRUE(put(w.agent, target, index_key(w.agent, UINT64_C(4294967295)), 1)) << "an integer index past the range";
+    GLECMA_Handle elsewhere = new_object(w.agent, array_proto);
+    ASSERT_TRUE(put(w.agent, elsewhere, index_key(w.agent, 0), 1));
+    EXPECT_TRUE(glecma_cell_value_valid(w.agent, get(w.agent, mine))) << "nothing an indexed lookup sees changed";
+    EXPECT_EQ(r.reports[0], 0);
+    // The chain cell of `other` saw the named adds above; a new one is held.
+    GLECMA_Handle fresh = chain_cell(w.agent, other);
+    r.cells[2] = fresh;
+    r.reports[2] = 0;
+    collect(w);
+    uint64_t before = glecma_cell_store_count(route);
+    add_element(w.agent, route, target);
+    collect(w);
+    EXPECT_FALSE(glecma_cell_value_valid(w.agent, get(w.agent, mine))) << glecma_cell_store_name(route) << " " << which;
+    EXPECT_EQ(r.reports[0], 1);
+    EXPECT_TRUE(glecma_cell_value_valid(w.agent, get(w.agent, theirs)));
+    EXPECT_EQ(r.reports[1], 0);
+    EXPECT_TRUE(glecma_cell_value_valid(w.agent, get(w.agent, fresh))) << "an element is no named lookup's";
+    EXPECT_EQ(r.reports[2], 0);
+    EXPECT_EQ(r.strays, 0);
+    EXPECT_EQ(glecma_cell_store_count(route) - before, 1u) << glecma_cell_store_name(route);
+    // With the element there, no cell is given; once it is gone, one is.
+    EXPECT_EQ(indexed_cell(w.agent, {object_proto, array_proto}), GLECMA_NO_HANDLE);
+    // The define route made it not configurable (so in a map), which stays.
+    bool removable = route != GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED;
+    EXPECT_EQ(del_prop(w.agent, target, index_key(w.agent, 5)), removable);
+    if (!removable) {
+      continue;
+    }
+    GLECMA_Handle again = indexed_cell(w.agent, {object_proto, array_proto});
+    ASSERT_NE(again, GLECMA_NO_HANDLE);
+    EXPECT_TRUE(glecma_cell_value_valid(w.agent, get(w.agent, again)));
+  }
+}
+
+}  // namespace
+
+TEST(IndexedCells, AnElementDefinedOnANamedObjectInvalidatesTheCell) {
+  indexed_route(GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED);
+}
+
+TEST(IndexedCells, AnElementASetMakesOnANamedObjectInvalidatesTheCell) {
+  indexed_route(GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET);
+}
+
+TEST(IndexedCells, ALazyElementDefinedOnANamedObjectInvalidatesTheCell) {
+  indexed_route(GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_LAZY_DEFINED);
+}
+
+// A set whose receiver is a named object makes the element there, and is
+// reported as a set, wherever on the chain the lookup started; the arguments
+// a cell is made from are checked.
+TEST(IndexedCells, ASetReachingANamedReceiverAndTheArgumentsAreChecked) {
+  World w;
+  Scope scope(w.agent);
+  GLECMA_Handle object_proto = new_object(w.agent);
+  GLECMA_Handle below = new_object(w.agent, object_proto);
+  GLECMA_Handle c = indexed_cell(w.agent, {object_proto});
+  ASSERT_NE(c, GLECMA_NO_HANDLE);
+  GLECMA_SetResult sr{};
+  uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET);
+  ASSERT_EQ(glecma_object_set(w.agent, below, index_key(w.agent, 3), num(w.agent, 1), object_proto, &sr, nullptr),
+      GLECMA_OK);
+  EXPECT_TRUE(sr.ok);
+  EXPECT_FALSE(glecma_cell_value_valid(w.agent, get(w.agent, c)));
+  EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET) - before, 1u);
+  GLECMA_Handle out = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_object_no_indexed_cell(w.agent, nullptr, 1, &out, nullptr), GLECMA_ERR_INVALID);
+  EXPECT_EQ(glecma_object_no_indexed_cell(w.agent, &below, 0, &out, nullptr), GLECMA_ERR_INVALID);
+  GLECMA_Handle n = num(w.agent, 1);
+  EXPECT_EQ(glecma_object_no_indexed_cell(w.agent, &n, 1, &out, nullptr), GLECMA_ERR_INVALID);
+}
+
+// A cell nobody holds is collected and its registrations dropped.
+TEST(IndexedCells, CellsNobodyHoldsAreCollected) {
+  World w(steady());
+  Scope scope(w.agent);
+  GLECMA_Handle top = new_object(w.agent);
+  const int n = tortured() ? 50 : 20000;
+  uint64_t most = 0;
+  for (int i = 0; i < n; i++) {
+    Scope each(w.agent);
+    ASSERT_NE(indexed_cell(w.agent, {top}), GLECMA_NO_HANDLE);
     if (i % 1000 == 999) {
       collect(w);
       most = std::max(most, w.stats().live_objects);

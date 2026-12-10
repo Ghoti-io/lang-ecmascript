@@ -30,6 +30,7 @@
 #include "core/core_internal.h"
 
 #include <ghoti.io/runtime-core/b/budget.h>
+#include <ghoti.io/runtime-core/b/masking.h>
 #include <ghoti.io/runtime-core/b/roots.h>
 #include <ghoti.io/runtime-core/b/seeds.h>
 #include <ghoti.io/runtime-heap/options.h>
@@ -278,6 +279,9 @@ GLECMA_Result glecma_agent_attach(GRCORE_Context * context, GLECMA_Failure * fai
   agent->thresholds.dictionary_properties = GLECMA_SHAPE_DICTIONARY_PROPERTIES;
   agent->thresholds.transition_fanout = GLECMA_SHAPE_TRANSITION_FANOUT;
   agent->thresholds.inline_slots = GLECMA_OBJECT_INLINE_SLOTS;
+  agent->element_thresholds.dense_min = GLECMA_ELEMENTS_DENSE_MIN;
+  agent->element_thresholds.sparse_ratio = GLECMA_ELEMENTS_SPARSE_RATIO;
+  agent->index_masking = grcore_context_index_masking(context);
   agent->hooks.size = (uint32_t)sizeof(agent->hooks);
 
   refusals = grcore_context_memory_refusals(context);

@@ -1,0 +1,11 @@
+--- a/src/object/elements.c
++++ b/src/object/elements.c
+@@ -600,7 +600,7 @@
+     uint64_t old_length = is_vector(form) ? ((const Vector *)glecma_cell_of(store))->length : 0u;
+     uint64_t need = (uint64_t)index + 1u > old_length ? (uint64_t)index + 1u : old_length;
+     if (vector_fits(agent, need, count + 1u)) {
+-      if (need > length_cap) {
++      if (need > length_cap + 1u) {
+         return limit(failure, "The vector of elements would be longer than the elements_length cap",
+             "elements_length");
+       }

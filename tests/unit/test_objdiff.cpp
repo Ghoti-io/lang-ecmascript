@@ -25,12 +25,18 @@
 // after every operation. Every sequence runs under each set of thresholds
 // (the measured defaults, every object a dictionary, a fan-out of one, no
 // inline slots, eight), so that both forms, and the moves between them, run
-// every sequence. The model's lazy property is a data property whose value
-// is made on the touches the clauses say read it; the engine's must be
-// indistinguishable from it.
+// every sequence; and under each set of element thresholds (the defaults,
+// every element in a map, vectors to 1024), so that the element forms and
+// the moves between them do too. The keys include the array indices at the
+// edge of the range (2^32 - 2) and the integer indices past it (2^32 - 1,
+// 2^53 - 1), which are named properties. The model's lazy property is a data
+// property whose value is made on the touches the clauses say read it; the
+// engine's must be indistinguishable from it.
 
 #include "../agent_fixture.h"
 #include "../object_helpers.h"
+
+#include "object/elements.h"
 
 #include <algorithm>
 #include <random>
@@ -105,8 +111,36 @@ struct MDesc {
   bool data() const { return hv || hw; }
 };
 
+// The keys: six names, seven array indices (the last at the edge of the
+// range), the integer indices 2^32 - 1 and 2^53 - 1 (named properties), a
+// symbol.
+const int KEYS = 16;
+const int FIRST_INDEX = 6, INDICES = 7;
+const uint64_t key_indices[INDICES] = {0, 1, 2, 3, 7, 100, UINT64_C(4294967294)};
+
+bool is_element(int key) {
+  return key >= FIRST_INDEX && key < FIRST_INDEX + INDICES;
+}
+
 struct Model {
   std::vector<MObj> objs;
+
+  // The truncate primitive: every element at `length` or above goes, from
+  // the highest down, stopping at the first not configurable; the length it
+  // stopped at.
+  uint64_t truncate(int o, uint64_t length) {
+    uint64_t stop = length;
+    for (const MProp & p : objs[o].props) {
+      if (is_element(p.key) && key_indices[p.key - FIRST_INDEX] >= length && !p.c) {
+        stop = std::max(stop, key_indices[p.key - FIRST_INDEX] + 1u);
+      }
+    }
+    auto & ps = objs[o].props;
+    ps.erase(std::remove_if(ps.begin(), ps.end(),
+                 [&](const MProp & p) { return is_element(p.key) && key_indices[p.key - FIRST_INDEX] >= stop; }),
+        ps.end());
+    return stop;
+  }
 
   void materialize(int o, int key) {
     MProp * p = objs[o].find(key);
@@ -328,10 +362,6 @@ struct Model {
 
 /* ---- The engine side ---------------------------------------------------------------------- */
 
-// The keys: six names, five indices (two at the edge of the array range),
-// two symbols.
-const int KEYS = 13;
-
 struct Engine {
   World & w;
   GLECMA_Agent * agent;
@@ -382,6 +412,8 @@ struct Run {
   Engine & e;
   std::ostringstream trace;
   int objects;
+
+  uint32_t forms_seen = 0; // a bit per element form compare_all saw
 
   Run(Engine & engine, uint32_t seed, int n) : rng(seed), e(engine), objects(n) {}
 
@@ -555,7 +587,7 @@ struct Run {
       if (p != nullptr) {
         p->watch = bits;
       }
-    } else if (op < 97) {
+    } else if (op < 95) {
       trace << "lookup " << o << " k" << k << "; ";
       GLECMA_PropertyLocation loc{};
       ASSERT_EQ(glecma_object_lookup(agent, e.obj(o), e.key(k), &loc, nullptr), GLECMA_OK);
@@ -568,9 +600,12 @@ struct Run {
       ASSERT_EQ(loc.found, p != nullptr) << trace.str();
       if (loc.issued) {
         EXPECT_FALSE(p->lazy) << "a record for a lazy slot; " << trace.str();
+        EXPECT_FALSE(is_element(k)) << "a record for an element; " << trace.str();
         EXPECT_FALSE(glecma_object_is_dictionary(e.obj_word(holder))) << trace.str();
         for (const MProp & q : m.objs[holder].props) {
-          EXPECT_EQ(q.watch, 0u) << "a record for a watched shape; " << trace.str();
+          if (!is_element(q.key)) {
+            EXPECT_EQ(q.watch, 0u) << "a record for a watched shape; " << trace.str();
+          }
         }
         EXPECT_EQ(get(agent, loc.holder), e.obj_word(holder));
         bool taken = false;
@@ -578,17 +613,25 @@ struct Run {
         ASSERT_EQ(glecma_location_load(agent, &loc, &taken, &v, nullptr), GLECMA_OK);
         EXPECT_TRUE(taken);
         EXPECT_TRUE(e.same(get(agent, v), p->accessor ? p->get : p->value)) << trace.str();
-      } else if (p != nullptr && !p->lazy) {
+      } else if (p != nullptr && !p->lazy && !is_element(k)) {
+        // The shape's watch bits are the named properties'.
         bool watched = false;
         for (const MProp & q : m.objs[holder].props) {
-          watched = watched || q.watch != 0;
+          watched = watched || (q.watch != 0 && !is_element(q.key));
         }
         EXPECT_TRUE(watched || glecma_object_is_dictionary(e.obj_word(holder)))
             << "no record where one could be issued; " << trace.str();
       }
-    } else if (op < 99) {
+    } else if (op < 97) {
       trace << "keys " << o << "; ";
       compare_keys(o);
+    } else if (op < 99) {
+      const uint64_t lengths[] = {0, 1, 2, 3, 5, 8, 101, UINT64_C(4294967294), UINT64_C(4294967295)};
+      uint64_t length = lengths[pick(9)];
+      trace << "truncate " << o << " " << length << "; ";
+      uint64_t got = 0;
+      glecma_elements_truncate(agent, e.obj_word(o), length, &got);
+      EXPECT_EQ(got, m.truncate(o, length)) << trace.str();
     } else {
       trace << "collect; ";
       collect(e.w);
@@ -603,7 +646,7 @@ struct Run {
     for (const MProp & p : m.objs[o].props) {
       ps.push_back(&p);
     }
-    // Array indices ascending: model keys 6..10 are indices in that order of value.
+    // Array indices ascending: model keys 6..12 are indices in that order of value.
     for (int pass = 0; pass < 3; pass++) {
       std::vector<int> group;
       for (const MProp * p : ps) {
@@ -641,6 +684,27 @@ struct Run {
       ASSERT_EQ(glecma_object_is_extensible(e.agent, e.obj(o), &ext, nullptr), GLECMA_OK);
       EXPECT_EQ(ext, mo.ext) << o << "; " << trace.str();
       EXPECT_EQ(glecma_object_property_count(ow), mo.props.size()) << o << "; " << trace.str();
+      // The element forms: none with no element, a map for any element that
+      // is not plain, a vector's count its elements.
+      uint32_t elements = 0;
+      bool all_plain = true;
+      for (const MProp & p : mo.props) {
+        if (is_element(p.key)) {
+          elements++;
+          all_plain = all_plain && !p.lazy && !p.accessor && p.w && p.e && p.c && p.watch == 0;
+        }
+      }
+      GLECMA_ElementStats st = glecma_elements_stats(ow);
+      forms_seen |= 1u << st.form;
+      EXPECT_EQ(st.count, elements) << o << "; " << trace.str();
+      if (elements == 0) {
+        EXPECT_EQ(st.form, GLECMA_ELEMENTS_NONE) << o << "; " << trace.str();
+      } else if (!all_plain) {
+        EXPECT_EQ(st.form, GLECMA_ELEMENTS_SPARSE) << o << "; " << trace.str();
+      }
+      if (st.form == GLECMA_ELEMENTS_PACKED) {
+        EXPECT_EQ(st.length, st.count) << o << "; " << trace.str();
+      }
       uint32_t watch = 0;
       for (int k = 0; k < KEYS; k++) {
         GLECMA_Value kw = GLECMA_UNDEFINED;
@@ -682,6 +746,7 @@ struct Run {
 struct Setting {
   const char * name;
   uint32_t dictionary, fanout, inline_slots;
+  uint32_t dense_min = GLECMA_ELEMENTS_DENSE_MIN, sparse_ratio = GLECMA_ELEMENTS_SPARSE_RATIO;
 };
 
 const Setting settings[] = {
@@ -691,15 +756,22 @@ const Setting settings[] = {
     {"fan-out of one", GLECMA_SHAPE_DICTIONARY_PROPERTIES, 1, GLECMA_OBJECT_INLINE_SLOTS},
     {"no inline slots", GLECMA_SHAPE_DICTIONARY_PROPERTIES, GLECMA_SHAPE_TRANSITION_FANOUT, 0},
     {"eight inline slots", GLECMA_SHAPE_DICTIONARY_PROPERTIES, GLECMA_SHAPE_TRANSITION_FANOUT, 8},
+    {"every element in a map", GLECMA_SHAPE_DICTIONARY_PROPERTIES, GLECMA_SHAPE_TRANSITION_FANOUT,
+        GLECMA_OBJECT_INLINE_SLOTS, 0, 0},
+    {"vectors to 1024", GLECMA_SHAPE_DICTIONARY_PROPERTIES, GLECMA_SHAPE_TRANSITION_FANOUT,
+        GLECMA_OBJECT_INLINE_SLOTS, 1024, 64},
 };
 
 void run_sequences(int sequences, int steps) {
   for (const Setting & s : settings) {
+    uint32_t forms_seen = 0;
     for (int seq = 0; seq < sequences; seq++) {
       World w;
       Scope scope(w.agent);
       GLECMA_ShapeThresholds t{s.dictionary, s.fanout, s.inline_slots};
       ASSERT_EQ(glecma_agent_set_shape_thresholds(w.agent, &t), GLECMA_OK);
+      GLECMA_ElementThresholds et{s.dense_min, s.sparse_ratio};
+      ASSERT_EQ(glecma_agent_set_element_thresholds(w.agent, &et), GLECMA_OK);
       Engine e(w);
       ASSERT_EQ(glecma_slots_new(w.agent, KEYS, &e.keys, nullptr), GLECMA_OK);
       const char * names[] = {"a", "b", "c", "constructor", "length", "x"};
@@ -710,19 +782,23 @@ void run_sequences(int sequences, int steps) {
         e.kind_of_key.push_back(1);
       }
       // Indices ascending by model key, so the model sorts by key number;
-      // 2^32 - 1 is an integer index but no array index: a string key.
-      const uint64_t indices[] = {0, 1, 7, 100, UINT64_C(4294967294)};
-      for (int i = 0; i < 5; i++) {
+      // 2^32 - 1 and 2^53 - 1 are integer indices but no array indices:
+      // string keys.
+      for (int i = 0; i < INDICES; i++) {
         Scope inner(w.agent);
-        ASSERT_EQ(glecma_slots_set(w.agent, e.keys, static_cast<uint32_t>(6 + i), get(w.agent, index_key(w.agent, indices[i]))),
+        ASSERT_EQ(glecma_slots_set(w.agent, e.keys, static_cast<uint32_t>(FIRST_INDEX + i),
+                      get(w.agent, index_key(w.agent, key_indices[i]))),
             GLECMA_OK);
         e.kind_of_key.push_back(0);
       }
       {
         Scope inner(w.agent);
-        ASSERT_EQ(glecma_slots_set(w.agent, e.keys, 11, get(w.agent, index_key(w.agent, UINT64_C(4294967295)))), GLECMA_OK);
+        ASSERT_EQ(glecma_slots_set(w.agent, e.keys, 13, get(w.agent, index_key(w.agent, UINT64_C(4294967295)))), GLECMA_OK);
         e.kind_of_key.push_back(1);
-        ASSERT_EQ(glecma_slots_set(w.agent, e.keys, 12, get(w.agent, symbol_key(w.agent, "sym"))), GLECMA_OK);
+        ASSERT_EQ(glecma_slots_set(w.agent, e.keys, 14, get(w.agent, index_key(w.agent, UINT64_C(0x1FFFFFFFFFFFFF)))),
+            GLECMA_OK);
+        e.kind_of_key.push_back(1);
+        ASSERT_EQ(glecma_slots_set(w.agent, e.keys, 15, get(w.agent, symbol_key(w.agent, "sym"))), GLECMA_OK);
         e.kind_of_key.push_back(2);
       }
       const int objects = 6;
@@ -744,6 +820,13 @@ void run_sequences(int sequences, int steps) {
           FAIL() << s.name << ", sequence " << seq << ", step " << i << ": " << run.trace.str();
         }
       }
+      forms_seen |= run.forms_seen;
+    }
+    // Every form the setting allows was reached, so each was compared.
+    uint32_t vectors = (1u << GLECMA_ELEMENTS_PACKED) | (1u << GLECMA_ELEMENTS_HOLEY);
+    uint32_t want = (1u << GLECMA_ELEMENTS_NONE) | (1u << GLECMA_ELEMENTS_SPARSE) | (s.dense_min == 0 ? 0u : vectors);
+    if (!tortured()) { // a tortured run is too short to promise every form
+      EXPECT_EQ(forms_seen, want) << s.name;
     }
   }
 }

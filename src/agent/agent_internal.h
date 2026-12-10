@@ -106,6 +106,11 @@ struct GLECMA_Agent {
   /** The storage thresholds of the object model (measured defaults; a test
    *  sets them so that every sequence runs in both forms). */
   GLECMA_ShapeThresholds thresholds;
+  GLECMA_ElementThresholds element_thresholds;
+  /** The context's index-masking policy (runtime-core's `RC-20`), fixed for
+   *  the context's life and read once at attach: every element helper that
+   *  checks a bound masks the index under it. */
+  bool index_masking;
   /** The internal hooks: the invalidation report (and, later, the watch
    *  hook). */
   GLECMA_InternalHooks hooks;

@@ -1,0 +1,12 @@
+--- a/src/object/elements.h
++++ b/src/object/elements.h
+@@ -62,7 +62,8 @@
+   GLECMA_ELEMENTS_PACKED = 1, ///< A vector with every index below its length present.
+   GLECMA_ELEMENTS_HOLEY = 2,  ///< A vector with holes. Never packed again.
+   GLECMA_ELEMENTS_SPARSE = 3, ///< A map from index to value and entry info.
+-  GLECMA_ELEMENTS_FORM_COUNT = 4,
++  GLECMA_ELEMENTS_PACKED_INT32 = 4, ///< A vector of unboxed int32.
++  GLECMA_ELEMENTS_FORM_COUNT = 5,
+   /** 4 to 7 are reserved for the unboxed kinds (packed and holey int32,
+    *  packed and holey double): nothing makes them, a static assertion keeps
+    *  them out of the forms above, and the field holds them. */

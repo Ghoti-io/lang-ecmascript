@@ -164,7 +164,7 @@ typedef struct GLECMA_Object GLECMA_Object;
 struct GLECMA_Object {
   GLECMA_Value shape;
   GLECMA_Value slots;    ///< The named store, the dictionary, or undefined.
-  GLECMA_Value elements; ///< Reserved for indexed elements; undefined.
+  GLECMA_Value elements; ///< The element store, or undefined: the element layer's alone.
   GLECMA_Value info;     ///< The prototype info, or undefined.
   uint32_t inline_capacity;
   uint32_t inline_used;
@@ -208,12 +208,14 @@ typedef struct {
 } GLECMA_AccessorPair;
 
 /** @brief What an object used as a prototype keeps: its chain cell, the
- *  cells of objects below it (weakly), and the initial shape of an ordinary
- *  object made with it as prototype. */
+ *  cells of objects below it (weakly), the initial shape of an ordinary
+ *  object made with it as prototype, and the no-indexed-property cells that
+ *  name it (weakly). */
 typedef struct {
   GLECMA_Value cell;
   GLECMA_Value dependents;
   GLECMA_Value initial;
+  GLECMA_Value indexed;
 } GLECMA_ProtoInfo;
 
 typedef struct {
@@ -334,6 +336,10 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_dict_grow(GLECMA_Agent * agent, GLECMA_
  *  chain cell, and every cell registered with it, are invalidated and
  *  reported, each once. Not a GC point. */
 GLECMA_INTERNAL_API void glecma_chain_changed(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_CellStore store);
+/** @brief An element was added to the object: every no-indexed-property
+ *  cell that names it is invalidated and reported, each once. Not a GC
+ *  point. */
+GLECMA_INTERNAL_API void glecma_indexed_added(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_CellStore store);
 /** @brief The prototype info of an object, made when it has none. A GC
  *  point. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_proto_info_ensure(GLECMA_Agent * agent, GLECMA_Handle object,

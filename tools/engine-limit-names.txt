@@ -15,3 +15,5 @@ option	bigint_bits
 serials	hash_epochs
 serials	symbol_serials
 option	object_properties
+option	elements_length
+option	sparse_elements

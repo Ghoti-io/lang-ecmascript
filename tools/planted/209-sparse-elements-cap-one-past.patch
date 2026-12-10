@@ -1,0 +1,11 @@
+--- a/src/object/elements.c
++++ b/src/object/elements.c
+@@ -629,7 +629,7 @@
+     }
+   }
+   // The map: the elements' own, or one made now.
+-  if (count + 1u > agent->options[GLECMA_OPTION_SPARSE_ELEMENTS]) {
++  if (count > agent->options[GLECMA_OPTION_SPARSE_ELEMENTS]) {
+     return limit(failure, "The map of elements would have more entries than the sparse_elements cap",
+         "sparse_elements");
+   }

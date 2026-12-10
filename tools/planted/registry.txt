@@ -212,3 +212,10 @@
 # The cleared report and the element layer register 202 on. Append only.
 202|atom-table-cleared-report-dropped|The atom table's cleared function reads no report, so its count keeps the atoms a collection cleared|202-atom-table-cleared-report-dropped.patch|test-quiet
 203|weak-list-cleared-report-dropped|The weak lists' cleared function reads no report, so a transition table counts children a collection cleared|203-weak-list-cleared-report-dropped.patch|test-quiet
+204|element-store-read-outside-layer|The object model reads an object's element field directly, a fast path past the element layer|204-element-store-read-outside-layer.patch|check-elements
+205|element-get-unmasked|The element get helper returns the index unmasked after its bound check|205-element-get-unmasked.patch|test-quiet
+206|element-truncate-length-only|A vector's length falls with its vacated slots not cleared through the range-clear entry|206-element-truncate-length-only.patch|test-torture
+207|element-add-invalidates-nothing|An element added to an object invalidates none of the no-indexed-prototype cells registered with it|207-element-add-invalidates-nothing.patch|test-quiet
+208|element-reserved-form-made|A form is given a value the unboxed kinds reserve|208-element-reserved-form-made.patch|test-build
+209|sparse-elements-cap-one-past|The map of elements accepts one entry past the sparse_elements cap|209-sparse-elements-cap-one-past.patch|test-quiet
+210|elements-length-cap-one-past|The vector of elements accepts a length one past the elements_length cap|210-elements-length-cap-one-past.patch|test-quiet

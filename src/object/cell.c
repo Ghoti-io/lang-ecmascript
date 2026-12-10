@@ -43,6 +43,7 @@
 
 #include "agent/agent_internal.h"
 #include "heap/heap.h"
+#include "object/elements.h"
 #include "object/object_internal.h"
 
 #include <ghoti.io/cutil/atomic.h>
@@ -122,6 +123,7 @@ static void info_trace(GRHEAP_Tracer * tracer, void * payload) {
   grheap_trace_word(tracer, &pi->cell);
   grheap_trace_word(tracer, &pi->dependents);
   grheap_trace_word(tracer, &pi->initial);
+  grheap_trace_word(tracer, &pi->indexed);
 }
 
 static const GRHEAP_Type proto_info_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript prototype info",
@@ -188,6 +190,24 @@ static void invalidate(GLECMA_Agent * agent, GLECMA_Value word, GLECMA_CellStore
   }
 }
 
+// Invalidates every cell a weak list of registrations holds, and spends
+// them: the slots are cleared through the heap before the count falls.
+static void invalidate_list(GLECMA_Agent * agent, GLECMA_Value list_word, GLECMA_CellStore store) {
+  if (!glecma_value_is_object(list_word)) {
+    return;
+  }
+  GLECMA_WeakList * list = glecma_cell_of(list_word);
+  for (uint32_t i = 0; i < list->used; i++) {
+    GLECMA_Value c = glecma_weak_list_read(agent, list_word, i);
+    if (c != 0) {
+      invalidate(agent, c, store);
+    }
+  }
+  (void)grheap_clear_range(agent->heap, list, &list->slots[0], (size_t)list->used * sizeof(uint64_t));
+  list->used = 0;
+  list->live = 0;
+}
+
 void glecma_chain_changed(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_CellStore store) {
   GLECMA_Object * o = glecma_cell_of(object);
   if (!glecma_value_is_object(o->info)) {
@@ -198,19 +218,13 @@ void glecma_chain_changed(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Cell
     invalidate(agent, pi->cell, store);
     glecma_store(agent, pi, &pi->cell, GLECMA_UNDEFINED);
   }
-  if (glecma_value_is_object(pi->dependents)) {
-    GLECMA_WeakList * list = glecma_cell_of(pi->dependents);
-    for (uint32_t i = 0; i < list->used; i++) {
-      GLECMA_Value c = glecma_weak_list_read(agent, pi->dependents, i);
-      if (c != 0) {
-        invalidate(agent, c, store);
-      }
-    }
-    // Every registration is spent: the slots are cleared through the heap
-    // before the count falls.
-    (void)grheap_clear_range(agent->heap, list, &list->slots[0], (size_t)list->used * sizeof(uint64_t));
-    list->used = 0;
-    list->live = 0;
+  invalidate_list(agent, pi->dependents, store);
+}
+
+void glecma_indexed_added(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_CellStore store) {
+  GLECMA_Object * o = glecma_cell_of(object);
+  if (glecma_value_is_object(o->info)) {
+    invalidate_list(agent, ((GLECMA_ProtoInfo *)glecma_cell_of(o->info))->indexed, store);
   }
 }
 
@@ -228,6 +242,7 @@ GLECMA_Result glecma_proto_info_ensure(GLECMA_Agent * agent, GLECMA_Handle objec
   glecma_store(agent, pi, &pi->cell, GLECMA_UNDEFINED);
   glecma_store(agent, pi, &pi->dependents, GLECMA_UNDEFINED);
   glecma_store(agent, pi, &pi->initial, GLECMA_UNDEFINED);
+  glecma_store(agent, pi, &pi->indexed, GLECMA_UNDEFINED);
   GLECMA_Object * found = glecma_cell_of(glecma_hv(agent, object)); // after the GC point
   glecma_store(agent, found, &found->info, glecma_value_from_cell(GLECMA_TAG_OBJECT, pi));
   return GLECMA_OK;
@@ -242,19 +257,25 @@ static GLECMA_Value ancestor(const GLECMA_Agent * agent, GLECMA_Handle object, u
   return o;
 }
 
-// Registers the cell in `cell` with the object in `holder`: appended to its
-// dependents, which are built again with their live cells when full.
-static GLECMA_Result register_with(GLECMA_Agent * agent, GLECMA_Handle holder, GLECMA_Handle cell,
+// The registration list of a prototype info: its dependents (chain cells of
+// objects below it) or its indexed list (no-indexed-property cells).
+static GLECMA_Value * list_of(GLECMA_ProtoInfo * pi, bool indexed) {
+  return indexed ? &pi->indexed : &pi->dependents;
+}
+
+// Registers the cell in `cell` with the object in `holder`: appended to one
+// of its lists, which is built again with its live cells when full.
+static GLECMA_Result register_with(GLECMA_Agent * agent, GLECMA_Handle holder, GLECMA_Handle cell, bool indexed,
     GLECMA_Failure * failure) {
   GLECMA_Result r = glecma_proto_info_ensure(agent, holder, failure);
   if (r != GLECMA_OK) {
     return r;
   }
   const GLECMA_Object * o = glecma_cell_of(glecma_hv(agent, holder));
-  const GLECMA_ProtoInfo * pi = glecma_cell_of(o->info);
-  const GLECMA_WeakList * list = glecma_value_is_object(pi->dependents) ? glecma_cell_of(pi->dependents) : NULL;
+  GLECMA_Value word = *list_of(glecma_cell_of(o->info), indexed);
+  const GLECMA_WeakList * list = glecma_value_is_object(word) ? glecma_cell_of(word) : NULL;
   if (list == NULL || list->used == list->capacity) {
-    uint32_t live = glecma_weak_list_live(agent, pi->dependents);
+    uint32_t live = glecma_weak_list_live(agent, word);
     uint32_t capacity = live < 2u ? 4u : live * 2u;
     GLECMA_Handle grown;
     r = glecma_weak_list_new(agent, glecma_cell_dependents_type(), capacity, &grown, failure);
@@ -264,12 +285,11 @@ static GLECMA_Result register_with(GLECMA_Agent * agent, GLECMA_Handle holder, G
     o = glecma_cell_of(glecma_hv(agent, holder));
     GLECMA_ProtoInfo * found = glecma_cell_of(o->info);
     GLECMA_Value gword = glecma_hv(agent, grown);
-    glecma_weak_list_copy(agent, found->dependents, gword);
-    glecma_store(agent, found, &found->dependents, gword);
+    glecma_weak_list_copy(agent, *list_of(found, indexed), gword);
+    glecma_store(agent, found, list_of(found, indexed), gword);
   }
   o = glecma_cell_of(glecma_hv(agent, holder));
-  glecma_weak_list_append(agent, ((const GLECMA_ProtoInfo *)glecma_cell_of(o->info))->dependents,
-      glecma_hv(agent, cell));
+  glecma_weak_list_append(agent, *list_of(glecma_cell_of(o->info), indexed), glecma_hv(agent, cell));
   return GLECMA_OK;
 }
 
@@ -342,7 +362,7 @@ GLECMA_Result glecma_object_chain_cell(GLECMA_Agent * agent, GLECMA_Handle objec
       break;
     }
     (void)glecma_handle_set(agent, above, a);
-    r = register_with(agent, above, cell, failure);
+    r = register_with(agent, above, cell, false, failure);
   }
   if (r != GLECMA_OK) {
     (void)glecma_scope_close(agent);
@@ -353,6 +373,66 @@ GLECMA_Result glecma_object_chain_cell(GLECMA_Agent * agent, GLECMA_Handle objec
   GLECMA_Object * found = glecma_cell_of(glecma_hv(agent, object));
   GLECMA_ProtoInfo * pi = glecma_cell_of(found->info);
   glecma_store(agent, pi, &pi->cell, cword);
+  (void)glecma_scope_close(agent);
+  (void)glecma_handle_set(agent, result, cword);
+  *out_cell = result;
+  return glecma_object_ok(failure);
+}
+
+/* ---- The no-indexed-property cell -------------------------------------------------- */
+
+GLECMA_Result glecma_object_no_indexed_cell(GLECMA_Agent * agent, const GLECMA_Handle * objects, uint32_t n,
+    GLECMA_Handle * out_cell, GLECMA_Failure * failure) {
+  if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
+    return GLECMA_ERR_INVALID;
+  }
+  if (agent == NULL || objects == NULL || n == 0 || out_cell == NULL) {
+    return glecma_object_invalid(failure, "A NULL agent, list or output, or no object");
+  }
+  for (uint32_t i = 0; i < n; i++) {
+    if (!glecma_value_is_ordinary_object(agent, glecma_hv(agent, objects[i]))) {
+      return glecma_object_invalid(failure, "A handle that is not an ordinary object");
+    }
+  }
+  *out_cell = GLECMA_NO_HANDLE;
+  for (uint32_t i = 0; i < n; i++) {
+    if (glecma_elements_count(glecma_hv(agent, objects[i])) != 0) {
+      return glecma_object_ok(failure);
+    }
+  }
+  GLECMA_Handle result;
+  GLECMA_Result r = glecma_handle_new(agent, GLECMA_UNDEFINED, &result, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  r = glecma_scope_open(agent, failure);
+  if (r != GLECMA_OK) {
+    glecma_handle_drop_last(agent);
+    return r;
+  }
+  GLECMA_Handle cell;
+  r = glecma_handle_new(agent, GLECMA_UNDEFINED, &cell, failure);
+  if (r == GLECMA_OK) {
+    void * raw = NULL;
+    r = glecma_alloc(agent, &validity_cell_type, sizeof(GLECMA_ValidityCell), &raw, failure);
+    if (r == GLECMA_OK) {
+      GLECMA_ValidityCell * c = raw;
+      c->state = 1u;
+      c->kind = GLECMA_CELL_NO_INDEXED_PROTOTYPE;
+      (void)glecma_handle_set(agent, cell, glecma_value_from_cell(GLECMA_TAG_OBJECT, c));
+    }
+  }
+  // Registered with every object it names. A refusal part way leaves it
+  // registered with some: harmless, since nothing holds it.
+  for (uint32_t i = 0; r == GLECMA_OK && i < n; i++) {
+    r = register_with(agent, objects[i], cell, true, failure);
+  }
+  if (r != GLECMA_OK) {
+    (void)glecma_scope_close(agent);
+    glecma_handle_drop_last(agent);
+    return r;
+  }
+  GLECMA_Value cword = glecma_hv(agent, cell);
   (void)glecma_scope_close(agent);
   (void)glecma_handle_set(agent, result, cword);
   *out_cell = result;

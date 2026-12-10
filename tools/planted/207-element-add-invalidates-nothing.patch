@@ -1,0 +1,16 @@
+--- a/src/object/cell.c
++++ b/src/object/cell.c
+@@ -222,10 +222,9 @@
+ }
+ 
+ void glecma_indexed_added(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_CellStore store) {
+-  GLECMA_Object * o = glecma_cell_of(object);
+-  if (glecma_value_is_object(o->info)) {
+-    invalidate_list(agent, ((GLECMA_ProtoInfo *)glecma_cell_of(o->info))->indexed, store);
+-  }
++  (void)agent;
++  (void)object;
++  (void)store;
+ }
+ 
+ GLECMA_Result glecma_proto_info_ensure(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Failure * failure) {

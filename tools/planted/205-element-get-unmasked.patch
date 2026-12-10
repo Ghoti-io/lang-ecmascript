@@ -1,0 +1,13 @@
+--- a/src/object/elements.c
++++ b/src/object/elements.c
+@@ -151,7 +151,9 @@
+ }
+ 
+ static uint32_t get_slot(const GLECMA_Agent * agent, uint32_t index, uint32_t length) {
+-  return masked(agent, index, length);
++  (void)agent;
++  (void)length;
++  return index;
+ }
+ 
+ static uint32_t write_slot(const GLECMA_Agent * agent, uint32_t index, uint32_t length) {

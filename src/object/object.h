@@ -29,7 +29,8 @@
  *
  * **An object** is a heap cell under the Object tag. It names its shape, its
  * out-of-line named store (or, in the dictionary form, its dictionary), its
- * element store (reserved; undefined until indexed elements exist) and, when
+ * element store (undefined with no element; read and written only by the
+ * element layer, `object/elements.c`, which `make check-elements` holds) and, when
  * it is used as a prototype, its prototype info; then a fixed run of inline
  * slots. Its identity, and any hash of it, is the heap's stable ID.
  *
@@ -148,11 +149,26 @@ typedef struct {
 /** @brief The most inline slots an object can have. */
 #define GLECMA_OBJECT_INLINE_SLOTS_MAX 64u
 
+/** @brief The element thresholds: the going-sparse rule. A plain element
+ *  stays in a vector while the vector would be at most the larger of
+ *  `dense_min` words and `sparse_ratio` times the elements present. */
+typedef struct {
+  uint32_t dense_min;    ///< A vector this short is always allowed.
+  uint32_t sparse_ratio; ///< Words of vector allowed per element present.
+} GLECMA_ElementThresholds;
+
+#define GLECMA_ELEMENTS_DENSE_MIN 16u
+#define GLECMA_ELEMENTS_SPARSE_RATIO 4u
+
 GLECMA_INTERNAL_API void glecma_agent_shape_thresholds(const GLECMA_Agent * agent, GLECMA_ShapeThresholds * out);
 /** @brief The test instrument. ::GLECMA_ERR_INVALID for inline slots above the
  *  most. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_agent_set_shape_thresholds(GLECMA_Agent * agent,
     const GLECMA_ShapeThresholds * thresholds);
+GLECMA_INTERNAL_API void glecma_agent_element_thresholds(const GLECMA_Agent * agent, GLECMA_ElementThresholds * out);
+/** @brief The test instrument for the element thresholds. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_agent_set_element_thresholds(GLECMA_Agent * agent,
+    const GLECMA_ElementThresholds * thresholds);
 
 /* ---- The internal hooks table ----------------------------------------------------------- */
 
@@ -428,6 +444,20 @@ GLECMA_INTERNAL_API GLECMA_CellKind glecma_cell_value_kind(const GLECMA_Agent * 
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_object_chain_cell(GLECMA_Agent * agent, GLECMA_Handle object,
     GLECMA_Handle * out_cell, GLECMA_Failure * failure);
+
+/**
+ * @brief A cell valid while none of the `n` objects has an indexed property
+ *   (an element: an array-index key), registered with each of them, which an
+ *   element added to any of them by any route invalidates. Story 7 binds it
+ *   to each realm's `%Object.prototype%` and `%Array.prototype%`; until then
+ *   a test names the objects. A handle in the top scope, or
+ *   ::GLECMA_NO_HANDLE when one of them has an element now.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for a NULL argument, no object,
+ *   or a handle that is not an ordinary object; ::GLECMA_ERR_LIMIT naming
+ *   `handles` or `memory`; ::GLECMA_ERR_OOM.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_no_indexed_cell(GLECMA_Agent * agent, const GLECMA_Handle * objects,
+    uint32_t n, GLECMA_Handle * out_cell, GLECMA_Failure * failure);
 
 /* ---- The watch bits -------------------------------------------------------------------------- */
 

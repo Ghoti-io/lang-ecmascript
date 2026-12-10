@@ -44,6 +44,7 @@
 #include "heap/heap.h"
 #include "key/key.h"
 #include "key/key_internal.h"
+#include "object/elements.h"
 #include "object/object_internal.h"
 #include "value/equal.h"
 
@@ -78,7 +79,7 @@ static void object_trace(GRHEAP_Tracer * tracer, void * payload) {
   GLECMA_Object * o = payload;
   grheap_trace_word(tracer, &o->shape);
   grheap_trace_word(tracer, &o->slots);
-  grheap_trace_word(tracer, &o->elements);
+  glecma_elements_trace(tracer, o);
   grheap_trace_word(tracer, &o->info);
   for (uint32_t i = 0; i < o->inline_used; i++) {
     grheap_trace_word(tracer, &o->inline_slots[i]);
@@ -178,16 +179,43 @@ static GLECMA_Value * slot_ptr(GLECMA_Object * o, uint32_t i, void ** out_holder
   return &s->words[i - o->inline_capacity];
 }
 
-/** @brief An own property found: the entry (the slot, for a shape's) and its info. */
+/** @brief An own property found: the entry (the slot, for a shape's; the
+ *  element layer's slot or entry, for an element) and its info. */
 typedef struct {
   bool found;
   bool dict;
   uint32_t index;
   uint32_t info;
+  bool element; ///< An array-index key: the element layer's.
+  bool sparse;  ///< An element in a map.
 } Own;
 
+// Whether a key is an element's: an array index, 0 to 2^32 - 2. The integer
+// indices above are named properties.
+static bool element_key(GLECMA_Value key) {
+  return glecma_key_is_array_index(key);
+}
+
+static uint32_t element_index(GLECMA_Value key) {
+  return (uint32_t)glecma_key_index(key);
+}
+
+static GLECMA_ElementFound element_of(const Own * w) {
+  GLECMA_ElementFound f = {w->found, w->sparse, w->index, w->info};
+  return f;
+}
+
 static Own own_find(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key) {
-  Own w = {false, false, 0, 0};
+  Own w = {false, false, 0, 0, false, false};
+  if (element_key(key)) {
+    GLECMA_ElementFound f = glecma_elements_find(agent, object, element_index(key));
+    w.found = f.found;
+    w.index = f.entry;
+    w.info = f.info;
+    w.element = true;
+    w.sparse = f.sparse;
+    return w;
+  }
   const GLECMA_Object * o = glecma_cell_of(object);
   if (is_dict(o)) {
     int64_t e = glecma_dict_find(agent, o->slots, key);
@@ -209,6 +237,10 @@ static Own own_find(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Valu
 }
 
 static GLECMA_Value own_value(GLECMA_Value object, const Own * w) {
+  if (w->element) {
+    GLECMA_ElementFound f = element_of(w);
+    return glecma_elements_value(object, &f);
+  }
   GLECMA_Object * o = glecma_cell_of(object);
   if (w->dict) {
     GLECMA_Dictionary * d = glecma_cell_of(o->slots);
@@ -219,6 +251,11 @@ static GLECMA_Value own_value(GLECMA_Value object, const Own * w) {
 }
 
 static void own_store(GLECMA_Agent * agent, GLECMA_Value object, const Own * w, GLECMA_Value v) {
+  if (w->element) {
+    GLECMA_ElementFound f = element_of(w);
+    glecma_elements_write(agent, object, &f, v);
+    return;
+  }
   GLECMA_Object * o = glecma_cell_of(object);
   if (w->dict) {
     GLECMA_Dictionary * d = glecma_cell_of(o->slots);
@@ -230,6 +267,8 @@ static void own_store(GLECMA_Agent * agent, GLECMA_Value object, const Own * w, 
   glecma_store(agent, holder, slot, v);
 }
 
+// The named properties: what the object_properties cap counts. The elements
+// have caps of their own.
 static uint32_t own_count(const GLECMA_Object * o) {
   return is_dict(o) ? ((const GLECMA_Dictionary *)glecma_cell_of(o->slots))->live : shape_of(o)->count;
 }
@@ -303,7 +342,7 @@ GLECMA_Result glecma_object_new(GLECMA_Agent * agent, uint32_t type, GLECMA_Hand
   }
   glecma_store(agent, o, &o->shape, shape_word);
   glecma_store(agent, o, &o->slots, dictionary ? glecma_hv(agent, dict) : GLECMA_UNDEFINED);
-  glecma_store(agent, o, &o->elements, GLECMA_UNDEFINED);
+  glecma_elements_init(agent, o);
   glecma_store(agent, o, &o->info, GLECMA_UNDEFINED);
   (void)glecma_scope_close(agent);
   (void)glecma_handle_set(agent, result, glecma_value_from_cell(GLECMA_TAG_OBJECT, o));
@@ -396,9 +435,19 @@ static GLECMA_Result alloc_pair(GLECMA_Agent * agent, GLECMA_Handle get, GLECMA_
 }
 
 // Adds an own property the object does not have, extensible: entry `info`,
-// slot value the word in `value`. A GC point; a refusal changes nothing.
+// slot value the word in `value`. An element is the element layer's, and
+// invalidates the no-indexed-property cells naming the object as the store
+// `element_store` (the route that added it). A GC point; a refusal changes
+// nothing.
 static GLECMA_Result own_add(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key, uint32_t info,
-    GLECMA_Handle value, GLECMA_Failure * failure) {
+    GLECMA_Handle value, GLECMA_CellStore element_store, GLECMA_Failure * failure) {
+  if (element_key(glecma_hv(agent, key))) {
+    GLECMA_Result added = glecma_elements_add(agent, object, element_index(glecma_hv(agent, key)), info, value, failure);
+    if (added == GLECMA_OK) {
+      glecma_indexed_added(agent, glecma_hv(agent, object), element_store);
+    }
+    return added;
+  }
   GLECMA_Object * o = obj_of(agent, object);
   uint32_t n = own_count(o);
   if ((uint64_t)n + 1u > agent->options[GLECMA_OPTION_OBJECT_PROPERTIES]) {
@@ -503,8 +552,14 @@ static GLECMA_Result own_add(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_
 // reconfigure or watch transition, or in place in a dictionary) and, when
 // `value` is a handle, its slot the word it holds. `store` is the cells.def
 // store to report, or GLECMA_CELL_STORE_COUNT for none. A GC point.
+// An element's change is the element layer's, and invalidates no
+// prototype-chain cell: those stand for named lookups (the no-indexed-property
+// cell stands for indexed ones, and only an element added falsifies it).
 static GLECMA_Result own_change(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key, GLECMA_ShapeMade made,
     uint32_t label_info, uint32_t info, GLECMA_Handle value, GLECMA_CellStore store, GLECMA_Failure * failure) {
+  if (element_key(glecma_hv(agent, key))) {
+    return glecma_elements_change(agent, object, element_index(glecma_hv(agent, key)), info, value, failure);
+  }
   GLECMA_Object * o = obj_of(agent, object);
   GLECMA_Handle child = GLECMA_NO_HANDLE;
   GLECMA_Result r = glecma_scope_open(agent, failure);
@@ -652,8 +707,10 @@ static GLECMA_Value desc_word(const GLECMA_Agent * agent, GLECMA_Handle h) {
   return h == GLECMA_NO_HANDLE ? GLECMA_UNDEFINED : glecma_hv(agent, h);
 }
 
+// `element_store` is the route reported when the define adds an element: a
+// define, or a set that made the property.
 static GLECMA_Result define(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
-    const GLECMA_PropertyDescriptor * desc, bool * out_ok, GLECMA_Failure * failure) {
+    const GLECMA_PropertyDescriptor * desc, GLECMA_CellStore element_store, bool * out_ok, GLECMA_Failure * failure) {
   *out_ok = false;
   GLECMA_Result r = materialize(agent, object, key, failure);
   if (r != GLECMA_OK) {
@@ -685,7 +742,7 @@ static GLECMA_Result define(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_H
           &value, failure);
     }
     if (r == GLECMA_OK) {
-      r = own_add(agent, object, key, glecma_info_make(attrs, kind, 0u, 0u), value, failure);
+      r = own_add(agent, object, key, glecma_info_make(attrs, kind, 0u, 0u), value, element_store, failure);
     }
     (void)glecma_scope_close(agent);
     *out_ok = r == GLECMA_OK;
@@ -816,7 +873,7 @@ GLECMA_Result glecma_object_define_own_property(GLECMA_Agent * agent, GLECMA_Han
   if (is_accessor_desc(desc) && is_data_desc(desc)) {
     return glecma_object_invalid(failure, "A descriptor with both data and accessor fields");
   }
-  return define(agent, object, key, desc, out_ok, failure);
+  return define(agent, object, key, desc, GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED, out_ok, failure);
 }
 
 /* ---- Delete ------------------------------------------------------------------------------ */
@@ -842,6 +899,14 @@ GLECMA_Result glecma_object_delete(GLECMA_Agent * agent, GLECMA_Handle object, G
   }
   if ((glecma_info_attrs(w.info) & GLECMA_ATTR_CONFIGURABLE) == 0) {
     *out_ok = false;
+    return glecma_object_ok(failure);
+  }
+  if (w.element) {
+    // The element layer clears its slot before any count falls, and an
+    // element removed invalidates no cell.
+    GLECMA_ElementFound f = element_of(&w);
+    glecma_elements_remove(agent, ow, &f);
+    *out_ok = true;
     return glecma_object_ok(failure);
   }
   GLECMA_Object * o = glecma_cell_of(ow);
@@ -1041,7 +1106,7 @@ GLECMA_Result glecma_object_set(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
         GLECMA_PropertyDescriptor d = {GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_ENUMERABLE |
                                            GLECMA_DESC_CONFIGURABLE,
             true, true, true, value, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
-        r = define(agent, receiver, key, &d, &ok, failure);
+        r = define(agent, receiver, key, &d, GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET, &ok, failure);
       }
     }
   }
@@ -1062,12 +1127,8 @@ GLECMA_Result glecma_object_set(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
 
 /* ---- OwnPropertyKeys ---------------------------------------------------------------------- */
 
-static int compare_words(const void * a, const void * b) {
-  uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
-  return x < y ? -1 : x > y;
-}
-
-// Key i of an object (in creation order), and whether it is live.
+// Key i of an object's named properties (in creation order), and whether it
+// is live.
 static bool key_at(const GLECMA_Object * o, uint32_t i, GLECMA_Value * out) {
   if (is_dict(o)) {
     GLECMA_Dictionary * d = glecma_cell_of(o->slots);
@@ -1097,20 +1158,18 @@ GLECMA_Result glecma_object_own_keys(GLECMA_Agent * agent, GLECMA_Handle object,
   if (r != GLECMA_OK) {
     return r;
   }
-  const GLECMA_Object * o = obj_of(agent, object);
-  uint32_t count = own_count(o);
-  uint32_t indices = 0;
-  for (uint32_t i = 0, span = key_span(o); i < span; i++) {
-    GLECMA_Value k;
-    indices += key_at(o, i, &k) && glecma_key_is_array_index(k);
-  }
-  // The array indices are sorted in a buffer of the agent's allocator; the
-  // rest are taken in creation order.
-  uint64_t local[16];
-  uint64_t * sorted = local;
+  // The elements' indices, ascending (from the element layer, into a buffer
+  // of the agent's allocator), then the named keys in creation order: the
+  // strings (the integer indices past the array index range among them),
+  // then the symbols.
+  GLECMA_Value ow = glecma_hv(agent, object);
+  uint32_t indices = glecma_elements_count(ow);
+  uint32_t count = own_count(glecma_cell_of(ow)) + indices;
+  uint32_t local[16];
+  uint32_t * sorted = local;
   if (indices > 16u) {
     uint64_t refusals = grcore_context_memory_refusals(agent->context);
-    sorted = gcu_allocator_malloc(agent->allocator, (size_t)indices * sizeof(uint64_t));
+    sorted = gcu_allocator_malloc(agent->allocator, (size_t)indices * sizeof(uint32_t));
     if (sorted == NULL) {
       return glecma_agent_alloc_failed(agent->context, refusals, failure);
     }
@@ -1118,22 +1177,17 @@ GLECMA_Result glecma_object_own_keys(GLECMA_Agent * agent, GLECMA_Handle object,
   GLECMA_Handle keys;
   r = glecma_slots_new(agent, count, &keys, failure);
   if (r == GLECMA_OK) {
-    o = obj_of(agent, object);
-    uint32_t span = key_span(o), at = 0;
-    for (uint32_t i = 0; i < span; i++) {
-      GLECMA_Value k;
-      if (key_at(o, i, &k) && glecma_key_is_array_index(k)) {
-        sorted[at++] = k;
-      }
+    ow = glecma_hv(agent, object);
+    const GLECMA_Object * o = glecma_cell_of(ow);
+    uint32_t at = glecma_elements_indices(ow, sorted, indices);
+    for (uint32_t i = 0; i < at; i++) {
+      (void)glecma_slots_set(agent, keys, i, glecma_key_of_index(sorted[i]));
     }
-    qsort(sorted, indices, sizeof(uint64_t), compare_words);
-    for (at = 0; at < indices; at++) {
-      (void)glecma_slots_set(agent, keys, at, sorted[at]);
-    }
+    uint32_t span = key_span(o);
     for (int pass = 0; pass < 2; pass++) {
       for (uint32_t i = 0; i < span; i++) {
         GLECMA_Value k;
-        if (!key_at(o, i, &k) || glecma_key_is_array_index(k) || glecma_key_is_symbol(k) != (pass == 1)) {
+        if (!key_at(o, i, &k) || glecma_key_is_symbol(k) != (pass == 1)) {
           continue;
         }
         (void)glecma_slots_set(agent, keys, at++, k);
@@ -1349,11 +1403,33 @@ GLECMA_Result glecma_object_set_integrity(GLECMA_Agent * agent, GLECMA_Handle ob
       return r;
     }
   }
-  if (integrity_changes(obj_of(agent, object), level)) {
+  bool named = integrity_changes(obj_of(agent, object), level);
+  bool elements = glecma_elements_integrity_changes(glecma_hv(agent, object), level);
+  if (!named && !elements) {
+    return glecma_object_ok(failure);
+  }
+  // The elements' allocation first (a vector becomes a map), then the
+  // shape's step, then the elements change: a refusal of either changes
+  // nothing of this level.
+  r = glecma_scope_open(agent, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_Handle prepared = GLECMA_NO_HANDLE;
+  if (elements) {
+    r = glecma_elements_integrity_prepare(agent, object, level, &prepared, failure);
+  }
+  if (r == GLECMA_OK && named) {
     r = shape_step(agent, object, GLECMA_MADE_INTEGRITY, (uint32_t)level, failure);
-    if (r != GLECMA_OK) {
-      return r;
-    }
+  }
+  if (r == GLECMA_OK && elements) {
+    glecma_elements_integrity_apply(agent, glecma_hv(agent, object), level, prepared);
+  }
+  (void)glecma_scope_close(agent);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  if (named) {
     glecma_chain_changed(agent, glecma_hv(agent, object), GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_RECONFIGURED);
   }
   return glecma_object_ok(failure);
@@ -1372,7 +1448,8 @@ GLECMA_Result glecma_object_test_integrity(GLECMA_Agent * agent, GLECMA_Handle o
     return r;
   }
   const GLECMA_Object * o = obj_of(agent, object);
-  *out_result = (shape_of(o)->flags & GLECMA_SHAPE_EXTENSIBLE) == 0 && !integrity_changes(o, level);
+  *out_result = (shape_of(o)->flags & GLECMA_SHAPE_EXTENSIBLE) == 0 && !integrity_changes(o, level) &&
+                !glecma_elements_integrity_changes(glecma_hv(agent, object), level);
   return glecma_object_ok(failure);
 }
 
@@ -1404,7 +1481,8 @@ GLECMA_Result glecma_object_lookup(GLECMA_Agent * agent, GLECMA_Handle object, G
     loc.slot = w.index;
     // Issued only for what a cache may keep: a shape that is not a
     // dictionary's, carries no watch bit, and a slot that is not lazy.
-    if (!w.dict && (s->flags & GLECMA_SHAPE_WATCH_MASK) == 0 && loc.kind != GLECMA_PROP_LAZY) {
+    // Nor for an element, whose slot is not the shape's.
+    if (!w.element && !w.dict && (s->flags & GLECMA_SHAPE_WATCH_MASK) == 0 && loc.kind != GLECMA_PROP_LAZY) {
       GLECMA_Value shape_word = ((const GLECMA_Object *)glecma_cell_of(o))->shape;
       r = glecma_handle_new(agent, o, &loc.holder, failure);
       if (r == GLECMA_OK) {
@@ -1521,7 +1599,8 @@ uint32_t glecma_object_watch_bits(const GLECMA_Agent * agent, GLECMA_Handle obje
   if (!glecma_value_is_ordinary_object(agent, o)) {
     return 0;
   }
-  return (glecma_shape_of_object(o)->flags & GLECMA_SHAPE_WATCH_MASK) >> GLECMA_SHAPE_WATCH_SHIFT;
+  return ((glecma_shape_of_object(o)->flags & GLECMA_SHAPE_WATCH_MASK) >> GLECMA_SHAPE_WATCH_SHIFT) |
+         glecma_elements_watch_bits(o);
 }
 
 /* ---- Lazy slots ------------------------------------------------------------------------------- */
@@ -1554,7 +1633,7 @@ GLECMA_Result glecma_object_define_lazy(GLECMA_Agent * agent, GLECMA_Handle obje
     return r;
   }
   r = own_add(agent, object, key, glecma_info_make(attributes, GLECMA_PROP_LAZY, 0u, (uint32_t)materializer), value,
-      failure);
+      GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_LAZY_DEFINED, failure);
   glecma_handle_drop_last(agent);
   if (r != GLECMA_OK) {
     return r;
@@ -1592,5 +1671,5 @@ bool glecma_object_is_dictionary(GLECMA_Value object) {
 }
 
 uint32_t glecma_object_property_count(GLECMA_Value object) {
-  return own_count(glecma_cell_of(object));
+  return own_count(glecma_cell_of(object)) + glecma_elements_count(object);
 }
