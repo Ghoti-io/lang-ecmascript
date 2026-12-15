@@ -218,6 +218,7 @@ typedef struct {
   GLECMA_Value initial;
   GLECMA_Value indexed;
   GLECMA_Value privates;
+  GLECMA_Value globals; ///< A slot array of (key, cell) pairs, undefined-padded: the global-binding cells naming this object's properties; strong.
 } GLECMA_ProtoInfo;
 
 typedef struct {
@@ -387,6 +388,21 @@ GLECMA_INTERNAL_API const GLECMA_ObjectTypeEntry * glecma_object_type_entry(cons
  *  point. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_cell_new(GLECMA_Agent * agent, GLECMA_CellKind kind, GLECMA_Handle * out,
     GLECMA_Failure * failure);
+/** @brief The cell of the own property `key` of the global object in
+ *  `object`, made and registered when the object has none for it: a new valid
+ *  cell of kind GLOBAL_BINDING in a new handle of the top scope. A GC point.
+ *  A later define, delete or write of the property by any route invalidates
+ *  it (object.c calls ::glecma_global_key_changed at each). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_global_property_cell(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle key, GLECMA_Handle * out_cell, GLECMA_Failure * failure);
+/** @brief Reports a change of the own property `key` of `object` to the
+ *  global-binding cells that name it: each is invalidated, counted against
+ *  `store`, and unregistered. Plain C, no GC point; cheap when the object has
+ *  none (one test of its info word). */
+GLECMA_INTERNAL_API void glecma_global_key_changed(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_CellStore store);
+/** @brief Whether the object has global-binding cells registered. */
+GLECMA_INTERNAL_API bool glecma_object_has_global_cells(GLECMA_Value object);
 /** @brief Invalidates a valid cell, counts it against `store` and reports
  *  it; an invalid one is passed over. Plain C: no GC point. */
 GLECMA_INTERNAL_API void glecma_cell_invalidate(GLECMA_Agent * agent, GLECMA_Value cell, GLECMA_CellStore store);

@@ -37,3 +37,9 @@ GLECMA_OPTION(SPARSE_ELEMENTS, "sparse_elements", UINT64_C(0x1000000), UINT64_C(
 /* Watches set in one agent, write and read counted alike (src/object/watch.c).
  * 4,096 by default; at most 2^16, which bounds the scan a clear makes. */
 GLECMA_OPTION(WATCHES, "watches", UINT64_C(4096), UINT64_C(0x10000))
+/* Bindings in one Environment Record's table. 2^20 by default (a global scope
+ * of a million declarations); at most 2^23 - 1, so that a binding's index and
+ * its flags share one int32 word. */
+GLECMA_OPTION(ENVIRONMENT_BINDINGS, "environment_bindings", UINT64_C(0x100000), UINT64_C(0x7FFFFF))
+/* Live realms in one agent, host-held and collectable together; ordinals are
+ * never reused and are not what this caps. 4,096 by default; at most 2^20. */

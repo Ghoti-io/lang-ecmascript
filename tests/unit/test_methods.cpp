@@ -200,6 +200,15 @@ TEST(Routines, EveryIdIsReturnedAndPerformed) {
          EXPECT_EQ(glecma_object_prevent_extensions(a, x, nullptr), GLECMA_OK);
          return glecma_op_test_integrity_level(a, x, GLECMA_INTEGRITY_FROZEN, o, nullptr);
        }},
+      // An environment's operation on a binding object whose [[HasProperty]]
+      // delegates: the routine that resumes it (story 7; tests/unit/test_env.cpp
+      // runs every operation and stage).
+      {1u << X_HAS, GLECMA_ROUTINE_ENV_OP, [&](GLECMA_Handle x, GLECMA_Outcome * o) {
+         plain(x);
+         GLECMA_Handle env = GLECMA_NO_HANDLE;
+         EXPECT_EQ(glecma_env_new_object(a, x, false, GLECMA_NO_HANDLE, &env, nullptr), GLECMA_OK);
+         return glecma_env_set_mutable_binding(a, env, name_key(a, "env_op_name"), num(a, 5), false, o, nullptr);
+       }},
   };
   ASSERT_EQ(cases.size(), routine_table().size());
   for (const Case & c : cases) {

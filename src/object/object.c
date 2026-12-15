@@ -638,6 +638,7 @@ static GLECMA_Result own_change(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
     glecma_store(agent, o, &o->shape, glecma_hv(agent, child));
   }
   (void)glecma_scope_close(agent);
+  glecma_global_key_changed(agent, ow, glecma_hv(agent, key), GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
   if (store != GLECMA_CELL_STORE_COUNT) {
     glecma_chain_changed(agent, ow, store);
   }
@@ -959,6 +960,7 @@ static GLECMA_Result apply(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Ha
       GLECMA_Value ow2 = glecma_hv(agent, object);
       Own w2 = own_find(agent, ow2, glecma_hv(agent, key));
       own_store(agent, ow2, &w2, glecma_hv(agent, value));
+      glecma_global_key_changed(agent, ow2, glecma_hv(agent, key), GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
     }
     if (r == GLECMA_OK && (new_get || new_set)) {
       GLECMA_Value ow2 = glecma_hv(agent, object);
@@ -1110,6 +1112,7 @@ static GLECMA_Result remove_own(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
         ((GLECMA_NamedStore *)holder)->used = w.index - o->inline_capacity;
       }
       glecma_store(agent, o, &o->shape, s->parent);
+      glecma_global_key_changed(agent, ow, k, GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DELETED);
       glecma_chain_changed(agent, ow, GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_DELETED);
       removed_watched(agent, watch, ow, k, before);
       return GLECMA_OK;
@@ -1128,6 +1131,7 @@ static GLECMA_Result remove_own(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
   if (glecma_info_watch(w.info) != 0) {
     dict_refresh_flags(o);
   }
+  glecma_global_key_changed(agent, ow, k, GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DELETED);
   glecma_chain_changed(agent, ow, GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_DELETED);
   removed_watched(agent, watch, ow, k, before);
   return GLECMA_OK;
@@ -1718,8 +1722,9 @@ GLECMA_Result glecma_location_store(GLECMA_Agent * agent, const GLECMA_PropertyL
     return GLECMA_ERR_INVALID;
   }
   if (!fast_ok(agent, location) || location->kind != GLECMA_PROP_DATA ||
-      (location->attributes & GLECMA_ATTR_WRITABLE) == 0) {
-    return GLECMA_OK;
+      (location->attributes & GLECMA_ATTR_WRITABLE) == 0 ||
+      glecma_object_has_global_cells(glecma_hv(agent, location->holder))) {
+    return GLECMA_OK; // a global object with binding cells takes the slow path, which reports the write
   }
   GLECMA_Object * o = glecma_cell_of(glecma_hv(agent, location->holder));
   void * holder = NULL;
@@ -2261,6 +2266,7 @@ static GLECMA_Result set_receiver(GLECMA_Agent * agent, GLECMA_Handle key, GLECM
       }
       GLECMA_Value before = own_value(rv, &e);
       own_store(agent, rv, &e, glecma_hv(agent, value)); // step 2.d.iv: the value alone
+      glecma_global_key_changed(agent, rv, glecma_hv(agent, key), GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_SET);
       if ((glecma_info_watch(e.info) & GLECMA_WATCH_WRITE) != 0) {
         glecma_watch_notify(agent, GLECMA_WATCH_WRITE, rv, glecma_hv(agent, key), before, glecma_hv(agent, value));
       }

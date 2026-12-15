@@ -27,11 +27,14 @@
 // names did not run and pass.
 
 #include "../agent_fixture.h"
+#include "../driver.h"
+#include "env/env.h"
 #include "../object_helpers.h"
 
 #include "call/call.h"
 #include "object/function.h"
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -144,6 +147,7 @@ TEST(ProtoCells, TheCellsAreNamedByTheirRows) {
   EXPECT_EQ(per_cell[GLECMA_CELL_PROTOTYPE_CHAIN], 6);
   EXPECT_EQ(per_cell[GLECMA_CELL_NO_INDEXED_PROTOTYPE], 3);
   EXPECT_EQ(per_cell[GLECMA_CELL_NATIVE_ENTRY], 1);
+  EXPECT_EQ(per_cell[GLECMA_CELL_GLOBAL_BINDING], 5);
   EXPECT_EQ(glecma_cell_store_cell(GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET), GLECMA_CELL_NO_INDEXED_PROTOTYPE);
   EXPECT_EQ(glecma_cell_store_name(GLECMA_CELL_STORE_COUNT), nullptr);
 }
@@ -486,6 +490,206 @@ TEST(NativeFunctions, SwappingTheEntryInvalidatesTheCellAndReportsIt) {
   EXPECT_EQ(call_once(w.agent, f), 1);
   EXPECT_EQ(glecma_native_swap_entry(w.agent, cell, &kTwo, nullptr), GLECMA_ERR_INVALID) << "not a native function";
 }
+
+/* ---- The global binding cell ------------------------------------------------------------ */
+
+namespace {
+
+struct Globals {
+  World & w;
+  GLECMA_Agent * a;
+  Driver d;
+  GLECMA_Handle g, env;
+  explicit Globals(World & world) : w(world), a(world.agent), d(world.agent) {
+    g = new_object(a);
+    EXPECT_EQ(glecma_env_new_global(a, g, g, &env, nullptr), GLECMA_OK);
+  }
+  bool yes(const std::function<GLECMA_Result(GLECMA_Outcome *)> & fn) {
+    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+    EXPECT_EQ(glecma_outcome_prepare(a, &o, nullptr), GLECMA_OK);
+    EXPECT_EQ(fn(&o), GLECMA_OK);
+    Ans r = d.finish(o, Kind::Bool);
+    EXPECT_EQ(r.c, GLECMA_DONE);
+    return r.b;
+  }
+  GLECMA_Handle cell(GLECMA_Handle name) {
+    GLECMA_Handle c = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_global_binding_cell(a, env, name, &c, nullptr), GLECMA_OK);
+    return c;
+  }
+  bool valid(GLECMA_Handle c) { return glecma_cell_value_valid(a, get(a, c)); }
+  void lexical(GLECMA_Handle name, bool deletable, bool init) {
+    EXPECT_TRUE(yes([&](GLECMA_Outcome * o) { return glecma_env_create_mutable_binding(a, env, name, deletable, o, nullptr); }));
+    if (init) {
+      EXPECT_TRUE(yes([&](GLECMA_Outcome * o) { return glecma_env_initialize_binding(a, env, name, num(a, 1), o, nullptr); }));
+    }
+  }
+};
+
+}  // namespace
+
+TEST(GlobalCells, TheRowNamesItsFiveStoresAndTheirTests) {
+  EXPECT_STREQ(glecma_cell_name(GLECMA_CELL_GLOBAL_BINDING), "global_binding");
+  int n = 0;
+  for (int s = 0; s < GLECMA_CELL_STORE_COUNT; s++) {
+    if (glecma_cell_store_cell(static_cast<GLECMA_CellStore>(s)) == GLECMA_CELL_GLOBAL_BINDING) {
+      n++;
+    }
+  }
+  EXPECT_EQ(n, 5);
+}
+
+TEST(GlobalCells, ASetOfADeclarativeBindingAfterItsInitializationInvalidatesTheCell) {
+  World w;
+  Scope scope(w.agent);
+  Globals f(w);
+  GLECMA_Agent * a = w.agent;
+  GLECMA_Handle x = name_key(a, "x"), y = name_key(a, "y");
+  f.lexical(x, false, false);
+  f.lexical(y, false, true);
+  GLECMA_Handle cx = f.cell(x), cy = f.cell(y);
+  ASSERT_NE(cx, GLECMA_NO_HANDLE);
+  ASSERT_NE(cy, GLECMA_NO_HANDLE);
+  EXPECT_TRUE(f.valid(cx));
+  uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_BINDING_SET);
+  // Initializing is the binding's first value, not a reassignment.
+  EXPECT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_initialize_binding(a, f.env, x, num(a, 1), o, nullptr); }));
+  EXPECT_TRUE(f.valid(cx));
+  // A cell asked for again is the cell it already has.
+  GLECMA_Handle again = f.cell(x);
+  EXPECT_EQ(get(a, again), get(a, cx));
+  // Another binding's set does not touch it; its own set does, once.
+  EXPECT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_set_mutable_binding(a, f.env, y, num(a, 5), true, o, nullptr); }));
+  EXPECT_TRUE(f.valid(cx));
+  EXPECT_FALSE(f.valid(cy));
+  EXPECT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_set_mutable_binding(a, f.env, x, num(a, 6), true, o, nullptr); }));
+  EXPECT_FALSE(f.valid(cx));
+  EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_BINDING_SET) - before, 2u);
+  // The next cell for the name is a new, valid one, until the next set.
+  GLECMA_Handle fresh = f.cell(x);
+  EXPECT_NE(get(a, fresh), get(a, cx));
+  EXPECT_TRUE(f.valid(fresh));
+  // A set by index is a set too.
+  uint32_t slot = 0;
+  bool found = false;
+  GLECMA_Handle dr;
+  ASSERT_EQ(glecma_env_global_declarative_record(a, f.env, &dr, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_env_find_slot(a, dr, x, &found, &slot, nullptr), GLECMA_OK);
+  ASSERT_TRUE(found);
+  EXPECT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_slot_set(a, dr, slot, num(a, 7), true, o, nullptr); }));
+  EXPECT_FALSE(f.valid(fresh));
+}
+
+TEST(GlobalCells, DeletingADeclarativeBindingInvalidatesTheCell) {
+  World w;
+  Scope scope(w.agent);
+  Globals f(w);
+  GLECMA_Agent * a = w.agent;
+  GLECMA_Handle x = name_key(a, "x"), keep = name_key(a, "keep");
+  f.lexical(x, true, true);
+  f.lexical(keep, true, true);
+  GLECMA_Handle c = f.cell(x), ck = f.cell(keep);
+  EXPECT_TRUE(f.valid(c));
+  uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_BINDING_DELETED);
+  EXPECT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_delete_binding(a, f.env, x, o, nullptr); }));
+  EXPECT_FALSE(f.valid(c));
+  EXPECT_TRUE(f.valid(ck)) << "another binding's cell is not touched";
+  EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_BINDING_DELETED) - before, 1u);
+  // A name with no binding has no cell to give.
+  EXPECT_EQ(f.cell(x), GLECMA_NO_HANDLE);
+  EXPECT_EQ(f.cell(name_key(a, "nothing")), GLECMA_NO_HANDLE);
+}
+
+TEST(GlobalCells, DefiningTheGlobalObjectsPropertyInvalidatesTheCell) {
+  World w;
+  Scope scope(w.agent);
+  Globals f(w);
+  GLECMA_Agent * a = w.agent;
+  GLECMA_Handle v = name_key(a, "v"), other = name_key(a, "other");
+  ASSERT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_create_global_var_binding(a, f.env, v, true, o, nullptr); }));
+  GLECMA_Handle c = f.cell(v);
+  ASSERT_NE(c, GLECMA_NO_HANDLE);
+  EXPECT_TRUE(f.valid(c));
+  uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
+  // Defining some other property leaves it alone.
+  ASSERT_TRUE(put(a, f.g, other, 1));
+  EXPECT_TRUE(f.valid(c));
+  // Redefining this one (an attribute change) invalidates it.
+  ASSERT_TRUE(define(a, f.g, v, data_desc(num(a, 3), true, true, false)));
+  EXPECT_FALSE(f.valid(c));
+  EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED) - before, 1u);
+  // A define that applies only a value counts as a define too.
+  GLECMA_Handle c2 = f.cell(v);
+  ASSERT_NE(c2, GLECMA_NO_HANDLE);
+  GLECMA_PropertyDescriptor dd{};
+  dd.fields = GLECMA_DESC_VALUE;
+  dd.value = num(a, 4);
+  ASSERT_TRUE(define(a, f.g, v, dd));
+  EXPECT_FALSE(f.valid(c2));
+  // An accessor property has no cell.
+  GLECMA_Handle acc = name_key(a, "acc");
+  ASSERT_TRUE(define(a, f.g, acc, accessor_desc(GLECMA_NO_HANDLE, GLECMA_NO_HANDLE)));
+  EXPECT_EQ(f.cell(acc), GLECMA_NO_HANDLE);
+}
+
+TEST(GlobalCells, DeletingTheGlobalObjectsPropertyInvalidatesTheCell) {
+  World w;
+  Scope scope(w.agent);
+  Globals f(w);
+  GLECMA_Agent * a = w.agent;
+  GLECMA_Handle v = name_key(a, "v"), w2 = name_key(a, "w");
+  ASSERT_TRUE(put(a, f.g, v, 1));
+  ASSERT_TRUE(put(a, f.g, w2, 2));
+  GLECMA_Handle c = f.cell(v), cw = f.cell(w2);
+  ASSERT_NE(c, GLECMA_NO_HANDLE);
+  uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DELETED);
+  ASSERT_TRUE(del_prop(a, f.g, v));
+  EXPECT_FALSE(f.valid(c));
+  EXPECT_TRUE(f.valid(cw));
+  EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DELETED) - before, 1u);
+  // Through the environment's DeleteBinding as well.
+  GLECMA_Handle c2 = f.cell(w2);
+  EXPECT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_delete_binding(a, f.env, w2, o, nullptr); }));
+  EXPECT_FALSE(f.valid(c2));
+}
+
+TEST(GlobalCells, WritingTheGlobalObjectsPropertyInvalidatesTheCell) {
+  World w;
+  Scope scope(w.agent);
+  Globals f(w);
+  GLECMA_Agent * a = w.agent;
+  GLECMA_Handle v = name_key(a, "v"), u = name_key(a, "u");
+  ASSERT_TRUE(put(a, f.g, v, 1));
+  ASSERT_TRUE(put(a, f.g, u, 1));
+  GLECMA_Handle c = f.cell(v), cu = f.cell(u);
+  ASSERT_NE(c, GLECMA_NO_HANDLE);
+  uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_SET);
+  ASSERT_TRUE(set_value(a, f.g, v, num(a, 2)));
+  EXPECT_FALSE(f.valid(c));
+  EXPECT_TRUE(f.valid(cu));
+  EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_SET) - before, 1u);
+  // The environment's own write goes the same way.
+  GLECMA_Handle c2 = f.cell(u);
+  EXPECT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_set_mutable_binding(a, f.env, u, num(a, 9), false, o, nullptr); }));
+  EXPECT_FALSE(f.valid(c2));
+  // A read does not.
+  GLECMA_Handle c3 = f.cell(v);
+  EXPECT_EQ(get_value(a, f.g, v), glecma_number_from_int32(2));
+  EXPECT_TRUE(f.valid(c3));
+  // Many cells on one object: each key's cell is its own.
+  std::vector<GLECMA_Handle> cells;
+  for (int i = 0; i < 20; i++) {
+    GLECMA_Handle k = name_key(a, "k" + std::to_string(i));
+    ASSERT_TRUE(put(a, f.g, k, i));
+    cells.push_back(f.cell(k));
+  }
+  collect(w);
+  ASSERT_TRUE(set_value(a, f.g, name_key(a, "k7"), num(a, 100)));
+  for (int i = 0; i < 20; i++) {
+    EXPECT_EQ(f.valid(cells[i]), i != 7) << i;
+  }
+}
+
 
 /* ---- cells.def -------------------------------------------------------------------------- */
 

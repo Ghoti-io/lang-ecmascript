@@ -30,6 +30,7 @@
 #include "object_helpers.h"
 
 #include "call/call.h"
+#include "env/env.h"
 #include "heap/heap.h"
 #include "object/function.h"
 #include "object/invariants.h"
@@ -75,6 +76,12 @@ inline const std::vector<RoutineRow> & routine_table() {
       {GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL, "test_integrity_level", 2, "glecma_op_test_integrity_level"},
       {GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_KEYS, "test_integrity_level_keys", 2, "glecma_op_test_integrity_level"},
       {GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_AT, "test_integrity_level_at", 4, "glecma_op_test_integrity_level_from"},
+      {GLECMA_ROUTINE_ENV_OP, "env_op", 7,
+          "glecma_env_has_binding glecma_env_set_mutable_binding glecma_env_initialize_binding "
+          "glecma_env_get_binding_value glecma_env_delete_binding glecma_env_create_mutable_binding "
+          "glecma_env_has_restricted_global_property glecma_env_can_declare_global_var "
+          "glecma_env_can_declare_global_function glecma_env_create_global_var_binding "
+          "glecma_env_create_global_function_binding"},
   };
   return rows;
 }
@@ -557,6 +564,15 @@ struct Driver {
     return a;
   }
 
+  Ans throw_error(GLECMA_ErrorKind kind, const char * message) {
+    GLECMA_Outcome out = GLECMA_OUTCOME_INIT;
+    EXPECT_EQ(glecma_outcome_prepare(agent, &out, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_throw_error(agent, &out, kind, message, nullptr), GLECMA_OK);
+    Ans a;
+    a.c = GLECMA_THREW;
+    return a;
+  }
+
   // An answer written as a native's outcome.
   GLECMA_Result answer(GLECMA_Outcome * out, const Ans & a, Kind kind, GLECMA_Failure * failure) {
     if (a.c == GLECMA_THREW) {
@@ -578,6 +594,234 @@ struct Driver {
     return r == GLECMA_OK ? glecma_done_value(agent, out, get(agent, object), failure) : r;
   }
 };
+
+/* ---- The environment routine --------------------------------------------------------------------- */
+
+// Whether a value is truthy, for the values a test puts in an unscopables object.
+inline bool env_truthy(GLECMA_Value v) {
+  if (v == GLECMA_UNDEFINED || v == GLECMA_NULL || v == GLECMA_FALSE) {
+    return false;
+  }
+  if (glecma_value_is_number(v)) {
+    double x = glecma_number_value(v);
+    return x != 0.0 && x == x;
+  }
+  return true;
+}
+
+// ::GLECMA_ROUTINE_ENV_OP: the remainder of an object or global environment's
+// operation from the object operation `stage` names, each object operation
+// performed to completion by the driver. These are the steps of clauses
+// 9.1.1.2 and 9.1.1.4, written once more in the test's own words: the engine's
+// C steps are compared against them whenever a binding object delegates.
+inline Ans env_op_perform(Driver & d, GLECMA_Handle env, int op, GLECMA_Handle name, GLECMA_Handle value, bool flag,
+    uint32_t stage, GLECMA_Handle carry, Kind * kind) {
+  GLECMA_Agent * ag = d.agent;
+  GLECMA_Handle bo = GLECMA_NO_HANDLE;
+  bool with = false;
+  EXPECT_EQ(glecma_env_binding_object(ag, env, &bo, &with, nullptr), GLECMA_OK);
+  *kind = Kind::Bool;
+  auto yes = [&](bool b) {
+    Ans r;
+    r.b = b;
+    return r;
+  };
+  auto thrown = [&](const Ans & r) { return r; };
+  GLECMA_Handle undef = hold(ag, GLECMA_UNDEFINED);
+  switch (op) {
+    case GLECMA_ENV_OP_OBJ_HAS: {
+      if (stage == 0) {
+        Ans h = d.has(bo, name);
+        if (h.c != GLECMA_DONE || !h.b) {
+          return h;
+        }
+        if (!with) {
+          return yes(true);
+        }
+      }
+      GLECMA_Handle u = carry;
+      if (stage <= 1) {
+        GLECMA_Handle sym = GLECMA_NO_HANDLE;
+        EXPECT_EQ(glecma_symbol_well_known(ag, GLECMA_WELL_KNOWN_UNSCOPABLES, &sym, nullptr), GLECMA_OK);
+        Ans g = d.getp(bo, sym, bo);
+        if (g.c != GLECMA_DONE) {
+          return g;
+        }
+        u = g.v;
+      }
+      if (!glecma_value_is_object(get(ag, u))) {
+        return yes(true);
+      }
+      Ans g2 = d.getp(u, name, u);
+      if (g2.c != GLECMA_DONE) {
+        return g2;
+      }
+      return yes(!env_truthy(get(ag, g2.v)));
+    }
+    case GLECMA_ENV_OP_OBJ_SET: {
+      if (stage == 0) {
+        Ans h = d.has(bo, name);
+        if (h.c != GLECMA_DONE) {
+          return h;
+        }
+        if (!h.b && flag) {
+          return d.throw_error(GLECMA_ERROR_REFERENCE, "no such binding");
+        }
+      }
+      Ans s = d.setp(bo, name, value, bo);
+      if (s.c != GLECMA_DONE) {
+        return s;
+      }
+      if (!s.b && flag) {
+        return d.throw_type_error("Cannot assign to read only property");
+      }
+      return yes(true);
+    }
+    case GLECMA_ENV_OP_OBJ_GET: {
+      *kind = Kind::Value;
+      if (stage == 0) {
+        Ans h = d.has(bo, name);
+        if (h.c != GLECMA_DONE) {
+          return h;
+        }
+        if (!h.b) {
+          if (flag) {
+            return d.throw_error(GLECMA_ERROR_REFERENCE, "no such binding");
+          }
+          Ans r;
+          r.v = undef;
+          return r;
+        }
+      }
+      return d.getp(bo, name, bo);
+    }
+    case GLECMA_ENV_OP_OBJ_DELETE:
+      return d.del(bo, name);
+    case GLECMA_ENV_OP_OBJ_CREATE_MUTABLE: {
+      GLECMA_PropertyDescriptor desc = data_desc(undef, true, true, flag);
+      Ans r = d.define(bo, name, desc);
+      if (r.c != GLECMA_DONE) {
+        return r;
+      }
+      return r.b ? yes(true) : d.throw_type_error("Cannot redefine property");
+    }
+    case GLECMA_ENV_OP_GLOBAL_DELETE: {
+      if (stage == 0) {
+        Ans g = d.gop(bo, name);
+        if (g.c != GLECMA_DONE) {
+          return g;
+        }
+        if (!g.found) {
+          return yes(true);
+        }
+      }
+      return d.del(bo, name);
+    }
+    case GLECMA_ENV_OP_GLOBAL_HAS_RESTRICTED: {
+      Ans g = d.gop(bo, name);
+      if (g.c != GLECMA_DONE) {
+        return g;
+      }
+      return yes(g.found && !g.d.configurable);
+    }
+    case GLECMA_ENV_OP_GLOBAL_CAN_VAR: {
+      if (stage == 0) {
+        Ans g = d.gop(bo, name);
+        if (g.c != GLECMA_DONE) {
+          return g;
+        }
+        if (g.found) {
+          return yes(true);
+        }
+      }
+      return d.ext(bo);
+    }
+    case GLECMA_ENV_OP_GLOBAL_CAN_FUNCTION: {
+      if (stage == 0) {
+        Ans g = d.gop(bo, name);
+        if (g.c != GLECMA_DONE) {
+          return g;
+        }
+        if (g.found) {
+          bool data = (g.d.fields & (GLECMA_DESC_GET | GLECMA_DESC_SET)) == 0;
+          return yes(g.d.configurable || (data && g.d.writable && g.d.enumerable));
+        }
+      }
+      return d.ext(bo);
+    }
+    case GLECMA_ENV_OP_GLOBAL_CREATE_VAR: {
+      bool has = stage == 1 ? get(ag, carry) == GLECMA_TRUE : false;
+      if (stage == 0) {
+        Ans g = d.gop(bo, name);
+        if (g.c != GLECMA_DONE) {
+          return g;
+        }
+        has = g.found;
+      }
+      if (stage <= 1) {
+        Ans e = d.ext(bo);
+        if (e.c != GLECMA_DONE) {
+          return e;
+        }
+        if (has || !e.b) {
+          return yes(true);
+        }
+      }
+      if (stage <= 2) {
+        Ans r = d.define(bo, name, data_desc(undef, true, true, flag));
+        if (r.c != GLECMA_DONE) {
+          return r;
+        }
+        if (!r.b) {
+          return d.throw_type_error("Cannot redefine property");
+        }
+      }
+      if (stage <= 3) {
+        Ans h = d.has(bo, name);
+        if (h.c != GLECMA_DONE) {
+          return h;
+        }
+      }
+      Ans s = d.setp(bo, name, undef, bo);
+      if (s.c != GLECMA_DONE) {
+        return s;
+      }
+      return yes(true);
+    }
+    case GLECMA_ENV_OP_GLOBAL_CREATE_FUNCTION: {
+      bool full = stage == 1 ? get(ag, carry) == GLECMA_TRUE : false;
+      if (stage == 0) {
+        Ans g = d.gop(bo, name);
+        if (g.c != GLECMA_DONE) {
+          return g;
+        }
+        full = !g.found || g.d.configurable;
+      }
+      if (stage <= 1) {
+        GLECMA_PropertyDescriptor desc = data_desc(value, true, true, flag);
+        if (!full) {
+          desc.fields = GLECMA_DESC_VALUE;
+        }
+        Ans r = d.define(bo, name, desc);
+        if (r.c != GLECMA_DONE) {
+          return r;
+        }
+        if (!r.b) {
+          return d.throw_type_error("Cannot redefine property");
+        }
+      }
+      Ans s = d.setp(bo, name, value, bo);
+      if (s.c != GLECMA_DONE) {
+        return s;
+      }
+      (void)thrown;
+      return yes(true);
+    }
+    default:
+      ADD_FAILURE() << "an environment operation the driver does not know: " << op;
+      return yes(false);
+  }
+}
 
 /* ---- The routines' natives ---------------------------------------------------------------------- */
 
@@ -714,6 +958,12 @@ inline GLECMA_Result driver_routine(GLECMA_Agent * agent, GLECMA_Handle callee, 
     }
     case GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_AT:
       return d.answer(out, d.integrity_test_at(a(0), level(1), a(2), u32(3)), Kind::Bool, failure);
+    case GLECMA_ROUTINE_ENV_OP: {
+      Kind kind = Kind::Bool;
+      Ans r = env_op_perform(d, a(0), static_cast<int>(u32(1)), a(2), a(3), get(agent, a(4)) == GLECMA_TRUE, u32(5),
+          a(6), &kind);
+      return d.answer(out, r, kind, failure);
+    }
     default:
       ADD_FAILURE() << "a routine native the driver does not know: " << id;
       (void)failure;

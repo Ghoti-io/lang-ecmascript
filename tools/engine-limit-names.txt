@@ -18,3 +18,4 @@ option	object_properties
 option	elements_length
 option	sparse_elements
 option	watches
+option	environment_bindings

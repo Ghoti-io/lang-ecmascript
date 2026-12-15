@@ -107,6 +107,7 @@ typedef enum {
   GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL,         ///< (O, level): from its first step.
   GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_KEYS,    ///< (O, level): from "Let keys be".
   GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_AT,      ///< (O, level, keys, i): from key i.
+  GLECMA_ROUTINE_ENV_OP,                       ///< (env, op, N, V, flag, stage, carry): an object or global environment's operation, from the object operation `stage` names (src/env/env.h).
   GLECMA_ROUTINE_COUNT
 } GLECMA_Routine;
 

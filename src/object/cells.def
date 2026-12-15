@@ -67,3 +67,26 @@ GLECMA_CELL(NATIVE_ENTRY, "native_entry",
     "This native function's entry field still holds the entry that was read")
 GLECMA_CELL_STORE(NATIVE_ENTRY, ENTRY_SWAPPED, "entry_swapped",
     "NativeFunctions.SwappingTheEntryInvalidatesTheCellAndReportsIt")
+
+/* A global binding that has not been reassigned: a binding of a global
+ * environment, of its declarative record (a let, const or class) or of its
+ * object record (an own data property of the global object), whose value a
+ * cache may hold while the cell is valid. The initialization of a declarative
+ * binding does not invalidate it (a binding is read only after it); the
+ * first set after it does, and so does its deletion. For an object-record
+ * binding every route that defines, deletes or writes the global object's
+ * property invalidates it, whether made through the environment or on the
+ * object. A global lexical binding cannot shadow a property that stays
+ * non-configurable, so no shadowing of a cell's name can arise unseen. */
+GLECMA_CELL(GLOBAL_BINDING, "global_binding",
+    "This global binding has not been reassigned since it was initialized")
+GLECMA_CELL_STORE(GLOBAL_BINDING, BINDING_SET, "binding_set",
+    "GlobalCells.ASetOfADeclarativeBindingAfterItsInitializationInvalidatesTheCell")
+GLECMA_CELL_STORE(GLOBAL_BINDING, BINDING_DELETED, "binding_deleted",
+    "GlobalCells.DeletingADeclarativeBindingInvalidatesTheCell")
+GLECMA_CELL_STORE(GLOBAL_BINDING, PROPERTY_DEFINED, "property_defined",
+    "GlobalCells.DefiningTheGlobalObjectsPropertyInvalidatesTheCell")
+GLECMA_CELL_STORE(GLOBAL_BINDING, PROPERTY_DELETED, "property_deleted",
+    "GlobalCells.DeletingTheGlobalObjectsPropertyInvalidatesTheCell")
+GLECMA_CELL_STORE(GLOBAL_BINDING, PROPERTY_SET, "property_set",
+    "GlobalCells.WritingTheGlobalObjectsPropertyInvalidatesTheCell")

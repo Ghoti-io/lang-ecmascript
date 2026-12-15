@@ -125,6 +125,7 @@ static void info_trace(GRHEAP_Tracer * tracer, void * payload) {
   grheap_trace_word(tracer, &pi->initial);
   grheap_trace_word(tracer, &pi->indexed);
   grheap_trace_word(tracer, &pi->privates);
+  grheap_trace_word(tracer, &pi->globals);
 }
 
 static const GRHEAP_Type proto_info_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript prototype info",
@@ -264,6 +265,7 @@ GLECMA_Result glecma_proto_info_ensure(GLECMA_Agent * agent, GLECMA_Handle objec
   glecma_store(agent, pi, &pi->initial, GLECMA_UNDEFINED);
   glecma_store(agent, pi, &pi->indexed, GLECMA_UNDEFINED);
   glecma_store(agent, pi, &pi->privates, GLECMA_UNDEFINED);
+  glecma_store(agent, pi, &pi->globals, GLECMA_UNDEFINED);
   GLECMA_Object * found = glecma_cell_of(glecma_hv(agent, object)); // after the GC point
   glecma_store(agent, found, &found->info, glecma_value_from_cell(GLECMA_TAG_OBJECT, pi));
   return GLECMA_OK;
@@ -458,4 +460,105 @@ GLECMA_Result glecma_object_no_indexed_cell(GLECMA_Agent * agent, const GLECMA_H
   (void)glecma_handle_set(agent, result, cword);
   *out_cell = result;
   return glecma_object_ok(failure);
+}
+
+/* ---- Global-binding cells ------------------------------------------------------------ */
+
+bool glecma_object_has_global_cells(GLECMA_Value object) {
+  const GLECMA_Object * o = glecma_cell_of(object);
+  return glecma_value_is_object(o->info) &&
+         glecma_value_is_object(((const GLECMA_ProtoInfo *)glecma_cell_of(o->info))->globals);
+}
+
+void glecma_global_key_changed(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, GLECMA_CellStore store) {
+  const GLECMA_Object * o = glecma_cell_of(object);
+  if (!glecma_value_is_object(o->info)) {
+    return;
+  }
+  const GLECMA_ProtoInfo * pi = glecma_cell_of(o->info);
+  if (!glecma_value_is_object(pi->globals)) {
+    return;
+  }
+  uint32_t n = 0;
+  GLECMA_Value * words = glecma_slots_value_words(pi->globals, &n);
+  for (uint32_t i = 0; i + 1u < n && words[i] != GLECMA_UNDEFINED; i += 2u) {
+    if (words[i] == key) {
+      GLECMA_Value cell = words[i + 1u];
+      if (cell_cell(agent, cell) != NULL) {
+        invalidate(agent, cell, store);
+      }
+      // Unregistered: the pair is given back to the next request, and the
+      // slot-array words are written through the store entry.
+      void * holder = glecma_cell_of(pi->globals);
+      glecma_store(agent, holder, &words[i + 1u], GLECMA_UNDEFINED);
+    }
+  }
+}
+
+GLECMA_Result glecma_global_property_cell(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
+    GLECMA_Handle * out_cell, GLECMA_Failure * failure) {
+  GLECMA_Result r = glecma_proto_info_ensure(agent, object, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  // An existing valid cell for the key is reused (a name has one cell).
+  {
+    const GLECMA_Object * o = glecma_cell_of(glecma_hv(agent, object));
+    const GLECMA_ProtoInfo * pi = glecma_cell_of(o->info);
+    if (glecma_value_is_object(pi->globals)) {
+      uint32_t n = 0;
+      GLECMA_Value * words = glecma_slots_value_words(pi->globals, &n);
+      for (uint32_t i = 0; i + 1u < n && words[i] != GLECMA_UNDEFINED; i += 2u) {
+        if (words[i] == glecma_hv(agent, key) && glecma_cell_value_valid(agent, words[i + 1u])) {
+          return glecma_handle_new(agent, words[i + 1u], out_cell, failure);
+        }
+      }
+    }
+  }
+  GLECMA_Handle cell;
+  r = glecma_cell_new(agent, GLECMA_CELL_GLOBAL_BINDING, &cell, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  const GLECMA_Object * o = glecma_cell_of(glecma_hv(agent, object));
+  GLECMA_ProtoInfo * pi = glecma_cell_of(o->info);
+  GLECMA_Handle array = GLECMA_NO_HANDLE;
+  uint32_t len = 0, at = UINT32_MAX;
+  if (glecma_value_is_object(pi->globals)) {
+    GLECMA_Value * words = glecma_slots_value_words(pi->globals, &len);
+    for (uint32_t i = 0; i + 1u < len; i += 2u) {
+      // A free pair: never used, or whose cell was spent.
+      if (words[i] == GLECMA_UNDEFINED || !glecma_cell_value_valid(agent, words[i + 1u])) {
+        at = i;
+        break;
+      }
+    }
+  }
+  if (at == UINT32_MAX) {
+    uint32_t grown = len == 0 ? 8u : len * 2u;
+    if (len == 0) {
+      r = glecma_slots_new(agent, grown, &array, failure);
+    } else {
+      GLECMA_Handle old;
+      o = glecma_cell_of(glecma_hv(agent, object));
+      r = glecma_handle_new(agent, ((const GLECMA_ProtoInfo *)glecma_cell_of(o->info))->globals, &old, failure);
+      if (r == GLECMA_OK) {
+        r = glecma_slots_resize(agent, old, grown, &array, failure);
+      }
+    }
+    if (r != GLECMA_OK) {
+      return r;
+    }
+    o = glecma_cell_of(glecma_hv(agent, object));
+    pi = glecma_cell_of(o->info);
+    glecma_store(agent, pi, &pi->globals, glecma_hv(agent, array));
+    at = len;
+  }
+  uint32_t n2 = 0;
+  GLECMA_Value * words = glecma_slots_value_words(pi->globals, &n2);
+  void * holder = glecma_cell_of(pi->globals);
+  glecma_store(agent, holder, &words[at], glecma_hv(agent, key));
+  glecma_store(agent, holder, &words[at + 1u], glecma_hv(agent, cell));
+  *out_cell = cell;
+  return GLECMA_OK;
 }

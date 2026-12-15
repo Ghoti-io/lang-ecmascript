@@ -1811,6 +1811,7 @@ the failure record's limit name (the names are registered, append-only, in
 | `elements_length` | The length of one object's element vector | 2^27 | 2^32 - 1 (the array-index range); see "Indexed elements" |
 | `sparse_elements` | The entries of one object's element map | 2^24 | 2^30; see "Indexed elements" |
 | `watches` | Watches set in one agent, write and read alike | 4,096 | 2^16; see "Watches" |
+| `environment_bindings` | Bindings in one environment record (a declarative, function or module record; the global record's declarative part) | 2^20 | 2^23 - 1 (an entry's index shares a word with its flags); see "Environments" |
 
 Beside the caps, the options carry one value that is not a cap: the hash
 seed (`glecma_options_set_hash_seed`, `glecma_options_get_hash_seed`), which
@@ -2837,6 +2838,75 @@ table, so the figure grows with the count, steeply once the table outgrows
 the cache. These are figures, not a budget: no limit is asserted against them. A debugger sets a handful.
 Which accesses a debugger reports as a stop, and watches on bindings and internal
 slots, are the debugger's.
+
+## Environments
+
+The five environment records of clause 9.1 and the private environment of
+clause 9.2 are heap types (`src/env/`): declarative, function, module, object
+and global, each its own type, and the private environment record. An
+environment is reached by the slot its holder keeps and by name: a
+declarative-family record holds a table of bindings, an object record holds
+its binding object, the global record holds an object record, a declarative
+record and the global this value. No environment refers to a guest-stack
+slot; a closure that outlives its frame holds the record itself.
+
+A declarative-family table is two slot arrays: entries of four words (name,
+value, flags with the index of the slot a compiler assigned, the validity
+cell of the binding) and an open-addressing index from a name's atom to an
+entry. A binding's entry index never changes while it exists: growth doubles
+the entry table and rebuilds only the index, and a deleted entry joins a free
+list that the next binding takes, so a compiled reference by index stays right
+(`glecma_env_find_slot`, `glecma_env_slot_get`, `glecma_env_slot_set`,
+`glecma_env_slot_initialize`). A name is an atom, so the lookup compares
+words. The `environment_bindings` option caps the live bindings of one table;
+a binding past it is `GLECMA_ERR_LIMIT` naming the option, and nothing
+changes. An uninitialized binding holds the engine's uninitialized word; a
+read or a set of one throws a ReferenceError (clause 9.1.1.1.6 and
+9.1.1.1.5), and a set of a missing binding in a sloppy record makes one
+(clause 9.1.1.1.5, step 1). A module record's import binding is an indirect
+binding (clause 9.1.1.5.1): its entry names the exporting record and the slot
+there, and a read follows the live slot, so a later write by the exporter is
+seen; it is immutable and strict.
+
+**Three-way results.** An object record's operation is [[HasProperty]], [[Get]],
+[[Set]], [[Delete]] or [[DefineOwnProperty]] of its binding object, which may
+be exotic, so every operation of an object record and of the global record's
+object part returns the three-way result (`GLECMA_DONE`, `GLECMA_THREW` or
+`GLECMA_DELEGATE`). An operation that cannot reach an exotic object
+(a declarative record's) is always done or thrown. A delegate returns before
+any effect of the step it stands for, as every delegate does, and names the
+routine `env_op` with seven arguments: the record, which operation, the name,
+the value, the strict or deletable flag, the **stage** and one **carry** word.
+The stage counts the object operations the operation had completed (each a
+read or an effect already made); the carry is the one value a later stage
+needs (the `@@unscopables` object, or whether the property existed). The
+performer finishes the operation from that stage. The stages of each
+operation are the object operations of its clause, in order: HasBinding of a
+`with` record is HasProperty, Get(`@@unscopables`), Get(unscopables, name);
+SetMutableBinding is HasProperty then Set; GetBindingValue is HasProperty then
+Get; the global operations of clauses 9.1.1.4.12 to 9.1.1.4.17 are written
+likewise. `tests/unit/test_env.cpp` runs every operation against an object
+that answers in C and against one whose every internal method delegates, and
+compares the answers, the thrown error kinds and the state left behind; a
+planted defect resumes one stage wrongly.
+
+**The validity cell of a global binding.** A binding of the global record that
+has not been reassigned can carry a validity cell (`glecma_global_binding_cell`,
+`GLOBAL_BINDING` in `cells.def`), which a compiled global read checks instead
+of looking the name up. For a binding of the declarative part, the cell lives
+in the entry and is invalidated by a set after the initialization
+(`binding_set`) and by the binding's deletion (`binding_deleted`). The
+initialization itself is the binding's first value, not a reassignment. For a
+binding of the object part (an own data property of the global object), the
+global object's side record holds (key, cell) pairs, scanned linearly: a
+global object carries few cells, and the scan runs only on an object that has
+any (one test of its side record's word). A define of the property
+(`property_defined`, both when its attributes change and when only its value
+is applied), its delete (`property_deleted`) and a write by any route
+(`property_set`; a data property's value is what a compiled read returns)
+invalidate it, and the object's value store declines the in-place fast path
+while a cell is registered. An accessor property gets no cell. Each store has
+a test named in `cells.def`.
 
 ## The host API, as planned
 

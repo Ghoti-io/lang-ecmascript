@@ -119,6 +119,10 @@ typedef enum {
 GLECMA_INTERNAL_API GLECMA_Result glecma_error_new(GLECMA_Agent * agent, GLECMA_ErrorKind kind, const char * message,
     GLECMA_Handle * out_error, GLECMA_Failure * failure);
 
+/** @brief THREW a new error of `kind` (the realm's prototype for it, once
+ *  the agent has a current realm) with `message`. As ::glecma_throw_type_error. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_throw_error(GLECMA_Agent * agent, GLECMA_Outcome * out,
+    GLECMA_ErrorKind kind, const char * message, GLECMA_Failure * failure);
 /** @brief Whether a value is an error object (has [[ErrorData]]), and its
  *  kind. */
 GLECMA_INTERNAL_API bool glecma_error_kind(const GLECMA_Agent * agent, GLECMA_Value v, GLECMA_ErrorKind * out_kind);

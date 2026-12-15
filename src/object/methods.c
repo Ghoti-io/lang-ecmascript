@@ -66,6 +66,7 @@ static const char * const routine_names[GLECMA_ROUTINE_COUNT] = {
     [GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL] = "test_integrity_level",
     [GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_KEYS] = "test_integrity_level_keys",
     [GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_AT] = "test_integrity_level_at",
+    [GLECMA_ROUTINE_ENV_OP] = "env_op",
 };
 
 const char * glecma_routine_name(uint32_t routine) {
@@ -212,19 +213,24 @@ GLECMA_Result glecma_threw(GLECMA_Agent * agent, GLECMA_Outcome * out, GLECMA_Va
   return glecma_object_ok(failure);
 }
 
-GLECMA_Result glecma_throw_type_error(GLECMA_Agent * agent, GLECMA_Outcome * out, const char * message,
-    GLECMA_Failure * failure) {
+GLECMA_Result glecma_throw_error(GLECMA_Agent * agent, GLECMA_Outcome * out, GLECMA_ErrorKind kind,
+    const char * message, GLECMA_Failure * failure) {
   GLECMA_Result r = glecma_scope_open(agent, failure);
   if (r != GLECMA_OK) {
     return r;
   }
   GLECMA_Handle error;
-  r = glecma_error_new(agent, GLECMA_ERROR_TYPE, message, &error, failure);
+  r = glecma_error_new(agent, kind, message, &error, failure);
   if (r == GLECMA_OK) {
     r = glecma_threw(agent, out, glecma_hv(agent, error), failure);
   }
   (void)glecma_scope_close(agent);
   return r;
+}
+
+GLECMA_Result glecma_throw_type_error(GLECMA_Agent * agent, GLECMA_Outcome * out, const char * message,
+    GLECMA_Failure * failure) {
+  return glecma_throw_error(agent, out, GLECMA_ERROR_TYPE, message, failure);
 }
 
 /* ---- The table ------------------------------------------------------------------------------- */
