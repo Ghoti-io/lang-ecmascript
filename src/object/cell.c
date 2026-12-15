@@ -124,6 +124,7 @@ static void info_trace(GRHEAP_Tracer * tracer, void * payload) {
   grheap_trace_word(tracer, &pi->dependents);
   grheap_trace_word(tracer, &pi->initial);
   grheap_trace_word(tracer, &pi->indexed);
+  grheap_trace_word(tracer, &pi->privates);
 }
 
 static const GRHEAP_Type proto_info_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript prototype info",
@@ -262,6 +263,7 @@ GLECMA_Result glecma_proto_info_ensure(GLECMA_Agent * agent, GLECMA_Handle objec
   glecma_store(agent, pi, &pi->dependents, GLECMA_UNDEFINED);
   glecma_store(agent, pi, &pi->initial, GLECMA_UNDEFINED);
   glecma_store(agent, pi, &pi->indexed, GLECMA_UNDEFINED);
+  glecma_store(agent, pi, &pi->privates, GLECMA_UNDEFINED);
   GLECMA_Object * found = glecma_cell_of(glecma_hv(agent, object)); // after the GC point
   glecma_store(agent, found, &found->info, glecma_value_from_cell(GLECMA_TAG_OBJECT, pi));
   return GLECMA_OK;

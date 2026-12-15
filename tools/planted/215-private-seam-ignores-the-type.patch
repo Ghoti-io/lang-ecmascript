@@ -1,0 +1,13 @@
+--- a/src/object/private.c
++++ b/src/object/private.c
+@@ -195,9 +195,7 @@
+     return true;
+   }
+   const GLECMA_HostTable * t = glecma_host_type_table(host);
+-  if (t != NULL && (t->flags & GLECMA_HOST_REFUSES_PRIVATE) != 0) {
+-    return false;
+-  }
++  (void)t;
+   if (agent->hooks.can_add_private_element != NULL) {
+     GLECMA_Value r = realm == GLECMA_NO_HANDLE ? GLECMA_UNDEFINED : glecma_hv(agent, realm);
+     return agent->hooks.can_add_private_element(agent->hooks.can_add_private_element_user, agent, r, object);

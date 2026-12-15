@@ -207,15 +207,17 @@ typedef struct {
   GLECMA_Value set;
 } GLECMA_AccessorPair;
 
-/** @brief What an object used as a prototype keeps: its chain cell, the
- *  cells of objects below it (weakly), the initial shape of an ordinary
- *  object made with it as prototype, and the no-indexed-property cells that
- *  name it (weakly). */
+/** @brief What an object keeps beside its properties, made when first
+ *  needed: as a prototype, its chain cell, the cells of objects below it
+ *  (weakly), the initial shape of an ordinary object made with it as
+ *  prototype, and the no-indexed-property cells that name it (weakly); and
+ *  its private elements (object/private.h), a slot array or undefined. */
 typedef struct {
   GLECMA_Value cell;
   GLECMA_Value dependents;
   GLECMA_Value initial;
   GLECMA_Value indexed;
+  GLECMA_Value privates;
 } GLECMA_ProtoInfo;
 
 typedef struct {

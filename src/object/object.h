@@ -184,6 +184,15 @@ typedef struct {
    *  once per cell. NULL drops the report. */
   void (*invalidated)(void * user, GLECMA_Agent * agent, GLECMA_Value cell);
   void * invalidated_user;
+  /** HostEnsureCanAddPrivateElement (clause 7.3.29), asked by PrivateFieldAdd
+   *  and PrivateMethodOrAccessorAdd about a host object whose type has not
+   *  refused (the clause allows a refusal of a host-defined exotic object
+   *  only, so no other object is asked about): given the realm of the
+   *  running code (undefined until realms exist) and then the object; false
+   *  refuses, which is a TypeError with the object unchanged. It must answer
+   *  the same for the same object every time. NULL allows every object. */
+  bool (*can_add_private_element)(void * user, GLECMA_Agent * agent, GLECMA_Value realm, GLECMA_Value object);
+  void * can_add_private_element_user;
 } GLECMA_InternalHooks;
 
 /** @brief Replaces the agent's internal hooks (copied). ::GLECMA_ERR_INVALID

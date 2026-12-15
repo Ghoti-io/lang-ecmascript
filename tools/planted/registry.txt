@@ -224,4 +224,5 @@
 212|ordinary-delete-ignores-configurable|OrdinaryDelete's storage path removes a non-configurable property|212-ordinary-delete-ignores-configurable.patch|test-quiet
 213|call-seam-keeps-the-entry|The call seam keeps the entry it read for a callee, so a swapped entry is not seen|213-call-seam-keeps-the-entry.patch|test-quiet
 214|checker-misses-a-vanished-property|The invariant checker does not report a non-configurable property reported absent|214-checker-misses-a-vanished-property.patch|test-quiet
+215|private-seam-ignores-the-type|PrivateFieldAdd and PrivateMethodOrAccessorAdd ignore a host type's refusal of private elements|215-private-seam-ignores-the-type.patch|test-quiet
 218|foreign-reference-not-traced|A foreign reference does not trace its word, so the other engine's object it holds is collected|218-foreign-reference-not-traced.patch|test-quiet

@@ -119,6 +119,7 @@ documentation and tested as a choice.
 | Element measurement | `bench/elements.c` | Index masking's cost per element read in two contexts of one group, and each element form's bytes and fill time per element (see "Indexed elements") |
 | Internal methods | `src/object/methods.c`, `src/call/`, `src/object/invariants.c` (internal), `make check-calls` | The per-type method table, the three-way result and the routine ids, the call seam with its one-field native entry, minimal errors, and the invariant checker (see "Internal methods and the call seam") |
 | Host types and foreign references | `src/object/host.c` (internal) | The host-object heap type over runtime-heap's host instances, the one fill of a descriptor's method table, and the foreign reference over another engine's codec (see "Host object types", "Foreign references") |
+| Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
 | Object-storage measurement | `bench/object_shapes.c`, `tools/measure-shape-placement.py` | The transition table's bytes and collection time per child against one weak cell per child, the bytes per property in each form, and the shape counts with the prototype in the shape against in the object |
 
 The descriptor's callbacks are all NULL, which runtime-core reads as "the
@@ -2755,6 +2756,30 @@ through two engines (an object here holding a foreign reference to a pair
 there, which holds a reference back) is collected when nothing else holds it,
 under both torture modes, and lives while either engine roots it (planted
 defect 218 leaves the word untraced).
+
+### Private elements
+
+A private name (clause 6.2.12) is a heap value of its own with its
+description, compared by identity. An object's private elements (clause
+6.2.10) are a list in its side record, four words a row (the name, the kind,
+the value or getter, the setter), grown by doubling; they are not
+properties, so no internal method, key list or integrity level sees them.
+PrivateElementFind, PrivateFieldAdd, PrivateMethodOrAccessorAdd, PrivateGet
+and PrivateSet (clauses 7.3.26 to 7.3.31) are `src/object/private.c`; an
+accessor's getter and setter come back as the call form, as Ordinary [[Get]]
+and [[Set]] do, and a field is written with the barrier store.
+
+**The seam** is HostEnsureCanAddPrivateElement (clause 7.3.29), at the head
+of both adds. The clause lets a host refuse only a host-defined exotic
+object, so an object that is not a host object is never refused and nothing
+is asked about it. For a host object the descriptor's
+`GLECMA_HOST_REFUSES_PRIVATE` flag refuses, and then the agent's
+`can_add_private_element` row of the internal hooks is asked, given the realm
+of the running code (undefined until realms exist) before the object. A
+refusal is a TypeError and leaves the object unchanged (planted defect 215
+ignores the flag). The clause runs the
+check for a web browser host only; a host that is not one has nothing to
+refuse with, so running it for every host answers the same.
 
 ## The host API, as planned
 

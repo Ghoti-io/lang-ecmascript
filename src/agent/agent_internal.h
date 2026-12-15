@@ -122,8 +122,8 @@ struct GLECMA_Agent {
    *  the context's life and read once at attach: every element helper that
    *  checks a bound masks the index under it. */
   bool index_masking;
-  /** The internal hooks: the invalidation report (and, later, the watch
-   *  hook and the private-element check). */
+  /** The internal hooks: the invalidation report and the private-element
+   *  check (and, later, the watch hook). */
   GLECMA_InternalHooks hooks;
   /** The object types registered past the ordinary one: ordinal i + 1 is
    *  `types[i]`, its name owned by the agent. */
