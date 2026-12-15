@@ -118,6 +118,7 @@ documentation and tested as a choice.
 | Object differential | `tests/unit/test_objdiff.cpp` | Generated operation sequences run against the engine and a plain model of the same clauses, compared after every step, under eight threshold settings (two of them element thresholds) and under torture, with element truncation and the array-index boundary among the keys |
 | Element measurement | `bench/elements.c` | Index masking's cost per element read in two contexts of one group, and each element form's bytes and fill time per element (see "Indexed elements") |
 | Internal methods | `src/object/methods.c`, `src/call/`, `src/object/invariants.c` (internal), `make check-calls` | The per-type method table, the three-way result and the routine ids, the call seam with its one-field native entry, minimal errors, and the invariant checker (see "Internal methods and the call seam") |
+| Host types and foreign references | `src/object/host.c` (internal) | The host-object heap type over runtime-heap's host instances, the one fill of a descriptor's method table, and the foreign reference over another engine's codec (see "Host object types", "Foreign references") |
 | Object-storage measurement | `bench/object_shapes.c`, `tools/measure-shape-placement.py` | The transition table's bytes and collection time per child against one weak cell per child, the bytes per property in each form, and the shape counts with the prototype in the shape against in the object |
 
 The descriptor's callbacks are all NULL, which runtime-core reads as "the
@@ -2708,6 +2709,52 @@ A fact an outcome did not determine (a delegate) concludes nothing. Planted
 liars (a property reported absent, extensibility regained, a key named
 twice, a key removed past the methods) fail it, and planted defect 214
 disarms one of its checks.
+
+### Host object types
+
+A host type is described by a **descriptor**: runtime-core's engine-neutral
+header (`GRCORE_HostType`: its size, name, version, value slots, raw bytes,
+finalizer and weak-slot list) followed by this engine's table, which is found
+where `grcore_host_type_table` says, never at a member offset. The table
+(`GLECMA_HostTable`, `src/object/host.h`) states its own size, this engine's
+flags and the method table: the eleven essential internal methods, and
+[[Call]] and [[Construct]] when the type has them. `glecma_host_type_fill`
+sets every unset essential entry to the Ordinary method; it is the one fill
+there is, and a registration calls it, so a host writes only the methods its
+type overrides.
+
+**A host object** has the ordinary layout (shape, named properties, elements,
+prototype), so every Ordinary method works on it unchanged; its tail holds the
+descriptor pointer and the word of its **instance**, runtime-heap's host
+instance of the type. The instance holds the declared value slots, strong,
+traced by the heap with this engine's codec, and the raw bytes, which nothing
+traces. No host code traces anything: there is no host trace callback, and a
+slot is written only through the barrier store. The two objects are the
+price of that: the heap's instance layout is its own, and its canary and its
+**stray-word scan** live in its trace. Under GC torture an instance made
+while torture is on carries a canary after its raw bytes, and every marking
+trace checks it and scans the bytes for a word that names a live object
+(`host_canary_violations`, `host_stray_words`, abort under verify-abort). A
+test host type outside `src/` (two slots and a raw-bytes struct) runs under
+both torture modes, and a planted script value in its raw bytes is counted
+by the scan while the control, the same word in a slot, is not.
+
+Weak slots are refused for now (a descriptor that lists any), and the
+registries and their seal, finalizers' scheduling and the raw bytes' images
+are the host API's.
+
+### Foreign references
+
+A **foreign reference** is an object of this engine whose heap type is
+registered with another engine's codec and has one slot, holding one of that
+engine's value words: how an object here keeps an object there alive. Its
+heap type is made with `GLECMA_FOREIGN_REF_TYPE(name, codec)`, one per
+foreign codec, and is traced by `grheap_trace_word_with` and that codec.
+Script never sees one: no operation of the object model accepts it. A cycle
+through two engines (an object here holding a foreign reference to a pair
+there, which holds a reference back) is collected when nothing else holds it,
+under both torture modes, and lives while either engine roots it (planted
+defect 218 leaves the word untraced).
 
 ## The host API, as planned
 

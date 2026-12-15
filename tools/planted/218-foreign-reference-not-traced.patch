@@ -1,0 +1,12 @@
+--- a/src/object/host.c
++++ b/src/object/host.c
+@@ -235,7 +235,8 @@
+ /* ---- The foreign reference ------------------------------------------------------------------- */
+ 
+ void glecma_foreign_ref_trace(GRHEAP_Tracer * tracer, void * payload) {
+-  grheap_trace_word(tracer, &((GLECMA_ForeignRef *)payload)->word);
++  (void)tracer;
++  (void)payload;
+ }
+ 
+ static bool foreign_type(const GRHEAP_Type * type) {
