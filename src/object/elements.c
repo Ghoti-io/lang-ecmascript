@@ -794,7 +794,19 @@ void glecma_elements_truncate(GLECMA_Agent * agent, GLECMA_Value object, uint64_
       continue;
     }
     if ((info[e] & GLECMA_INFO_DELETED) == 0 && glecma_key_index(d->entries[2u * e]) >= stop) {
+      // Each element goes as its [[Delete]] would (ArraySetLength deletes
+      // them one by one): a watched one's watches end, and a write watch is
+      // told. Nothing here allocates.
+      uint32_t watch = glecma_info_watch(info[e]);
+      GLECMA_Value key = d->entries[2u * e];
+      GLECMA_Value before = glecma_info_kind(info[e]) == GLECMA_PROP_DATA ? d->entries[2u * e + 1u] : GLECMA_ABSENT;
       glecma_dict_delete(agent, dict, sparse_slot(agent, e, d->used));
+      if (watch != 0) {
+        glecma_watch_forget(agent, object, key);
+        if ((watch & GLECMA_WATCH_WRITE) != 0) {
+          glecma_watch_notify(agent, GLECMA_WATCH_WRITE, object, key, before, GLECMA_ABSENT);
+        }
+      }
     }
   }
   if (d->live == 0) {

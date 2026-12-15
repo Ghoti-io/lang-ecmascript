@@ -120,6 +120,8 @@ documentation and tested as a choice.
 | Internal methods | `src/object/methods.c`, `src/call/`, `src/object/invariants.c` (internal), `make check-calls` | The per-type method table, the three-way result and the routine ids, the call seam with its one-field native entry, minimal errors, and the invariant checker (see "Internal methods and the call seam") |
 | Host types and foreign references | `src/object/host.c` (internal) | The host-object heap type over runtime-heap's host instances, the one fill of a descriptor's method table, and the foreign reference over another engine's codec (see "Host object types", "Foreign references") |
 | Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
+| Watches | `src/object/watch.c` (internal) | Set and clear of a write or read watch, the agent's table of watches, the `watches` option and the watch hook's routes (see "Watches") |
+| Watch measurement | `bench/watches.c` | The time of setting and clearing one watch with 64, 4,095 and 65,535 set (see "Watches") |
 | Object-storage measurement | `bench/object_shapes.c`, `tools/measure-shape-placement.py` | The transition table's bytes and collection time per child against one weak cell per child, the bytes per property in each form, and the shape counts with the prototype in the shape against in the object |
 
 The descriptor's callbacks are all NULL, which runtime-core reads as "the
@@ -1808,6 +1810,7 @@ the failure record's limit name (the names are registered, append-only, in
 | `object_properties` | Own named properties of one object (elements are not counted) | 2^24 | 2^30; see "Objects and shapes" |
 | `elements_length` | The length of one object's element vector | 2^27 | 2^32 - 1 (the array-index range); see "Indexed elements" |
 | `sparse_elements` | The entries of one object's element map | 2^24 | 2^30; see "Indexed elements" |
+| `watches` | Watches set in one agent, write and read alike | 4,096 | 2^16; see "Watches" |
 
 Beside the caps, the options carry one value that is not a cap: the hash
 seed (`glecma_options_set_hash_seed`, `glecma_options_get_hash_seed`), which
@@ -2436,7 +2439,9 @@ shape carries their union in the flags word every access reads. Setting a
 key's bits is a transition, so other objects with the shape are untouched.
 No location record is issued for a watched shape, and both fast paths decline
 one even when handed a record that names it exactly (planted defects 190 and
-191). What a watch calls is a later story's; the bits are its seam.
+191). Setting and clearing a watch, the agent's table of them and the hook a
+watched access reaches are in "Watches", under "Internal methods and the call
+seam".
 
 **The location record.** A lookup returns where it found a property: the
 holder (the object or one on its chain), the holder's shape at the lookup,
@@ -2780,6 +2785,58 @@ refusal is a TypeError and leaves the object unchanged (planted defect 215
 ignores the flag). The clause runs the
 check for a web browser host only; a host that is not one has nothing to
 refuse with, so running it for every host answers the same.
+
+### Watches
+
+A watch names an object, one of its own properties and a kind, write or
+read. Setting one (`glecma_watch_set`) puts the property's watch bit for that
+kind on it (a transition to the watched variant of its shape, or, for an
+element, a map entry's bit) and a row in the agent's table of watches: a
+slot array in the agent record, three words a row (the object, the key, the
+kind), which holds the object by a traced reference, so the collector moves
+the row's word with the object. Setting a watch already set changes nothing;
+clearing (`glecma_watch_clear`) removes the row and the bit. The `watches`
+option counts the rows, write and read alike. A watch ends with its property:
+a delete removes its rows. A row is there only while its property carries
+the bit, so setting a watch not set appends without looking; a clear, and the
+delete of a watched property, find the row by a scan. An access reads the
+bits on the shape, where it already looks, so the table costs no access
+anything.
+
+**The hook** is one row of the internal hooks, `watch`, given the kind of
+access, the object, the key, and the data values before and after (absent for
+an accessor). It is plain C, called after the access is known to succeed,
+once per access of its kind; it cannot change the access and sees no getter
+or setter run on its account.
+
+| Kind | Reaches the hook | Never |
+| --- | --- | --- |
+| Write | A successful [[Set]] that stores the watched property (the object as the receiver, however the walk reached it); a successful [[DefineOwnProperty]] of it, an empty descriptor included; a successful [[Delete]] of it, and an element the truncate primitive deletes, as ArraySetLength deletes them one by one | A read; a refused write; a setter's call |
+| Read | The ordinary [[Get]] that finds the watched property (on the object found, up any chain), and a call of [[GetOwnProperty]] on it (HasOwnProperty and the integrity operations' calls included) | A write; [[HasProperty]]; the look an Ordinary method takes at the property as a step inside itself |
+
+The last column is what keeps the count the same on every path: OrdinarySet,
+OrdinaryDelete and OrdinaryDefineOwnProperty ask O.[[GetOwnProperty]] as a
+step, and the C path that reads the storage for that step tells the hook
+nothing, so the path that asks through the method table asks the Ordinary
+method quietly too (planted defect 217 tells the hook of that step, and
+planted defect 216 drops the write a [[Set]] stores). An exotic type whose
+own method calls the Ordinary
+[[GetOwnProperty]] makes a read of it. SetIntegrityLevel and
+TestIntegrityLevel on a watched object take the clauses' key-by-key steps,
+rather than the storage's single change, so each key's calls reach its
+watches as they would from anywhere else.
+
+The `watches` default is 4,096 and its largest value 2^16, read against
+`bench/watches.c`, which times setting one more watch and clearing it with
+64, 4,095 and 65,535 set. Measured on a 32-thread x86-64 build host, release
+build, GCC 16.2.0, with the `watches` option set to one more than the count
+so the extra watch is within it, best of the repeats (spread 3% or less):
+1.07 microseconds at 64, 2.74 at 4,095 and 31.4 at 65,535, set and clear
+together, against a calibration loop of 1.17 ns per step. The clear scans the
+table, so the figure grows with the count, steeply once the table outgrows
+the cache. These are figures, not a budget: no limit is asserted against them. A debugger sets a handful.
+Which accesses a debugger reports as a stop, and watches on bindings and internal
+slots, are the debugger's.
 
 ## The host API, as planned
 

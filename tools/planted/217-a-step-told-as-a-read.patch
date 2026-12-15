@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -1975,7 +1975,7 @@
+ static GLECMA_Result own_desc_step(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
+     GLECMA_PropertyDescriptor * out_desc, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+   if (OWN_ORDINARY(agent, glecma_hv(agent, object), get_own_property)) {
+-    return ordinary_gop(agent, object, key, out_desc, out, false, failure);
++    return ordinary_gop(agent, object, key, out_desc, out, true, failure);
+   }
+   return glecma_obj_get_own_property(agent, object, key, out_desc, out, failure);
+ }

@@ -304,6 +304,12 @@ static uint32_t own_count(const GLECMA_Object * o) {
 
 /* ---- Making objects -------------------------------------------------------------- */
 
+// What a watch hook is given for a property found: its data value, or
+// ABSENT for an accessor or a lazy value not made (only a delete meets one).
+static GLECMA_Value data_or_absent(GLECMA_Value object, const Own * w) {
+  return glecma_info_kind(w->info) == GLECMA_PROP_DATA ? own_value(object, w) : GLECMA_ABSENT;
+}
+
 GLECMA_Result glecma_object_new(GLECMA_Agent * agent, uint32_t type, GLECMA_Handle proto, GLECMA_Handle * out_handle,
     GLECMA_Failure * failure) {
   return glecma_object_alloc(agent, type, &object_type, 0, proto, out_handle, failure);
@@ -709,6 +715,10 @@ GLECMA_Result glecma_object_get_own_property(GLECMA_Agent * agent, GLECMA_Handle
     *out_desc = d;
     return glecma_object_ok(failure);
   }
+  if ((glecma_info_watch(w.info) & GLECMA_WATCH_READ) != 0) {
+    GLECMA_Value seen = data_or_absent(ow, &w);
+    glecma_watch_notify(agent, GLECMA_WATCH_READ, ow, glecma_hv(agent, key), seen, seen);
+  }
   uint32_t attrs = glecma_info_attrs(w.info);
   d.enumerable = (attrs & GLECMA_ATTR_ENUMERABLE) != 0;
   d.configurable = (attrs & GLECMA_ATTR_CONFIGURABLE) != 0;
@@ -878,7 +888,14 @@ static GLECMA_Result apply(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Ha
     (void)glecma_scope_close(agent);
     return r;
   }
+  // A watched property: the write reaches the hook once it has succeeded,
+  // with the data value before it (held: the steps below are GC points).
+  bool watched = (glecma_info_watch(w.info) & GLECMA_WATCH_WRITE) != 0;
   if (f == 0) {
+    if (watched) {
+      GLECMA_Value v = data_or_absent(ow, &w);
+      glecma_watch_notify(agent, GLECMA_WATCH_WRITE, ow, glecma_hv(agent, key), v, v);
+    }
     return GLECMA_OK;
   }
   uint32_t attrs = glecma_info_attrs(w.info);
@@ -896,6 +913,14 @@ static GLECMA_Result apply(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Ha
   r = glecma_scope_open(agent, failure);
   if (r != GLECMA_OK) {
     return r;
+  }
+  GLECMA_Handle before = GLECMA_NO_HANDLE;
+  if (watched) {
+    r = glecma_handle_new(agent, data_or_absent(ow, &w), &before, failure);
+    if (r != GLECMA_OK) {
+      (void)glecma_scope_close(agent);
+      return r;
+    }
   }
   GLECMA_Handle value = GLECMA_NO_HANDLE;
   uint32_t kind = accessor ? GLECMA_PROP_ACCESSOR : GLECMA_PROP_DATA;
@@ -948,6 +973,12 @@ static GLECMA_Result apply(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Ha
       if (info == w.info) {
         glecma_chain_changed(agent, ow2, GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_RECONFIGURED);
       }
+    }
+    if (r == GLECMA_OK && watched) {
+      GLECMA_Value ow2 = glecma_hv(agent, object);
+      Own w2 = own_find(agent, ow2, glecma_hv(agent, key));
+      glecma_watch_notify(agent, GLECMA_WATCH_WRITE, ow2, glecma_hv(agent, key), glecma_hv(agent, before),
+          data_or_absent(ow2, &w2));
     }
   }
   (void)glecma_scope_close(agent);
@@ -1029,6 +1060,19 @@ GLECMA_Result glecma_object_delete(GLECMA_Agent * agent, GLECMA_Handle object, G
 // Removes the own property `key` from the storage, if it is there (clause
 // 10.1.10.1, step 3.a). A GC point (an object leaving the shape tree); a
 // refusal changes nothing.
+// A property with watch bits `watch` was deleted: its watches end, and a
+// write watch reaches the hook.
+static void removed_watched(GLECMA_Agent * agent, uint32_t watch, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_Value before) {
+  if (watch == 0) {
+    return;
+  }
+  glecma_watch_forget(agent, object, key);
+  if ((watch & GLECMA_WATCH_WRITE) != 0) {
+    glecma_watch_notify(agent, GLECMA_WATCH_WRITE, object, key, before, GLECMA_ABSENT);
+  }
+}
+
 static GLECMA_Result remove_own(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
     GLECMA_Failure * failure) {
   GLECMA_Value ow = glecma_hv(agent, object);
@@ -1037,12 +1081,17 @@ static GLECMA_Result remove_own(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
   if (!w.found) {
     return GLECMA_OK;
   }
+  // A watched property: its watches end with it, and a write watch is told
+  // of the delete once it is done. Nothing between the two allocates.
+  uint32_t watch = glecma_info_watch(w.info);
   GLECMA_Result r;
   if (w.element) {
     // The element layer clears its slot before any count falls, and an
     // element removed invalidates no cell.
     GLECMA_ElementFound f = element_of(&w);
+    GLECMA_Value before = data_or_absent(ow, &w);
     glecma_elements_remove(agent, ow, &f);
+    removed_watched(agent, watch, ow, k, before);
     return GLECMA_OK;
   }
   GLECMA_Object * o = glecma_cell_of(ow);
@@ -1053,6 +1102,7 @@ static GLECMA_Result remove_own(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
       // object goes back to the shape it had before the add.
       void * holder = NULL;
       GLECMA_Value * slot = slot_ptr(o, w.index, &holder);
+      GLECMA_Value before = data_or_absent(ow, &w);
       (void)grheap_clear_range(agent->heap, holder, slot, sizeof(GLECMA_Value));
       if (w.index < o->inline_capacity) {
         o->inline_used = w.index;
@@ -1061,6 +1111,7 @@ static GLECMA_Result remove_own(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
       }
       glecma_store(agent, o, &o->shape, s->parent);
       glecma_chain_changed(agent, ow, GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_DELETED);
+      removed_watched(agent, watch, ow, k, before);
       return GLECMA_OK;
     }
     r = to_dictionary(agent, object, 0u, failure);
@@ -1068,14 +1119,17 @@ static GLECMA_Result remove_own(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
       return r;
     }
     ow = glecma_hv(agent, object);
-    w = own_find(agent, ow, glecma_hv(agent, key));
+    k = glecma_hv(agent, key);
+    w = own_find(agent, ow, k);
     o = glecma_cell_of(ow);
   }
+  GLECMA_Value before = data_or_absent(ow, &w);
   glecma_dict_delete(agent, o->slots, w.index);
   if (glecma_info_watch(w.info) != 0) {
     dict_refresh_flags(o);
   }
   glecma_chain_changed(agent, ow, GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_DELETED);
+  removed_watched(agent, watch, ow, k, before);
   return GLECMA_OK;
 }
 
@@ -1705,8 +1759,12 @@ uint32_t glecma_object_watch_bits(const GLECMA_Agent * agent, GLECMA_Handle obje
   if (!glecma_value_is_ordinary_object(agent, o)) {
     return 0;
   }
-  return ((glecma_shape_of_object(o)->flags & GLECMA_SHAPE_WATCH_MASK) >> GLECMA_SHAPE_WATCH_SHIFT) |
-         glecma_elements_watch_bits(o);
+  return glecma_object_value_watch_bits(o);
+}
+
+uint32_t glecma_object_value_watch_bits(GLECMA_Value object) {
+  return ((glecma_shape_of_object(object)->flags & GLECMA_SHAPE_WATCH_MASK) >> GLECMA_SHAPE_WATCH_SHIFT) |
+         glecma_elements_watch_bits(object);
 }
 
 /* ---- Lazy slots ------------------------------------------------------------------------------- */
@@ -1861,8 +1919,12 @@ GLECMA_Result glecma_ordinary_prevent_extensions(GLECMA_Agent * agent, GLECMA_Ha
   return r == GLECMA_OK ? glecma_done_boolean(out, true, failure) : r;
 }
 
-GLECMA_Result glecma_ordinary_get_own_property(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
-    GLECMA_PropertyDescriptor * out_desc, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+// OrdinaryGetOwnProperty. `notify` false for a step of another Ordinary
+// method that asks the object's own [[GetOwnProperty]]: a step inside a
+// method is not a read a watch is told of (see "The watches" in design.md),
+// and the C path, which reads the storage for that step, tells it nothing.
+static GLECMA_Result ordinary_gop(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
+    GLECMA_PropertyDescriptor * out_desc, GLECMA_Outcome * out, bool notify, GLECMA_Failure * failure) {
   GLECMA_Result r = entry_begin(agent, object, key, out, failure);
   if (r != GLECMA_OK) {
     return r;
@@ -1884,6 +1946,10 @@ GLECMA_Result glecma_ordinary_get_own_property(GLECMA_Agent * agent, GLECMA_Hand
   if (!w.found) {
     return glecma_done_boolean(out, false, failure);
   }
+  if (notify && (glecma_info_watch(w.info) & GLECMA_WATCH_READ) != 0) {
+    GLECMA_Value seen = data_or_absent(ow, &w);
+    glecma_watch_notify(agent, GLECMA_WATCH_READ, ow, glecma_hv(agent, key), seen, seen);
+  }
   Current c = current_of_storage(ow, &w);
   out_desc->enumerable = (c.attrs & GLECMA_ATTR_ENUMERABLE) != 0;
   out_desc->configurable = (c.attrs & GLECMA_ATTR_CONFIGURABLE) != 0;
@@ -1897,6 +1963,21 @@ GLECMA_Result glecma_ordinary_get_own_property(GLECMA_Agent * agent, GLECMA_Hand
     (void)glecma_handle_set(agent, out_desc->value, c.value);
   }
   return glecma_done_boolean(out, true, failure);
+}
+
+GLECMA_Result glecma_ordinary_get_own_property(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
+    GLECMA_PropertyDescriptor * out_desc, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  return ordinary_gop(agent, object, key, out_desc, out, true, failure);
+}
+
+// A step of an Ordinary method that asks O.[[GetOwnProperty]](P): the
+// Ordinary one without the read watch, any other through the table.
+static GLECMA_Result own_desc_step(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
+    GLECMA_PropertyDescriptor * out_desc, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  if (OWN_ORDINARY(agent, glecma_hv(agent, object), get_own_property)) {
+    return ordinary_gop(agent, object, key, out_desc, out, false, failure);
+  }
+  return glecma_obj_get_own_property(agent, object, key, out_desc, out, failure);
 }
 
 GLECMA_Result glecma_ordinary_define_own_property(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
@@ -1923,7 +2004,7 @@ GLECMA_Result glecma_ordinary_define_own_property(GLECMA_Agent * agent, GLECMA_H
   GLECMA_Outcome sub = sub_outcome();
   GLECMA_PropertyDescriptor current = no_desc();
   GLECMA_Handle desc_object = GLECMA_NO_HANDLE;
-  r = glecma_obj_get_own_property(agent, object, key, &current, &sub, failure);
+  r = own_desc_step(agent, object, key, &current, &sub, failure);
   if (r == GLECMA_OK && sub.completion != GLECMA_DONE) {
     if (sub.completion == GLECMA_DELEGATE) {
       r = glecma_from_property_descriptor(agent, desc, GLECMA_NO_HANDLE, &desc_object, failure);
@@ -2024,7 +2105,7 @@ GLECMA_Result glecma_ordinary_has_property(GLECMA_Agent * agent, GLECMA_Handle o
     } else {
       GLECMA_Outcome sub = sub_outcome();
       GLECMA_PropertyDescriptor d = no_desc();
-      r = glecma_obj_get_own_property(agent, cursor, key, &d, &sub, failure);
+      r = own_desc_step(agent, cursor, key, &d, &sub, failure);
       if (r != GLECMA_OK) {
         break;
       }
@@ -2099,11 +2180,15 @@ GLECMA_Result glecma_ordinary_get(GLECMA_Agent * agent, GLECMA_Handle object, GL
         found = true;
         accessor = cur.accessor;
         answer = accessor ? cur.get : cur.value;
+        if ((glecma_info_watch(w.info) & GLECMA_WATCH_READ) != 0) {
+          GLECMA_Value v = data_or_absent(c, &w);
+          glecma_watch_notify(agent, GLECMA_WATCH_READ, c, glecma_hv(agent, key), v, v);
+        }
       }
     } else {
       GLECMA_Outcome sub = sub_outcome();
       GLECMA_PropertyDescriptor d = no_desc();
-      r = glecma_obj_get_own_property(agent, cursor, key, &d, &sub, failure);
+      r = own_desc_step(agent, cursor, key, &d, &sub, failure);
       if (r != GLECMA_OK) {
         break;
       }
@@ -2174,7 +2259,11 @@ static GLECMA_Result set_receiver(GLECMA_Agent * agent, GLECMA_Handle key, GLECM
       if (glecma_info_kind(e.info) == GLECMA_PROP_ACCESSOR || (glecma_info_attrs(e.info) & GLECMA_ATTR_WRITABLE) == 0) {
         return glecma_done_boolean(out, false, failure); // steps 2.d.i and 2.d.ii
       }
+      GLECMA_Value before = own_value(rv, &e);
       own_store(agent, rv, &e, glecma_hv(agent, value)); // step 2.d.iv: the value alone
+      if ((glecma_info_watch(e.info) & GLECMA_WATCH_WRITE) != 0) {
+        glecma_watch_notify(agent, GLECMA_WATCH_WRITE, rv, glecma_hv(agent, key), before, glecma_hv(agent, value));
+      }
       return glecma_done_boolean(out, true, failure);
     }
     GLECMA_PropertyDescriptor d = {GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_ENUMERABLE |
@@ -2190,7 +2279,7 @@ static GLECMA_Result set_receiver(GLECMA_Agent * agent, GLECMA_Handle key, GLECM
   }
   GLECMA_Outcome sub = sub_outcome();
   GLECMA_PropertyDescriptor existing = no_desc();
-  r = glecma_obj_get_own_property(agent, receiver, key, &existing, &sub, failure); // step 2.c
+  r = own_desc_step(agent, receiver, key, &existing, &sub, failure); // step 2.c
   if (r == GLECMA_OK && sub.completion != GLECMA_DONE) {
     GLECMA_Handle args[3] = {receiver, key, value};
     r = pass_up(agent, &sub, out, GLECMA_ROUTINE_SET_RECEIVER, 3, args, failure);
@@ -2264,7 +2353,7 @@ GLECMA_Result glecma_ordinary_set(GLECMA_Agent * agent, GLECMA_Handle object, GL
     } else {
       GLECMA_Outcome sub = sub_outcome();
       GLECMA_PropertyDescriptor d = no_desc();
-      r = glecma_obj_get_own_property(agent, cursor, key, &d, &sub, failure);
+      r = own_desc_step(agent, cursor, key, &d, &sub, failure);
       if (r != GLECMA_OK) {
         break;
       }
@@ -2342,7 +2431,7 @@ GLECMA_Result glecma_ordinary_delete_property(GLECMA_Agent * agent, GLECMA_Handl
     }
     GLECMA_Outcome sub = sub_outcome();
     GLECMA_PropertyDescriptor d = no_desc();
-    r = glecma_obj_get_own_property(agent, object, key, &d, &sub, failure);
+    r = own_desc_step(agent, object, key, &d, &sub, failure);
     if (r == GLECMA_OK && sub.completion != GLECMA_DONE) {
       GLECMA_Handle args[2] = {object, key};
       r = pass_up(agent, &sub, out, GLECMA_ROUTINE_ORDINARY_DELETE, 2, args, failure);

@@ -1,0 +1,13 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -2261,9 +2261,7 @@
+       }
+       GLECMA_Value before = own_value(rv, &e);
+       own_store(agent, rv, &e, glecma_hv(agent, value)); // step 2.d.iv: the value alone
+-      if ((glecma_info_watch(e.info) & GLECMA_WATCH_WRITE) != 0) {
+-        glecma_watch_notify(agent, GLECMA_WATCH_WRITE, rv, glecma_hv(agent, key), before, glecma_hv(agent, value));
+-      }
++      (void)before;
+       return glecma_done_boolean(out, true, failure);
+     }
+     GLECMA_PropertyDescriptor d = {GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_ENUMERABLE |

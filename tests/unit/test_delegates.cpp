@@ -263,10 +263,25 @@ struct Run {
   }
 };
 
+// The watch hook, counting: the differential sets no watch, so nothing it
+// does may reach it.
+uint64_t & watch_hook_calls() {
+  static uint64_t calls = 0;
+  return calls;
+}
+void count_watch(void *, GLECMA_Agent *, const GLECMA_WatchAccess *) {
+  watch_hook_calls()++;
+}
+
 void run_sequences(uint32_t mask, int sequences, int steps, uint64_t & invariant_checks) {
   World w;
   Scope outer(w.agent);
   Driver d(w.agent);
+  GLECMA_InternalHooks hooks{};
+  hooks.size = sizeof(hooks);
+  hooks.watch = count_watch;
+  ASSERT_EQ(glecma_agent_set_internal_hooks(w.agent, &hooks), GLECMA_OK);
+  watch_hook_calls() = 0;
   for (int seq = 0; seq < sequences; seq++) {
     Scope each(w.agent);
     Run run(w, d, mask);
@@ -284,6 +299,13 @@ void run_sequences(uint32_t mask, int sequences, int steps, uint64_t & invariant
       if (::testing::Test::HasFailure()) {
         return;
       }
+    }
+    // No watch set: the hook never reached, and no watched shape made.
+    EXPECT_EQ(watch_hook_calls(), 0u);
+    EXPECT_EQ(glecma_watch_count(w.agent), 0u);
+    for (size_t o = 0; o < run.c.objs.size(); o++) {
+      EXPECT_EQ(glecma_object_watch_bits(w.agent, run.c.objs[o]), 0u) << o;
+      EXPECT_EQ(glecma_object_watch_bits(w.agent, run.x.objs[o]), 0u) << o;
     }
     invariant_checks += run.invariant_checks;
   }

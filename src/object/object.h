@@ -173,6 +173,25 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_agent_set_element_thresholds(GLECMA_Age
 /* ---- The internal hooks table ----------------------------------------------------------- */
 
 /**
+ * @brief One access of a watched own property, as the watch hook is given it.
+ *   The words are valid for the call alone: the hook allocates nothing, so
+ *   none of them moves while it runs.
+ */
+typedef struct {
+  uint32_t access;   ///< ::GLECMA_WATCH_WRITE or ::GLECMA_WATCH_READ.
+  uint32_t reserved; ///< Zero.
+  GLECMA_Value object;
+  GLECMA_Value key;
+  /** A write: the data value before it, or ::GLECMA_ABSENT when the property
+   *  was an accessor (or, deleted, a lazy value never made). A read: the data value read, or ::GLECMA_ABSENT for an
+   *  accessor (whose getter the hook sees no call of). */
+  GLECMA_Value before;
+  /** A write: the data value after it, or ::GLECMA_ABSENT when the property
+   *  is an accessor now or was deleted. A read: as `before`. */
+  GLECMA_Value after;
+} GLECMA_WatchAccess;
+
+/**
  * @brief The agent's internal hooks: rows of plain C the engine calls, each
  *   with its own user word, in a size-first table laid out as the host hooks
  *   table will be (a row is added at the end). A row runs no script, does not
@@ -193,6 +212,12 @@ typedef struct {
    *  the same for the same object every time. NULL allows every object. */
   bool (*can_add_private_element)(void * user, GLECMA_Agent * agent, GLECMA_Value realm, GLECMA_Value object);
   void * can_add_private_element_user;
+  /** The watch hook: given each access of a watched own property of its
+   *  kind, once per access, after the access is known to succeed (see "The
+   *  watches" in documentation/design.md for the routes). It cannot change
+   *  the access. NULL drops it; the watches stay set. */
+  void (*watch)(void * user, GLECMA_Agent * agent, const GLECMA_WatchAccess * access);
+  void * watch_user;
 } GLECMA_InternalHooks;
 
 /** @brief Replaces the agent's internal hooks (copied). ::GLECMA_ERR_INVALID
@@ -475,15 +500,41 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_object_no_indexed_cell(GLECMA_Agent * a
  *   exactly the watch bits `bits` (::GLECMA_WATCH_WRITE, ::GLECMA_WATCH_READ):
  *   a transition, so every other object that shares the shape is untouched,
  *   and the shape carries a bit while any key does. `*out_found` false when
- *   the object has no own property `key`. The hook that a watch reaches, and
- *   set and clear proper, are built on this by a later story; nothing but a
- *   test calls it now.
+ *   the object has no own property `key`. The bits alone: ::glecma_watch_set
+ *   and ::glecma_watch_clear, which count the watch, are built on it.
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_object_set_watch_bits(GLECMA_Agent * agent, GLECMA_Handle object,
     GLECMA_Handle key, uint32_t bits, bool * out_found, GLECMA_Failure * failure);
 
 /** @brief The watch bits on the object's shape. */
 GLECMA_INTERNAL_API uint32_t glecma_object_watch_bits(const GLECMA_Agent * agent, GLECMA_Handle object);
+
+/* ---- Watches ------------------------------------------------------------------------------ */
+
+/**
+ * @brief Sets a watch of kind `access` (::GLECMA_WATCH_WRITE or
+ *   ::GLECMA_WATCH_READ, one of them) on the own property `key` of the
+ *   ordinary object `object`: the property's watch bit, and a row of the
+ *   agent's table of watches, which holds the object by a traced reference.
+ *   `*out_found` false, nothing set, when the object has no own property
+ *   `key`. Setting a watch already set changes nothing. One past the
+ *   `watches` option is ::GLECMA_ERR_LIMIT naming it; a refusal changes
+ *   nothing that can be seen. A GC point.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_watch_set(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
+    uint32_t access, bool * out_found, GLECMA_Failure * failure);
+
+/**
+ * @brief Clears the watch of kind `access` on `key` of `object`: the row, and
+ *   the bit when the property is still there. `*out_cleared` false when no
+ *   such watch was set. A GC point.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_watch_clear(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
+    uint32_t access, bool * out_cleared, GLECMA_Failure * failure);
+
+/** @brief The watches set in the agent, write and read alike: what the
+ *  `watches` option bounds. A watch ends with its property, deleted. */
+GLECMA_INTERNAL_API uint64_t glecma_watch_count(const GLECMA_Agent * agent);
 
 /* ---- Lazy data slots ----------------------------------------------------------------------- */
 

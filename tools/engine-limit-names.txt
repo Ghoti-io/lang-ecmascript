@@ -17,3 +17,4 @@ serials	symbol_serials
 option	object_properties
 option	elements_length
 option	sparse_elements
+option	watches

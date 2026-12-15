@@ -755,13 +755,16 @@ static bool level_ok(GLECMA_IntegrityLevel level) {
 }
 
 // Whether every method SetIntegrityLevel or TestIntegrityLevel reaches is the
-// Ordinary one: then the storage answers, with nothing observable.
+// Ordinary one, and the object is watched nowhere: then the storage answers,
+// with nothing observable. A watched object takes the clauses' steps, whose
+// [[GetOwnProperty]] and [[DefineOwnProperty]] of each key reach its watches
+// as they would from anywhere else.
 static bool integrity_ordinary(const GLECMA_Agent * agent, GLECMA_Value o) {
   const GLECMA_ObjectMethods * m = table_of(agent, o);
   const GLECMA_ObjectMethods * d = glecma_ordinary_methods();
   return m->prevent_extensions == d->prevent_extensions && m->is_extensible == d->is_extensible &&
          m->own_property_keys == d->own_property_keys && m->get_own_property == d->get_own_property &&
-         m->define_own_property == d->define_own_property;
+         m->define_own_property == d->define_own_property && glecma_object_value_watch_bits(o) == 0;
 }
 
 static GLECMA_Result integrity_begin(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_IntegrityLevel level,

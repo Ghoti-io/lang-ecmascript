@@ -34,3 +34,6 @@ GLECMA_OPTION(ELEMENTS_LENGTH, "elements_length", UINT64_C(0x8000000), UINT64_C(
 /* Entries in one object's map of elements (its sparse element storage); a
  * dictionary holds at most 2^30 entries. */
 GLECMA_OPTION(SPARSE_ELEMENTS, "sparse_elements", UINT64_C(0x1000000), UINT64_C(0x40000000))
+/* Watches set in one agent, write and read counted alike (src/object/watch.c).
+ * 4,096 by default; at most 2^16, which bounds the scan a clear makes. */
+GLECMA_OPTION(WATCHES, "watches", UINT64_C(4096), UINT64_C(0x10000))

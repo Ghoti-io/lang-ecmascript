@@ -401,6 +401,21 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_materialize_test_digits(GLECMA_Agent * 
 GLECMA_INTERNAL_API GLECMA_Result glecma_materialize_test_large(GLECMA_Agent * agent, GLECMA_Value argument,
     GLECMA_Handle out, GLECMA_Failure * failure);
 
+/* ---- Watches (watch.c) ---------------------------------------------------------------- */
+
+/** @brief The watch bits of an ordinary object's word: its shape's and its
+ *  elements'. */
+GLECMA_INTERNAL_API uint32_t glecma_object_value_watch_bits(GLECMA_Value object);
+
+/** @brief Gives the watch hook one access of a watched own property, if a
+ *  hook is set. Plain C: neither allocates nor runs script. */
+GLECMA_INTERNAL_API void glecma_watch_notify(GLECMA_Agent * agent, uint32_t access, GLECMA_Value object,
+    GLECMA_Value key, GLECMA_Value before, GLECMA_Value after);
+
+/** @brief The property `key` of `object` was deleted: its watches end, their
+ *  rows leave the table. Neither allocates nor is a GC point. */
+GLECMA_INTERNAL_API void glecma_watch_forget(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key);
+
 #ifdef __cplusplus
 }
 #endif

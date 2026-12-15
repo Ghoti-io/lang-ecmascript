@@ -81,7 +81,7 @@ static void record_trace(GRHEAP_Tracer * tracer, void * payload) {
   }
 }
 
-_Static_assert(offsetof(GLECMA_AgentRecord, root_shapes) ==
+_Static_assert(offsetof(GLECMA_AgentRecord, watches) ==
         (GLECMA_RECORD_WORDS - 1u) * sizeof(GLECMA_Value),
     "the record's traced words are its first GLECMA_RECORD_WORDS");
 
@@ -198,6 +198,7 @@ GLECMA_Result glecma_agent_record_ensure(GLECMA_Agent * agent, GLECMA_Failure * 
       glecma_store(agent, record, &words[i], GLECMA_UNDEFINED);
     }
     record->registry_used = 0;
+    record->watches_used = 0;
     (void)glecma_agent_set_root(agent, GLECMA_ROOT_WELL_KNOWN_SYMBOLS,
         glecma_value_from_cell(GLECMA_TAG_OBJECT, record));
   }
