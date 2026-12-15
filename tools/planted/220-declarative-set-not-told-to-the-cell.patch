@@ -1,0 +1,10 @@
+--- a/src/env/env.c
++++ b/src/env/env.c
+@@ -658,7 +658,6 @@
+     return throw_reference(agent, out, "Cannot assign to a binding before initialization", failure);
+   }
+   if ((meta & GLECMA_BINDING_MUTABLE) != 0) {
+-    cell_hit(agent, c, (uint32_t)e, GLECMA_CELL_STORE_GLOBAL_BINDING_BINDING_SET);
+     tstore(agent, c->w[W_TABLE], (uint32_t)e * E_WORDS + E_VALUE, glecma_hv(agent, vh));
+   } else if (strict) {
+     return glecma_throw_type_error(agent, out, "Assignment to constant variable", failure);

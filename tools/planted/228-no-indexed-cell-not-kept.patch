@@ -1,0 +1,14 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -457,10 +457,7 @@
+   if (r != GLECMA_OK) {
+     return r;
+   }
+-  if (cell != GLECMA_NO_HANDLE) {
+-    rc = realm_h(agent, realm);
+-    glecma_store(agent, rc, &rc->no_indexed_cell, glecma_hv(agent, cell));
+-  }
++  (void)cell;
+   return GLECMA_OK;
+ }
+ 

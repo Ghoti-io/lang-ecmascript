@@ -1,0 +1,11 @@
+--- a/src/env/env.c
++++ b/src/env/env.c
+@@ -986,7 +986,7 @@
+         }
+         if (sub.completion != GLECMA_DONE) {
+           GLECMA_Handle hc;
+-          r = glecma_handle_new(agent, glecma_value_from_bool(has), &hc, failure);
++          r = glecma_handle_new(agent, GLECMA_FALSE, &hc, failure);
+           if (r != GLECMA_OK) {
+             return r;
+           }

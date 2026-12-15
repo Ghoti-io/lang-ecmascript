@@ -1,0 +1,10 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -638,7 +638,6 @@
+     glecma_store(agent, o, &o->shape, glecma_hv(agent, child));
+   }
+   (void)glecma_scope_close(agent);
+-  glecma_global_key_changed(agent, ow, glecma_hv(agent, key), GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
+   if (store != GLECMA_CELL_STORE_COUNT) {
+     glecma_chain_changed(agent, ow, store);
+   }

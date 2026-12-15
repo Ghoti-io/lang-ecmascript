@@ -1,0 +1,11 @@
+--- a/src/env/env.c
++++ b/src/env/env.c
+@@ -775,7 +775,7 @@
+         if (!sub.boolean) {
+           return glecma_done_boolean(out, false, failure);
+         }
+-        if (!with) {
++        if (true) {
+           return glecma_done_boolean(out, true, failure);
+         }
+       }

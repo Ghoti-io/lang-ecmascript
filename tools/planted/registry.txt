@@ -228,3 +228,16 @@
 216|set-store-not-told-to-the-watch|A [[Set]] that stores a write-watched property does not reach the watch hook|216-set-store-not-told-to-the-watch.patch|test-quiet
 217|a-step-told-as-a-read|An Ordinary method's look at the property through the table reaches a read watch|217-a-step-told-as-a-read.patch|test-quiet
 218|foreign-reference-not-traced|A foreign reference does not trace its word, so the other engine's object it holds is collected|218-foreign-reference-not-traced.patch|test-quiet
+219|intrinsic-row-missing-from-the-enum|A row of the intrinsics list is missing from the generated enum|219-intrinsic-row-missing-from-the-enum.patch|check-intrinsics
+220|declarative-set-not-told-to-the-cell|A set of a declarative binding does not invalidate its validity cell|220-declarative-set-not-told-to-the-cell.patch|test-quiet
+221|declarative-delete-not-told-to-the-cell|Deleting a declarative binding does not invalidate its validity cell|221-declarative-delete-not-told-to-the-cell.patch|test-quiet
+222|global-define-not-told-to-the-cell|Defining the global object's property does not invalidate its binding's cell|222-global-define-not-told-to-the-cell.patch|test-quiet
+223|global-delete-not-told-to-the-cell|Deleting the global object's property does not invalidate its binding's cell|223-global-delete-not-told-to-the-cell.patch|test-quiet
+224|ordinal-drawn-from-the-live-count|A realm's ordinal is the live count plus one, so one is reused after a realm is collected|224-ordinal-drawn-from-the-live-count.patch|test-quiet
+225|collectable-realm-held-strongly|A collectable realm is put in the table's strong list, so it is never collected|225-collectable-realm-held-strongly.patch|test-quiet
+226|unscopables-never-read|A with record answers HasBinding without reading @@unscopables|226-unscopables-never-read.patch|test-quiet
+227|feature-condition-ignored|A row conditioned on a feature is installed in a realm whose feature set lacks it|227-feature-condition-ignored.patch|test-quiet
+228|no-indexed-cell-not-kept|A realm does not keep the no-indexed-property cell it bound to Object.prototype|228-no-indexed-cell-not-kept.patch|test-quiet
+229|realms-cap-not-enforced|The realms option does not limit live realms|229-realms-cap-not-enforced.patch|test-quiet
+230|bindings-cap-not-enforced|The environment_bindings option does not limit a record's bindings|230-bindings-cap-not-enforced.patch|test-quiet
+231|delegated-create-var-hands-on-a-wrong-carry|CreateGlobalVarBinding delegating IsExtensible hands the performer a carry that says the property was absent|231-delegated-create-var-hands-on-a-wrong-carry.patch|test-quiet

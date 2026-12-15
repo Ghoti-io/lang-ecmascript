@@ -1,0 +1,13 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -422,9 +422,7 @@
+   for (size_t i = 0; i < sizeof(ordinary_rows) / sizeof(ordinary_rows[0]); i++) {
+     const char * feature = rows[ordinary_rows[i].which].feature;
+     rc = realm_h(agent, realm);
+-    if (feature != NULL && !glecma_feature_set_has(&rc->features, feature)) {
+-      continue;
+-    }
++    (void)feature;
+     GLECMA_Handle proto, object;
+     r = get_intrinsic(agent, array, ordinary_rows[i].proto, &proto, failure);
+     if (r == GLECMA_OK) {

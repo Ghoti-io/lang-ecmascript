@@ -1,0 +1,10 @@
+--- a/src/env/env.c
++++ b/src/env/env.c
+@@ -676,7 +676,6 @@
+   if ((entry_meta(c, (uint32_t)e) & GLECMA_BINDING_DELETABLE) == 0) {
+     return glecma_done_boolean(out, false, failure);
+   }
+-  cell_hit(agent, c, (uint32_t)e, GLECMA_CELL_STORE_GLOBAL_BINDING_BINDING_DELETED);
+   remove_binding(agent, c, (uint32_t)e);
+   return glecma_done_boolean(out, true, failure);
+ }

@@ -2909,6 +2909,15 @@ invalidate it, and the object's value store declines the in-place fast path
 while a cell is registered. An accessor property gets no cell. Each store has
 a test named in `cells.def`.
 
+The `environment_bindings` default is 2^20, read against `bench/realms.c`,
+which makes a name's key, creates a binding, initializes it and reads it back
+in a declarative record. Measured on a 32-thread x86-64 build host, release
+build, GCC 16.2.0, best of nine repeats (spread 3% or less): 788 ns a binding
+with 1,000 in the record and 835 ns with 100,000, against a calibration loop of
+1.17 ns per step, so the doubling of the table is amortized to nothing a
+program would see. An entry is four words, 32 bytes, so a record at the default
+holds 32 MiB of entries beside its index. These are figures, not a budget.
+
 ## Realms
 
 A realm (clause 9.3, `src/realm/`) is a heap object with a kind. A
@@ -2947,6 +2956,15 @@ intrinsics and global object.
 table, so it is held while it is current. An error is made with the current
 realm's prototype for its kind (`glecma_realm_error_prototype`); with no current
 realm it has no prototype.
+
+The `realms` default is 4,096 and its largest value 2^20, read against the same
+benchmark's creation of a realm with the intrinsics M2 populates: 5.6 us with
+100 and with 1,000 realms already made (best of nine, spread 4%), 4.1 KB of
+heap in 26 objects each; the first realm of an agent costs 13 us and 67 objects,
+because it also makes the shapes the others share. The default therefore holds
+about 17 MB of realms, and allows the thousand live realms a host that makes a
+realm per frame or per sandbox needs; a host past it raises the option. These are
+figures, not a budget.
 
 ### The intrinsics list
 

@@ -1,0 +1,11 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -526,7 +526,7 @@
+   if (kind == GLECMA_REALM_HOST_HELD) {
+     table_add_held(agent, glecma_hv(agent, handle));
+   } else {
+-    table_add_weak(agent, glecma_hv(agent, handle));
++    table_add_held(agent, glecma_hv(agent, handle));
+   }
+   return glecma_scope_close_escape(agent, handle, out_realm, failure);
+ }

@@ -1,0 +1,11 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -470,7 +470,7 @@
+       table_of(agent) == NULL) {
+     return invalid(failure, "A NULL agent or output, a kind outside the list, or no open scope");
+   }
+-  if ((uint64_t)glecma_realm_live_count(agent) >= agent->options[GLECMA_OPTION_REALMS]) {
++  if ((uint64_t)glecma_realm_live_count(agent) >= agent->options[GLECMA_OPTION_REALMS] + (UINT64_C(1) << 40)) {
+     glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The agent would have more live realms than the realms cap", NULL,
+         "realms", 0, NULL);
+     return GLECMA_ERR_LIMIT;

@@ -1,0 +1,12 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -522,7 +522,8 @@
+   // The commit: nothing after this can fail. The ordinal is drawn, the realm
+   // counted.
+   RealmCell * rc = realm_h(agent, handle);
+-  rc->ordinal = ++agent->realm_ordinals_drawn;
++  rc->ordinal = (uint64_t)glecma_realm_live_count(agent) + 1u;
++  agent->realm_ordinals_drawn++;
+   if (kind == GLECMA_REALM_HOST_HELD) {
+     table_add_held(agent, glecma_hv(agent, handle));
+   } else {

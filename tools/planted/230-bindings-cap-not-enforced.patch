@@ -1,0 +1,11 @@
+--- a/src/env/env.c
++++ b/src/env/env.c
+@@ -351,7 +351,7 @@
+ static GLECMA_Result add_binding(GLECMA_Agent * agent, GLECMA_Handle eh, GLECMA_Handle ah, uint32_t meta,
+     GLECMA_Handle vh, uint32_t * out_entry, GLECMA_Failure * failure) {
+   EnvCell * c = env_h(agent, eh, NULL);
+-  if ((uint64_t)c->live + 1u > agent->options[GLECMA_OPTION_ENVIRONMENT_BINDINGS]) {
++  if ((uint64_t)c->live + 1u > agent->options[GLECMA_OPTION_ENVIRONMENT_BINDINGS] + (UINT64_C(1) << 40)) {
+     return limit_bindings(failure);
+   }
+   if (c->free_head < 0 && c->used == c->cap) {

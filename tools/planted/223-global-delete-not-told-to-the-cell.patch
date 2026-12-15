@@ -1,0 +1,10 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -1131,7 +1131,6 @@
+   if (glecma_info_watch(w.info) != 0) {
+     dict_refresh_flags(o);
+   }
+-  glecma_global_key_changed(agent, ow, k, GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DELETED);
+   glecma_chain_changed(agent, ow, GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_DELETED);
+   removed_watched(agent, watch, ow, k, before);
+   return GLECMA_OK;
