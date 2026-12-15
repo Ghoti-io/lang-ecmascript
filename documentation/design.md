@@ -1812,6 +1812,7 @@ the failure record's limit name (the names are registered, append-only, in
 | `sparse_elements` | The entries of one object's element map | 2^24 | 2^30; see "Indexed elements" |
 | `watches` | Watches set in one agent, write and read alike | 4,096 | 2^16; see "Watches" |
 | `environment_bindings` | Bindings in one environment record (a declarative, function or module record; the global record's declarative part) | 2^20 | 2^23 - 1 (an entry's index shares a word with its flags); see "Environments" |
+| `realms` | Live realms in one agent, host-held and collectable alike | 4,096 | 2^20; see "Realms" |
 
 Beside the caps, the options carry one value that is not a cap: the hash
 seed (`glecma_options_set_hash_seed`, `glecma_options_get_hash_seed`), which
@@ -2907,6 +2908,63 @@ is applied), its delete (`property_deleted`) and a write by any route
 invalidate it, and the object's value store declines the in-place fast path
 while a cell is registered. An accessor property gets no cell. Each store has
 a test named in `cells.def`.
+
+## Realms
+
+A realm (clause 9.3, `src/realm/`) is a heap object with a kind. A
+**host-held** realm is rooted through the realm table until the host drops it
+(`glecma_realm_drop`); a **collectable** realm is held weakly by the agent and
+collected, with its intrinsics, global object, global environment and
+unit-record table, when nothing reachable names it. Dropping a host-held realm
+makes it collectable. Nothing outside the engine's tests creates a collectable
+realm before the host API does.
+
+The realm table is one heap object in the agent's `realm_table` root slot: a
+strong list of the host-held realms, a weak array of the collectable ones
+(whose cleared-slot callback keeps the live count), and the current realm.
+Realms add no root slot: the agent reports six slots with one realm and with a
+thousand (a test makes the count). A realm owns its intrinsics table (a slot
+array indexed by the generated enum), its unit-record table (a heap object that
+the module story fills), its global object and its global environment, a
+copy of the feature set it was made with, a `[[HostDefined]]` word and the
+no-indexed-property cell. All of a realm's objects are allocated with the long
+lifetime hint.
+
+**Ordinals.** Each realm carries an ordinal drawn at commit (after every
+allocation succeeded, so a refusal draws none) from a 64-bit counter on the
+agent, which only rises and is never reused: a realm created after another was
+collected has a new ordinal. The `realms` option caps the live realms, host-held
+and uncollected collectable alike, not the ordinals drawn; a creation past it is
+`GLECMA_ERR_LIMIT` naming `realms`. A spent counter is `GLECMA_ERR_LIMIT`
+naming `realm_ordinals`.
+
+**Sharing.** Atoms, the registered-symbol table and the well-known symbols
+belong to the agent, so two realms of one agent make the same atom for the same
+name and the same registered symbol for the same key; each realm has its own
+intrinsics and global object.
+
+**The current realm.** The realm whose functions are running is a word of the
+table, so it is held while it is current. An error is made with the current
+realm's prototype for its kind (`glecma_realm_error_prototype`); with no current
+realm it has no prototype.
+
+### The intrinsics list
+
+The enum of intrinsics is generated (`tools/gen-intrinsics.py`) from a checked-in
+list, `tools/ecma262/intrinsics.tsv`: one row for each well-known intrinsic
+object of the 17th edition's table, the objects the text names as
+`%Constructor.prototype%` though no row lists them, and a test-only row. A
+row may name a feature of `features.def`; realm creation installs the row only
+when the realm's feature set has the feature, and a gate treats a conditioned
+row as present (the test-only row proves the condition). The list also holds
+who fills each row: realm creation populates what the object model needs
+(`%Object.prototype%`, `%Function.prototype%`, `%Error.prototype%` and the six
+native error prototypes), and every other row names the later story that
+populates it, so the count of unfilled rows only shrinks. `make check-intrinsics`
+compares the list, the generated file and the edition's table.
+`%Object.prototype%` is bound to the realm's no-indexed-property cell at
+creation; the `%Array.prototype%` row binds the cell beside it when the story
+that populates that slot does.
 
 ## The host API, as planned
 

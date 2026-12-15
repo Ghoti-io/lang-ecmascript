@@ -1,0 +1,689 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#include "realm/realm.h"
+
+#include "agent/agent_internal.h"
+#include "env/env.h"
+#include "heap/heap.h"
+#include "object/object_internal.h"
+
+#include <ghoti.io/runtime-heap/heap.h>
+#include <ghoti.io/runtime-heap/store.h>
+#include <ghoti.io/runtime-heap/weak.h>
+
+#include <stddef.h>
+#include <string.h>
+
+/* ---- The list -------------------------------------------------------------------------- */
+
+typedef struct {
+  const char * name;
+  const char * feature;
+  const char * filled_by;
+} IntrinsicRow;
+
+static const IntrinsicRow rows[GLECMA_INTRINSIC_COUNT] = {
+#define GLECMA_INTRINSIC(id, name, feature, filled_by) [GLECMA_INTRINSIC_##id] = {name, feature, filled_by},
+#include "realm/intrinsics.def"
+#undef GLECMA_INTRINSIC
+};
+
+const char * glecma_intrinsic_name(GLECMA_Intrinsic which) {
+  return (unsigned)which < GLECMA_INTRINSIC_COUNT ? rows[which].name : NULL;
+}
+
+const char * glecma_intrinsic_feature(GLECMA_Intrinsic which) {
+  return (unsigned)which < GLECMA_INTRINSIC_COUNT ? rows[which].feature : NULL;
+}
+
+const char * glecma_intrinsic_filled_by(GLECMA_Intrinsic which) {
+  return (unsigned)which < GLECMA_INTRINSIC_COUNT ? rows[which].filled_by : NULL;
+}
+
+/* ---- The heap types ---------------------------------------------------------------------- */
+
+typedef struct {
+  uint64_t ordinal;
+  uint32_t kind;
+  uint32_t reserved;
+  GLECMA_FeatureSet features;
+  GLECMA_Value global_object;
+  GLECMA_Value global_env;
+  GLECMA_Value intrinsics;
+  GLECMA_Value units;
+  GLECMA_Value no_indexed_cell;
+  GLECMA_Value host_defined;
+} RealmCell;
+
+#define REALM_WORDS 6u
+
+static void realm_trace(GRHEAP_Tracer * tracer, void * payload) {
+  RealmCell * c = payload;
+  GLECMA_Value * words = &c->global_object;
+  for (unsigned i = 0; i < REALM_WORDS; i++) {
+    grheap_trace_word(tracer, &words[i]);
+  }
+}
+
+_Static_assert(offsetof(RealmCell, host_defined) == offsetof(RealmCell, global_object) + (REALM_WORDS - 1u) * sizeof(GLECMA_Value),
+    "the realm's traced words are contiguous");
+
+typedef struct {
+  uint32_t count;
+  uint32_t reserved;
+  GLECMA_Value records; ///< The unit records, filled by the module story; undefined until then.
+} UnitTable;
+
+static void units_trace(GRHEAP_Tracer * tracer, void * payload) {
+  UnitTable * t = payload;
+  grheap_trace_word(tracer, &t->records);
+}
+
+typedef struct {
+  uint32_t held_used;
+  uint32_t weak_capacity;
+  uint32_t weak_used;
+  uint32_t weak_live;
+  GLECMA_Value held;    ///< A slot array of the host-held realms, strong; undefined when none yet.
+  GLECMA_Value current; ///< The current realm, or undefined; strong.
+  uint64_t slots[];     ///< Weak: the realms that are collectable.
+} RealmTable;
+
+static void table_trace(GRHEAP_Tracer * tracer, void * payload) {
+  RealmTable * t = payload;
+  grheap_trace_word(tracer, &t->held);
+  grheap_trace_word(tracer, &t->current);
+}
+
+// No host pointer in any of them, and the weak part is written as weak by the
+// heap itself (a slot whose realm the image does not hold is written
+// cleared), so an image needs nothing named: the hooks write and read nothing.
+static GRHEAP_Result no_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
+  (void)context;
+  (void)payload;
+  (void)writer;
+  return GRHEAP_OK;
+}
+
+static GRHEAP_Result no_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,
+    void * user) {
+  (void)context;
+  (void)payload;
+  (void)reader;
+  (void)user;
+  return GRHEAP_OK;
+}
+
+// The heap's report of the slots a collection cleared: each held a realm the
+// count included.
+static void table_cleared(GRHEAP_Heap * heap, void * payload) {
+  RealmTable * t = payload;
+  size_t cursor = 0, index = 0;
+  while (grheap_weak_cleared_next(heap, payload, &cursor, &index)) {
+    t->weak_live--;
+  }
+}
+
+static const GRHEAP_WeakSpec table_weak = {GRHEAP_WEAK_ARRAY, offsetof(RealmTable, slots), 0, 0, true, table_cleared};
+
+static const GRHEAP_Type realm_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript realm", sizeof(RealmCell), realm_trace, NULL,
+    NULL, no_snapshot, no_restore, &glecma_value_codec);
+static const GRHEAP_Type units_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript unit-record table", sizeof(UnitTable),
+    units_trace, NULL, NULL, no_snapshot, no_restore, &glecma_value_codec);
+static const GRHEAP_Type table_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript realm table", sizeof(RealmTable),
+    table_trace, NULL, &table_weak, no_snapshot, no_restore, &glecma_value_codec);
+
+const GRHEAP_Type * glecma_realm_type(void) {
+  return &realm_type;
+}
+
+const GRHEAP_Type * glecma_unit_table_type(void) {
+  return &units_type;
+}
+
+const GRHEAP_Type * glecma_realm_table_type(void) {
+  return &table_type;
+}
+
+/* ---- Finding ------------------------------------------------------------------------------- */
+
+static RealmTable * table_of(const GLECMA_Agent * agent) {
+  GLECMA_Value v = agent->roots[GLECMA_ROOT_REALM_TABLE];
+  return glecma_value_is_object(v) ? glecma_value_cell(v) : NULL;
+}
+
+static RealmCell * realm_ptr(const GLECMA_Agent * agent, GLECMA_Value v) {
+  if (!glecma_value_is_object(v)) {
+    return NULL;
+  }
+  void * cell = glecma_value_cell(v);
+  return grheap_type_of(agent->heap, cell) == &realm_type ? cell : NULL;
+}
+
+static RealmCell * realm_h(const GLECMA_Agent * agent, GLECMA_Handle h) {
+  GLECMA_Value v;
+  if (glecma_handle_get(agent, h, &v) != GLECMA_OK) {
+    return NULL;
+  }
+  return realm_ptr(agent, v);
+}
+
+bool glecma_value_is_realm(const GLECMA_Agent * agent, GLECMA_Value v) {
+  return realm_ptr(agent, v) != NULL;
+}
+
+static GLECMA_Result invalid(GLECMA_Failure * failure, const char * message) {
+  return glecma_object_invalid(failure, message);
+}
+
+/* ---- The table --------------------------------------------------------------------------- */
+
+GLECMA_Result glecma_realm_table_init(GLECMA_Agent * agent, GLECMA_Failure * failure) {
+  void * cell = NULL;
+  GLECMA_Result r = glecma_alloc_with(agent, &table_type, offsetof(RealmTable, slots), GRHEAP_LIFETIME_LONG, &cell,
+      failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  RealmTable * t = cell;
+  t->held_used = 0;
+  t->weak_capacity = 0;
+  t->weak_used = 0;
+  t->weak_live = 0;
+  glecma_store(agent, t, &t->held, GLECMA_UNDEFINED);
+  glecma_store(agent, t, &t->current, GLECMA_UNDEFINED);
+  return glecma_agent_set_root(agent, GLECMA_ROOT_REALM_TABLE, glecma_value_from_cell(GLECMA_TAG_OBJECT, t)) == GLECMA_OK
+             ? GLECMA_OK
+             : GLECMA_ERR_INTERNAL;
+}
+
+static uint32_t held_capacity(const RealmTable * t) {
+  uint32_t n = 0;
+  if (glecma_value_is_object(t->held)) {
+    glecma_slots_value_words(t->held, &n);
+  }
+  return n;
+}
+
+// Makes room for one more realm of the kind: a held list or weak array that
+// has a free place. A new table is built when the weak array is full (its
+// size is part of the object), with the live realms copied in order; the held
+// list is grown in place by a bigger slot array. GC points; a refusal leaves
+// the table as it was.
+static GLECMA_Result ensure_room(GLECMA_Agent * agent, GLECMA_RealmKind kind, GLECMA_Failure * failure) {
+  RealmTable * t = table_of(agent);
+  if (kind == GLECMA_REALM_HOST_HELD) {
+    uint32_t cap = held_capacity(t);
+    if (t->held_used < cap) {
+      return GLECMA_OK;
+    }
+    GLECMA_Result r = glecma_scope_open(agent, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+    GLECMA_Handle grown, old;
+    uint32_t want = cap == 0 ? 8u : cap * 2u;
+    if (cap == 0) {
+      r = glecma_slots_new_with(agent, want, GRHEAP_LIFETIME_LONG, &grown, failure);
+    } else {
+      r = glecma_handle_new(agent, t->held, &old, failure);
+      if (r == GLECMA_OK) {
+        r = glecma_slots_resize(agent, old, want, &grown, failure);
+      }
+    }
+    if (r == GLECMA_OK) {
+      t = table_of(agent);
+      glecma_store(agent, t, &t->held, glecma_hv(agent, grown));
+    }
+    (void)glecma_scope_close(agent);
+    return r;
+  }
+  if (t->weak_used < t->weak_capacity) {
+    return GLECMA_OK;
+  }
+  uint32_t live = t->weak_live;
+  uint64_t want = live < 8u ? 16u : (uint64_t)live * 2u;
+  GLECMA_Result r = glecma_scope_open(agent, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_Handle placeholder;
+  r = glecma_handle_new(agent, GLECMA_UNDEFINED, &placeholder, failure);
+  void * cell = NULL;
+  if (r == GLECMA_OK) {
+    r = glecma_alloc_with(agent, &table_type, offsetof(RealmTable, slots) + (size_t)want * sizeof(uint64_t),
+        GRHEAP_LIFETIME_LONG, &cell, failure);
+  }
+  if (r != GLECMA_OK) {
+    (void)glecma_scope_close(agent);
+    return r;
+  }
+  RealmTable * n = cell;
+  t = table_of(agent); // after the GC point
+  n->held_used = t->held_used;
+  n->weak_capacity = (uint32_t)want;
+  n->weak_used = 0;
+  n->weak_live = 0;
+  glecma_store(agent, n, &n->held, t->held);
+  glecma_store(agent, n, &n->current, t->current);
+  for (uint32_t i = 0; i < t->weak_used; i++) {
+    uint64_t word = grheap_weak_read_word(agent->heap, t, &t->slots[i]);
+    if (word != 0) {
+      (void)grheap_store_word(agent->heap, n, &n->slots[n->weak_used], word);
+      n->weak_used++;
+      n->weak_live++;
+    }
+  }
+  (void)glecma_agent_set_root(agent, GLECMA_ROOT_REALM_TABLE, glecma_value_from_cell(GLECMA_TAG_OBJECT, n));
+  (void)glecma_scope_close(agent);
+  return GLECMA_OK;
+}
+
+static void table_add_weak(GLECMA_Agent * agent, GLECMA_Value realm) {
+  RealmTable * t = table_of(agent);
+  (void)grheap_store_word(agent->heap, t, &t->slots[t->weak_used], realm);
+  t->weak_used++;
+  t->weak_live++;
+}
+
+static void table_add_held(GLECMA_Agent * agent, GLECMA_Value realm) {
+  RealmTable * t = table_of(agent);
+  uint32_t n = 0;
+  GLECMA_Value * words = glecma_slots_value_words(t->held, &n);
+  glecma_store(agent, glecma_value_cell(t->held), &words[t->held_used], realm);
+  t->held_used++;
+}
+
+uint32_t glecma_realm_live_count(const GLECMA_Agent * agent) {
+  const RealmTable * t = table_of(agent);
+  return t == NULL ? 0u : t->held_used + t->weak_live;
+}
+
+uint32_t glecma_realm_held_count(const GLECMA_Agent * agent) {
+  const RealmTable * t = table_of(agent);
+  return t == NULL ? 0u : t->held_used;
+}
+
+uint64_t glecma_realm_ordinals_drawn(const GLECMA_Agent * agent) {
+  return agent == NULL ? 0u : agent->realm_ordinals_drawn;
+}
+
+GLECMA_Result glecma_realm_ordinals_set(GLECMA_Agent * agent, uint64_t drawn) {
+  if (agent == NULL || drawn < agent->realm_ordinals_drawn) {
+    return GLECMA_ERR_INVALID;
+  }
+  agent->realm_ordinals_drawn = drawn;
+  return GLECMA_OK;
+}
+
+/* ---- Making a realm -------------------------------------------------------------------------- */
+
+static GLECMA_Result return_undefined(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)callee;
+  (void)this_value;
+  (void)arguments;
+  return glecma_done_value(agent, out, GLECMA_UNDEFINED, failure);
+}
+
+// %Function.prototype% is itself a function that accepts any arguments and
+// returns undefined (clause 20.2.3).
+static const GLECMA_Native function_prototype_entry = {sizeof(GLECMA_Native), 0, "", return_undefined};
+
+typedef struct {
+  GLECMA_Intrinsic which;
+  GLECMA_Intrinsic proto; ///< The row whose object is its prototype, or the count for %Object.prototype%'s.
+} ProtoRow;
+
+// The ordinary objects realm creation makes besides %Object.prototype% and
+// %Function.prototype%: each a plain object whose prototype is the one named.
+static const ProtoRow ordinary_rows[] = {
+    {GLECMA_INTRINSIC_ERROR_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
+    {GLECMA_INTRINSIC_EVAL_ERROR_PROTOTYPE, GLECMA_INTRINSIC_ERROR_PROTOTYPE},
+    {GLECMA_INTRINSIC_RANGE_ERROR_PROTOTYPE, GLECMA_INTRINSIC_ERROR_PROTOTYPE},
+    {GLECMA_INTRINSIC_REFERENCE_ERROR_PROTOTYPE, GLECMA_INTRINSIC_ERROR_PROTOTYPE},
+    {GLECMA_INTRINSIC_SYNTAX_ERROR_PROTOTYPE, GLECMA_INTRINSIC_ERROR_PROTOTYPE},
+    {GLECMA_INTRINSIC_TYPE_ERROR_PROTOTYPE, GLECMA_INTRINSIC_ERROR_PROTOTYPE},
+    {GLECMA_INTRINSIC_URI_ERROR_PROTOTYPE, GLECMA_INTRINSIC_ERROR_PROTOTYPE},
+    {GLECMA_INTRINSIC_INTRINSICS_TEST_ONLY, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
+};
+
+static GLECMA_Result set_intrinsic(GLECMA_Agent * agent, GLECMA_Handle array, GLECMA_Intrinsic which, GLECMA_Handle value) {
+  return glecma_slots_set(agent, array, (uint32_t)which, glecma_hv(agent, value));
+}
+
+static GLECMA_Result get_intrinsic(GLECMA_Agent * agent, GLECMA_Handle array, GLECMA_Intrinsic which, GLECMA_Handle * out,
+    GLECMA_Failure * failure) {
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  (void)glecma_slots_get(agent, array, (uint32_t)which, &v);
+  return glecma_handle_new(agent, v, out, failure);
+}
+
+static GLECMA_Result build(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
+  GLECMA_Result r;
+  GLECMA_Handle array, units, object_proto, function_proto, global, genv, cell;
+  r = glecma_slots_new_with(agent, GLECMA_INTRINSIC_COUNT, GRHEAP_LIFETIME_LONG, &array, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  RealmCell * rc = realm_h(agent, realm);
+  glecma_store(agent, rc, &rc->intrinsics, glecma_hv(agent, array));
+
+  void * raw = NULL;
+  r = glecma_alloc(agent, &units_type, sizeof(UnitTable), &raw, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  UnitTable * ut = raw;
+  ut->count = 0;
+  ut->reserved = 0;
+  glecma_store(agent, ut, &ut->records, GLECMA_UNDEFINED);
+  r = glecma_handle_new(agent, glecma_value_from_cell(GLECMA_TAG_OBJECT, ut), &units, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  rc = realm_h(agent, realm);
+  glecma_store(agent, rc, &rc->units, glecma_hv(agent, units));
+
+  // %Object.prototype%, with a null prototype (clause 20.1.3), and
+  // %Function.prototype%, a function whose prototype is it.
+  r = glecma_object_new(agent, 0, GLECMA_NO_HANDLE, &object_proto, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  r = set_intrinsic(agent, array, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, object_proto);
+  if (r != GLECMA_OK) {
+    return invalid(failure, "The intrinsics array refused a store");
+  }
+  r = glecma_native_function_new(agent, &function_prototype_entry, object_proto, &function_proto, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  (void)set_intrinsic(agent, array, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, function_proto);
+
+  for (size_t i = 0; i < sizeof(ordinary_rows) / sizeof(ordinary_rows[0]); i++) {
+    const char * feature = rows[ordinary_rows[i].which].feature;
+    rc = realm_h(agent, realm);
+    if (feature != NULL && !glecma_feature_set_has(&rc->features, feature)) {
+      continue;
+    }
+    GLECMA_Handle proto, object;
+    r = get_intrinsic(agent, array, ordinary_rows[i].proto, &proto, failure);
+    if (r == GLECMA_OK) {
+      r = glecma_object_new(agent, 0, proto, &object, failure);
+    }
+    if (r != GLECMA_OK) {
+      return r;
+    }
+    (void)set_intrinsic(agent, array, ordinary_rows[i].which, object);
+  }
+
+  // The global object, whose prototype is %Object.prototype%, and the global
+  // environment on it (clause 9.3.1 steps 3 to 5).
+  r = glecma_object_new(agent, 0, object_proto, &global, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  rc = realm_h(agent, realm);
+  glecma_store(agent, rc, &rc->global_object, glecma_hv(agent, global));
+  r = glecma_env_new_global(agent, global, global, &genv, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  rc = realm_h(agent, realm);
+  glecma_store(agent, rc, &rc->global_env, glecma_hv(agent, genv));
+
+  // The no-indexed-property fact names %Object.prototype%; the array story
+  // adds %Array.prototype% when it populates that slot.
+  r = glecma_object_no_indexed_cell(agent, &object_proto, 1, &cell, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  if (cell != GLECMA_NO_HANDLE) {
+    rc = realm_h(agent, realm);
+    glecma_store(agent, rc, &rc->no_indexed_cell, glecma_hv(agent, cell));
+  }
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_realm_create(GLECMA_Agent * agent, GLECMA_RealmKind kind, const GLECMA_FeatureSet * features,
+    GLECMA_Handle * out_realm, GLECMA_Failure * failure) {
+  if (agent == NULL || out_realm == NULL || (unsigned)kind > GLECMA_REALM_COLLECTABLE || agent->depth == 0 ||
+      table_of(agent) == NULL) {
+    return invalid(failure, "A NULL agent or output, a kind outside the list, or no open scope");
+  }
+  if ((uint64_t)glecma_realm_live_count(agent) >= agent->options[GLECMA_OPTION_REALMS]) {
+    glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The agent would have more live realms than the realms cap", NULL,
+        "realms", 0, NULL);
+    return GLECMA_ERR_LIMIT;
+  }
+  if (agent->realm_ordinals_drawn == UINT64_MAX) {
+    glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The realm ordinals are spent", NULL, "realm_ordinals", 0, NULL);
+    return GLECMA_ERR_LIMIT;
+  }
+  GLECMA_Result r = ensure_room(agent, kind, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  r = glecma_scope_open(agent, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GRHEAP_Lifetime saved = agent->alloc_lifetime;
+  agent->alloc_lifetime = GRHEAP_LIFETIME_LONG;
+  GLECMA_Handle handle;
+  r = glecma_handle_new(agent, GLECMA_UNDEFINED, &handle, failure);
+  void * raw = NULL;
+  if (r == GLECMA_OK) {
+    r = glecma_alloc(agent, &realm_type, sizeof(RealmCell), &raw, failure);
+  }
+  if (r == GLECMA_OK) {
+    RealmCell * rc = raw;
+    rc->ordinal = 0;
+    rc->kind = (uint32_t)kind;
+    rc->reserved = 0;
+    memset(&rc->features, 0, sizeof(rc->features));
+    rc->features.size = (uint32_t)sizeof(rc->features);
+    if (features != NULL) {
+      uint32_t n = features->count < 16u ? features->count : 16u;
+      memcpy(rc->features.names, features->names, (size_t)n * sizeof(features->names[0]));
+      rc->features.count = n;
+    }
+    GLECMA_Value * words = &rc->global_object;
+    for (unsigned i = 0; i < REALM_WORDS; i++) {
+      glecma_store(agent, rc, &words[i], GLECMA_UNDEFINED);
+    }
+    (void)glecma_handle_set(agent, handle, glecma_value_from_cell(GLECMA_TAG_OBJECT, rc));
+    r = build(agent, handle, failure);
+  }
+  agent->alloc_lifetime = saved;
+  if (r != GLECMA_OK) {
+    (void)glecma_scope_close(agent);
+    return r;
+  }
+  // The commit: nothing after this can fail. The ordinal is drawn, the realm
+  // counted.
+  RealmCell * rc = realm_h(agent, handle);
+  rc->ordinal = ++agent->realm_ordinals_drawn;
+  if (kind == GLECMA_REALM_HOST_HELD) {
+    table_add_held(agent, glecma_hv(agent, handle));
+  } else {
+    table_add_weak(agent, glecma_hv(agent, handle));
+  }
+  return glecma_scope_close_escape(agent, handle, out_realm, failure);
+}
+
+GLECMA_Result glecma_realm_drop(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
+  RealmCell * rc = agent == NULL ? NULL : realm_h(agent, realm);
+  if (rc == NULL || rc->kind != GLECMA_REALM_HOST_HELD) {
+    return invalid(failure, "Not a host-held realm");
+  }
+  // The weak array needs a place first: a refusal leaves the realm held.
+  GLECMA_Result r = ensure_room(agent, GLECMA_REALM_COLLECTABLE, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  RealmTable * t = table_of(agent);
+  GLECMA_Value word = glecma_hv(agent, realm);
+  uint32_t n = 0;
+  GLECMA_Value * held = glecma_slots_value_words(t->held, &n);
+  for (uint32_t i = 0; i < t->held_used; i++) {
+    if (held[i] == word) {
+      void * holder = glecma_value_cell(t->held);
+      glecma_store(agent, holder, &held[i], held[t->held_used - 1u]);
+      glecma_store(agent, holder, &held[t->held_used - 1u], GLECMA_UNDEFINED);
+      t->held_used--;
+      break;
+    }
+  }
+  rc = realm_h(agent, realm);
+  rc->kind = GLECMA_REALM_COLLECTABLE;
+  table_add_weak(agent, word);
+  return GLECMA_OK;
+}
+
+/* ---- Reading a realm -------------------------------------------------------------------------- */
+
+uint64_t glecma_realm_ordinal(const GLECMA_Agent * agent, GLECMA_Handle realm) {
+  const RealmCell * rc = realm_h(agent, realm);
+  return rc == NULL ? 0u : rc->ordinal;
+}
+
+GLECMA_RealmKind glecma_realm_kind(const GLECMA_Agent * agent, GLECMA_Handle realm) {
+  const RealmCell * rc = realm_h(agent, realm);
+  return rc == NULL ? GLECMA_REALM_HOST_HELD : (GLECMA_RealmKind)rc->kind;
+}
+
+bool glecma_realm_has_feature(const GLECMA_Agent * agent, GLECMA_Handle realm, const char * name) {
+  const RealmCell * rc = realm_h(agent, realm);
+  return rc != NULL && glecma_feature_set_has(&rc->features, name);
+}
+
+GLECMA_Result glecma_realm_intrinsic(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Intrinsic which,
+    GLECMA_Handle * out_handle, bool * out_populated, GLECMA_Failure * failure) {
+  RealmCell * rc = agent == NULL ? NULL : realm_h(agent, realm);
+  if (rc == NULL || out_handle == NULL || (unsigned)which >= GLECMA_INTRINSIC_COUNT) {
+    return invalid(failure, "Not a realm, a NULL output, or an intrinsic outside the list");
+  }
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  uint32_t n = 0;
+  if (glecma_value_is_object(rc->intrinsics)) {
+    v = glecma_slots_value_words(rc->intrinsics, &n)[which];
+  }
+  if (out_populated != NULL) {
+    *out_populated = v != GLECMA_UNDEFINED;
+  }
+  return glecma_handle_new(agent, v, out_handle, failure);
+}
+
+#define REALM_WORD_ACCESSOR(name, field)                                                                         \
+  GLECMA_Result glecma_realm_##name(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle * out,             \
+      GLECMA_Failure * failure) {                                                                               \
+    RealmCell * rc = agent == NULL ? NULL : realm_h(agent, realm);                                              \
+    if (rc == NULL || out == NULL) {                                                                            \
+      return invalid(failure, "Not a realm, or a NULL output");                                                 \
+    }                                                                                                           \
+    return glecma_handle_new(agent, rc->field, out, failure);                                                   \
+  }
+
+REALM_WORD_ACCESSOR(global_object, global_object)
+REALM_WORD_ACCESSOR(global_env, global_env)
+REALM_WORD_ACCESSOR(units, units)
+REALM_WORD_ACCESSOR(no_indexed_cell, no_indexed_cell)
+REALM_WORD_ACCESSOR(host_defined, host_defined)
+
+GLECMA_Result glecma_realm_set_host_defined(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle value,
+    GLECMA_Failure * failure) {
+  RealmCell * rc = agent == NULL ? NULL : realm_h(agent, realm);
+  if (rc == NULL) {
+    return invalid(failure, "Not a realm");
+  }
+  glecma_store(agent, rc, &rc->host_defined, glecma_hv(agent, value));
+  return GLECMA_OK;
+}
+
+uint32_t glecma_unit_table_count(const GLECMA_Agent * agent, GLECMA_Handle units) {
+  GLECMA_Value v;
+  if (glecma_handle_get(agent, units, &v) != GLECMA_OK || !glecma_value_is_object(v)) {
+    return 0;
+  }
+  void * cell = glecma_value_cell(v);
+  return grheap_type_of(agent->heap, cell) == &units_type ? ((const UnitTable *)cell)->count : 0u;
+}
+
+/* ---- The current realm -------------------------------------------------------------------------- */
+
+GLECMA_Result glecma_realm_set_current(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
+  RealmTable * t = agent == NULL ? NULL : table_of(agent);
+  if (t == NULL) {
+    return invalid(failure, "No realm table");
+  }
+  if (realm == GLECMA_NO_HANDLE) {
+    glecma_store(agent, t, &t->current, GLECMA_UNDEFINED);
+    return GLECMA_OK;
+  }
+  if (realm_h(agent, realm) == NULL) {
+    return invalid(failure, "Not a realm");
+  }
+  glecma_store(agent, t, &t->current, glecma_hv(agent, realm));
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_realm_current(GLECMA_Agent * agent, GLECMA_Handle * out_realm, GLECMA_Failure * failure) {
+  RealmTable * t = agent == NULL ? NULL : table_of(agent);
+  if (t == NULL || out_realm == NULL) {
+    return invalid(failure, "No realm table, or a NULL output");
+  }
+  if (t->current == GLECMA_UNDEFINED) {
+    *out_realm = GLECMA_NO_HANDLE;
+    return GLECMA_OK;
+  }
+  return glecma_handle_new(agent, t->current, out_realm, failure);
+}
+
+static const GLECMA_Intrinsic error_rows[GLECMA_ERROR_KIND_COUNT] = {
+    [GLECMA_ERROR_PLAIN] = GLECMA_INTRINSIC_ERROR_PROTOTYPE,
+    [GLECMA_ERROR_EVAL] = GLECMA_INTRINSIC_EVAL_ERROR_PROTOTYPE,
+    [GLECMA_ERROR_RANGE] = GLECMA_INTRINSIC_RANGE_ERROR_PROTOTYPE,
+    [GLECMA_ERROR_REFERENCE] = GLECMA_INTRINSIC_REFERENCE_ERROR_PROTOTYPE,
+    [GLECMA_ERROR_SYNTAX] = GLECMA_INTRINSIC_SYNTAX_ERROR_PROTOTYPE,
+    [GLECMA_ERROR_TYPE] = GLECMA_INTRINSIC_TYPE_ERROR_PROTOTYPE,
+    [GLECMA_ERROR_URI] = GLECMA_INTRINSIC_URI_ERROR_PROTOTYPE,
+};
+
+GLECMA_Result glecma_realm_error_prototype(GLECMA_Agent * agent, GLECMA_ErrorKind kind, GLECMA_Handle * out,
+    GLECMA_Failure * failure) {
+  *out = GLECMA_NO_HANDLE;
+  const RealmTable * t = table_of(agent);
+  if (t == NULL || (unsigned)kind >= GLECMA_ERROR_KIND_COUNT) {
+    return GLECMA_OK;
+  }
+  const RealmCell * rc = realm_ptr(agent, t->current);
+  if (rc == NULL || !glecma_value_is_object(rc->intrinsics)) {
+    return GLECMA_OK;
+  }
+  uint32_t n = 0;
+  GLECMA_Value v = glecma_slots_value_words(rc->intrinsics, &n)[error_rows[kind]];
+  if (v == GLECMA_UNDEFINED) {
+    return GLECMA_OK;
+  }
+  return glecma_handle_new(agent, v, out, failure);
+}

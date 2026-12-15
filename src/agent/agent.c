@@ -28,6 +28,7 @@
 #include <ghoti.io/lang-ecmascript/libver.h>
 
 #include "agent/agent_internal.h"
+#include "realm/realm.h"
 #include "core/core_internal.h"
 
 #include <ghoti.io/runtime-core/b/budget.h>
@@ -303,6 +304,15 @@ GLECMA_Result glecma_agent_attach(GRCORE_Context * context, GLECMA_Failure * fai
     glecma_failure_set(failure, GLECMA_ERR_INTERNAL, "The context refused the root source", NULL, NULL,
         0, NULL);
     return GLECMA_ERR_INTERNAL;
+  }
+  // The realm table fills its root slot: the one heap allocation of attach,
+  // made before the key so that a refusal here is undone with the root source.
+  agent->alloc_lifetime = GRHEAP_LIFETIME_DEFAULT;
+  GLECMA_Result table = glecma_realm_table_init(agent, failure);
+  if (table != GLECMA_OK) {
+    (void)grcore_context_remove_root_source(context, &agent_root_source, agent);
+    gcu_allocator_free(allocator, agent);
+    return table;
   }
   // The key last: a registration cannot be taken back, so it is made only
   // when nothing after it can fail.

@@ -32,6 +32,7 @@
 #include "heap/heap.h"
 #include "key/key.h"
 #include "object/function.h"
+#include "realm/realm.h"
 #include "object/object_internal.h"
 #include "string/str.h"
 
@@ -287,9 +288,16 @@ GLECMA_Result glecma_error_new(GLECMA_Agent * agent, GLECMA_ErrorKind kind, cons
   if (r != GLECMA_OK) {
     return r;
   }
-  GLECMA_Handle error;
-  r = glecma_object_alloc(agent, agent->error_type, &error_type, sizeof(ErrorTail), GLECMA_NO_HANDLE, &error, failure);
+  GLECMA_Handle error, proto;
+  r = glecma_realm_error_prototype(agent, kind, &proto, failure); // the current realm's, or none
   if (r != GLECMA_OK) {
+    return r;
+  }
+  r = glecma_object_alloc(agent, agent->error_type, &error_type, sizeof(ErrorTail), proto, &error, failure);
+  if (r != GLECMA_OK) {
+    if (proto != GLECMA_NO_HANDLE) {
+      glecma_handle_drop_last(agent); // the prototype's handle, made first
+    }
     return r;
   }
   ErrorTail * t = glecma_object_tail(glecma_cell_of(glecma_hv(agent, error)));
@@ -306,8 +314,17 @@ GLECMA_Result glecma_error_new(GLECMA_Agent * agent, GLECMA_ErrorKind kind, cons
     }
     if (r != GLECMA_OK) {
       glecma_handle_drop_last(agent);
+      if (proto != GLECMA_NO_HANDLE) {
+        glecma_handle_drop_last(agent);
+      }
       return r;
     }
+  }
+  if (proto != GLECMA_NO_HANDLE) {
+    // One handle for the caller: the prototype's, now holding the error.
+    (void)glecma_handle_set(agent, proto, glecma_hv(agent, error));
+    glecma_handle_drop_last(agent);
+    error = proto;
   }
   *out_error = error;
   return glecma_object_ok(failure);

@@ -19,3 +19,5 @@ option	elements_length
 option	sparse_elements
 option	watches
 option	environment_bindings
+option	realms
+serials	realm_ordinals

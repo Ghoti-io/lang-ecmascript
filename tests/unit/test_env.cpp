@@ -854,6 +854,16 @@ TEST(Environments, TheWithRecordHonorsUnscopables) {
   ASSERT_TRUE(put(a, bo, unscopables_key(f), 5));
 }
 
+/* ---- The environment_bindings default ------------------------------------------------------------ */
+
+TEST(Environments, TheOptionsHaveTheirDocumentedDefaults) {
+  EXPECT_EQ(glecma_option_default(GLECMA_OPTION_ENVIRONMENT_BINDINGS), UINT64_C(0x100000));
+  EXPECT_EQ(glecma_option_max(GLECMA_OPTION_ENVIRONMENT_BINDINGS), UINT64_C(0x7FFFFF));
+  EXPECT_STREQ(glecma_option_name(GLECMA_OPTION_REALMS), "realms");
+  EXPECT_EQ(glecma_option_default(GLECMA_OPTION_REALMS), UINT64_C(4096));
+  EXPECT_EQ(glecma_option_max(GLECMA_OPTION_REALMS), UINT64_C(0x100000));
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

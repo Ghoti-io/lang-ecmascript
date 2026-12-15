@@ -5,13 +5,19 @@
 // and the engine options' caps.
 
 #include "../agent_fixture.h"
+#include "../object_helpers.h"
+#include "../second_engine.h"
+#include "realm/realm.h"
 
 #include <ghoti.io/runtime-core/b/roots.h>
 #include <ghoti.io/runtime-core/b/snapshot.h>
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cstring>
+#include <thread>
+#include <vector>
 #include <string>
 
 using namespace glecma_test;
@@ -155,11 +161,25 @@ TEST(Agent, AHeapWhoseAddressRangeIsWiderThanTheWordIsRefused) {
     expect_refused(w, GLECMA_ERR_UNSUPPORTED, "address_range");
   }
   // The word's own width, and a narrower range, are accepted.
-  for (unsigned bits : {GLECMA_VALUE_ADDRESS_BITS, 47u, 32u}) {
+  for (unsigned bits : {GLECMA_VALUE_ADDRESS_BITS, 47u}) {
     WorldConfig c = steady();
     c.address_bits = bits;
     World w(c);
     EXPECT_EQ(w.attached, GLECMA_OK) << bits;
+  }
+  // A range so narrow that the host's mappings cannot lie below it passes the
+  // address check, and then cannot hold the realm table the agent allocates
+  // on attach: the refusal is the allocator's (out of memory), with the
+  // context as it was and the counters at zero when it is destroyed.
+  {
+    WorldConfig c = steady();
+    c.attach = false;
+    c.address_bits = 32;
+    World w(c);
+    GLECMA_Agent * agent = nullptr;
+    GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+    EXPECT_EQ(glecma_agent_attach(w.ctx, &failure, &agent), GLECMA_ERR_OOM);
+    EXPECT_EQ(agent, nullptr);
   }
 }
 
@@ -293,6 +313,13 @@ TEST(EngineOptions, TheNamesAndDefaultsArePinned) {
   EXPECT_EQ(glecma_option_default(GLECMA_OPTION_HANDLE_SCOPE_DEPTH), 256u);
   EXPECT_EQ(glecma_option_default(GLECMA_OPTION_HANDLES), 4096u);
   EXPECT_EQ(glecma_option_max(GLECMA_OPTION_HANDLES), 65535u) << "a handle's index has sixteen bits";
+  EXPECT_STREQ(glecma_option_name(GLECMA_OPTION_ENVIRONMENT_BINDINGS), "environment_bindings");
+  EXPECT_STREQ(glecma_option_name(GLECMA_OPTION_REALMS), "realms");
+  EXPECT_EQ(glecma_option_default(GLECMA_OPTION_ENVIRONMENT_BINDINGS), UINT64_C(0x100000));
+  EXPECT_EQ(glecma_option_max(GLECMA_OPTION_ENVIRONMENT_BINDINGS), UINT64_C(0x7FFFFF))
+      << "an entry's index shares a word with its flags";
+  EXPECT_EQ(glecma_option_default(GLECMA_OPTION_REALMS), UINT64_C(4096));
+  EXPECT_EQ(glecma_option_max(GLECMA_OPTION_REALMS), UINT64_C(0x100000));
 }
 
 TEST(EngineOptions, TheyAreReadAtAttachAndAnAgentKeepsWhatItRead) {
@@ -322,7 +349,7 @@ TEST(EngineOptions, BytesUnderTheKeyThatAreNotThisBuildsAreRefusedAtAttach) {
 
 /* ---- The root source -------------------------------------------------- */
 
-TEST(RootSource, TheAgentRootSlotsAreSixAndStartEmpty) {
+TEST(RootSource, TheAgentRootSlotsAreSixAndOnlyTheRealmTableStartsFilled) {
   World w(steady());
   ASSERT_EQ(static_cast<int>(GLECMA_ROOT_COUNT), 6);
   const char * names[] = {"realm_table", "well_known_symbols", "job_queue", "pending_exception", "run_result",
@@ -330,7 +357,11 @@ TEST(RootSource, TheAgentRootSlotsAreSixAndStartEmpty) {
   for (int i = 0; i < GLECMA_ROOT_COUNT; i++) {
     auto slot = static_cast<GLECMA_RootSlot>(i);
     EXPECT_STREQ(glecma_root_slot_name(slot), names[i]);
-    EXPECT_EQ(glecma_agent_root(w.agent, slot), GLECMA_UNDEFINED);
+    if (slot == GLECMA_ROOT_REALM_TABLE) {
+      EXPECT_TRUE(glecma_value_is_object(glecma_agent_root(w.agent, slot))) << "the table is made at attach";
+    } else {
+      EXPECT_EQ(glecma_agent_root(w.agent, slot), GLECMA_UNDEFINED);
+    }
   }
   EXPECT_STREQ(glecma_root_slot_name(GLECMA_ROOT_COUNT), "");
   EXPECT_EQ(glecma_agent_set_root(w.agent, GLECMA_ROOT_COUNT, GLECMA_NULL), GLECMA_ERR_INVALID);
@@ -351,7 +382,7 @@ TEST(RootSource, TheReportedSetIsBoundedWhateverTheHeapHolds) {
         ASSERT_EQ(glecma_slots_new(w.agent, 2, &h, nullptr), GLECMA_OK);
         ASSERT_EQ(glecma_slots_set(w.agent, table, static_cast<uint32_t>(i), get(w.agent, h)), GLECMA_OK);
       }
-      ASSERT_EQ(glecma_agent_set_root(w.agent, GLECMA_ROOT_REALM_TABLE, get(w.agent, table)), GLECMA_OK);
+      ASSERT_EQ(glecma_agent_set_root(w.agent, GLECMA_ROOT_JOB_QUEUE, get(w.agent, table)), GLECMA_OK);
     }
     ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
     uint64_t agent_slots = 0, handle_slots = 0;
@@ -424,6 +455,178 @@ TEST(Agent, TeardownRunsInReverseRegistrationOrderBesideAnotherEngine) {
   teardown_order = nullptr;
   ASSERT_EQ(order.size(), 1u) << "the other engine's destructor ran";
   EXPECT_EQ(order[0], 1) << "the agent, registered after it, was not torn down first";
+}
+
+
+// Story 1's refusals, against the complete agent (the one that now allocates
+// its realm table before it registers): each is its result, its named reason
+// and no change, and the same context takes an agent once the cause is gone.
+TEST(Agent, EveryRefusalOfAttachStillNamesItsReasonAndChangesNothing) {
+  {
+    WorldConfig c = steady();
+    c.attach = false;
+    c.create_heap = false;
+    World w(c);
+    expect_refused(w, GLECMA_ERR_INVALID, "no_heap");
+  }
+  {
+    WorldConfig c = steady();
+    c.attach = false;
+    c.address_bits = 56;
+    World w(c);
+    expect_refused(w, GLECMA_ERR_UNSUPPORTED, "address_range");
+  }
+  {
+    WorldConfig c = steady();
+    c.attach = false;
+    c.mode = GRHEAP_MODE_ARENA;
+    World w(c);
+    expect_refused(w, GLECMA_ERR_UNSUPPORTED, "heap_mode");
+  }
+  {
+    World w(steady());
+    expect_refused(w, GLECMA_ERR_INVALID, "already_attached");
+    // The attached agent is untouched by the refusal: it still allocates and has its table.
+    EXPECT_EQ(glecma_realm_live_count(w.agent), 0u);
+    Scope scope(w.agent);
+    GLECMA_Handle r;
+    EXPECT_EQ(glecma_realm_create(w.agent, GLECMA_REALM_HOST_HELD, nullptr, &r, nullptr), GLECMA_OK);
+  }
+  {
+    static const GRCORE_Key other = GRCORE_KEY_INIT(GLECMA_AGENT_KEY_FAMILY "ghotiio_lang_ecmascript_7",
+        GRCORE_CARDINALITY_ONE, GRCORE_PHASE_NONE, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+    static int value = 1;
+    WorldConfig c = steady();
+    c.attach = false;
+    World w(c);
+    ASSERT_EQ(grcore_context_register(w.ctx, &other, &value), GRCORE_OK);
+    expect_refused(w, GLECMA_ERR_INVALID, "another_build");
+  }
+  {
+    WorldConfig c = steady();
+    c.attach = false;
+    c.engine_options = [](GRCORE_Options * o) {
+      const char junk[5] = {1, 2, 3, 4, 5};
+      ASSERT_EQ(grcore_options_set_keyed(o, glecma_agent_key(), junk, sizeof(junk)), GRCORE_OK);
+    };
+    World w(c);
+    expect_refused(w, GLECMA_ERR_INVALID, "options");
+  }
+  // After a refusal for a cause that goes away, the same context attaches and its agent works.
+  {
+    WorldConfig c = steady();
+    c.attach = false;
+    World w(c);
+    GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+    ASSERT_EQ(glecma_agent_attach(w.ctx, &failure, &w.agent), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_live_count(w.agent), 0u);
+  }
+}
+
+namespace {
+std::vector<std::pair<int, bool>> * other_order = nullptr;
+void record_destroy(GRCORE_Context * context, void * value) {
+  if (other_order != nullptr) {
+    other_order->push_back({*static_cast<int *>(value), glecma_agent_of(context) != nullptr});
+  }
+}
+}  // namespace
+
+// Another engine's registrations (one before the agent, one after it) and its
+// heap type holding words of this engine, beside a realm and its parts: the
+// context's destruction runs the destructors in reverse registration order
+// (the later registration first, the agent between the two) and the counting
+// allocator ends at zero, which the world checks.
+TEST(Agent, TeardownBesideAnotherEnginesRegistrationsAndHeapTypesRunsInReverseOrder) {
+  static const GRCORE_Key before_key = GRCORE_KEY_INIT("another engine, before", GRCORE_CARDINALITY_ONE,
+      GRCORE_PHASE_NONE, record_destroy, nullptr, nullptr, nullptr, nullptr, nullptr);
+  static const GRCORE_Key after_key = GRCORE_KEY_INIT("another engine, after", GRCORE_CARDINALITY_ONE,
+      GRCORE_PHASE_NONE, record_destroy, nullptr, nullptr, nullptr, nullptr, nullptr);
+  static int before_id = 1, after_id = 2;
+  std::vector<std::pair<int, bool>> order;
+  other_order = &order;
+  {
+    WorldConfig c = steady();
+    c.attach = false;
+    World w(c);
+    ASSERT_EQ(grcore_context_register(w.ctx, &before_key, &before_id), GRCORE_OK);
+    ASSERT_EQ(glecma_agent_attach(w.ctx, nullptr, &w.agent), GLECMA_OK);
+    ASSERT_EQ(grcore_context_register(w.ctx, &after_key, &after_id), GRCORE_OK);
+    SecondEngine second(w, 4);
+    {
+      Scope scope(w.agent);
+      GLECMA_Handle r1 = GLECMA_NO_HANDLE, r2 = GLECMA_NO_HANDLE, g;
+      ASSERT_EQ(glecma_realm_create(w.agent, GLECMA_REALM_HOST_HELD, nullptr, &r1, nullptr), GLECMA_OK);
+      ASSERT_EQ(glecma_realm_create(w.agent, GLECMA_REALM_COLLECTABLE, nullptr, &r2, nullptr), GLECMA_OK);
+      ASSERT_EQ(glecma_realm_global_object(w.agent, r1, &g, nullptr), GLECMA_OK);
+      SecondPair * p = second.make(0, 7);
+      grheap_store_word(w.heap, p, &p->foreign, get(w.agent, g));
+    }
+    collect(w);
+    EXPECT_EQ(glecma_realm_live_count(w.agent), 1u);
+    SecondPair * p = second.at(0);
+    ASSERT_NE(p, nullptr);
+    EXPECT_TRUE(glecma_value_is_object(p->foreign)) << "the other engine's pair kept this engine's object";
+  }
+  other_order = nullptr;
+  ASSERT_EQ(order.size(), 2u);
+  EXPECT_EQ(order[0].first, 2) << "the later registration is torn down first";
+  EXPECT_TRUE(order[0].second) << "the agent is still there for it";
+  EXPECT_EQ(order[1].first, 1);
+  EXPECT_FALSE(order[1].second) << "the agent, registered after it, was torn down before it";
+}
+
+// Agents of separate contexts on separate threads share nothing: each makes
+// realms, errors and bindings, and collects. Written now for the thread
+// sanitizer, which runs it in the heavy set; under the plain build it checks
+// that the answers do not depend on the interleaving.
+TEST(Agent, AgentsOnSeparateThreadsShareNothing) {
+  const int threads = 4;
+  std::vector<std::thread> pool;
+  std::vector<uint64_t> sums(threads, 0);
+  std::atomic<int> failures{0};
+  for (int t = 0; t < threads; t++) {
+    pool.emplace_back([&, t] {
+      WorldConfig c = steady();
+      World w(c);
+      Scope scope(w.agent);
+      GLECMA_Agent * a = w.agent;
+      uint64_t sum = 0;
+      for (int i = 0; i < 6; i++) {
+        Scope each(a);
+        GLECMA_Handle r;
+        if (glecma_realm_create(a, i % 2 == 0 ? GLECMA_REALM_HOST_HELD : GLECMA_REALM_COLLECTABLE, nullptr, &r,
+                nullptr) != GLECMA_OK) {
+          failures++;
+          continue;
+        }
+        sum += glecma_realm_ordinal(a, r);
+        GLECMA_Handle g, k, e;
+        if (glecma_realm_global_object(a, r, &g, nullptr) != GLECMA_OK) {
+          failures++;
+          continue;
+        }
+        k = name_key(a, "shared");
+        if (!put(a, g, k, i + t)) {
+          failures++;
+        }
+        if (glecma_realm_global_env(a, r, &e, nullptr) != GLECMA_OK) {
+          failures++;
+        }
+        if (grheap_collect(w.heap) != GRHEAP_OK) {
+          failures++;
+        }
+      }
+      sums[t] = sum;
+    });
+  }
+  for (std::thread & th : pool) {
+    th.join();
+  }
+  EXPECT_EQ(failures.load(), 0);
+  for (int t = 0; t < threads; t++) {
+    EXPECT_EQ(sums[t], 21u) << "ordinals 1 to 6 in each agent, whatever the other threads did";
+  }
 }
 
 int main(int argc, char ** argv) {

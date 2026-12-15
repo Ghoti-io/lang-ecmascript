@@ -106,13 +106,13 @@ TEST(Refusals, TheBudgetRefusesTheFirstAllocationAsALimitNamingMemory) {
   uint64_t refusals = grcore_context_memory_refusals(w.ctx);
   GLECMA_Failure f = GLECMA_FAILURE_INIT;
   GLECMA_Handle a = GLECMA_NO_HANDLE;
-  EXPECT_EQ(glecma_slots_new(w.agent, 4, &a, &f), GLECMA_ERR_LIMIT);
+  EXPECT_EQ(glecma_slots_new(w.agent, 1u << 16, &a, &f), GLECMA_ERR_LIMIT) << "big enough to need a new mapping";
   EXPECT_STREQ(f.limit, "memory");
   EXPECT_GT(grcore_context_memory_refusals(w.ctx), refusals);
   EXPECT_EQ(a, GLECMA_NO_HANDLE);
   EXPECT_TRUE(HeapState::of(w) == before) << "the refusal changed the heap or the scope";
   ASSERT_EQ(grcore_context_set_memory_bytes(w.ctx, GRCORE_UNLIMITED), GRCORE_OK);
-  EXPECT_EQ(glecma_slots_new(w.agent, 4, &a, &f), GLECMA_OK);
+  EXPECT_EQ(glecma_slots_new(w.agent, 1u << 16, &a, &f), GLECMA_OK);
 }
 
 // The allocator's NULL is out of memory, not a limit, and the context's
@@ -272,8 +272,9 @@ TEST(TwoEngines, ObjectsOfBothReferencingEachOtherShareTheHeap) {
   ASSERT_EQ(glecma_handle_set(w.agent, table, GLECMA_UNDEFINED), GLECMA_OK);
   uint64_t before = w.stats().live_objects;
   ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
-  EXPECT_EQ(before, static_cast<uint64_t>(2 * n + 1));
-  EXPECT_EQ(w.stats().live_objects, 0u);
+  // The table, n pairs, n arrays, and the agent's realm table.
+  EXPECT_EQ(before, static_cast<uint64_t>(2 * n + 2));
+  EXPECT_EQ(w.stats().live_objects, 1u) << "the realm table is what is left";
 }
 
 /* ---- What the torture modes watch -------------------------------------- */

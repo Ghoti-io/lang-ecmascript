@@ -76,7 +76,7 @@ const GRHEAP_Type * glecma_slots_type(void) {
 
 GLECMA_Result glecma_alloc(GLECMA_Agent * agent, const GRHEAP_Type * type, size_t bytes,
     void ** out_cell, GLECMA_Failure * failure) {
-  return glecma_alloc_with(agent, type, bytes, GRHEAP_LIFETIME_DEFAULT, out_cell, failure);
+  return glecma_alloc_with(agent, type, bytes, agent->alloc_lifetime, out_cell, failure);
 }
 
 GLECMA_Result glecma_alloc_with(GLECMA_Agent * agent, const GRHEAP_Type * type, size_t bytes,

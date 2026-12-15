@@ -138,6 +138,13 @@ struct GLECMA_Agent {
   uint64_t shapes_made;
   uint64_t dictionaries_made;
 
+  /** The realm ordinals drawn: a 64-bit counter that only rises, so that an
+   *  ordinal is never reused in the agent; the next realm's is one more. */
+  uint64_t realm_ordinals_drawn;
+  /** The lifetime hint of ::glecma_alloc: the default, except while a realm
+   *  is being created, when what it makes lives as long as the agent. */
+  GRHEAP_Lifetime alloc_lifetime;
+
   /** What the last enumeration of the root source reported. */
   uint64_t reported_agent_slots;
   uint64_t reported_handle_slots;
