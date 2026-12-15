@@ -219,3 +219,8 @@
 208|element-reserved-form-made|A form is given a value the unboxed kinds reserve|208-element-reserved-form-made.patch|test-build
 209|sparse-elements-cap-one-past|The map of elements accepts one entry past the sparse_elements cap|209-sparse-elements-cap-one-past.patch|test-quiet
 210|elements-length-cap-one-past|The vector of elements accepts a length one past the elements_length cap|210-elements-length-cap-one-past.patch|test-quiet
+# The internal methods and the call seam register 211 on. Append only.
+211|getter-called-directly|Ordinary [[Get]] calls a getter it finds instead of returning the call as a delegate|211-getter-called-directly.patch|check-calls
+212|ordinary-delete-ignores-configurable|OrdinaryDelete's storage path removes a non-configurable property|212-ordinary-delete-ignores-configurable.patch|test-quiet
+213|call-seam-keeps-the-entry|The call seam keeps the entry it read for a callee, so a swapped entry is not seen|213-call-seam-keeps-the-entry.patch|test-quiet
+214|checker-misses-a-vanished-property|The invariant checker does not report a non-configurable property reported absent|214-checker-misses-a-vanished-property.patch|test-quiet

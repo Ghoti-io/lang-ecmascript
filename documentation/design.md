@@ -117,6 +117,7 @@ documentation and tested as a choice.
 | Indexed elements | `src/object/elements.c` (internal), `make check-elements` | The one element layer: the none, packed, holey and sparse forms with the unboxed kinds reserved, the going-sparse rule, index masking in every bound-checked helper under the context policy, the truncate primitive, the `no_indexed_prototype` cell, and the `elements_length` and `sparse_elements` options (see "Indexed elements") |
 | Object differential | `tests/unit/test_objdiff.cpp` | Generated operation sequences run against the engine and a plain model of the same clauses, compared after every step, under eight threshold settings (two of them element thresholds) and under torture, with element truncation and the array-index boundary among the keys |
 | Element measurement | `bench/elements.c` | Index masking's cost per element read in two contexts of one group, and each element form's bytes and fill time per element (see "Indexed elements") |
+| Internal methods | `src/object/methods.c`, `src/call/`, `src/object/invariants.c` (internal), `make check-calls` | The per-type method table, the three-way result and the routine ids, the call seam with its one-field native entry, minimal errors, and the invariant checker (see "Internal methods and the call seam") |
 | Object-storage measurement | `bench/object_shapes.c`, `tools/measure-shape-placement.py` | The transition table's bytes and collection time per child against one weak cell per child, the bytes per property in each form, and the shape counts with the prototype in the shape against in the object |
 
 The descriptor's callbacks are all NULL, which runtime-core reads as "the
@@ -2601,6 +2602,112 @@ run could resolve (14.14 against 14.13 ns a read through the layer). The
 figures that set a budget are to be taken on a quiet host, at 64, 65,536 and
 4,194,304 elements, together with the benchmark set before and after this
 layer.
+
+## Internal methods and the call seam
+
+Every object's essential internal methods ([[GetPrototypeOf]],
+[[SetPrototypeOf]], [[IsExtensible]], [[PreventExtensions]],
+[[GetOwnProperty]], [[DefineOwnProperty]], [[HasProperty]], [[Get]], [[Set]],
+[[Delete]], [[OwnPropertyKeys]]), and [[Call]] and [[Construct]] where it has
+them, are entries of a **method table** its type names
+(`src/object/methods.h`). The agent's type table holds, per ordinal, the
+type's identity and its table; ordinal 0 is the Ordinary table (clause
+10.1). A table is registered complete: `glecma_methods_fill` sets every unset
+essential entry to the Ordinary method, and a registration refuses a table
+with any essential entry unset, a table of another size, or a second table
+for an identity already registered. `glecma_obj_<method>` dispatches through
+the table; IsCallable and IsConstructor (clauses 7.2.3, 7.2.4) are "the
+table has [[Call]]" and "has [[Construct]]".
+
+**The three-way result.** Every internal method and abstract operation here
+answers with an outcome:
+
+- **done**, with the answer (a boolean, a value, or found and a descriptor);
+- **threw**, with the thrown value in the agent's pending-exception root slot
+  (the errors are minimal: an object with [[ErrorData]], its kind and an
+  optional `message` property, until the realm's intrinsics give them
+  prototypes);
+- **delegate**, naming what must run before the operation can finish, in one
+  of two forms. The **call form** names a callee, a receiver and an argument
+  list; the callee's result is the operation's final value. The **routine
+  form** names a routine id and its argument list; the routine performs the
+  whole remainder of the operation. A delegate is returned before any
+  observable effect, so the remainder can always restart from the point the
+  routine names.
+
+The refusals of the host level (`GLECMA_ERR_OOM`, `GLECMA_ERR_LIMIT`,
+`GLECMA_ERR_INVALID`) stay results of their own, with nothing changed.
+
+**No C function of the object model calls script.** Ordinary [[Get]] that
+finds a getter returns the call form `(getter, Receiver, no arguments)`;
+Ordinary [[Set]] that finds a setter returns `CALL_SETTER`. An object model
+algorithm that asks another object's method (a parent's [[Get]], a receiver's
+[[DefineOwnProperty]]) dispatches; when that method delegates, the enclosing
+algorithm delegates the routine that resumes it from before that step, and a
+throw passes up. When the object's own methods are the Ordinary ones, the
+algorithm runs on its storage directly, with nothing observable, so the
+common path never builds a delegate. `make check-calls` fails any source
+under `src/object` that calls the call seam, calls through an entry, reads
+an entry other than to test it against NULL, or holds a native entry's type
+(planted defect 211 calls a getter directly).
+
+**The call seam** (`src/call`) is the one place an entry is read to be
+called. A native function's entry (`GLECMA_Native`: its size, `length`, name
+and C function) is one field of the function object, read at every call; the
+seam keeps no copy (planted defect 213 keeps one). Swapping the entry
+(`glecma_native_swap_entry`) invalidates the function's `NATIVE_ENTRY`
+validity cell, a row of `cells.def`, and reports it, so a cache that inlined
+the old entry is told. A native function is made as CreateBuiltinFunction
+does (clause 10.3.4): "length", then "name", each non-writable,
+non-enumerable and configurable.
+
+**The routine ids.** Each id stands for the remainder of one operation. The
+list is `GLECMA_Routine` in `src/object/methods.h`; a test-only table in
+`tests/driver.h` gives each its name, its arity and the C routines that may
+return it, and the test driver registers a native under each id that
+performs it. A descriptor argument is the object FromPropertyDescriptor
+makes; a list argument is a slot array; a level is the integrity level as a
+number.
+
+| Id | Arguments | The steps it stands for |
+| --- | --- | --- |
+| `call_setter` | setter, Receiver, V | Call(setter, Receiver, « V »), then answer true (clause 10.1.9.2 steps 5 to 7) |
+| `ordinary_get` | O, P, Receiver | OrdinaryGet (clause 10.1.8.1) from step 1 |
+| `ordinary_get_parent` | O, P, Receiver | OrdinaryGet from step 2.a, "Let parent be ? O.[[GetPrototypeOf]]()" |
+| `ordinary_has` | O, P | OrdinaryHasProperty (clause 10.1.7.1) from step 1 |
+| `ordinary_has_parent` | O, P | OrdinaryHasProperty from step 3, "Let parent be ? O.[[GetPrototypeOf]]()" |
+| `ordinary_set` | O, P, V, Receiver | OrdinarySet (clause 10.1.9.1) from step 1 |
+| `ordinary_set_parent` | O, P, V, Receiver | OrdinarySetWithOwnDescriptor (clause 10.1.9.2) from step 1.a, with ownDesc undefined |
+| `set_receiver` | Receiver, P, V | OrdinarySetWithOwnDescriptor from step 2.b, for a data property found writable |
+| `ordinary_define` | O, P, Desc | OrdinaryDefineOwnProperty (clause 10.1.6.1) from step 1 |
+| `ordinary_define_extensible` | O, P, Desc, current | OrdinaryDefineOwnProperty from step 2, with current (undefined when absent) |
+| `ordinary_delete` | O, P | OrdinaryDelete (clause 10.1.10.1) from step 1 |
+| `set_or_throw` | O, P, V | Set(O, P, V, true) (clause 7.3.4) |
+| `create_data_property_or_throw` | O, P, V | CreateDataPropertyOrThrow (clause 7.3.6) |
+| `define_property_or_throw` | O, P, Desc | DefinePropertyOrThrow (clause 7.3.8) |
+| `delete_property_or_throw` | O, P | DeletePropertyOrThrow (clause 7.3.9) |
+| `has_own_property` | O, P | HasOwnProperty (clause 7.3.12) |
+| `set_integrity_level` | O, level | SetIntegrityLevel (clause 7.3.15) from step 1 |
+| `set_integrity_level_keys` | O, level | SetIntegrityLevel from "Let keys be ? O.[[OwnPropertyKeys]]()" |
+| `set_integrity_level_at` | O, level, keys, i, step | SetIntegrityLevel's loop from key i: step 0 reads the key's descriptor, 1 and 2 define it as data or as accessor (frozen) |
+| `test_integrity_level` | O, level | TestIntegrityLevel (clause 7.3.16) from step 1 |
+| `test_integrity_level_keys` | O, level | TestIntegrityLevel from "Let keys be ? O.[[OwnPropertyKeys]]()" |
+| `test_integrity_level_at` | O, level, keys, i | TestIntegrityLevel's loop from key i |
+
+**Proving it.** A test-only exotic type overrides every entry; each entry
+answers in C, throws, or delegates its whole work as the test chooses. The
+delegate differential runs one random sequence of operations on ordinary
+objects and on exotic mirrors whose chosen methods delegate (each alone, all
+together, none), comparing every answer, the getter and setter calls made,
+and the whole state after every step. After every step the **invariant
+checker** (`src/object/invariants.c`, clause 6.1.7.3) runs over every object
+of both: extensibility never returns, a non-extensible object's prototype
+and keys stay put, a non-configurable property stays as it was seen, and
+[[OwnPropertyKeys]] names each key once and omits no non-configurable one.
+A fact an outcome did not determine (a delegate) concludes nothing. Planted
+liars (a property reported absent, extensibility regained, a key named
+twice, a key removed past the methods) fail it, and planted defect 214
+disarms one of its checks.
 
 ## The host API, as planned
 

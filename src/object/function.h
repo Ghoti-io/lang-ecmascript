@@ -1,0 +1,130 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file
+ * @stability free
+ *
+ * The engine's own object brands that are not ordinary: the native function
+ * and the error object. Never installed.
+ *
+ * **A native function** is a built-in function object (clause 10.3) whose
+ * steps are C: an object of the ordinary layout whose tail holds its
+ * validity cell and its entry, a pointer to a ::GLECMA_Native. The entry is
+ * that one field, read at every call by the call seam (`src/call/`), which
+ * keeps no copy; swapping it invalidates the function's NATIVE_ENTRY cell and
+ * reports it (cells.def). Nothing here calls an entry.
+ *
+ * **An error object** is minimal until story 7's intrinsics: an object with
+ * [[ErrorData]] (its brand), the kind it was made as, and a "message" own
+ * data property when made with a message (clause 20.5.1.1, step 3).
+ */
+
+#ifndef GHOTI_IO_GLECMA_SRC_OBJECT_FUNCTION_H
+#define GHOTI_IO_GLECMA_SRC_OBJECT_FUNCTION_H
+
+#include <ghoti.io/lang-ecmascript/macros.h>
+
+#include "object/methods.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @brief A native's steps: called by the call seam with the function, the
+ *   this value and a slot array of the arguments (undefined for none), with a
+ *   prepared outcome. It answers as an internal method does: DONE with the
+ *   return value, THREW, or DELEGATE.
+ */
+typedef GLECMA_Result (*GLECMA_NativeFn)(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure);
+
+/** @brief A native entry: its steps and the "name" and "length" its
+ *  functions get. Must outlive every function that holds it. */
+typedef struct GLECMA_Native {
+  uint32_t size; ///< sizeof(GLECMA_Native).
+  uint32_t length;
+  const char * name; ///< Latin-1.
+  GLECMA_NativeFn fn;
+} GLECMA_Native;
+
+/**
+ * @brief CreateBuiltinFunction (clause 10.3.4) for a native entry: a native
+ *   function whose prototype is the object in `proto` (null for none; the
+ *   realm's %Function.prototype% from story 7), with "length" and then
+ *   "name" (each non-writable, non-enumerable, configurable), and a valid
+ *   NATIVE_ENTRY cell. A handle in the top scope.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_native_function_new(GLECMA_Agent * agent, const GLECMA_Native * entry,
+    GLECMA_Handle proto, GLECMA_Handle * out_function, GLECMA_Failure * failure);
+
+/** @brief Whether a value is a native function of this agent. */
+GLECMA_INTERNAL_API bool glecma_value_is_native_function(const GLECMA_Agent * agent, GLECMA_Value v);
+
+/** @brief The entry a native function's field holds now; NULL for anything
+ *  else. */
+GLECMA_INTERNAL_API const GLECMA_Native * glecma_native_entry(const GLECMA_Agent * agent, GLECMA_Value function);
+
+/**
+ * @brief Stores a new entry in the function's field, then invalidates its
+ *   NATIVE_ENTRY cell and reports it through the invalidation hook (store
+ *   ENTRY_SWAPPED). Not a GC point.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for a handle that is not a
+ *   native function or a NULL entry (nothing changed).
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_native_swap_entry(GLECMA_Agent * agent, GLECMA_Handle function,
+    const GLECMA_Native * entry, GLECMA_Failure * failure);
+
+/** @brief The function's valid NATIVE_ENTRY cell, a new one when the last
+ *  was invalidated; a handle in the top scope. A GC point. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_native_cell(GLECMA_Agent * agent, GLECMA_Handle function,
+    GLECMA_Handle * out_cell, GLECMA_Failure * failure);
+
+/** @brief The native error kinds (clause 20.5.5) and Error itself. */
+typedef enum {
+  GLECMA_ERROR_PLAIN = 0,
+  GLECMA_ERROR_EVAL,
+  GLECMA_ERROR_RANGE,
+  GLECMA_ERROR_REFERENCE,
+  GLECMA_ERROR_SYNTAX,
+  GLECMA_ERROR_TYPE,
+  GLECMA_ERROR_URI,
+  GLECMA_ERROR_KIND_COUNT
+} GLECMA_ErrorKind;
+
+/**
+ * @brief An error object of `kind` with a null prototype (the realm's
+ *   prototypes arrive with story 7) and, when `message` is not NULL, a
+ *   "message" property holding it (writable, non-enumerable, configurable).
+ *   A handle in the top scope; a GC point.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_error_new(GLECMA_Agent * agent, GLECMA_ErrorKind kind, const char * message,
+    GLECMA_Handle * out_error, GLECMA_Failure * failure);
+
+/** @brief Whether a value is an error object (has [[ErrorData]]), and its
+ *  kind. */
+GLECMA_INTERNAL_API bool glecma_error_kind(const GLECMA_Agent * agent, GLECMA_Value v, GLECMA_ErrorKind * out_kind);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* GHOTI_IO_GLECMA_SRC_OBJECT_FUNCTION_H */

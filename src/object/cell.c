@@ -208,6 +208,25 @@ static void invalidate_list(GLECMA_Agent * agent, GLECMA_Value list_word, GLECMA
   list->live = 0;
 }
 
+void glecma_cell_invalidate(GLECMA_Agent * agent, GLECMA_Value cell, GLECMA_CellStore store) {
+  if (cell_cell(agent, cell) != NULL) {
+    invalidate(agent, cell, store);
+  }
+}
+
+GLECMA_Result glecma_cell_new(GLECMA_Agent * agent, GLECMA_CellKind kind, GLECMA_Handle * out,
+    GLECMA_Failure * failure) {
+  void * raw = NULL;
+  GLECMA_Result r = glecma_alloc(agent, &validity_cell_type, sizeof(GLECMA_ValidityCell), &raw, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_ValidityCell * c = raw;
+  c->state = 1u;
+  c->kind = (uint32_t)kind;
+  return glecma_handle_new(agent, glecma_value_from_cell(GLECMA_TAG_OBJECT, c), out, failure);
+}
+
 void glecma_chain_changed(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_CellStore store) {
   GLECMA_Object * o = glecma_cell_of(object);
   if (!glecma_value_is_object(o->info)) {

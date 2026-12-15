@@ -1,0 +1,17 @@
+--- a/src/call/call.c
++++ b/src/call/call.c
+@@ -67,7 +67,13 @@
+   if (r != GLECMA_OK) {
+     return r;
+   }
+-  const GLECMA_Native * entry = glecma_native_entry(agent, glecma_hv(agent, callee));
++  static GLECMA_Value seen = 0;
++  static const GLECMA_Native * kept = NULL;
++  if (seen != glecma_hv(agent, callee)) {
++    seen = glecma_hv(agent, callee);
++    kept = glecma_native_entry(agent, seen);
++  }
++  const GLECMA_Native * entry = kept;
+   if (entry == NULL) {
+     return glecma_object_invalid(failure, "The callee is not a native function");
+   }

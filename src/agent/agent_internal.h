@@ -62,6 +62,17 @@ typedef struct {
  *  hash seed (any value, zero included). */
 #define GLECMA_OPTIONS_HASH_SEED_SET 0x1u
 
+struct GLECMA_ObjectMethods;
+struct GRCORE_HostType;
+
+/** @brief A registered object type: its identity, its method table and, for
+ *  a host-defined type, its descriptor. */
+typedef struct {
+  GLECMA_ObjectTypeIdentity identity;
+  const struct GLECMA_ObjectMethods * methods;
+  const struct GRCORE_HostType * host;
+} GLECMA_ObjectTypeEntry;
+
 struct GLECMA_Agent {
   GRCORE_Context * context;
   GRHEAP_Heap * heap;
@@ -116,9 +127,13 @@ struct GLECMA_Agent {
   GLECMA_InternalHooks hooks;
   /** The object types registered past the ordinary one: ordinal i + 1 is
    *  `types[i]`, its name owned by the agent. */
-  GLECMA_ObjectTypeIdentity * types;
+  GLECMA_ObjectTypeEntry * types;
   uint32_t type_count;
   uint32_t type_capacity;
+  /** The ordinals of the engine's own types, 0 until first registered: the
+   *  native function and the error. */
+  uint32_t native_function_type;
+  uint32_t error_type;
   /** What the object model has made: for the measurements and the tests. */
   uint64_t shapes_made;
   uint64_t dictionaries_made;

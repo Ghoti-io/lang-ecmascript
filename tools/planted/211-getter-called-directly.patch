@@ -1,0 +1,19 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -46,6 +46,7 @@
+ #include "key/key_internal.h"
+ #include "object/elements.h"
+ #include "object/host.h"
++#include "call/call.h"
+ #include "object/methods.h"
+ #include "object/object_internal.h"
+ #include "value/equal.h"
+@@ -2208,7 +2209,7 @@
+       // returned as the call form.
+       if (accessor && answer != GLECMA_UNDEFINED) {
+         (void)glecma_handle_set(agent, getter, answer);
+-        r = glecma_delegate_call(agent, out, getter, receiver, 0, NULL, failure);
++        r = glecma_obj_call(agent, getter, receiver, out->arguments, out, failure);
+       } else {
+         r = glecma_done_value(agent, out, answer, failure);
+       }

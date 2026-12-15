@@ -125,11 +125,18 @@ typedef struct {
   GRHEAP_Heap * heap;
 } MeasureWorld;
 
-static void measure_world_open(MeasureWorld * w, uint64_t gc_threshold) {
+/* `tune`, when not NULL, sets engine options on the context's options before
+ * the context is made (a world whose option is not the default). */
+static void measure_world_open_tuned(MeasureWorld * w, uint64_t gc_threshold, void (*tune)(GRCORE_Options *)) {
   memset(w, 0, sizeof(*w));
   GRCORE_Options * o = NULL;
-  if (grcore_group_create(NULL, NULL, &w->group) != GRCORE_OK ||
-      grcore_options_create(NULL, &o) != GRCORE_OK || grcore_context_create(w->group, o, &w->ctx) != GRCORE_OK) {
+  if (grcore_group_create(NULL, NULL, &w->group) != GRCORE_OK || grcore_options_create(NULL, &o) != GRCORE_OK) {
+    measure_setup_failed("a group and options");
+  }
+  if (tune != NULL) {
+    tune(o);
+  }
+  if (grcore_context_create(w->group, o, &w->ctx) != GRCORE_OK) {
     measure_setup_failed("a group and a context");
   }
   grcore_options_destroy(o);
@@ -145,6 +152,10 @@ static void measure_world_open(MeasureWorld * w, uint64_t gc_threshold) {
     measure_setup_failed("a heap");
   }
   grheap_options_destroy(h);
+}
+
+static void measure_world_open(MeasureWorld * w, uint64_t gc_threshold) {
+  measure_world_open_tuned(w, gc_threshold, NULL);
 }
 
 static void measure_world_close(MeasureWorld * w) {

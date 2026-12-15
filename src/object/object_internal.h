@@ -345,6 +345,54 @@ GLECMA_INTERNAL_API void glecma_indexed_added(GLECMA_Agent * agent, GLECMA_Value
 GLECMA_INTERNAL_API GLECMA_Result glecma_proto_info_ensure(GLECMA_Agent * agent, GLECMA_Handle object,
     GLECMA_Failure * failure);
 
+/* object.c: the object layout every brand shares */
+struct GRHEAP_Tracer;
+/** @brief Traces the words every object of this engine has: the header and
+ *  the inline slots in use. A brand's trace calls it, then traces its tail. */
+GLECMA_INTERNAL_API void glecma_object_trace_common(GRHEAP_Tracer * tracer, GLECMA_Object * o);
+/** @brief Makes an object of a brand: the ordinary layout of heap type
+ *  `heap_type`, then `tail_bytes` (zeroed) after its inline slots. As
+ *  ::glecma_object_new otherwise. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_alloc(GLECMA_Agent * agent, uint32_t type,
+    const GRHEAP_Type * heap_type, size_t tail_bytes, GLECMA_Handle proto, GLECMA_Handle * out_handle,
+    GLECMA_Failure * failure);
+/** @brief Whether a value is a property key: an index, a symbol or an atom
+ *  of this agent. */
+GLECMA_INTERNAL_API bool glecma_object_is_key(const GLECMA_Agent * agent, GLECMA_Value k);
+/** @brief Whether a heap type is one of this engine's object brands. */
+GLECMA_INTERNAL_API bool glecma_heap_type_is_object(const GRHEAP_Type * type);
+#ifndef __cplusplus
+/** @brief A brand's tail: the bytes after the inline slots. */
+static inline void * glecma_object_tail(GLECMA_Object * o) {
+  return &o->inline_slots[o->inline_capacity];
+}
+#endif
+
+/* shape.c: the type table */
+struct GRCORE_HostType;
+/** @brief Registers or finds a type with its table and, for a host-defined
+ *  one, its descriptor: the one registration path. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_type_register_entry(GLECMA_Agent * agent,
+    const GLECMA_ObjectTypeIdentity * identity, const struct GLECMA_ObjectMethods * methods,
+    const struct GRCORE_HostType * host, uint32_t * out_type, GLECMA_Failure * failure);
+/** @brief A registered type past the ordinary one; NULL for the ordinary type
+ *  or an ordinal not registered. */
+GLECMA_INTERNAL_API const GLECMA_ObjectTypeEntry * glecma_object_type_entry(const GLECMA_Agent * agent,
+    uint32_t type);
+
+/* cell.c: cells of other kinds */
+/** @brief A new valid cell of `kind`, in a new handle of the top scope. A GC
+ *  point. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_cell_new(GLECMA_Agent * agent, GLECMA_CellKind kind, GLECMA_Handle * out,
+    GLECMA_Failure * failure);
+/** @brief Invalidates a valid cell, counts it against `store` and reports
+ *  it; an invalid one is passed over. Plain C: no GC point. */
+GLECMA_INTERNAL_API void glecma_cell_invalidate(GLECMA_Agent * agent, GLECMA_Value cell, GLECMA_CellStore store);
+
+/* function.c: the engine's own brands */
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_native_function_heap_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_error_heap_type(void);
+
 /* lazy.c */
 GLECMA_INTERNAL_API GLECMA_Result glecma_materialize_test_digits(GLECMA_Agent * agent, GLECMA_Value argument,
     GLECMA_Handle out, GLECMA_Failure * failure);

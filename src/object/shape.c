@@ -61,6 +61,7 @@
 #include "core/core_internal.h"
 #include "heap/heap.h"
 #include "key/key_internal.h"
+#include "object/methods.h"
 #include "object/object_internal.h"
 
 #include <ghoti.io/runtime-core/b/budget.h>
@@ -235,20 +236,29 @@ static bool identity_equal(const GLECMA_ObjectTypeIdentity * a, const GLECMA_Obj
          a->version == b->version && strcmp(a->name, b->name) == 0;
 }
 
-GLECMA_Result glecma_object_type_register(GLECMA_Agent * agent, const GLECMA_ObjectTypeIdentity * identity,
-    uint32_t * out_type, GLECMA_Failure * failure) {
+// Registers or finds a type; an identity registered with another method
+// table or another descriptor is refused, so one identity is one type.
+GLECMA_Result glecma_object_type_register_entry(GLECMA_Agent * agent, const GLECMA_ObjectTypeIdentity * identity,
+    const struct GLECMA_ObjectMethods * methods, const struct GRCORE_HostType * host, uint32_t * out_type,
+    GLECMA_Failure * failure) {
   if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
     return GLECMA_ERR_INVALID;
   }
-  if (agent == NULL || identity == NULL || identity->name == NULL || out_type == NULL) {
-    return glecma_object_invalid(failure, "A NULL agent, identity, name or output");
+  if (agent == NULL || identity == NULL || identity->name == NULL || out_type == NULL || methods == NULL) {
+    return glecma_object_invalid(failure, "A NULL agent, identity, name, table or output");
   }
   if (identity_equal(identity, &ordinary_identity)) {
+    if (methods != glecma_ordinary_methods() || host != NULL) {
+      return glecma_object_invalid(failure, "The ordinary type's identity is registered with another table");
+    }
     *out_type = GLECMA_OBJECT_TYPE_ORDINARY;
     return glecma_object_ok(failure);
   }
   for (uint32_t i = 0; i < agent->type_count; i++) {
-    if (identity_equal(identity, &agent->types[i])) {
+    if (identity_equal(identity, &agent->types[i].identity)) {
+      if (agent->types[i].methods != methods || agent->types[i].host != host) {
+        return glecma_object_invalid(failure, "The identity is registered with another table or descriptor");
+      }
       *out_type = i + 1u;
       return glecma_object_ok(failure);
     }
@@ -266,24 +276,36 @@ GLECMA_Result glecma_object_type_register(GLECMA_Agent * agent, const GLECMA_Obj
   if (agent->type_count == agent->type_capacity) {
     uint32_t capacity = agent->type_capacity == 0 ? 4u : agent->type_capacity * 2u;
     refusals = grcore_context_memory_refusals(agent->context);
-    GLECMA_ObjectTypeIdentity * grown =
-        gcu_allocator_calloc(agent->allocator, capacity, sizeof(GLECMA_ObjectTypeIdentity));
+    GLECMA_ObjectTypeEntry * grown = gcu_allocator_calloc(agent->allocator, capacity, sizeof(GLECMA_ObjectTypeEntry));
     if (grown == NULL) {
       gcu_allocator_free(agent->allocator, name);
       return glecma_agent_alloc_failed(agent->context, refusals, failure);
     }
     if (agent->type_count > 0) {
-      memcpy(grown, agent->types, (size_t)agent->type_count * sizeof(GLECMA_ObjectTypeIdentity));
+      memcpy(grown, agent->types, (size_t)agent->type_count * sizeof(GLECMA_ObjectTypeEntry));
     }
     gcu_allocator_free(agent->allocator, agent->types);
     agent->types = grown;
     agent->type_capacity = capacity;
   }
-  agent->types[agent->type_count] = *identity;
-  agent->types[agent->type_count].name = name;
+  GLECMA_ObjectTypeEntry * e = &agent->types[agent->type_count];
+  e->identity = *identity;
+  e->identity.name = name;
+  e->methods = methods;
+  e->host = host;
   agent->type_count++;
   *out_type = agent->type_count;
   return glecma_object_ok(failure);
+}
+
+GLECMA_Result glecma_object_type_register(GLECMA_Agent * agent, const GLECMA_ObjectTypeIdentity * identity,
+    uint32_t * out_type, GLECMA_Failure * failure) {
+  return glecma_object_type_register_entry(agent, identity, glecma_ordinary_methods(), NULL, out_type, failure);
+}
+
+const GLECMA_ObjectTypeEntry * glecma_object_type_entry(const GLECMA_Agent * agent, uint32_t type) {
+  return agent == NULL || type == GLECMA_OBJECT_TYPE_ORDINARY || type > agent->type_count ? NULL
+                                                                                          : &agent->types[type - 1u];
 }
 
 uint32_t glecma_object_type_count(const GLECMA_Agent * agent) {
@@ -292,7 +314,7 @@ uint32_t glecma_object_type_count(const GLECMA_Agent * agent) {
 
 void glecma_agent_types_release(GLECMA_Agent * agent) {
   for (uint32_t i = 0; i < agent->type_count; i++) {
-    gcu_allocator_free(agent->allocator, (void *)(uintptr_t)agent->types[i].name);
+    gcu_allocator_free(agent->allocator, (void *)(uintptr_t)agent->types[i].identity.name);
   }
   gcu_allocator_free(agent->allocator, agent->types);
   agent->types = NULL;

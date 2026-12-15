@@ -57,3 +57,13 @@ GLECMA_CELL_STORE(NO_INDEXED_PROTOTYPE, ELEMENT_SET, "element_set",
     "IndexedCells.AnElementASetMakesOnANamedObjectInvalidatesTheCell")
 GLECMA_CELL_STORE(NO_INDEXED_PROTOTYPE, ELEMENT_LAZY_DEFINED, "element_lazy_defined",
     "IndexedCells.ALazyElementDefinedOnANamedObjectInvalidatesTheCell")
+
+/* A native function's entry: the function object's entry field still holds
+ * the entry the cell's holder read. The call seam reads the field at every
+ * call and keeps no copy; a cache of a call target (an inline cache, the JIT)
+ * holds the cell. Swapping the entry invalidates the function's cell and
+ * reports it; the function takes a new cell on its next request. */
+GLECMA_CELL(NATIVE_ENTRY, "native_entry",
+    "This native function's entry field still holds the entry that was read")
+GLECMA_CELL_STORE(NATIVE_ENTRY, ENTRY_SWAPPED, "entry_swapped",
+    "NativeFunctions.SwappingTheEntryInvalidatesTheCellAndReportsIt")

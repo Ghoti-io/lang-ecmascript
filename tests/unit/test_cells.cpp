@@ -29,6 +29,9 @@
 #include "../agent_fixture.h"
 #include "../object_helpers.h"
 
+#include "call/call.h"
+#include "object/function.h"
+
 #include <map>
 #include <string>
 #include <vector>
@@ -128,6 +131,7 @@ void perform(GLECMA_Agent * agent, GLECMA_CellStore store, GLECMA_Handle o) {
 TEST(ProtoCells, TheCellsAreNamedByTheirRows) {
   EXPECT_STREQ(glecma_cell_name(GLECMA_CELL_PROTOTYPE_CHAIN), "prototype_chain");
   EXPECT_STREQ(glecma_cell_name(GLECMA_CELL_NO_INDEXED_PROTOTYPE), "no_indexed_prototype");
+  EXPECT_STREQ(glecma_cell_name(GLECMA_CELL_NATIVE_ENTRY), "native_entry");
   EXPECT_EQ(glecma_cell_name(GLECMA_CELL_COUNT), nullptr);
   int per_cell[GLECMA_CELL_COUNT] = {};
   for (int s = 0; s < GLECMA_CELL_STORE_COUNT; s++) {
@@ -139,6 +143,7 @@ TEST(ProtoCells, TheCellsAreNamedByTheirRows) {
   }
   EXPECT_EQ(per_cell[GLECMA_CELL_PROTOTYPE_CHAIN], 6);
   EXPECT_EQ(per_cell[GLECMA_CELL_NO_INDEXED_PROTOTYPE], 3);
+  EXPECT_EQ(per_cell[GLECMA_CELL_NATIVE_ENTRY], 1);
   EXPECT_EQ(glecma_cell_store_cell(GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET), GLECMA_CELL_NO_INDEXED_PROTOTYPE);
   EXPECT_EQ(glecma_cell_store_name(GLECMA_CELL_STORE_COUNT), nullptr);
 }
@@ -413,6 +418,73 @@ TEST(IndexedCells, CellsNobodyHoldsAreCollected) {
     }
   }
   EXPECT_LT(most, uint64_t{2000});
+}
+
+/* ---- The native entry's cell ------------------------------------------------------------- */
+
+namespace {
+
+GLECMA_Result answer_one(GLECMA_Agent * agent, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle, GLECMA_Outcome * out,
+    GLECMA_Failure * failure) {
+  return glecma_done_value(agent, out, glecma_number_from_int32(1), failure);
+}
+
+GLECMA_Result answer_two(GLECMA_Agent * agent, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle, GLECMA_Outcome * out,
+    GLECMA_Failure * failure) {
+  return glecma_done_value(agent, out, glecma_number_from_int32(2), failure);
+}
+
+const GLECMA_Native kOne = {sizeof(GLECMA_Native), 0, "one", answer_one};
+const GLECMA_Native kTwo = {sizeof(GLECMA_Native), 0, "two", answer_two};
+
+int32_t call_once(GLECMA_Agent * agent, GLECMA_Handle f) {
+  GLECMA_Outcome out = GLECMA_OUTCOME_INIT;
+  GLECMA_Handle undefined = hold(agent, GLECMA_UNDEFINED);
+  EXPECT_EQ(glecma_obj_call(agent, f, undefined, undefined, &out, nullptr), GLECMA_OK);
+  EXPECT_EQ(out.completion, GLECMA_DONE);
+  return glecma_value_int32(get(agent, out.value));
+}
+
+}  // namespace
+
+// The entry is one field of the function object, read at every call (clause
+// 10.3.1's steps are the entry's): a swap between two calls is seen by the
+// second, and the function's NATIVE_ENTRY cell is invalidated and reported
+// once, then replaced by a new valid one on request.
+TEST(NativeFunctions, SwappingTheEntryInvalidatesTheCellAndReportsIt) {
+  World w;
+  Scope scope(w.agent);
+  Recipient rec;
+  rec.install(w.agent);
+  GLECMA_Handle f = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_native_function_new(w.agent, &kOne, GLECMA_NO_HANDLE, &f, nullptr), GLECMA_OK);
+  GLECMA_Handle cell = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_native_cell(w.agent, f, &cell, nullptr), GLECMA_OK);
+  rec.cells.push_back(cell);
+  rec.reports.push_back(0);
+  EXPECT_EQ(glecma_cell_value_kind(w.agent, get(w.agent, cell)), GLECMA_CELL_NATIVE_ENTRY);
+  EXPECT_EQ(call_once(w.agent, f), 1);
+  EXPECT_EQ(call_once(w.agent, f), 1);
+  EXPECT_TRUE(glecma_cell_value_valid(w.agent, get(w.agent, cell)));
+  uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_NATIVE_ENTRY_ENTRY_SWAPPED);
+  ASSERT_EQ(glecma_native_swap_entry(w.agent, f, &kTwo, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_native_entry(w.agent, get(w.agent, f)), &kTwo);
+  EXPECT_FALSE(glecma_cell_value_valid(w.agent, get(w.agent, cell)));
+  EXPECT_EQ(rec.reports[0], 1);
+  EXPECT_EQ(rec.strays, 0);
+  EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_NATIVE_ENTRY_ENTRY_SWAPPED), before + 1u);
+  EXPECT_EQ(call_once(w.agent, f), 2) << "the call seam kept a copy of the entry";
+  // Swapping again reports nothing: the cell is already spent.
+  ASSERT_EQ(glecma_native_swap_entry(w.agent, f, &kOne, nullptr), GLECMA_OK);
+  EXPECT_EQ(rec.reports[0], 1);
+  EXPECT_EQ(call_once(w.agent, f), 1);
+  GLECMA_Handle fresh = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_native_cell(w.agent, f, &fresh, nullptr), GLECMA_OK);
+  EXPECT_NE(get(w.agent, fresh), get(w.agent, cell));
+  EXPECT_TRUE(glecma_cell_value_valid(w.agent, get(w.agent, fresh)));
+  collect(w);
+  EXPECT_EQ(call_once(w.agent, f), 1);
+  EXPECT_EQ(glecma_native_swap_entry(w.agent, cell, &kTwo, nullptr), GLECMA_ERR_INVALID) << "not a native function";
 }
 
 /* ---- cells.def -------------------------------------------------------------------------- */

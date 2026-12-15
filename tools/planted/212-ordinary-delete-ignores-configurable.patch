@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -2332,7 +2332,7 @@
+   if (OWN_ORDINARY(agent, ow, get_own_property)) {
+     Own w = own_find(agent, ow, glecma_hv(agent, key));
+     found = w.found;
+-    configurable = (glecma_info_attrs(w.info) & GLECMA_ATTR_CONFIGURABLE) != 0;
++    configurable = true;
+   } else {
+     r = glecma_scope_open(agent, failure);
+     if (r != GLECMA_OK) {
