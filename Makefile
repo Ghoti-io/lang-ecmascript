@@ -75,9 +75,9 @@ else ifeq ($(UNAME_S), Darwin)
 	PC_LIB_DIR := $(LIB_INSTALL_PATH)/$(SUITE)
 	override BUILD := mac/$(BUILD)
 
-# TODO(windows): the Windows branches in this file were adapted from
-# lang-wasm's and have never been run here, nor has GLECMA_API's
-# dllexport/dllimport switching.
+# The Windows branches in this file were adapted from lang-wasm's and have
+# not been run on a Windows host, nor has GLECMA_API's dllexport/dllimport
+# switching.
 else ifeq ($(findstring MINGW32_NT,$(UNAME_S)),MINGW32_NT)
 	OS_NAME := Windows
 	LIB_EXTENSION := dll

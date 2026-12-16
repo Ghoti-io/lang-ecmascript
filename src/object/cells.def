@@ -21,9 +21,10 @@
  * row whose test did not run and pass. A cell nobody invalidates is a wrong
  * answer, which is why its stores are written here, where it is declared.
  *
- * Rows are only appended. Later stories add the rest of contract 35's
- * cells: a native function's entry, a global binding not reassigned, and the
- * initial state of each built-in group's prototypes.
+ * Rows are only appended. The cells a native function's entry and a global
+ * binding not reassigned need are rows below; the cell for the initial state
+ * of each built-in group's prototypes has no row, because no built-in group
+ * exists in this library.
  */
 
 /* The prototype chain: nothing on the chain from the object that carries

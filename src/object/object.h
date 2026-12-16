@@ -120,8 +120,9 @@ typedef struct {
 /**
  * @brief Registers an object type in the agent's type table, or finds the one
  *   registered with the same identity, and gives its ordinal. The type gets
- *   its own root shape when its first object is made. Registries are a later
- *   story's; until then a test's registration stand-in calls this.
+ *   its own root shape when its first object is made. The registry that
+ *   seals the table is the host API's; this is the engine's entry, and the
+ *   one a registry calls.
  * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for a NULL argument or name;
  *   ::GLECMA_ERR_LIMIT naming `memory`; ::GLECMA_ERR_OOM.
  */

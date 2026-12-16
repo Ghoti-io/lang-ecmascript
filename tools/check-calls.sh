@@ -6,7 +6,7 @@
 # operation with one of three results: done, threw, or a delegate naming the
 # call to make. It never makes that call: a getter, a setter, a native's
 # entry, a [[Call]] or a [[Construct]] is performed by whoever performs the
-# delegate (the test driver now, the interpreter later), which is what lets
+# delegate (the test driver here, an interpreter in an embedding that has one), which is what lets
 # a script value's code run with the object model's state consistent and no
 # C frame of the object model below it. The call seam is src/call; only it
 # reads an entry to call it. So no file of the object model may:

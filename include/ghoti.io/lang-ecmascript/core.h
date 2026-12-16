@@ -62,7 +62,7 @@ extern "C" {
  *
  * One version for the whole engine: identifiers (ID_Start, ID_Continue) and
  * white space here, and case mapping, normalization, collation and RegExp
- * property escapes in later milestones, all read tables of this version. It
+ * property escapes wherever the engine uses them, all read tables of this version. It
  * moves only in an edition bump, together with `unicode`, `regex` and the
  * collation data, never on its own. ::glecma_unicode_version reports the
  * version actually in use, and a test requires that it equal this macro.

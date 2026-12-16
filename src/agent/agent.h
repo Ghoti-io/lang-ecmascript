@@ -77,7 +77,8 @@ GLECMA_INTERNAL_API const GRCORE_Key * glecma_agent_key(void);
 /**
  * @brief The six agent root slots, the fixed list the root source reports
  *   with the handle-scope stack. Each is a precise 64-bit slot the collector
- *   may rewrite, empty (undefined) until the work that fills it. Every table
+ *   may rewrite, empty (undefined) until a caller fills it (the engine fills
+ *   two; the host's run fills the rest). Every table
  *   that grows is a heap object reached from one of them; nothing adds a slot.
  */
 typedef enum {
@@ -164,6 +165,7 @@ GLECMA_INTERNAL_API const char * glecma_attach_reason_name(GLECMA_AttachReason r
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_agent_attach(GRCORE_Context * context,
     GLECMA_Failure * failure, GLECMA_Agent ** out_agent);
+
 
 /** @brief The agent attached to a context; NULL when none (owner only). */
 GLECMA_INTERNAL_API GLECMA_Agent * glecma_agent_of(const GRCORE_Context * context);

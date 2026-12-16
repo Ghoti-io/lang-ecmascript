@@ -34,7 +34,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Every callback is NULL until the interpreter has frames for it to describe:
+// Every callback is NULL because the engine has no interpreter frames to describe:
 // runtime-core reads a NULL callback as "nothing to say" (every slot raw, no
 // location, hexadecimal inspection, no scopes, no roots beyond VALUE slots),
 // never as an error. The conservative decoder is the value word's: the

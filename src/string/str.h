@@ -70,10 +70,10 @@ extern "C" {
  * @brief The kinds a string's header can name. The field is eight bits wide.
  *
  * The first two are the flat forms, the only ones built. The next two are
- * reserved for the forms decided later by measurement against the
- * string-concatenation and substring benchmark cases: a rope (a
- * concatenation kept as its two parts, flattened when it is read) and a
- * slice (a substring that shares its parent's text). A static assertion
+ * reserved for two forms, which are built only if the string-concatenation
+ * and substring benchmark cases show they pay: a rope (a concatenation kept
+ * as its two parts, flattened when it is read) and a slice (a substring
+ * that shares its parent's text). A static assertion
  * keeps every reserved kind outside the flat range, and nothing makes one.
  */
 typedef enum {

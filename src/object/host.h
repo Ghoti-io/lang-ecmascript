@@ -47,10 +47,10 @@
  * `host_stray_words`) and aborting under verify-abort. The instance is not
  * an object to script: only its host object is.
  *
- * **Not yet.** Weak slots (a type that lists any is refused here), the
+ * **Not here.** Weak slots (a type that lists any is refused here), the
  * registries and their seal, finalizers' scheduling and the raw bytes'
- * images are the host API's, later; a type with a finalizer is accepted and
- * the heap runs it as its header says.
+ * images belong to the host API that registers descriptors; a type with a
+ * finalizer is accepted and the heap runs it as its header says.
  *
  * **The foreign reference** is an object of this engine whose heap type is
  * made with another engine's codec and has one slot, holding one of that
@@ -117,8 +117,8 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_host_type_fill(GRCORE_HostType * type);
 
 /**
  * @brief Registers a host type with the agent and its heap, or finds the one
- *   registered, and gives its object type ordinal: the stand-in the tests use
- *   until the registries exist. It fills the table (::glecma_host_type_fill),
+ *   registered, and gives its object type ordinal: the entry a registry
+ *   calls, and the one the tests call directly. It fills the table (::glecma_host_type_fill),
  *   registers the header with the heap, and registers an object type of the
  *   header's name and version whose method table is the descriptor's.
  * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for NULL, a descriptor

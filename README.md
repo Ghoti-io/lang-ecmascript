@@ -2,8 +2,9 @@
 
 An ECMAScript (JavaScript) engine for embedding (`GLECMA`), built on the
 Ghoti.io language runtime: `runtime-core` for the execution context, its
-budgets and the guest stack, and later `runtime-heap` for the collected heap,
-`runtime-jit` for compiled code and `runtime-debug` for debugging. It targets
+budgets and the guest stack, `runtime-heap` for the collected heap, and
+`runtime-jit` for compiled code and `runtime-debug` for debugging, which the
+execution layers of the engine are written against. It targets
 **ECMA-262, 17th edition (ECMAScript 2026)**, with Annex B. It is part of the
 [Ghoti.io suite](https://github.com/Ghoti-io/suite).
 
@@ -24,8 +25,8 @@ Annex B included, with identifiers from `unicode` at one pinned Unicode
 version, and parses a Script or a Module into a read-only tree. The parser reports the
 grammar's errors, every early error of the edition (with Annex B's sloppy-mode
 relaxations) and the errors of regular expression literals, which `regex`
-validates, and every in-scope test262 pair passes. It does not yet run script: the bytecode
-compiler and interpreter come next. No interface is stable: every header is
+validates, and every in-scope test262 pair passes. It does not run script: this library has no bytecode compiler or
+interpreter, which sit above the parser and the object model it provides. No interface is stable: every header is
 labelled `@stability free` until the suite's first release.
 
 ## Example

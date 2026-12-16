@@ -7,7 +7,7 @@ with exact locations, under a size cap) and reads it into tokens by the
 whole lexical grammar, and parses it into a checked tree. The object model's
 first layer is built: the value word, the agent attached to the context's
 heap with its one root source, handle scopes, the engine options and the
-first heap type, under both torture gates. It does not yet run any script.
+first heap type, under both torture gates. It does not run script.
 Everything below the "What exists" section that is not marked built
 describes intended work, and each part moves into "What exists" in the commit
 that builds it.
@@ -551,7 +551,7 @@ node. The *checking builder* builds none inside a function body and makes the
 reserved `GLECMA_NODE_UNMATERIALIZED_BODY` in place of the body; it is that
 kind's only producer, so no tree a public parse returns holds one. In this
 version it is reached by an internal entry (`glecma_parse_internal`); a public
-parse that skips bodies is a later story's. Both builders count every node the
+parse that skips bodies is not part of the public interface. Both builders count every node the
 parser asks for, whether it is built or not, so the node cap refuses the
 same input under either, and both record every event, bodies included. A test
 runs both over programs that parse and programs that do not and requires the
@@ -1559,7 +1559,7 @@ built.
    the debugger have somewhere to stop.
 4. **Interpreter.** Executes bytecode on runtime-core frames, with inline
    caches over object shapes for property access.
-5. **Baseline JIT**, later, as above.
+5. **Baseline JIT**, as above: a tier above the interpreter, not in this library.
 
 ## The value word
 
@@ -1569,8 +1569,8 @@ frame slot, an object slot, an element and an environment slot all hold one
 word, and the interpreter, compiled code and a snapshot share one layout.
 
 **The encoding is NaN-boxing with references tagged** (candidate A below),
-chosen by the measurement in "Choosing the word" and awaiting the owner's
-approval of that measurement. A Number that is not an int32 is its IEEE 754
+decided in the engine's second milestone (story 1) by the measurement in
+"Choosing the word", and approved by the owner on that measurement. A Number that is not an int32 is its IEEE 754
 bit pattern, with every NaN canonicalized to `0x7FF8000000000000`; every
 other kind lives in the negative quiet-NaN space, which no canonical double
 occupies, with a tag in bits 48 to 63 and a payload in bits 0 to 47:
@@ -1676,7 +1676,9 @@ prices in hundredths, a normal distribution with a standard deviation of
 1000, compound growth, and large integral values); no word of any of them
 fell inside a live cell. A figure is scoped to this harness: there is no
 interpreter yet, and the measurement is taken again under the real dispatch
-loop, which confirms the choice or reopens it.
+loop when the interpreter exists (the third milestone, story 2), which
+confirms the choice or reopens it. The choice itself is made and is not
+waiting for that.
 
 What the figures say:
 
@@ -1698,10 +1700,10 @@ What the figures say:
   the harness's loops are taken again on the 32-bit cross gate once the heap
   runs on one.
 
-**Recommendation: A**, which is what the engine is built on; the owner's
-approval of the measurement is pending, and the word is reached only through
-`src/value/value.h` so that the approval, or the measurement under the
-interpreter, can change it at one place.
+**Decision: A**, which is what the engine is built on, decided in the second
+milestone's story 1 and approved by the owner on this measurement. The word is
+reached only through `src/value/value.h`, so that the measurement under the
+interpreter, if it reopened the choice, would change it at one place.
 
 ## The agent
 
@@ -1729,7 +1731,7 @@ record's `reason` names it from a fixed list:
 | `another_build` | `GLECMA_ERR_INVALID` | The context already has an agent of another build of this engine (a key of the family with another namespace token) |
 | `heap_mode` | `GLECMA_ERR_UNSUPPORTED` | The heap's mode is not the collected mode (an arena's reset would free the agent's tables under it) |
 | `address_range` | `GLECMA_ERR_UNSUPPORTED` | The heap's address range is wider than the 48 bits the value word encodes |
-| `dependency_version` | `GLECMA_ERR_UNSUPPORTED` | A `free` dependency is another version than the one built against. In the list now; nothing produces it until the check is built with runs |
+| `dependency_version` | `GLECMA_ERR_UNSUPPORTED` | A `free` dependency is another version than the one built against. In the list now; nothing produces it, because the engine checks no dependency version at attach |
 | `options` | `GLECMA_ERR_INVALID` | The bytes under the key in the context's options are not this build's engine options |
 
 An attach that runs out of memory is not a refusal: `GLECMA_ERR_LIMIT` with
@@ -2075,10 +2077,9 @@ What the figures say:
   `memcmp` against an inlined loop that stops at the first unit); it is no
   slower over the corpus's names.
 
-**Recommendation: D**, which is what the engine is built on; the owner's
-approval of the measurement is pending, and the forms are invisible above
-`src/string/str.h` so that the approval, or the String built-ins' own
-measurement of ropes and slices, changes one module.
+**Decision: D**, which is what the engine is built on, approved by the owner
+on this measurement. The forms are invisible above `src/string/str.h`, so that
+the String built-ins' own measurement of ropes and slices changes one module.
 
 ## Atoms, symbols, BigInt and property keys
 
@@ -2299,10 +2300,10 @@ Ordinary objects (clause 10.1) live in `src/object/` (internal): the object,
 its shape, the storage of its named properties in two forms, the transition
 tables that let objects with the same history share a shape, and three
 things later tiers rest on that are built into the shape now: validity cells,
-two watch bits, and the lazy data slot. Indexed elements are reserved (the
-object's `elements` word) and not yet used: an integer-index key is a named
-property like any other until the array story gives elements their own
-storage.
+two watch bits, and the lazy data slot. Indexed elements have their own
+layer (the object's `elements` word; see "Indexed elements"): an
+integer-index key below 2^32 - 1 is an element, and any other key is a named
+property.
 
 **The layouts.** An object is four traced words (its shape, its named-slot
 store or dictionary, its elements, its prototype info), two counts, and its
@@ -2501,7 +2502,7 @@ form:
 | Sparse | An index far past the end, or any element that is not plain (other attributes, an accessor, a lazy value, a watch bit) | A map: the object model's insertion-ordered dictionary, keyed by index keys, holding each element's value and info word; indices listed ascending by a sort |
 
 Values 4 to 7 of the form are reserved for the unboxed int32 and double kinds
-(packed and holey each), which are a later milestone's: nothing makes them,
+(packed and holey each), which nothing makes: the layer has no unboxed kind,
 and a static assertion keeps the four forms above below them (planted 208
 gives a form a reserved value and fails the build). A hole is absent: a get
 passes it to the prototype, `[[GetOwnProperty]]` finds nothing, and a
@@ -2634,8 +2635,8 @@ answers with an outcome:
 - **done**, with the answer (a boolean, a value, or found and a descriptor);
 - **threw**, with the thrown value in the agent's pending-exception root slot
   (the errors are minimal: an object with [[ErrorData]], its kind and an
-  optional `message` property, until the realm's intrinsics give them
-  prototypes);
+  optional `message` property; an error's prototype is the one the realm
+  names, so an error made without one has none);
 - **delegate**, naming what must run before the operation can finish, in one
   of two forms. The **call form** names a callee, a receiver and an argument
   list; the callee's result is the operation's final value. The **routine
@@ -2747,9 +2748,10 @@ test host type outside `src/` (two slots and a raw-bytes struct) runs under
 both torture modes, and a planted script value in its raw bytes is counted
 by the scan while the control, the same word in a slot, is not.
 
-Weak slots are refused for now (a descriptor that lists any), and the
-registries and their seal, finalizers' scheduling and the raw bytes' images
-are the host API's.
+A descriptor that lists a weak slot is refused. The registry of host types
+and its seal, the scheduling of finalizers and the images of raw bytes are
+not part of the host object: they belong to the host API that registers
+descriptors.
 
 ### Foreign references
 
@@ -2977,14 +2979,15 @@ when the realm's feature set has the feature, and a gate treats a conditioned
 row as present (the test-only row proves the condition). The list also holds
 who fills each row: realm creation populates what the object model needs
 (`%Object.prototype%`, `%Function.prototype%`, `%Error.prototype%` and the six
-native error prototypes), and every other row names the later story that
-populates it, so the count of unfilled rows only shrinks. `make check-intrinsics`
+native error prototypes), and every other row is pending (its slot holds undefined) until the
+built-in that populates it is written, so the count of unfilled rows only
+shrinks. `make check-intrinsics`
 compares the list, the generated file and the edition's table.
 `%Object.prototype%` is bound to the realm's no-indexed-property cell at
 creation; the `%Array.prototype%` row binds the cell beside it when the story
 that populates that slot does.
 
-## The host API, as planned
+## The host API (the design)
 
 The embedding API follows the specification's own structure, so that a host
 can be checked against ECMA-262 rather than against this library's habits:

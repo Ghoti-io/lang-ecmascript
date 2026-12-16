@@ -28,8 +28,9 @@
  * A file, a block of memory, a host's own reader and a fuzz harness's bytes
  * all go down one path: a ::GLECMA_Stream hands out bytes, and
  * ::glecma_source_create_stream reads them to the end into a source. In this
- * version nothing is parsed before the stream has ended: parsing that starts
- * while the stream is still being read is planned, and changes nothing here.
+ * version nothing is parsed before the stream has ended; a parse that started
+ * while the stream was still being read would change nothing of this
+ * interface.
  *
  * The stream is a byte stream. It has no `read_line`: the tokenizer reads
  * units, never lines, so the function would have no caller.
