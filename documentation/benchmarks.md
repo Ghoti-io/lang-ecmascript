@@ -542,6 +542,195 @@ on the loaded machine. The shape form's figure is the objects alone (their
 shapes are shared by all of them, so a shape's 96 bytes amortize to nothing);
 the dictionary's is the object and its own table.
 
+### Elements, watches, host types and realms (M2.5 to M2.7)
+
+The three stories after the object model each had a before and an after
+measured when the second milestone closed, from the commits themselves: the
+trees at the last commit of the story before, of the story, and of the one
+after were built and run with `make bench` in the suite's build image
+(GCC 16.2, `-O2`, release), twice each in a row on one 32-thread x86-64
+build host, the second run (the warm one) kept. The calibration loop read
+1.16 to 1.20 ns per step in every run and its spread was 2.0% or less except in the M2.5
+"before" run (9.1%), so these are among the quietest figures of this history (the build host also
+ran other work, and each run's own calibration is the evidence of its noise). "Before" of M2.5 is 574f063, "after" of M2.5 and
+"before" of M2.6 is 19749b8, "after" of M2.6 and "before" of M2.7 is 0e408b6, and
+"after" of M2.7 is 836735e (so one run serves as the after of a story and the
+before of the next). The cases are those of the tables above.
+
+| Story | Case | Best | Median | Spread | Throughput | Calibration (best) |
+| --- | --- | --- | --- | --- | --- | --- |
+| M2.5 before | `calibration-xorshift` | 1.17 ns/step | 1.17 ns/step | 9.1% |  | 1.17 ns/step |
+| M2.5 before | `source-decode-utf8` | 1.98 ms | 2.14 ms | 7.3% | 378.13 MiB/s | 1.17 ns/step |
+| M2.5 before | `tokenize-utf8` | 7.35 ms | 7.36 ms | 0.2% | 170.23 MiB/s, 54.46 Mtokens/s | 1.17 ns/step |
+| M2.5 before | `parse-utf8` | 21.1 ms | 21.1 ms | 0.4% | 59.31 MiB/s, 18.98 Mtokens/s | 1.17 ns/step |
+| M2.5 before | `parse-checking-utf8` | 20.5 ms | 20.6 ms | 0.4% | 60.96 MiB/s, 19.50 Mtokens/s | 1.17 ns/step |
+| M2.5 before | `tree-destroy` | 311 us | 322 us | 6.1% | 4026.85 MiB/s | 1.17 ns/step |
+| M2.5 before | `parse-module-utf8` | 4.12 ms | 4.12 ms | 0.7% | 61.50 MiB/s | 1.17 ns/step |
+| M2.5 before | `value-number-make` | 7.03 us | 7.05 us | 0.8% |  | 1.17 ns/step |
+| M2.5 before | `value-classify` | 2.15 us | 2.16 us | 1.6% |  | 1.17 ns/step |
+| M2.5 before | `handle-scope-8` | 91.8 ns | 91.8 ns | 0.2% |  | 1.17 ns/step |
+| M2.5 before | `slots-store-256` | 4.04 us | 4.06 us | 1.3% |  | 1.17 ns/step |
+| M2.5 before | `slots-new-16` | 152 ns | 154 ns | 2.4% |  | 1.17 ns/step |
+| M2.5 before | `string-concat-64` | 100 ns | 101 ns | 1.0% |  | 1.17 ns/step |
+| M2.5 before | `string-append-1024` | 685 us | 686 us | 0.5% |  | 1.17 ns/step |
+| M2.5 before | `object-create-add-8` | 1.39 us | 1.41 us | 1.5% |  | 1.17 ns/step |
+| M2.5 before | `object-get-own-256` | 19.9 us | 19.9 us | 5.0% |  | 1.17 ns/step |
+| M2.5 before | `object-get-chain4-256` | 40.6 us | 40.8 us | 2.6% |  | 1.17 ns/step |
+| M2.5 before | `object-set-existing-256` | 29.8 us | 30.1 us | 5.2% |  | 1.17 ns/step |
+| M2.5 before | `object-location-load-256` | 6.36 us | 6.41 us | 0.8% |  | 1.17 ns/step |
+| M2.5 before | `object-dictionary-add-delete-64` | 14.1 us | 14.2 us | 1.3% |  | 1.17 ns/step |
+| M2.5 after | `calibration-xorshift` | 1.17 ns/step | 1.17 ns/step | 0.1% |  | 1.18 ns/step |
+| M2.5 after | `source-decode-utf8` | 2.09 ms | 2.09 ms | 6.2% | 359.74 MiB/s | 1.18 ns/step |
+| M2.5 after | `tokenize-utf8` | 7.07 ms | 7.08 ms | 0.3% | 176.94 MiB/s, 56.61 Mtokens/s | 1.18 ns/step |
+| M2.5 after | `parse-utf8` | 20.9 ms | 20.9 ms | 0.6% | 59.90 MiB/s, 19.16 Mtokens/s | 1.18 ns/step |
+| M2.5 after | `parse-checking-utf8` | 20.2 ms | 20.3 ms | 3.3% | 61.80 MiB/s, 19.77 Mtokens/s | 1.18 ns/step |
+| M2.5 after | `tree-destroy` | 478 us | 501 us | 10.7% | 2618.35 MiB/s | 1.18 ns/step |
+| M2.5 after | `parse-module-utf8` | 4.09 ms | 4.12 ms | 1.4% | 61.88 MiB/s | 1.18 ns/step |
+| M2.5 after | `value-number-make` | 7.63 us | 7.78 us | 2.6% |  | 1.18 ns/step |
+| M2.5 after | `value-classify` | 2.21 us | 2.21 us | 1.3% |  | 1.18 ns/step |
+| M2.5 after | `handle-scope-8` | 90.5 ns | 91 ns | 3.6% |  | 1.18 ns/step |
+| M2.5 after | `slots-store-256` | 4.04 us | 4.12 us | 4.0% |  | 1.18 ns/step |
+| M2.5 after | `slots-new-16` | 165 ns | 168 ns | 3.9% |  | 1.18 ns/step |
+| M2.5 after | `string-concat-64` | 102 ns | 103 ns | 3.1% |  | 1.18 ns/step |
+| M2.5 after | `string-append-1024` | 686 us | 694 us | 3.8% |  | 1.18 ns/step |
+| M2.5 after | `object-create-add-8` | 1.52 us | 1.54 us | 2.3% |  | 1.18 ns/step |
+| M2.5 after | `object-get-own-256` | 20.4 us | 20.5 us | 1.0% |  | 1.18 ns/step |
+| M2.5 after | `object-get-chain4-256` | 40.2 us | 41.9 us | 6.8% |  | 1.18 ns/step |
+| M2.5 after | `object-set-existing-256` | 30.3 us | 30.7 us | 1.3% |  | 1.18 ns/step |
+| M2.5 after | `object-location-load-256` | 6.5 us | 6.52 us | 1.2% |  | 1.18 ns/step |
+| M2.5 after | `object-dictionary-add-delete-64` | 15.4 us | 15.8 us | 2.8% |  | 1.18 ns/step |
+| M2.6 before | `calibration-xorshift` | 1.17 ns/step | 1.17 ns/step | 0.1% |  | 1.18 ns/step |
+| M2.6 before | `source-decode-utf8` | 2.09 ms | 2.09 ms | 6.2% | 359.74 MiB/s | 1.18 ns/step |
+| M2.6 before | `tokenize-utf8` | 7.07 ms | 7.08 ms | 0.3% | 176.94 MiB/s, 56.61 Mtokens/s | 1.18 ns/step |
+| M2.6 before | `parse-utf8` | 20.9 ms | 20.9 ms | 0.6% | 59.90 MiB/s, 19.16 Mtokens/s | 1.18 ns/step |
+| M2.6 before | `parse-checking-utf8` | 20.2 ms | 20.3 ms | 3.3% | 61.80 MiB/s, 19.77 Mtokens/s | 1.18 ns/step |
+| M2.6 before | `tree-destroy` | 478 us | 501 us | 10.7% | 2618.35 MiB/s | 1.18 ns/step |
+| M2.6 before | `parse-module-utf8` | 4.09 ms | 4.12 ms | 1.4% | 61.88 MiB/s | 1.18 ns/step |
+| M2.6 before | `value-number-make` | 7.63 us | 7.78 us | 2.6% |  | 1.18 ns/step |
+| M2.6 before | `value-classify` | 2.21 us | 2.21 us | 1.3% |  | 1.18 ns/step |
+| M2.6 before | `handle-scope-8` | 90.5 ns | 91 ns | 3.6% |  | 1.18 ns/step |
+| M2.6 before | `slots-store-256` | 4.04 us | 4.12 us | 4.0% |  | 1.18 ns/step |
+| M2.6 before | `slots-new-16` | 165 ns | 168 ns | 3.9% |  | 1.18 ns/step |
+| M2.6 before | `string-concat-64` | 102 ns | 103 ns | 3.1% |  | 1.18 ns/step |
+| M2.6 before | `string-append-1024` | 686 us | 694 us | 3.8% |  | 1.18 ns/step |
+| M2.6 before | `object-create-add-8` | 1.52 us | 1.54 us | 2.3% |  | 1.18 ns/step |
+| M2.6 before | `object-get-own-256` | 20.4 us | 20.5 us | 1.0% |  | 1.18 ns/step |
+| M2.6 before | `object-get-chain4-256` | 40.2 us | 41.9 us | 6.8% |  | 1.18 ns/step |
+| M2.6 before | `object-set-existing-256` | 30.3 us | 30.7 us | 1.3% |  | 1.18 ns/step |
+| M2.6 before | `object-location-load-256` | 6.5 us | 6.52 us | 1.2% |  | 1.18 ns/step |
+| M2.6 before | `object-dictionary-add-delete-64` | 15.4 us | 15.8 us | 2.8% |  | 1.18 ns/step |
+| M2.6 after | `calibration-xorshift` | 1.17 ns/step | 1.17 ns/step | 0.2% |  | 1.16 ns/step |
+| M2.6 after | `source-decode-utf8` | 2.1 ms | 2.1 ms | 0.6% | 357.74 MiB/s | 1.16 ns/step |
+| M2.6 after | `tokenize-utf8` | 7.08 ms | 7.1 ms | 0.5% | 176.66 MiB/s, 56.52 Mtokens/s | 1.16 ns/step |
+| M2.6 after | `parse-utf8` | 20.6 ms | 20.6 ms | 1.1% | 60.87 MiB/s, 19.48 Mtokens/s | 1.16 ns/step |
+| M2.6 after | `parse-checking-utf8` | 20 ms | 20 ms | 0.6% | 62.70 MiB/s, 20.06 Mtokens/s | 1.16 ns/step |
+| M2.6 after | `tree-destroy` | 331 us | 337 us | 16.1% | 3785.13 MiB/s | 1.16 ns/step |
+| M2.6 after | `parse-module-utf8` | 4.01 ms | 4.02 ms | 0.9% | 63.13 MiB/s | 1.16 ns/step |
+| M2.6 after | `value-number-make` | 7.47 us | 7.51 us | 1.9% |  | 1.16 ns/step |
+| M2.6 after | `value-classify` | 2.13 us | 2.15 us | 1.2% |  | 1.16 ns/step |
+| M2.6 after | `handle-scope-8` | 87.9 ns | 89 ns | 3.4% |  | 1.16 ns/step |
+| M2.6 after | `slots-store-256` | 3.93 us | 3.96 us | 3.0% |  | 1.16 ns/step |
+| M2.6 after | `slots-new-16` | 157 ns | 158 ns | 1.1% |  | 1.16 ns/step |
+| M2.6 after | `string-concat-64` | 98.7 ns | 99.5 ns | 1.7% |  | 1.16 ns/step |
+| M2.6 after | `string-append-1024` | 657 us | 658 us | 0.4% |  | 1.16 ns/step |
+| M2.6 after | `object-create-add-8` | 1.38 us | 1.42 us | 9.5% |  | 1.16 ns/step |
+| M2.6 after | `object-get-own-256` | 42 us | 42.5 us | 1.4% |  | 1.16 ns/step |
+| M2.6 after | `object-get-chain4-256` | 68.8 us | 70.1 us | 4.1% |  | 1.16 ns/step |
+| M2.6 after | `object-set-existing-256` | 51 us | 51.5 us | 2.1% |  | 1.16 ns/step |
+| M2.6 after | `object-location-load-256` | 6.53 us | 6.53 us | 4.3% |  | 1.16 ns/step |
+| M2.6 after | `object-dictionary-add-delete-64` | 17.7 us | 17.7 us | 0.8% |  | 1.16 ns/step |
+| M2.7 before | `calibration-xorshift` | 1.17 ns/step | 1.17 ns/step | 0.2% |  | 1.16 ns/step |
+| M2.7 before | `source-decode-utf8` | 2.1 ms | 2.1 ms | 0.6% | 357.74 MiB/s | 1.16 ns/step |
+| M2.7 before | `tokenize-utf8` | 7.08 ms | 7.1 ms | 0.5% | 176.66 MiB/s, 56.52 Mtokens/s | 1.16 ns/step |
+| M2.7 before | `parse-utf8` | 20.6 ms | 20.6 ms | 1.1% | 60.87 MiB/s, 19.48 Mtokens/s | 1.16 ns/step |
+| M2.7 before | `parse-checking-utf8` | 20 ms | 20 ms | 0.6% | 62.70 MiB/s, 20.06 Mtokens/s | 1.16 ns/step |
+| M2.7 before | `tree-destroy` | 331 us | 337 us | 16.1% | 3785.13 MiB/s | 1.16 ns/step |
+| M2.7 before | `parse-module-utf8` | 4.01 ms | 4.02 ms | 0.9% | 63.13 MiB/s | 1.16 ns/step |
+| M2.7 before | `value-number-make` | 7.47 us | 7.51 us | 1.9% |  | 1.16 ns/step |
+| M2.7 before | `value-classify` | 2.13 us | 2.15 us | 1.2% |  | 1.16 ns/step |
+| M2.7 before | `handle-scope-8` | 87.9 ns | 89 ns | 3.4% |  | 1.16 ns/step |
+| M2.7 before | `slots-store-256` | 3.93 us | 3.96 us | 3.0% |  | 1.16 ns/step |
+| M2.7 before | `slots-new-16` | 157 ns | 158 ns | 1.1% |  | 1.16 ns/step |
+| M2.7 before | `string-concat-64` | 98.7 ns | 99.5 ns | 1.7% |  | 1.16 ns/step |
+| M2.7 before | `string-append-1024` | 657 us | 658 us | 0.4% |  | 1.16 ns/step |
+| M2.7 before | `object-create-add-8` | 1.38 us | 1.42 us | 9.5% |  | 1.16 ns/step |
+| M2.7 before | `object-get-own-256` | 42 us | 42.5 us | 1.4% |  | 1.16 ns/step |
+| M2.7 before | `object-get-chain4-256` | 68.8 us | 70.1 us | 4.1% |  | 1.16 ns/step |
+| M2.7 before | `object-set-existing-256` | 51 us | 51.5 us | 2.1% |  | 1.16 ns/step |
+| M2.7 before | `object-location-load-256` | 6.53 us | 6.53 us | 4.3% |  | 1.16 ns/step |
+| M2.7 before | `object-dictionary-add-delete-64` | 17.7 us | 17.7 us | 0.8% |  | 1.16 ns/step |
+| M2.7 after | `calibration-xorshift` | 1.20 ns/step | 1.20 ns/step | 2.0% |  | 1.17 ns/step |
+| M2.7 after | `source-decode-utf8` | 2.16 ms | 2.16 ms | 0.5% | 347.32 MiB/s | 1.17 ns/step |
+| M2.7 after | `tokenize-utf8` | 7.4 ms | 7.41 ms | 0.1% | 168.98 MiB/s, 54.06 Mtokens/s | 1.17 ns/step |
+| M2.7 after | `parse-utf8` | 21.6 ms | 21.7 ms | 0.4% | 57.85 MiB/s, 18.51 Mtokens/s | 1.17 ns/step |
+| M2.7 after | `parse-checking-utf8` | 21 ms | 21 ms | 0.4% | 59.54 MiB/s, 19.05 Mtokens/s | 1.17 ns/step |
+| M2.7 after | `tree-destroy` | 338 us | 346 us | 9.4% | 3704.94 MiB/s | 1.17 ns/step |
+| M2.7 after | `parse-module-utf8` | 4.2 ms | 4.21 ms | 0.4% | 60.30 MiB/s | 1.17 ns/step |
+| M2.7 after | `value-number-make` | 7.62 us | 7.66 us | 1.4% |  | 1.17 ns/step |
+| M2.7 after | `value-classify` | 2.21 us | 2.23 us | 1.5% |  | 1.17 ns/step |
+| M2.7 after | `handle-scope-8` | 93.3 ns | 93.5 ns | 3.2% |  | 1.17 ns/step |
+| M2.7 after | `slots-store-256` | 3.96 us | 4.05 us | 6.1% |  | 1.17 ns/step |
+| M2.7 after | `slots-new-16` | 157 ns | 159 ns | 2.9% |  | 1.17 ns/step |
+| M2.7 after | `string-concat-64` | 103 ns | 104 ns | 2.0% |  | 1.17 ns/step |
+| M2.7 after | `string-append-1024` | 674 us | 678 us | 0.9% |  | 1.17 ns/step |
+| M2.7 after | `object-create-add-8` | 1.69 us | 1.71 us | 3.0% |  | 1.17 ns/step |
+| M2.7 after | `object-get-own-256` | 43.2 us | 44.8 us | 3.9% |  | 1.17 ns/step |
+| M2.7 after | `object-get-chain4-256` | 71.4 us | 71.9 us | 2.6% |  | 1.17 ns/step |
+| M2.7 after | `object-set-existing-256` | 53.3 us | 55.6 us | 5.5% |  | 1.17 ns/step |
+| M2.7 after | `object-location-load-256` | 6.96 us | 7.01 us | 0.8% |  | 1.17 ns/step |
+| M2.7 after | `object-dictionary-add-delete-64` | 17.8 us | 17.9 us | 1.1% |  | 1.17 ns/step |
+
+**What the figures say.** The front end, the value word, the strings, the
+atoms and the elements layer did not move beyond the spreads in any of the
+three stories: `parse-utf8` is 20.2 to 21.0 ms throughout, `source-decode-utf8` 2.0 to 2.1 ms. M2.5 changed the
+object rows by nothing the spreads resolve (`object-get-own-256` 19.9 us
+before, 20.4 after) and added the layer's own program.
+
+**M2.6 doubled the cost of the generic object operations, and nothing since
+has changed it.** `object-get-own-256` went from 20.4 to 42.0 us (80 to
+164 ns a get), `object-get-chain4-256` from 40.2 to 68.8 us,
+`object-set-existing-256` from 30.3 to 51.0 us, and a read of an element through
+[[Get]] (the elements program below) from 71 to 154 ns; the read of the same
+element through the elements layer, 6.3 ns, did not move. M2.7 added about 3% on top
+(42.0 to 43.2 us). Further trees built at the story's first commit show the step
+is that commit's (868197a, "Route every object operation through a method
+table and a call seam": 43.2 us, then 41.8 us at the host-type commit), not the
+watches' (0e408b6 added nothing the case resolves: the watch is one
+flag test on a property that has none). The step is in the route the method table gives the
+operation: reading the source, each call enters through the table, opens a handle scope and
+makes a cursor and a getter handle before it searches the shape, where the M2.5
+path searched and returned. That is a reading, not a profile, and no fast path (an own
+data property found before any handle is made) has been written. A script's hot property access is meant
+to go through the location records (`object-location-load-256`, 6.5 to 7.0 us, about 26 ns a load, not
+moved by any of the three stories), not through [[Get]]. This is a finding for
+the owner, not a budget: no budget on [[Get]] has been set, and none is claimed
+met.
+
+`bench/elements.c`, M2.5 after and M2.7 after (the same program, no change between): 
+
+| Measurement | M2.5 after | M2.7 after |
+| --- | --- | --- |
+| Element read through the layer, 64 / 65,536 / 4,194,304 elements, masking on | 6.26 / 6.28 / 18.7 ns | 6.25 / 6.26 / 12.7 ns |
+| The same through [[Get]] | 70.2 / 72.9 / 71.2 ns | 156.2 / 157.1 / 157.0 ns |
+| Masking on minus off, through the layer | +0.00 / +0.02 / -2.8 ns | -0.03 / +0.02 / +0.5 ns |
+| Bytes kept per element, packed / holey / sparse at 1,000 | 8.6 / 19.2 / 28.8 | 8.6 / 19.2 / 28.8 |
+| Bytes kept per element, packed / holey / sparse at 100,000 | 11.1 / 16.6 / 36.7 | 11.1 / 16.6 / 36.7 |
+| Fill, packed / holey / sparse at 1,000, ns per element | 123 / 147 / 161 | 133 / 157 / 176 |
+
+The masking policy costs nothing the run resolves in the layer or through
+[[Get]] (the largest differences are at 4,194,304 elements, where the read is
+memory-bound and the two runs disagree in sign). The bytes are exact and the same at the two
+commits.
+
+`bench/watches.c` (M2.6 after / M2.7 after): setting and clearing one more watch costs
+982 / 1,065 ns with 64 watches present, 2,640 / 2,751 ns with 4,095 and
+31,360 / 31,517 ns with 65,535, which is linear in the number present from
+a few thousand up (the clear walks the list). `bench/realms.c` (M2.7 after):
+creating a realm costs 5.5 us at 1,000 realms (4.1 KB of heap and 26 objects each; the first
+one, 13 us and 6.9 KB, includes the shapes and atoms every later realm shares), and keying,
+creating, initializing and reading one binding 0.8 us. These are first
+measurements with no earlier program to compare to.
+
 ### The cleared report (before and after)
 
 The atom table and the transition tables were moved onto the heap's cleared

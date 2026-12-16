@@ -2643,9 +2643,10 @@ reads the elements of one packed vector at random indices, through the layer
 and through [[Get]], in a context with the policy on and in one of the same
 group with it off; a first run on a loaded host showed no difference the
 run could resolve (14.14 against 14.13 ns a read through the layer). The
-figures that set a budget are to be taken on a quiet host, at 64, 65,536 and
-4,194,304 elements, together with the benchmark set before and after this
-layer.
+benchmark set was taken before and after the layer (documentation/benchmarks.md,
+"Elements, watches, host types and realms"): the front end, the strings and the
+objects did not move, and the read through the layer costs 6.3 ns at 64 and at 65,536 elements and
+12.7 to 18.7 ns at 4,194,304, where it is memory-bound, with the masking policy on or off.
 
 ## Internal methods and the call seam
 
@@ -2875,6 +2876,15 @@ table, so the figure grows with the count, steeply once the table outgrows
 the cache. These are figures, not a budget: no limit is asserted against them. A debugger sets a handful.
 Which accesses a debugger reports as a stop, and watches on bindings and internal
 slots, are the debugger's.
+
+**Cost of the method table.** Routing every operation through the table made the
+generic operations about twice as slow as the shape search they replaced: a
+[[Get]] of an own data property 164 ns where it was 80, a [[Set]] of an existing one 199 ns where 118,
+and an element read through [[Get]] 154 ns where 71 (`benchmarks.md`, "Elements, watches, host
+types and realms"; the step is the commit that introduced the table, not the watches). Each call opens a handle scope and
+makes two handles before it searches. It has not been profiled and no budget on [[Get]] is set;
+the location records (26 ns a load) are the path meant for hot access, and a fast
+path for an own data property that makes no handle is the change to try first.
 
 ## Environments
 
