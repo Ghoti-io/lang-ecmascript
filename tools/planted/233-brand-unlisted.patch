@@ -1,0 +1,9 @@
+--- a/src/object/brands.def
++++ b/src/object/brands.def
+@@ -25,6 +25,5 @@
+ 
+ GLECMA_BRAND(ORDINARY_OBJECT, "lang-ecmascript ordinary object", 4)
+ GLECMA_BRAND(NATIVE_FUNCTION, "lang-ecmascript native function", 6)
+-GLECMA_BRAND(ERROR, "lang-ecmascript error", 6)
+ GLECMA_BRAND(HOST_OBJECT, "lang-ecmascript host object", 6)
+ GLECMA_BRAND(FOREIGN_REFERENCE, "(named by the host: GLECMA_FOREIGN_REF_TYPE)", 6)

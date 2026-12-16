@@ -32,6 +32,7 @@
 #include "object/private.h"
 
 #include <ghoti.io/runtime-heap/heap.h>
+#include <ghoti.io/runtime-heap/image.h>
 #include <ghoti.io/runtime-heap/store.h>
 
 #include <stdint.h>
@@ -46,8 +47,27 @@ static void private_name_trace(GRHEAP_Tracer * tracer, void * payload) {
   grheap_trace_word(tracer, &((PrivateName *)payload)->description);
 }
 
+// A private name holds one value word, its description, which the heap's codec
+// carries: the image needs nothing of it the heap does not write already.
+static GRHEAP_Result private_name_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
+  (void)context;
+  (void)payload;
+  (void)writer;
+  return GRHEAP_OK;
+}
+
+static GRHEAP_Result private_name_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,
+    void * user) {
+  (void)context;
+  (void)payload;
+  (void)reader;
+  (void)user;
+  return GRHEAP_OK;
+}
+
 static const GRHEAP_Type private_name_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript private name",
-    sizeof(PrivateName), private_name_trace, NULL, NULL, NULL, NULL, &glecma_value_codec);
+    sizeof(PrivateName), private_name_trace, NULL, NULL, private_name_snapshot, private_name_restore,
+    &glecma_value_codec);
 
 const GRHEAP_Type * glecma_private_name_heap_type(void) {
   return &private_name_type;

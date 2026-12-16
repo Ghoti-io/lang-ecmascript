@@ -94,10 +94,10 @@ typedef enum {
 /** @brief A kind's stable name ("declarative", ...); NULL outside the list. */
 GLECMA_INTERNAL_API const char * glecma_env_kind_name(GLECMA_EnvKind kind);
 
-/** @brief The heap type of an environment of `kind`, the binding table's, and
- *  the private environment's, for the type gate and the tests. */
+/** @brief The heap type of an environment of `kind`, and the private
+ *  environment's, for the type gate and the tests (a binding table is a
+ *  dictionary). */
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_env_type(GLECMA_EnvKind kind);
-GLECMA_INTERNAL_API const GRHEAP_Type * glecma_binding_table_type(void);
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_private_env_type(void);
 
 /** @brief Whether a word is an Environment Record of this agent, and its

@@ -66,17 +66,20 @@
 
 #include <ghoti.io/runtime-core/b/budget.h>
 #include <ghoti.io/runtime-heap/heap.h>
+#include <ghoti.io/runtime-heap/image.h>
 #include <ghoti.io/runtime-heap/store.h>
 #include <ghoti.io/runtime-heap/weak.h>
 
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 /* ---- Heap types ----------------------------------------------------------------- */
 
 // Nothing of the object model holds a host pointer (a type is an ordinal, a
-// materializer an id), so an image needs nothing named: every hook writes
-// and reads nothing. The weak lists are written as weak by the heap itself.
+// materializer an id), so an image needs nothing named but the type a shape
+// stands for (shape_snapshot): every other hook writes and reads nothing. The
+// weak lists are written as weak by the heap itself.
 static GRHEAP_Result no_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
   (void)context;
   (void)payload;
@@ -113,8 +116,12 @@ static void ptable_trace(GRHEAP_Tracer * tracer, void * payload) {
   }
 }
 
+static GRHEAP_Result shape_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer);
+static GRHEAP_Result shape_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,
+    void * user);
+
 static const GRHEAP_Type shape_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript shape", sizeof(GLECMA_Shape),
-    shape_trace, NULL, NULL, no_snapshot, no_restore, &glecma_value_codec);
+    shape_trace, NULL, NULL, shape_snapshot, shape_restore, &glecma_value_codec);
 
 static const GRHEAP_Type ptable_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript property table",
     sizeof(GLECMA_PropertyTable), ptable_trace, NULL, NULL, no_snapshot, no_restore, &glecma_value_codec);
@@ -301,6 +308,75 @@ GLECMA_Result glecma_object_type_register_entry(GLECMA_Agent * agent, const GLEC
 GLECMA_Result glecma_object_type_register(GLECMA_Agent * agent, const GLECMA_ObjectTypeIdentity * identity,
     uint32_t * out_type, GLECMA_Failure * failure) {
   return glecma_object_type_register_entry(agent, identity, glecma_ordinary_methods(), NULL, out_type, failure);
+}
+
+// A shape names its object type by the ordinal the agent gave it, which an
+// image cannot hold: it writes the type's whole identity (contract 13.1)
+// beside the ordinal, and a restore accepts the shape only into an agent whose
+// type of that ordinal has that identity. The per-type root shapes of the
+// agent record are a slot array by ordinal, so the destination registers its
+// types in the order the source did, and this is where a difference is found.
+static const GLECMA_ObjectTypeIdentity * identity_of_ordinal(const GLECMA_Agent * agent, uint32_t type) {
+  if (type == GLECMA_OBJECT_TYPE_ORDINARY) {
+    return &ordinary_identity;
+  }
+  const GLECMA_ObjectTypeEntry * e = glecma_object_type_entry(agent, type);
+  return e == NULL ? NULL : &e->identity;
+}
+
+static GRHEAP_Result shape_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
+  const GLECMA_Agent * agent = glecma_agent_of(context);
+  const GLECMA_Shape * s = payload;
+  const GLECMA_ObjectTypeIdentity * id = identity_of_ordinal(agent, s->type);
+  if (id == NULL) {
+    return GRHEAP_ERR_INVALID;
+  }
+  GRHEAP_Result r = grheap_image_writer_u32(writer, s->type);
+  if (r == GRHEAP_OK) {
+    r = grheap_image_writer_u64(writer, id->registry_id);
+  }
+  if (r == GRHEAP_OK) {
+    r = grheap_image_writer_u64(writer, id->registry_generation);
+  }
+  if (r == GRHEAP_OK) {
+    r = grheap_image_writer_string(writer, id->name);
+  }
+  if (r == GRHEAP_OK) {
+    r = grheap_image_writer_u32(writer, id->version);
+  }
+  return r;
+}
+
+static GRHEAP_Result shape_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,
+    void * user) {
+  (void)user;
+  const GLECMA_Agent * agent = glecma_agent_of(context);
+  const GLECMA_Shape * s = payload;
+  uint32_t ordinal = 0, version = 0;
+  uint64_t registry_id = 0, generation = 0;
+  const char * name = NULL;
+  GRHEAP_Result r = grheap_image_reader_u32(reader, &ordinal);
+  if (r == GRHEAP_OK) {
+    r = grheap_image_reader_u64(reader, &registry_id);
+  }
+  if (r == GRHEAP_OK) {
+    r = grheap_image_reader_u64(reader, &generation);
+  }
+  if (r == GRHEAP_OK) {
+    r = grheap_image_reader_string(reader, &name, NULL);
+  }
+  if (r == GRHEAP_OK) {
+    r = grheap_image_reader_u32(reader, &version);
+  }
+  if (r != GRHEAP_OK) {
+    return r;
+  }
+  const GLECMA_ObjectTypeIdentity * mine = identity_of_ordinal(agent, ordinal);
+  GLECMA_ObjectTypeIdentity theirs = {registry_id, generation, name, version};
+  if (ordinal != s->type || mine == NULL || !identity_equal(mine, &theirs)) {
+    return GRHEAP_ERR_INVALID;
+  }
+  return GRHEAP_OK;
 }
 
 const GLECMA_ObjectTypeEntry * glecma_object_type_entry(const GLECMA_Agent * agent, uint32_t type) {

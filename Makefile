@@ -245,7 +245,7 @@ LIBOBJECTS := $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-bench check-limit-names check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-intrinsics check-gtest-full fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-bench check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-intrinsics check-gtest-full fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
 
 # One test binary's run is bounded (tools/run-gtest-full.sh, GTEST_FULL_TIMEOUT,
 # 1800 s unless set); Valgrind runs the slow tests too, at many times the speed.
@@ -375,7 +375,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 
 .PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-elements check-calls check-stamps check-aliasing check-labels check-edges
 .PHONY: check-fp-contract check-gtest-full check-install examples bench check-bench
-.PHONY: check-limit-names check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
+.PHONY: check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential fetch-node-oracle
 .PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
@@ -436,6 +436,15 @@ check-edges: $(APP_DIR)/$(TARGET) ## Fail on a dependency outside cutil and runt
 
 check-limit-names: ## Fail if the limit-name registry and GLECMA_Limits disagree, or a name was removed
 	@tools/check-limit-names.sh .
+
+check-options: ## Fail if an engine option lacks its registry row, its documented values or its test
+	@python3 tools/check-options.py .
+
+check-brands: ## Fail if the list of object brands and the sources disagree
+	@python3 tools/check-brands.py .
+
+check-heap-types: ## The type gate: every heap type has snapshot and restore hooks and a torture test
+	@python3 tools/check-heap-types.py .
 
 check-rule-codes: ## Fail if the rule-code registry and GLECMA_Rule disagree, or a code was removed, renamed or renumbered
 	@python3 tools/check-rule-codes.py .

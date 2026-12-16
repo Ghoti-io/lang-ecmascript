@@ -32,6 +32,7 @@
 
 #include <ghoti.io/runtime-heap/heap.h>
 #include <ghoti.io/runtime-heap/host.h>
+#include <ghoti.io/runtime-heap/image.h>
 #include <ghoti.io/runtime-heap/store.h>
 
 #include <stdint.h>
@@ -52,18 +53,47 @@ static void host_object_trace(GRHEAP_Tracer * tracer, void * payload) {
   grheap_trace_word(tracer, &t->instance);
 }
 
-// The tail names a descriptor by address, which no image can carry until the
-// raw bytes' snapshot form and the registries exist: an image refuses it.
+// The tail names a descriptor by address, which an image cannot hold: the copy
+// has it cleared and the descriptor's identity (its name and version, the key
+// the heap registers a host type under) written beside it. A restore finds the
+// descriptor the destination registered under that identity, and refuses the
+// image when it has none.
 static GRHEAP_Result host_object_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
   (void)context;
-  (void)payload;
-  (void)writer;
-  return GRHEAP_ERR_INVALID;
+  HostTail * t = glecma_object_tail(payload);
+  GRCORE_HostType view;
+  if (t->type == NULL || grcore_host_type_check(t->type, &view) != GRCORE_OK) {
+    return GRHEAP_ERR_INVALID;
+  }
+  GRHEAP_Result r = grheap_image_writer_string(writer, view.name);
+  if (r == GRHEAP_OK) {
+    r = grheap_image_writer_u32(writer, view.version);
+  }
+  t->type = NULL;
+  return r;
+}
+
+static GRHEAP_Result host_object_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,
+    void * user) {
+  (void)user;
+  const char * name = NULL;
+  uint32_t version = 0;
+  GRHEAP_Heap * heap = grheap_heap_get(context);
+  if (heap == NULL || grheap_image_reader_string(reader, &name, NULL) != GRHEAP_OK ||
+      grheap_image_reader_u32(reader, &version) != GRHEAP_OK) {
+    return GRHEAP_ERR_INVALID;
+  }
+  const GRCORE_HostType * type = grheap_host_type_find(heap, name, version);
+  if (type == NULL) {
+    return GRHEAP_ERR_INVALID;
+  }
+  ((HostTail *)glecma_object_tail(payload))->type = type;
+  return GRHEAP_OK;
 }
 
 static const GRHEAP_Type host_object_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript host object",
-    GLECMA_OBJECT_HEADER + sizeof(HostTail), host_object_trace, NULL, NULL, host_object_snapshot, NULL,
-    &glecma_value_codec);
+    GLECMA_OBJECT_HEADER + sizeof(HostTail), host_object_trace, NULL, NULL, host_object_snapshot,
+    host_object_restore, &glecma_value_codec);
 
 static const GRHEAP_Type host_instance_type =
     GRHEAP_HOST_INSTANCE_TYPE("lang-ecmascript host instance", &glecma_value_codec, false, NULL);
@@ -72,6 +102,10 @@ static const GRHEAP_Type host_instance_finalized_type =
 
 const GRHEAP_Type * glecma_host_object_heap_type(void) {
   return &host_object_type;
+}
+
+const GRHEAP_Type * glecma_host_instance_heap_type(bool finalized) {
+  return finalized ? &host_instance_finalized_type : &host_instance_type;
 }
 
 bool glecma_heap_type_is_host_instance(const GRHEAP_Type * type) {
@@ -240,6 +274,22 @@ void * glecma_host_object_bytes(const GLECMA_Agent * agent, GLECMA_Value object,
 
 void glecma_foreign_ref_trace(GRHEAP_Tracer * tracer, void * payload) {
   grheap_trace_word(tracer, &((GLECMA_ForeignRef *)payload)->word);
+}
+
+GRHEAP_Result glecma_foreign_ref_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
+  (void)context;
+  (void)payload;
+  (void)writer;
+  return GRHEAP_OK;
+}
+
+GRHEAP_Result glecma_foreign_ref_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,
+    void * user) {
+  (void)context;
+  (void)payload;
+  (void)reader;
+  (void)user;
+  return GRHEAP_OK;
 }
 
 static bool foreign_type(const GRHEAP_Type * type) {

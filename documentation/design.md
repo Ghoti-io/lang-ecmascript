@@ -1832,6 +1832,40 @@ that leaks handles into one scope can make an agent hold, and the memory
 budget bounds it before that. Both are host-level limits: script never sees
 them.
 
+**Review of the defaults (the engine's second milestone).** Every default was
+re-derived from the measured sizes of the representation it caps, and none was
+changed; the reasoning is kept here so that a later change to a form's size
+shows which default it moves. A cap is a typed refusal that arrives before the
+host's memory budget does, in a configuration whose budget is large; with a
+small budget the budget answers first, with `memory` as the limit name (the
+one-operation test tells the allocator, a cap and the budget apart).
+
+- `elements_length`, 2^27 words: a packed vector holds 8 bytes a word, so one
+  vector at the cap is 1 GiB, and growing it half-again at a time has the old
+  and the new vector alive together, under 2 GiB at the last growth. The cap
+  is of the order of the largest array a 64-bit browser engine's dense
+  backing store allows, which is the order a program written for one expects
+  a dense array to reach; a sparse array (a map) is not bound by it and is
+  bound by `sparse_elements`. A dense vector with a larger length is not
+  refused for that: its elements go to the map, or the store is refused with
+  this cap's name where the form cannot change.
+- `sparse_elements`, 2^24: at the 28 bytes an entry measured above, 448 MiB.
+- `object_properties`, 2^24: at the 44 bytes a property of the dictionary
+  form, 704 MiB; an object that large is in the dictionary form, not the
+  shape form, so this is its real cost.
+- `string_units`, 2^30 - 1 and `bigint_bits`, 2^30: 1 GiB of Latin-1 or 128
+  MiB of limbs; the wide form of the longest string is 2 GiB, which the
+  budget refuses before any default context allows it.
+- `environment_bindings`, 2^20, `realms`, 4,096 and `watches`, 4,096: the
+  counts a program that is not hostile reaches by orders of magnitude fewer;
+  each is a bound on a table the engine scans or grows by doubling, not an
+  allocation estimate.
+
+These are arithmetic from measured per-element sizes, not a measurement of a
+workload: the engine runs no script yet, and the first measurement of a
+real program's counts is a milestone-three item (story 2's benchmark set),
+which may move a default and would do it here, with the figure.
+
 ## The heap, and the rules the engine's code keeps
 
 The engine's objects live in the context's one runtime-heap heap, beside other
@@ -3028,6 +3062,35 @@ property it stands for are one property through every reflection path); and
 property at a time), so one refused part way leaves the prefix it had done:
 the object not extensible and some properties sealed or frozen. Repeating the
 call finishes it.
+
+**Heap images.** A heap holding every type of the engine is taken as an image
+and restored into a fresh context and heap, once with the hash seed kept and
+once with it drawn again and every hashed table rehashed (`HeapImage.*`). The
+type table (`src/agent/image.c`) names the engine's heap types for the
+restore, and `check-heap-types` fails a type that is not in it. What a restore
+has to find at the destination is registered the same way as at the source:
+the object types in the same order (a shape records its type's ordinal and its
+identity, and a restore into a destination whose type of that ordinal is
+another is refused, by name), the native entries under the same ids (an image
+holds no address; the engine's own natives have ids with the top bit set, a
+host's have ids without it), and the host types by name and version. A weak
+target nothing else reached (an atom, a collectable realm) is written cleared
+and comes back cleared, and the counts the tables keep of live entries are
+recounted from what came back. The restored heap agrees with the reference
+model's lookups and key order, and goes on: it allocates, collects and keeps
+what it holds.
+
+**The type gate.** `check-heap-types` fails any heap type of the sources that
+has no snapshot hook or no restore hook, that has no row in
+`tests/data-heap-types.tsv`, or whose row names a test that does not exist. No
+type is listed as waiting: a row says which test exercises the type under the
+torture modes, and the all-types image names every one.
+
+**The list of brands.** `src/object/brands.def` lists one row per brand an
+object of this engine can carry: its name, the heap type that carries it, and
+the stage that added it. `check-brands` fails a brand the sources define that
+the list lacks and a row no source defines (the list is the one a class table
+for a serializer is built on, so none may be missed).
 
 ## The host API (the design)
 

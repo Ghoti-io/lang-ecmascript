@@ -104,6 +104,16 @@ GLECMA_INTERNAL_API const GRHEAP_Type * glecma_realm_table_type(void);
  *  slot (attach calls it, once the root source is in). */
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_table_init(GLECMA_Agent * agent, GLECMA_Failure * failure);
 
+/** @brief Recounts the live collectable realms from the table's weak slots;
+ *  settling a restored agent does it, since a slot an image wrote cleared was
+ *  never reported to the table. */
+GLECMA_INTERNAL_API void glecma_realm_recount(GLECMA_Agent * agent);
+
+/** @brief Registers the natives the realms make (each realm's %Function.prototype%)
+ *  under the engine's own ids; the agent's attach does it, before and apart from
+ *  the table. Idempotent. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_natives_register(GLECMA_Agent * agent, GLECMA_Failure * failure);
+
 /**
  * @brief Creates a realm of `kind` with `features` (NULL for none), with the
  *   intrinsics the list says realm creation populates, its global object

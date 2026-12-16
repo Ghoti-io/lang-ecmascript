@@ -67,6 +67,49 @@ typedef struct GLECMA_Native {
 } GLECMA_Native;
 
 /**
+ * @brief Registers a native entry under an id the host chooses, so that a heap
+ *   image can name the entry and a restore find it again: an image holds no
+ *   address (the entry is a pointer into the host's own image, which differs
+ *   from one process to the next).
+ *
+ * An id is non-zero and names one entry for the life of the agent; the entry
+ * has one id. Registering the same id with the same entry again is a no-op.
+ * A function made over an entry that has no id is made and works, and a heap
+ * image that holds it is refused.
+ *
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for a NULL agent or entry, an entry
+ *   that is not complete, a zero id, an id with another entry or an entry with
+ *   another id (nothing changes); ::GLECMA_ERR_LIMIT naming `memory`;
+ *   ::GLECMA_ERR_OOM.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_native_register(GLECMA_Agent * agent, uint32_t id,
+    const GLECMA_Native * entry, GLECMA_Failure * failure);
+
+/** @brief Registers the native function and error object types (ordinals 1
+ *  and 2); the agent's attach does it, and it is idempotent. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_function_types_register(GLECMA_Agent * agent, GLECMA_Failure * failure);
+
+/** @brief The ids with this bit set are the engine's own: its entries (such as
+ *  the realm's %Function.prototype%) are registered under them when an agent
+ *  attaches, so that an image of a heap that holds them names them, and a host
+ *  registering an id with the bit set is refused. */
+#define GLECMA_NATIVE_ID_ENGINE UINT32_C(0x80000000)
+
+/** @brief Registers an entry of the engine's own under
+ *  `GLECMA_NATIVE_ID_ENGINE | index` (index non-zero and below the bit); as
+ *  ::glecma_native_register otherwise. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_native_register_engine(GLECMA_Agent * agent, uint32_t index,
+    const GLECMA_Native * entry, GLECMA_Failure * failure);
+
+/** @brief The entry registered under an id; NULL for an id never registered
+ *  (and for zero). */
+GLECMA_INTERNAL_API const GLECMA_Native * glecma_native_by_id(const GLECMA_Agent * agent, uint32_t id);
+
+/** @brief The id an entry was registered under; zero for an entry never
+ *  registered (and for NULL). */
+GLECMA_INTERNAL_API uint32_t glecma_native_id_of(const GLECMA_Agent * agent, const GLECMA_Native * entry);
+
+/**
  * @brief CreateBuiltinFunction (clause 10.3.4) for a native entry: a native
  *   function whose prototype is the object in `proto` (null for none; the
  *   realm's %Function.prototype% from story 7), with "length" and then

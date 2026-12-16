@@ -243,3 +243,9 @@
 231|delegated-create-var-hands-on-a-wrong-carry|CreateGlobalVarBinding delegating IsExtensible hands the performer a carry that says the property was absent|231-delegated-create-var-hands-on-a-wrong-carry.patch|test-quiet
 # The options, refusals and closing gates (story 8 of the second milestone) register 232 on. Append only.
 232|alloc-fault-never-fires|The allocation-fault instrument counts down and never refuses, so every sweep passes without refusing anything|232-alloc-fault-never-fires.patch|test-quiet
+233|brand-unlisted|An object brand the sources define (the error) has no row in brands.def|233-brand-unlisted.patch|check-brands
+234|heap-type-without-restore-hook|A heap type (the private name) is registered with a snapshot hook and no restore hook|234-heap-type-without-restore-hook.patch|check-heap-types
+235|option-default-drifts-from-the-table|An option default changes and the options table of design.md does not|235-option-default-drifts-from-the-table.patch|check-options
+236|restore-skips-shape-type-identity|A shape restored into a destination whose type of that ordinal is another type is accepted|236-restore-skips-shape-type-identity.patch|test-quiet
+238|heap-type-without-snapshot-hook|A heap type (the private name) is registered with a restore hook and no snapshot hook|238-heap-type-without-snapshot-hook.patch|check-heap-types
+239|heap-type-without-torture-test|A heap type (the private name) loses its row in the torture-test table|239-heap-type-without-torture-test.patch|check-heap-types

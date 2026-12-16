@@ -1,0 +1,44 @@
+# Every heap type of src/, and the test that exercises it under the torture
+# modes (every test binary runs under both: make test-torture and
+# make test-mark-torture). The test is `Suite.Name` of a TEST in tests/unit/,
+# and creates and collects an object of the type. Beside it every type is in
+# the all-types heap image (HeapImage.AHeapHoldingEveryTypeNamesEachInItsImage...).
+# tools/check-heap-types.py fails a type of src/ with no row, a row naming no
+# type, a type with no snapshot or restore hook, and a test that does not exist.
+# No row says "waiting": a type is listed with its test or the gate fails.
+#
+# type name<TAB>test
+lang-ecmascript slots	SlotArray.ResizeKeepsTheWordsItHasRoomFor
+lang-ecmascript string	StringKinds.OnlyTheFlatFormsAreMadeAndTheFormFollowsTheUnits
+lang-ecmascript symbol	SymbolNew.EverySymbolIsNewAndKeepsItsDescription
+lang-ecmascript bigint	BigIntModel.EveryValueRoundTripsThroughTheLimbAccessors
+lang-ecmascript ordinary object	ObjectDifferential.GeneratedSequencesAgreeWithTheModelUnderEveryThreshold
+lang-ecmascript named store	ObjectDifferential.GeneratedSequencesAgreeWithTheModelUnderEveryThreshold
+lang-ecmascript accessor pair	ObjectDifferential.GeneratedSequencesAgreeWithTheModelUnderEveryThreshold
+lang-ecmascript shape	Shapes.AShapeNothingReachesIsCollectedAndItsSlotCleared
+lang-ecmascript property table	Shapes.AShapeIsNeverChangedOnceShared
+lang-ecmascript transition table	Shapes.TheChildCountTheReportKeepsIsTheCountByWeakRead
+lang-ecmascript cell dependents	ProtoCells.CellsNobodyHoldsAreCollected
+lang-ecmascript dictionary	ObjectDifferential.GeneratedSequencesAgreeWithTheModelUnderEveryThreshold
+lang-ecmascript element vector	ElementForms.AttributesSurviveGrowthAndFormChanges
+lang-ecmascript element map	ElementForms.ADenseMapOfPlainElementsGoesBackToAVector
+lang-ecmascript prototype info	ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt
+lang-ecmascript validity cell	ProtoCells.CellsNobodyHoldsAreCollected
+lang-ecmascript native function	NativeFunctions.SwappingTheEntryInvalidatesTheCellAndReportsIt
+lang-ecmascript error	Errors.AMinimalTypeError
+lang-ecmascript host object	HostTypes.SlotsKeepWhatTheyHoldAndRawBytesAreKept
+lang-ecmascript host instance	HostTypes.SlotsKeepWhatTheyHoldAndRawBytesAreKept
+lang-ecmascript host instance, finalized	HostTypes.AScriptValueInRawBytesFailsTheStrayWordScan
+lang-ecmascript private name	PrivateNames.IdentityAndDescription
+lang-ecmascript agent record	AtomIntern.EveryNameKeepsItsAtomAsTheTableGrows
+lang-ecmascript atom table	AtomIntern.EveryNameKeepsItsAtomAsTheTableGrows
+lang-ecmascript hash index	AtomIntern.EveryNameKeepsItsAtomAsTheTableGrows
+lang-ecmascript declarative environment	Environments.DeclarativeBindingsFollowClause9111
+lang-ecmascript function environment	Environments.FunctionRecordsKeepThisSuperAndNewTarget
+lang-ecmascript module environment	Environments.ModuleImportsAreLiveIndirectBindings
+lang-ecmascript object environment	Environments.TheWithRecordHonorsUnscopables
+lang-ecmascript global environment	Environments.TheGlobalRecordIsTheCompositeOfItsTwoRecords
+lang-ecmascript private environment	Environments.PrivateEnvironmentsResolveThroughTheirOuters
+lang-ecmascript realm	Realms.AHostHeldRealmIsKeptUntilTheHostDropsItAndThenIsCollected
+lang-ecmascript unit-record table	Realms.ACollectableRealmItsIntrinsicsAndItsUnitTableAreCollected
+lang-ecmascript realm table	Realms.TheWeakPartOfTheTableClearsWhatIsCollectedAndKeepsWhatIsHeld

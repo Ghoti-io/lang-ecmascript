@@ -28,6 +28,7 @@
 #include <ghoti.io/lang-ecmascript/libver.h>
 
 #include "agent/agent_internal.h"
+#include "object/function.h"
 #include "realm/realm.h"
 #include "core/core_internal.h"
 
@@ -207,8 +208,25 @@ static bool key_of_family(const GRCORE_Key * key) {
   return key != NULL && key->name != NULL && strncmp(key->name, GLECMA_AGENT_KEY_FAMILY, n) == 0;
 }
 
+static GLECMA_Result attach(GRCORE_Context * context, GLECMA_Failure * failure, GLECMA_Agent ** out_agent,
+    bool restoring);
+
 GLECMA_Result glecma_agent_attach(GRCORE_Context * context, GLECMA_Failure * failure,
     GLECMA_Agent ** out_agent) {
+  return attach(context, failure, out_agent, false);
+}
+
+GLECMA_Result glecma_agent_attach_for_restore(GRCORE_Context * context, GLECMA_Failure * failure,
+    GLECMA_Agent ** out_agent) {
+  return attach(context, failure, out_agent, true);
+}
+
+// `restoring` attaches the agent a heap image is to be restored into: it makes
+// no heap object (the realm table the image carries is the one the agent
+// will have, so the heap is as empty as a restore requires) and leaves every
+// root slot undefined until the restore writes them.
+static GLECMA_Result attach(GRCORE_Context * context, GLECMA_Failure * failure, GLECMA_Agent ** out_agent,
+    bool restoring) {
   if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
     return GLECMA_ERR_INVALID;
   }
@@ -308,9 +326,17 @@ GLECMA_Result glecma_agent_attach(GRCORE_Context * context, GLECMA_Failure * fai
   // The realm table fills its root slot: the one heap allocation of attach,
   // made before the key so that a refusal here is undone with the root source.
   agent->alloc_lifetime = GRHEAP_LIFETIME_DEFAULT;
-  GLECMA_Result table = glecma_realm_table_init(agent, failure);
+  GLECMA_Result table = glecma_realm_natives_register(agent, failure);
+  if (table == GLECMA_OK) {
+    table = glecma_function_types_register(agent, failure);
+  }
+  if (table == GLECMA_OK && !restoring) {
+    table = glecma_realm_table_init(agent, failure);
+  }
   if (table != GLECMA_OK) {
     (void)grcore_context_remove_root_source(context, &agent_root_source, agent);
+    glecma_agent_types_release(agent);
+    gcu_allocator_free(allocator, agent->natives);
     gcu_allocator_free(allocator, agent);
     return table;
   }
@@ -320,6 +346,8 @@ GLECMA_Result glecma_agent_attach(GRCORE_Context * context, GLECMA_Failure * fai
   GRCORE_Result registered = grcore_context_register(context, &agent_key, agent);
   if (registered != GRCORE_OK) {
     (void)grcore_context_remove_root_source(context, &agent_root_source, agent);
+    glecma_agent_types_release(agent);
+    gcu_allocator_free(allocator, agent->natives);
     gcu_allocator_free(allocator, agent);
     if (registered == GRCORE_ERR_OOM || registered == GRCORE_ERR_LIMIT) {
       return glecma_agent_alloc_failed(context, refusals, failure);
@@ -339,6 +367,7 @@ static void agent_destroy(GRCORE_Context * context, void * value) {
   (void)grcore_context_remove_root_source(context, &agent_root_source, agent);
   glecma_agent_handles_release(agent);
   glecma_agent_types_release(agent);
+  gcu_allocator_free(agent->allocator, agent->natives);
   gcu_allocator_free(agent->allocator, agent);
 }
 

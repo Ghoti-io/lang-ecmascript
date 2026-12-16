@@ -1,0 +1,11 @@
+--- a/src/object/private.c
++++ b/src/object/private.c
+@@ -66,7 +66,7 @@
+ }
+ 
+ static const GRHEAP_Type private_name_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript private name",
+-    sizeof(PrivateName), private_name_trace, NULL, NULL, private_name_snapshot, private_name_restore,
++    sizeof(PrivateName), private_name_trace, NULL, NULL, NULL, private_name_restore,
+     &glecma_value_codec);
+ 
+ const GRHEAP_Type * glecma_private_name_heap_type(void) {

@@ -26,6 +26,7 @@
 #include "object/object_internal.h"
 
 #include <ghoti.io/runtime-heap/heap.h>
+#include <ghoti.io/runtime-heap/image.h>
 #include <ghoti.io/runtime-heap/store.h>
 #include <ghoti.io/runtime-heap/weak.h>
 
@@ -113,7 +114,7 @@ static void table_trace(GRHEAP_Tracer * tracer, void * payload) {
   grheap_trace_word(tracer, &t->current);
 }
 
-// No host pointer in any of them, and the weak part is written as weak by the
+// No host pointer in the realm, its unit table or the realm table's header, and the weak part is written as weak by the
 // heap itself (a slot whose realm the image does not hold is written
 // cleared), so an image needs nothing named: the hooks write and read nothing.
 static GRHEAP_Result no_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
@@ -148,8 +149,51 @@ static const GRHEAP_Type realm_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript re
     NULL, no_snapshot, no_restore, &glecma_value_codec);
 static const GRHEAP_Type units_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript unit-record table", sizeof(UnitTable),
     units_trace, NULL, NULL, no_snapshot, no_restore, &glecma_value_codec);
+// The realm table is the one heap object every agent has (attach makes it), so
+// it carries the agent's own counters through an image: the hash seed and
+// epoch the indexes of the heap were taken under, the symbol serial (a symbol's
+// hash is made from it, and it is never reused) and the realm ordinals drawn
+// (an ordinal is never reused). The restore hook only reads them into the
+// agent, which applies them when it is settled (glecma_agent_settle_restored):
+// a restore that fails part way leaves the agent as it was.
+static GRHEAP_Result table_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
+  (void)payload;
+  const GLECMA_Agent * agent = glecma_agent_of(context);
+  if (agent == NULL) {
+    return GRHEAP_ERR_INVALID;
+  }
+  GRHEAP_Result r = grheap_image_writer_u64(writer, agent->hash_seed);
+  if (r == GRHEAP_OK) {
+    r = grheap_image_writer_u32(writer, agent->hash_epoch);
+  }
+  if (r == GRHEAP_OK) {
+    r = grheap_image_writer_u64(writer, agent->symbol_serial);
+  }
+  if (r == GRHEAP_OK) {
+    r = grheap_image_writer_u64(writer, agent->realm_ordinals_drawn);
+  }
+  return r;
+}
+
+static GRHEAP_Result table_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,
+    void * user) {
+  (void)payload;
+  (void)user;
+  GLECMA_Agent * agent = glecma_agent_of(context);
+  GLECMA_RestoredCounters c = {false, 0, 0, 0, 0};
+  if (agent == NULL || grheap_image_reader_u64(reader, &c.hash_seed) != GRHEAP_OK ||
+      grheap_image_reader_u32(reader, &c.hash_epoch) != GRHEAP_OK ||
+      grheap_image_reader_u64(reader, &c.symbol_serial) != GRHEAP_OK ||
+      grheap_image_reader_u64(reader, &c.realm_ordinals_drawn) != GRHEAP_OK) {
+    return GRHEAP_ERR_INVALID;
+  }
+  c.valid = true;
+  agent->restored = c;
+  return GRHEAP_OK;
+}
+
 static const GRHEAP_Type table_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript realm table", sizeof(RealmTable),
-    table_trace, NULL, &table_weak, no_snapshot, no_restore, &glecma_value_codec);
+    table_trace, NULL, &table_weak, table_snapshot, table_restore, &glecma_value_codec);
 
 const GRHEAP_Type * glecma_realm_type(void) {
   return &realm_type;
@@ -312,6 +356,24 @@ static void table_add_held(GLECMA_Agent * agent, GLECMA_Value realm) {
   t->held_used++;
 }
 
+// After a heap image is restored: the slots the image wrote cleared (a
+// collectable realm nothing reached) were never reported to the table's
+// `cleared` hook, which reports a collection's clearing, so the count of live
+// collectable realms the table carried is recounted from the slots.
+void glecma_realm_recount(GLECMA_Agent * agent) {
+  RealmTable * t = table_of(agent);
+  if (t == NULL) {
+    return;
+  }
+  uint32_t live = 0;
+  for (uint32_t i = 0; i < t->weak_used; i++) {
+    if (grheap_weak_read_word(agent->heap, t, &t->slots[i]) != 0) {
+      live++;
+    }
+  }
+  t->weak_live = live;
+}
+
 uint32_t glecma_realm_live_count(const GLECMA_Agent * agent) {
   const RealmTable * t = table_of(agent);
   return t == NULL ? 0u : t->held_used + t->weak_live;
@@ -347,6 +409,13 @@ static GLECMA_Result return_undefined(GLECMA_Agent * agent, GLECMA_Handle callee
 // %Function.prototype% is itself a function that accepts any arguments and
 // returns undefined (clause 20.2.3).
 static const GLECMA_Native function_prototype_entry = {sizeof(GLECMA_Native), 0, "", return_undefined};
+
+// The engine's own natives, registered under ids of its own when an agent
+// attaches, so that a heap image holding one (each realm's %Function.prototype%)
+// names it and a restore finds it again. Rows are only appended.
+GLECMA_Result glecma_realm_natives_register(GLECMA_Agent * agent, GLECMA_Failure * failure) {
+  return glecma_native_register_engine(agent, 1u, &function_prototype_entry, failure);
+}
 
 typedef struct {
   GLECMA_Intrinsic which;

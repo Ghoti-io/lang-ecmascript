@@ -166,6 +166,59 @@ GLECMA_INTERNAL_API const char * glecma_attach_reason_name(GLECMA_AttachReason r
 GLECMA_INTERNAL_API GLECMA_Result glecma_agent_attach(GRCORE_Context * context,
     GLECMA_Failure * failure, GLECMA_Agent ** out_agent);
 
+/**
+ * @brief Attaches an agent to a context whose heap a heap image is about to be
+ *   restored into (runtime-heap's `grheap_image_instantiate`), which refuses
+ *   a heap that holds an object. It is ::glecma_agent_attach without the one
+ *   heap allocation attach makes: the six root slots stay undefined, the
+ *   restore writes them, and ::glecma_agent_settle_restored then makes the
+ *   agent's own state agree with what was restored. Nothing but the restore
+ *   and the settle may be done with it before.
+ *
+ *   The destination registers its object types, the host types and the natives
+ *   its objects use before the restore, in the order the source did (see
+ *   "Images" in documentation/design.md); an image whose types the
+ *   destination does not have in that order is refused by the restore.
+ *
+ * @return As ::glecma_agent_attach.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_agent_attach_for_restore(GRCORE_Context * context,
+    GLECMA_Failure * failure, GLECMA_Agent ** out_agent);
+
+/** @brief What a restore does with the hash seed. */
+typedef enum {
+  GLECMA_SEED_KEEP = 0, ///< The agent takes the seed the image's indexes were taken under.
+  GLECMA_SEED_REDRAW,   ///< The agent keeps the seed it drew at attach and rehashes every index under it.
+} GLECMA_RestoreSeed;
+
+/**
+ * @brief Makes the agent's own state agree with a heap image just restored
+ *   into it: the symbol serial and realm ordinals drawn go on from the image's
+ *   (neither is ever reused), the hash epoch goes on from it (an index of the
+ *   image carries the epoch it was taken under), the agent record is found
+ *   ready when it holds every well-known symbol, and the seed is the image's
+ *   (::GLECMA_SEED_KEEP) or the agent's own, under which every index is built
+ *   again (::GLECMA_SEED_REDRAW, by ::glecma_agent_rehash, which raises the
+ *   epoch past every epoch the image carried).
+ *
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for a NULL agent or an agent no
+ *   image was restored into; ::GLECMA_ERR_LIMIT naming `memory` or
+ *   ::GLECMA_ERR_OOM from the rehash, with the agent as it was (the settle may
+ *   be repeated).
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_agent_settle_restored(GLECMA_Agent * agent, GLECMA_RestoreSeed seed,
+    GLECMA_Failure * failure);
+
+/** @brief The heap types of the engine, every one an object of this engine's
+ *  heap can have: their number, and the type at an index (NULL past the end).
+ *  The type gate and the image's type resolver read this one list. */
+GLECMA_INTERNAL_API size_t glecma_heap_type_count(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_heap_type_at(size_t index);
+
+/** @brief The engine's heap type of a name (the name an image records); NULL
+ *  when the engine has none of that name. */
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_heap_type_by_name(const char * name);
+
 /** @brief What an armed allocation fault does to the allocation it reaches. */
 typedef enum {
   GLECMA_FAULT_NONE = 0,

@@ -64,6 +64,25 @@ typedef struct {
 
 struct GLECMA_ObjectMethods;
 struct GRCORE_HostType;
+struct GLECMA_Native;
+
+/** @brief A registered native entry: the id a heap image names it by. */
+typedef struct {
+  uint32_t id;
+  const struct GLECMA_Native * entry;
+} GLECMA_NativeRow;
+
+/** @brief What the realm table's restore hook read of the agent's counters,
+ *  written by the image's take and applied by the settle (see
+ *  glecma_agent_settle_restored): the seed and epoch the image's indexes were
+ *  taken under, the symbol serial and the realm ordinals drawn. */
+typedef struct {
+  bool valid;
+  uint64_t hash_seed;
+  uint32_t hash_epoch;
+  uint64_t symbol_serial;
+  uint64_t realm_ordinals_drawn;
+} GLECMA_RestoredCounters;
 
 /** @brief A registered object type: its identity, its method table and, for
  *  a host-defined type, its descriptor. */
@@ -134,6 +153,12 @@ struct GLECMA_Agent {
    *  native function and the error. */
   uint32_t native_function_type;
   uint32_t error_type;
+  /** The registered native entries (see glecma_native_register). */
+  GLECMA_NativeRow * natives;
+  uint32_t native_count;
+  uint32_t native_capacity;
+  /** The counters of the last image restored into this agent, until settled. */
+  GLECMA_RestoredCounters restored;
   /** The allocation fault a test arms (glecma_agent_set_alloc_fault): the
    *  countdown to the allocation it refuses, 0 when none is armed. */
   struct {

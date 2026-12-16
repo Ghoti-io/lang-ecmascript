@@ -37,6 +37,7 @@
 #include "string/str.h"
 
 #include <ghoti.io/runtime-heap/heap.h>
+#include <ghoti.io/runtime-heap/image.h>
 #include <ghoti.io/runtime-heap/store.h>
 
 #include <stdint.h>
@@ -56,6 +57,8 @@ typedef struct {
   GLECMA_Value kind;
 } ErrorTail;
 
+// An error's tail is an int32 Number word, and its type is an ordinal the
+// shape names: an image needs nothing named.
 static GRHEAP_Result no_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
   (void)context;
   (void)payload;
@@ -72,6 +75,40 @@ static GRHEAP_Result no_restore(GRCORE_Context * context, void * payload, GRHEAP
   return GRHEAP_OK;
 }
 
+// A native function's entry is the address of a table in the host's image, which
+// an image holds in no form: the copy has it cleared and the registered id of
+// the entry written beside it (see "Registered natives" in design.md). An entry
+// with no id refuses the image, naming this type.
+static GRHEAP_Result native_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
+  const GLECMA_Agent * agent = glecma_agent_of(context);
+  if (agent == NULL) {
+    return GRHEAP_ERR_INVALID;
+  }
+  NativeTail * t = glecma_object_tail(payload);
+  uint32_t id = glecma_native_id_of(agent, t->entry);
+  if (id == 0) {
+    return GRHEAP_ERR_INVALID;
+  }
+  t->entry = NULL;
+  return grheap_image_writer_u32(writer, id);
+}
+
+static GRHEAP_Result native_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,
+    void * user) {
+  (void)user;
+  const GLECMA_Agent * agent = glecma_agent_of(context);
+  uint32_t id = 0;
+  if (agent == NULL || grheap_image_reader_u32(reader, &id) != GRHEAP_OK) {
+    return GRHEAP_ERR_INVALID;
+  }
+  const GLECMA_Native * entry = glecma_native_by_id(agent, id);
+  if (entry == NULL) {
+    return GRHEAP_ERR_INVALID;
+  }
+  ((NativeTail *)glecma_object_tail(payload))->entry = entry;
+  return GRHEAP_OK;
+}
+
 static void native_trace(GRHEAP_Tracer * tracer, void * payload) {
   GLECMA_Object * o = payload;
   glecma_object_trace_common(tracer, o);
@@ -84,7 +121,7 @@ static void error_trace(GRHEAP_Tracer * tracer, void * payload) {
 }
 
 static const GRHEAP_Type native_function_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript native function",
-    GLECMA_OBJECT_HEADER + sizeof(NativeTail), native_trace, NULL, NULL, no_snapshot, no_restore,
+    GLECMA_OBJECT_HEADER + sizeof(NativeTail), native_trace, NULL, NULL, native_snapshot, native_restore,
     &glecma_value_codec);
 
 static const GRHEAP_Type error_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript error",
@@ -132,6 +169,18 @@ static GLECMA_Result type_of(GLECMA_Agent * agent, uint32_t * slot, const GLECMA
   return glecma_object_type_register_entry(agent, identity, methods, NULL, slot, failure);
 }
 
+// The engine's own object types are registered when an agent attaches, native
+// function first and error second, so that a host's types take the ordinals
+// after them and a heap image's destination, which registers the same types in
+// the same order, finds every shape's type at the ordinal the image recorded.
+GLECMA_Result glecma_function_types_register(GLECMA_Agent * agent, GLECMA_Failure * failure) {
+  GLECMA_Result r = type_of(agent, &agent->native_function_type, &native_identity, &native_methods, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  return type_of(agent, &agent->error_type, &error_identity, glecma_ordinary_methods(), failure);
+}
+
 /* ---- Native functions ------------------------------------------------------------------------- */
 
 static NativeTail * native_tail(GLECMA_Value function) {
@@ -145,6 +194,85 @@ bool glecma_value_is_native_function(const GLECMA_Agent * agent, GLECMA_Value v)
 
 const GLECMA_Native * glecma_native_entry(const GLECMA_Agent * agent, GLECMA_Value function) {
   return glecma_value_is_native_function(agent, function) ? native_tail(function)->entry : NULL;
+}
+
+/* ---- Registered natives ---------------------------------------------------------------------- */
+
+const GLECMA_Native * glecma_native_by_id(const GLECMA_Agent * agent, uint32_t id) {
+  if (agent == NULL || id == 0) {
+    return NULL;
+  }
+  for (uint32_t i = 0; i < agent->native_count; i++) {
+    if (agent->natives[i].id == id) {
+      return agent->natives[i].entry;
+    }
+  }
+  return NULL;
+}
+
+uint32_t glecma_native_id_of(const GLECMA_Agent * agent, const GLECMA_Native * entry) {
+  if (agent == NULL || entry == NULL) {
+    return 0;
+  }
+  for (uint32_t i = 0; i < agent->native_count; i++) {
+    if (agent->natives[i].entry == entry) {
+      return agent->natives[i].id;
+    }
+  }
+  return 0;
+}
+
+static GLECMA_Result native_register(GLECMA_Agent * agent, uint32_t id, const GLECMA_Native * entry,
+    GLECMA_Failure * failure) {
+  if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
+    return GLECMA_ERR_INVALID;
+  }
+  if (agent == NULL || id == 0 || entry == NULL || entry->size != sizeof(GLECMA_Native) || entry->fn == NULL ||
+      entry->name == NULL) {
+    return glecma_object_invalid(failure, "A NULL agent or entry, an entry that is not complete, or the id zero");
+  }
+  const GLECMA_Native * known = glecma_native_by_id(agent, id);
+  uint32_t known_id = glecma_native_id_of(agent, entry);
+  if (known == entry) {
+    return glecma_object_ok(failure);
+  }
+  if (known != NULL || known_id != 0) {
+    return glecma_object_invalid(failure, "The id has another entry, or the entry has another id");
+  }
+  if (agent->native_count == agent->native_capacity) {
+    uint32_t capacity = agent->native_capacity == 0 ? 8u : agent->native_capacity * 2u;
+    uint64_t refusals = grcore_context_memory_refusals(agent->context);
+    GLECMA_NativeRow * grown = gcu_allocator_calloc(agent->allocator, capacity, sizeof(GLECMA_NativeRow));
+    if (grown == NULL) {
+      return glecma_agent_alloc_failed(agent->context, refusals, failure);
+    }
+    if (agent->native_count > 0) {
+      memcpy(grown, agent->natives, (size_t)agent->native_count * sizeof(GLECMA_NativeRow));
+    }
+    gcu_allocator_free(agent->allocator, agent->natives);
+    agent->natives = grown;
+    agent->native_capacity = capacity;
+  }
+  agent->natives[agent->native_count].id = id;
+  agent->natives[agent->native_count].entry = entry;
+  agent->native_count++;
+  return glecma_object_ok(failure);
+}
+
+GLECMA_Result glecma_native_register(GLECMA_Agent * agent, uint32_t id, const GLECMA_Native * entry,
+    GLECMA_Failure * failure) {
+  if ((id & GLECMA_NATIVE_ID_ENGINE) != 0) {
+    return glecma_object_invalid(failure, "The ids with the top bit set are the engine's own");
+  }
+  return native_register(agent, id, entry, failure);
+}
+
+GLECMA_Result glecma_native_register_engine(GLECMA_Agent * agent, uint32_t index, const GLECMA_Native * entry,
+    GLECMA_Failure * failure) {
+  if (index == 0 || (index & GLECMA_NATIVE_ID_ENGINE) != 0) {
+    return glecma_object_invalid(failure, "An engine native's index is non-zero and below the engine's bit");
+  }
+  return native_register(agent, GLECMA_NATIVE_ID_ENGINE | index, entry, failure);
 }
 
 // A data property of a fresh object, non-writable, non-enumerable and

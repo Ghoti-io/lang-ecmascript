@@ -1,0 +1,638 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Heap images (CAP-13): the engine's whole heap, taken as an image and
+// restored into a fresh heap of a fresh agent.
+//
+//   - A heap built by generated sequences of the object model (the
+//     differential's, under several shape and element thresholds) is imaged
+//     and restored, once with the hash seed kept and once with it drawn
+//     again and every index rebuilt under it; the restored heap agrees with
+//     the reference model on every property, every lookup and every key
+//     order, and goes on agreeing as the sequence continues.
+//   - A heap that holds every type the engine has (a type that is in no
+//     image is a type the gate below would have to wait for) is imaged; the
+//     image names each of them, and a restore finds every one again. A weak
+//     target nothing else reaches comes back cleared.
+//   - The naming functions: a native entry registered under an id is found
+//     by id and by pointer, and an id nothing was registered under is
+//     refused, by the function and by a restore.
+
+#include "../objdiff.h"
+
+#include "key/key.h"
+#include "object/function.h"
+#include "object/host.h"
+#include "realm/realm.h"
+#include "env/env.h"
+#include "object/private.h"
+#include "string/str.h"
+#include "bigint/bigint.h"
+
+#include <ghoti.io/runtime-heap/heap.h>
+#include <ghoti.io/runtime-heap/image.h>
+
+#include <cstring>
+#include <memory>
+
+using namespace glecma_test;
+using namespace glecma_objdiff;
+
+namespace {
+
+GLECMA_Result native_steps(GLECMA_Agent * agent, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle, GLECMA_Outcome * out,
+    GLECMA_Failure * failure) {
+  return glecma_done_value(agent, out, GLECMA_UNDEFINED, failure);
+}
+GLECMA_Result native_other(GLECMA_Agent * agent, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle, GLECMA_Outcome * out,
+    GLECMA_Failure * failure) {
+  return glecma_done_value(agent, out, GLECMA_TRUE, failure);
+}
+
+const GLECMA_Native kNative = {sizeof(GLECMA_Native), 2, "image_native", native_steps};
+const GLECMA_Native kNativeOther = {sizeof(GLECMA_Native), 0, "image_other", native_other};
+
+struct Slot {
+  uint64_t a;
+  uint32_t b;
+};
+
+// The raw bytes' snapshot form: the bytes themselves (they hold no address).
+GRCORE_Result bytes_encode(const GRCORE_HostType * type, const void * bytes, uint8_t * out, size_t capacity,
+    size_t * out_length) {
+  *out_length = type->byte_count;
+  if (capacity < type->byte_count) {
+    return GRCORE_ERR_LIMIT;
+  }
+  std::memcpy(out, bytes, type->byte_count);
+  return GRCORE_OK;
+}
+
+GRCORE_Result bytes_decode(const GRCORE_HostType * type, const uint8_t * in, size_t length, void * bytes) {
+  if (length != type->byte_count) {
+    return GRCORE_ERR_INVALID;
+  }
+  std::memcpy(bytes, in, length);
+  return GRCORE_OK;
+}
+
+GLECMA_HostType make_type(const char * name) {
+  GLECMA_HostType t{};
+  t.header = GRCORE_HostType GRCORE_HOST_TYPE_INIT(name, 1);
+  t.header.slot_count = 2;
+  t.header.byte_count = sizeof(Slot);
+  t.header.encode = bytes_encode;
+  t.header.decode = bytes_decode;
+  t.table.table_size = sizeof(GLECMA_HostTable);
+  t.table.methods.size = sizeof(GLECMA_ObjectMethods);
+  return t;
+}
+
+GLECMA_HostType kHostPlain = make_type("image_plain");
+GLECMA_HostType kHostFinal = make_type("image_final");
+void host_finalize(const GRCORE_HostType *, void *, size_t) {}
+
+// What a destination registers before a restore, in the order a source did.
+struct Registered {
+  uint32_t plain = 0, fin = 0;
+};
+
+void register_everything(World & w, Registered * r) {
+  kHostFinal.header.finalizer = host_finalize;
+  ASSERT_EQ(glecma_host_type_register(w.agent, &kHostPlain.header, &r->plain, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_host_type_register(w.agent, &kHostFinal.header, &r->fin, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_native_register(w.agent, 7, &kNative, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_native_register(w.agent, 9, &kNativeOther, nullptr), GLECMA_OK);
+}
+
+const GRHEAP_Type * resolve(void *, const char * name) {
+  return glecma_heap_type_by_name(name);
+}
+
+struct Image {
+  GRHEAP_Image * p = nullptr;
+  ~Image() {
+    if (p != nullptr) {
+      grheap_image_release(p);
+    }
+  }
+};
+
+// Restores `image` into a new world of a new agent made for it.
+struct Restored {
+  std::unique_ptr<World> w;
+  Registered reg;
+  GRHEAP_Result restore_result = GRHEAP_ERR_INTERNAL;
+  std::string why;
+  GLECMA_Result settle_result = GLECMA_ERR_INTERNAL;
+};
+
+void restore_into(Restored * out, const GRHEAP_Image * image, GLECMA_RestoreSeed seed, bool register_types = true) {
+  WorldConfig c = steady();
+  c.attach = false;
+  out->w = std::make_unique<World>(c);
+  World & w = *out->w;
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  ASSERT_EQ(glecma_agent_attach_for_restore(w.ctx, &f, &w.agent), GLECMA_OK);
+  if (register_types) {
+    register_everything(w, &out->reg);
+  }
+  GRHEAP_RestoreEnv env = GRHEAP_RESTORE_ENV_INIT(resolve, nullptr);
+  out->restore_result = grheap_image_instantiate(w.heap, image, &env);
+  if (out->restore_result != GRHEAP_OK) {
+    GRHEAP_ImageFailure why{};
+    grheap_image_failure(w.heap, &why);
+    out->why = std::string("type ") + (why.type ? why.type : "(none)") + ", " + (why.reason ? why.reason : "(no reason)");
+    return;
+  }
+  out->settle_result = glecma_agent_settle_restored(w.agent, seed, &f);
+}
+
+// The state the object-model differential runs on, anchored in a root so
+// that a restore finds it again.
+void anchor(World & w, Engine & e) {
+  Scope scope(w.agent);
+  GLECMA_Handle both;
+  ASSERT_EQ(glecma_slots_new(w.agent, 2, &both, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_slots_set(w.agent, both, 0, get(w.agent, e.keys)), GLECMA_OK);
+  ASSERT_EQ(glecma_slots_set(w.agent, both, 1, get(w.agent, e.pool)), GLECMA_OK);
+  ASSERT_EQ(glecma_agent_set_root(w.agent, GLECMA_ROOT_PERSISTENT_TABLE, get(w.agent, both)), GLECMA_OK);
+}
+
+void adopt(World & w, Engine & e, const Engine & from) {
+  GLECMA_Value both = glecma_agent_root(w.agent, GLECMA_ROOT_PERSISTENT_TABLE);
+  GLECMA_Value v;
+  GLECMA_Handle h = hold(w.agent, both);
+  ASSERT_EQ(glecma_slots_get(w.agent, h, 0, &v), GLECMA_OK);
+  e.keys = hold(w.agent, v);
+  ASSERT_EQ(glecma_slots_get(w.agent, h, 1, &v), GLECMA_OK);
+  e.pool = hold(w.agent, v);
+  e.kind_of_key = from.kind_of_key;
+}
+
+// Takes an image of the world's heap; on a refusal says why.
+GRHEAP_Result take(World & w, Image * out) {
+  GRHEAP_Result r = grheap_image_take(w.heap, nullptr, &out->p);
+  if (r != GRHEAP_OK) {
+    GRHEAP_ImageFailure f{};
+    grheap_image_failure(w.heap, &f);
+    ADD_FAILURE() << "the take was refused (" << r << "): type " << (f.type ? f.type : "(none)") << ", "
+                  << (f.reason ? f.reason : "(no reason)");
+  }
+  return r;
+}
+
+struct Taken {
+  Image image;
+  Model model;
+  std::mt19937 rng;
+  std::vector<int> kinds;
+  uint64_t seed = 0;
+  uint32_t epoch = 0;
+};
+
+void build_and_take(const Setting & s, uint32_t seed, int steps, Taken * t) {
+  World a(steady());
+  {
+    Scope scope(a.agent);
+    Engine e(a);
+    const int objects = 6;
+    setup_world(a, s, e, objects, nullptr, 0);
+    Run run(e, seed, objects);
+    make_pool(a, e, run, objects);
+    for (int i = 0; i < steps; i++) {
+      run.step();
+    }
+    run.compare_all();
+    ASSERT_FALSE(::testing::Test::HasFailure()) << s.name << ": the source, " << run.trace.str();
+    t->model = run.m;
+    t->rng = run.rng;
+    t->kinds = e.kind_of_key;
+    anchor(a, e);
+  }
+  collect(a);  // what is taken is what is reachable, and the handles are gone
+  t->seed = glecma_agent_hash_seed(a.agent);
+  t->epoch = glecma_agent_hash_epoch(a.agent);
+  ASSERT_EQ(take(a, &t->image), GRHEAP_OK);
+}
+
+void round_trip_sequences(GLECMA_RestoreSeed seed) {
+  const size_t picked[] = {0, 1, 3, 6};
+  for (size_t si : picked) {
+    const Setting & s = settings[si];
+    Taken t;
+    build_and_take(s, 20261216u + static_cast<uint32_t>(si), tortured() ? 40 : 300, &t);
+    ASSERT_FALSE(::testing::Test::HasFailure());
+    Restored r;
+    restore_into(&r, t.image.p, seed);
+    ASSERT_EQ(r.restore_result, GRHEAP_OK) << s.name << "; " << r.why;
+    ASSERT_EQ(r.settle_result, GLECMA_OK) << s.name;
+    World & b = *r.w;
+    if (seed == GLECMA_SEED_KEEP) {
+      EXPECT_EQ(glecma_agent_hash_seed(b.agent), t.seed) << "the seed the indexes were taken under";
+    } else {
+      EXPECT_GT(glecma_agent_hash_epoch(b.agent), t.epoch) << "an index rebuilt carries a later epoch";
+    }
+    Scope scope(b.agent);
+    GLECMA_ShapeThresholds th{s.dictionary, s.fanout, s.inline_slots};
+    ASSERT_EQ(glecma_agent_set_shape_thresholds(b.agent, &th), GLECMA_OK);
+    GLECMA_ElementThresholds et{s.dense_min, s.sparse_ratio};
+    ASSERT_EQ(glecma_agent_set_element_thresholds(b.agent, &et), GLECMA_OK);
+    Engine eb(b);
+    Engine ea_stub(b);
+    ea_stub.kind_of_key = t.kinds;
+    adopt(b, eb, ea_stub);
+    Run run(eb, 1, 6);
+    run.m = t.model;
+    run.rng = t.rng;
+    run.compare_all();
+    ASSERT_FALSE(::testing::Test::HasFailure()) << s.name << ": the restored heap disagrees with the model";
+    // The model's key order, object by object (compare_all has checked
+    // each; the order after a rebuild under a new seed is the model's).
+    for (int o = 0; o < 6; o++) {
+      run.compare_keys(o);
+    }
+    for (int i = 0; i < (tortured() ? 20 : 200); i++) {
+      run.step();
+      run.compare_all();
+      if (::testing::Test::HasFailure()) {
+        FAIL() << s.name << ": after the restore, step " << i << ": " << run.trace.str();
+      }
+    }
+  }
+}
+
+}  // namespace
+
+TEST(HeapImage, AnObjectModelHeapRestoredWithTheSeedKeptAgreesWithTheModelAndGoesOn) {
+  round_trip_sequences(GLECMA_SEED_KEEP);
+}
+
+TEST(HeapImage, AnObjectModelHeapRestoredUnderANewSeedAgreesWithTheModelAndGoesOn) {
+  round_trip_sequences(GLECMA_SEED_REDRAW);
+}
+
+/* ---- Every type --------------------------------------------------------------------------- */
+
+namespace {
+
+bool image_names(const GRHEAP_Image * image, const char * name) {
+  size_t n = 0;
+  const char * bytes = static_cast<const char *>(grheap_image_bytes(image, &n));
+  size_t len = std::strlen(name);
+  for (size_t i = 0; i + len <= n; i++) {
+    if (std::memcmp(bytes + i, name, len) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Every anchor the all-types heap keeps, by index.
+enum Anchor : uint32_t {
+  A_LATIN1, A_UTF16, A_SYMBOL, A_REGISTERED, A_BIGINT, A_ATOM, A_PRIVATE_NAME, A_ENV_DECL, A_ENV_FUNCTION,
+  A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
+  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_COUNT
+};
+
+GLECMA_Handle slot_at(GLECMA_Agent * a, GLECMA_Handle table, uint32_t i) {
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  EXPECT_EQ(glecma_slots_get(a, table, i, &v), GLECMA_OK);
+  return hold(a, v);
+}
+
+void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
+  GLECMA_Agent * a = w.agent;
+  register_everything(w, reg);
+  GLECMA_Handle table;
+  ASSERT_EQ(glecma_slots_new(a, A_COUNT, &table, nullptr), GLECMA_OK);
+  auto put_at = [&](uint32_t i, GLECMA_Handle h) {
+    ASSERT_EQ(glecma_slots_set(a, table, i, get(a, h)), GLECMA_OK);
+  };
+  GLECMA_Handle h;
+  const uint8_t latin[] = {'a', 0xE9, 'z'};
+  ASSERT_EQ(glecma_string_from_latin1(a, latin, 3, &h, nullptr), GLECMA_OK);
+  put_at(A_LATIN1, h);
+  const uint16_t wide[] = {0x4E2D, 'b', 0xD83D, 0xDE00};
+  ASSERT_EQ(glecma_string_from_utf16(a, wide, 4, &h, nullptr), GLECMA_OK);
+  put_at(A_UTF16, h);
+  GLECMA_Handle desc;
+  ASSERT_EQ(glecma_atom_from_latin1(a, reinterpret_cast<const uint8_t *>("described"), 9, &desc, nullptr), GLECMA_OK);
+  put_at(A_ATOM, desc);
+  ASSERT_EQ(glecma_symbol_new(a, desc, &h, nullptr), GLECMA_OK);
+  put_at(A_SYMBOL, h);
+  GLECMA_Handle regkey = name_key(a, "registered_key");
+  ASSERT_EQ(glecma_symbol_for(a, regkey, &h, nullptr), GLECMA_OK);
+  put_at(A_REGISTERED, h);
+  ASSERT_EQ(glecma_bigint_from_int64(a, -(INT64_C(1) << 62), &h, nullptr), GLECMA_OK);
+  put_at(A_BIGINT, h);
+  ASSERT_EQ(glecma_private_name_new(a, desc, &h, nullptr), GLECMA_OK);
+  put_at(A_PRIVATE_NAME, h);
+  GLECMA_Handle none = GLECMA_NO_HANDLE;
+  GLECMA_Handle obj = new_object(a);
+  put_at(A_OBJECT, obj);
+  GLECMA_Handle child = new_object(a, obj);
+  put_at(A_CHILD, child);
+  EXPECT_TRUE(put(a, obj, name_key(a, "x"), 5));
+  EXPECT_TRUE(put(a, child, name_key(a, "y"), 6));
+  for (uint32_t i = 0; i < 4; i++) {
+    EXPECT_TRUE(put(a, child, index_key(a, i), 100 + static_cast<int>(i)));
+  }
+  put_at(A_ELEMENTS, child);
+  GLECMA_Handle env;
+  ASSERT_EQ(glecma_env_new_declarative(a, none, &env, nullptr), GLECMA_OK);
+  put_at(A_ENV_DECL, env);
+  ASSERT_EQ(glecma_env_new_module(a, env, &h, nullptr), GLECMA_OK);
+  put_at(A_ENV_MODULE, h);
+  ASSERT_EQ(glecma_env_new_object(a, obj, false, env, &h, nullptr), GLECMA_OK);
+  put_at(A_ENV_OBJECT, h);
+  ASSERT_EQ(glecma_env_new_global(a, obj, obj, &h, nullptr), GLECMA_OK);
+  put_at(A_ENV_GLOBAL, h);
+  GLECMA_Handle fn;
+  ASSERT_EQ(glecma_native_function_new(a, &kNative, none, &fn, nullptr), GLECMA_OK);
+  put_at(A_NATIVE, fn);
+  ASSERT_EQ(glecma_env_new_function(a, fn, none, false, none, env, &h, nullptr), GLECMA_OK);
+  put_at(A_ENV_FUNCTION, h);
+  ASSERT_EQ(glecma_private_env_new(a, none, &h, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_private_env_add(a, h, slot_at(a, table, A_PRIVATE_NAME), nullptr), GLECMA_OK);
+  put_at(A_PRIVATE_ENV, h);
+  ASSERT_EQ(glecma_error_new(a, GLECMA_ERROR_RANGE, "range message", &h, nullptr), GLECMA_OK);
+  put_at(A_ERROR, h);
+  ASSERT_EQ(glecma_host_object_new(a, reg->plain, none, &h, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_host_object_slot_set(a, h, 0, glecma_number_from_int32(41)), GLECMA_OK);
+  ASSERT_EQ(glecma_host_object_slot_set(a, h, 1, get(a, obj)), GLECMA_OK);
+  put_at(A_HOST_PLAIN, h);
+  ASSERT_EQ(glecma_host_object_new(a, reg->fin, none, &h, nullptr), GLECMA_OK);
+  put_at(A_HOST_FINAL, h);
+  ASSERT_EQ(glecma_realm_create(a, GLECMA_REALM_HOST_HELD, nullptr, &h, nullptr), GLECMA_OK);
+  put_at(A_REALM_HELD, h);
+  // An accessor pair and a lazy slot, so that the object has both.
+  GLECMA_Handle getter = child;
+  GLECMA_PropertyDescriptor ad{};
+  ad.fields = GLECMA_DESC_GET | GLECMA_DESC_SET | GLECMA_DESC_ENUMERABLE | GLECMA_DESC_CONFIGURABLE;
+  ad.enumerable = true;
+  ad.configurable = true;
+  ad.get = getter;
+  ad.set = getter;
+  bool ok = false;
+  ASSERT_EQ(glecma_object_define_own_property(a, obj, name_key(a, "acc"), &ad, &ok, nullptr), GLECMA_OK);
+  put_at(A_ACCESSORS, obj);
+  // The other storage forms, each made by a setting that reaches it: a dictionary (every
+  // object one), a named store (no inline slots), and an element map (every element in one).
+  GLECMA_ShapeThresholds dict{0, GLECMA_SHAPE_TRANSITION_FANOUT, GLECMA_OBJECT_INLINE_SLOTS};
+  ASSERT_EQ(glecma_agent_set_shape_thresholds(a, &dict), GLECMA_OK);
+  GLECMA_Handle in_dict = new_object(a);
+  EXPECT_TRUE(put(a, in_dict, name_key(a, "d1"), 11));
+  EXPECT_TRUE(put(a, in_dict, name_key(a, "d2"), 12));
+  put_at(A_DICT, in_dict);
+  GLECMA_ShapeThresholds no_inline{GLECMA_SHAPE_DICTIONARY_PROPERTIES, GLECMA_SHAPE_TRANSITION_FANOUT, 0};
+  ASSERT_EQ(glecma_agent_set_shape_thresholds(a, &no_inline), GLECMA_OK);
+  GLECMA_Handle in_store = new_object(a);
+  EXPECT_TRUE(put(a, in_store, name_key(a, "s1"), 21));
+  EXPECT_TRUE(put(a, in_store, name_key(a, "s2"), 22));
+  put_at(A_STORE, in_store);
+  GLECMA_ElementThresholds sparse{0, 0};
+  ASSERT_EQ(glecma_agent_set_element_thresholds(a, &sparse), GLECMA_OK);
+  GLECMA_Handle in_map = new_object(a);
+  EXPECT_TRUE(put(a, in_map, index_key(a, 5), 55));
+  EXPECT_TRUE(put(a, in_map, index_key(a, 90000), 56));
+  put_at(A_MAP, in_map);
+  *out_anchor = table;
+}
+
+}  // namespace
+
+TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsContents) {
+  Image image;
+  uint64_t atoms_before = 0;
+  uint32_t live_before = 0;
+  uint64_t seed = 0;
+  {
+    World a(steady());
+    {
+      Scope scope(a.agent);
+      Registered reg;
+      GLECMA_Handle table;
+      build_everything(a, &reg, &table);
+      ASSERT_FALSE(::testing::Test::HasFailure());
+      // Two weak targets nothing else reaches: an atom and a collectable realm.
+      GLECMA_Handle h;
+      ASSERT_EQ(glecma_atom_from_latin1(a.agent, reinterpret_cast<const uint8_t *>("unreached"), 9, &h, nullptr),
+          GLECMA_OK);
+      ASSERT_EQ(glecma_realm_create(a.agent, GLECMA_REALM_COLLECTABLE, nullptr, &h, nullptr), GLECMA_OK);
+      ASSERT_EQ(glecma_agent_set_root(a.agent, GLECMA_ROOT_PERSISTENT_TABLE, get(a.agent, table)), GLECMA_OK);
+    }
+    atoms_before = glecma_atom_count(a.agent);
+    live_before = glecma_realm_live_count(a.agent);
+    seed = glecma_agent_hash_seed(a.agent);
+    EXPECT_EQ(live_before, 2u) << "the held realm and the collectable one";
+    ASSERT_EQ(take(a, &image), GRHEAP_OK);
+  }
+  // Every type the engine has is in the image, and the check can fail.
+  size_t missing = 0;
+  for (size_t i = 0; i < glecma_heap_type_count(); i++) {
+    const GRHEAP_Type * t = glecma_heap_type_at(i);
+    bool named = image_names(image.p, t->name);
+    if (!named) {
+      ADD_FAILURE() << "the image of a heap holding every type does not name " << t->name;
+      missing++;
+    }
+  }
+  EXPECT_EQ(missing, 0u);
+  EXPECT_FALSE(image_names(image.p, "lang-ecmascript no such type")) << "the control: an absent name is not found";
+
+  Restored r;
+  restore_into(&r, image.p, GLECMA_SEED_KEEP);
+  ASSERT_EQ(r.restore_result, GRHEAP_OK) << r.why;
+  ASSERT_EQ(r.settle_result, GLECMA_OK);
+  World & b = *r.w;
+  GLECMA_Agent * a = b.agent;
+  EXPECT_EQ(glecma_agent_hash_seed(a), seed);
+  Scope scope(a);
+  GLECMA_Handle table = hold(a, glecma_agent_root(a, GLECMA_ROOT_PERSISTENT_TABLE));
+  auto at = [&](uint32_t i) { return slot_at(a, table, i); };
+
+  EXPECT_EQ(string_of(get(a, at(A_LATIN1))), std::string("a\xE9z")) << "the Latin-1 form's bytes";
+  EXPECT_TRUE(glecma_value_is_string(get(a, at(A_UTF16))));
+  uint32_t units = 0;
+  ASSERT_EQ(glecma_string_length(a, at(A_UTF16), &units), GLECMA_OK);
+  EXPECT_EQ(units, 4u);
+  EXPECT_TRUE(glecma_value_is_symbol(get(a, at(A_SYMBOL))));
+  // The registered symbol is found again by its key: one registry entry, the same symbol.
+  GLECMA_Handle again;
+  ASSERT_EQ(glecma_symbol_for(a, name_key(a, "registered_key"), &again, nullptr), GLECMA_OK);
+  EXPECT_EQ(get(a, again), get(a, at(A_REGISTERED)));
+  EXPECT_EQ(glecma_symbol_registry_count(a), 1u);
+  // The atom survived (it is held), and interning its text finds it.
+  GLECMA_Handle atom;
+  ASSERT_EQ(glecma_atom_from_latin1(a, reinterpret_cast<const uint8_t *>("described"), 9, &atom, nullptr), GLECMA_OK);
+  EXPECT_EQ(get(a, atom), get(a, at(A_ATOM)));
+  // The weak targets nothing reached are gone: the atom's text is interned anew, and the
+  // collectable realm is not live.
+  uint64_t atoms_now = glecma_atom_count(a);
+  GLECMA_Handle fresh;
+  ASSERT_EQ(glecma_atom_from_latin1(a, reinterpret_cast<const uint8_t *>("unreached"), 9, &fresh, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_atom_count(a), atoms_now + 1) << "the unreached atom came back cleared, so it is made again";
+  EXPECT_LT(atoms_now, atoms_before + 1);
+  EXPECT_EQ(glecma_realm_live_count(a), 1u) << "the collectable realm nothing reached came back cleared";
+  EXPECT_EQ(glecma_realm_held_count(a), 1u);
+
+  EXPECT_TRUE(glecma_value_is_bigint(get(a, at(A_BIGINT))));
+  EXPECT_EQ(glecma_native_entry(a, get(a, at(A_NATIVE))), &kNative) << "the entry is found again by its id";
+  GLECMA_ErrorKind kind;
+  ASSERT_TRUE(glecma_error_kind(a, get(a, at(A_ERROR)), &kind));
+  EXPECT_EQ(kind, GLECMA_ERROR_RANGE);
+  EXPECT_EQ(glecma_private_env_count(a, at(A_PRIVATE_ENV)), 1u);
+  EXPECT_TRUE(glecma_value_is_host_object(a, get(a, at(A_HOST_PLAIN))));
+  const GRCORE_HostType * ht = glecma_host_object_type(a, get(a, at(A_HOST_PLAIN)));
+  ASSERT_NE(ht, nullptr);
+  EXPECT_STREQ(ht->name, "image_plain");
+  GLECMA_Value slot = GLECMA_UNDEFINED;
+  ASSERT_EQ(glecma_host_object_slot_get(a, get(a, at(A_HOST_PLAIN)), 0, &slot), GLECMA_OK);
+  EXPECT_EQ(slot, glecma_number_from_int32(41));
+  ASSERT_EQ(glecma_host_object_slot_get(a, get(a, at(A_HOST_PLAIN)), 1, &slot), GLECMA_OK);
+  EXPECT_EQ(slot, get(a, at(A_OBJECT)));
+  EXPECT_STREQ(glecma_host_object_type(a, get(a, at(A_HOST_FINAL)))->name, "image_final");
+  EXPECT_EQ(get_value(a, at(A_OBJECT), name_key(a, "x")), glecma_number_from_int32(5));
+  EXPECT_EQ(get_value(a, at(A_CHILD), name_key(a, "y")), glecma_number_from_int32(6));
+  EXPECT_EQ(get_value(a, at(A_CHILD), name_key(a, "x")), glecma_number_from_int32(5)) << "through the prototype";
+  EXPECT_EQ(get_value(a, at(A_CHILD), index_key(a, 2)), glecma_number_from_int32(102));
+  EXPECT_EQ(get_value(a, at(A_DICT), name_key(a, "d2")), glecma_number_from_int32(12)) << "a dictionary";
+  EXPECT_EQ(get_value(a, at(A_STORE), name_key(a, "s2")), glecma_number_from_int32(22)) << "a named store";
+  EXPECT_EQ(get_value(a, at(A_MAP), index_key(a, 90000)), glecma_number_from_int32(56)) << "an element map";
+  // The restored heap goes on: it allocates, collects and keeps what it holds.
+  GLECMA_Handle more = new_object(a, at(A_CHILD));
+  EXPECT_TRUE(put(a, more, name_key(a, "z"), 9));
+  collect(b);
+  EXPECT_EQ(get_value(a, at(A_CHILD), index_key(a, 3)), glecma_number_from_int32(103));
+}
+
+/* ---- The naming functions ----------------------------------------------------------------- */
+
+TEST(HeapImage, ANativeIsFoundByItsIdAndByItsPointerAndAnUnknownIdIsRefused) {
+  World w(steady());
+  GLECMA_Agent * a = w.agent;
+  EXPECT_EQ(glecma_native_by_id(a, 7), nullptr);
+  EXPECT_EQ(glecma_native_id_of(a, &kNative), 0u);
+  ASSERT_EQ(glecma_native_register(a, 7, &kNative, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_native_by_id(a, 7), &kNative);
+  EXPECT_EQ(glecma_native_id_of(a, &kNative), 7u);
+  EXPECT_EQ(glecma_native_by_id(a, 8), nullptr) << "an id nothing was registered under";
+  EXPECT_EQ(glecma_native_by_id(a, 0), nullptr);
+  EXPECT_EQ(glecma_native_id_of(a, nullptr), 0u);
+  EXPECT_EQ(glecma_native_id_of(a, &kNativeOther), 0u);
+  EXPECT_EQ(glecma_native_register(a, 7, &kNative, nullptr), GLECMA_OK) << "the same pair again is a no-op";
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  EXPECT_EQ(glecma_native_register(a, 7, &kNativeOther, &f), GLECMA_ERR_INVALID) << "one id, one entry";
+  EXPECT_EQ(glecma_native_register(a, 8, &kNative, &f), GLECMA_ERR_INVALID) << "one entry, one id";
+  EXPECT_EQ(glecma_native_register(a, 0, &kNativeOther, &f), GLECMA_ERR_INVALID) << "zero is no id";
+  EXPECT_EQ(glecma_native_register(a, 9, nullptr, &f), GLECMA_ERR_INVALID);
+  EXPECT_EQ(glecma_native_register(a, GLECMA_NATIVE_ID_ENGINE | 5u, &kNativeOther, &f), GLECMA_ERR_INVALID)
+      << "the ids with the top bit are the engine's";
+  // The engine's own entry (each realm's %Function.prototype%) has an id from the attach.
+  const GLECMA_Native * own = glecma_native_by_id(a, GLECMA_NATIVE_ID_ENGINE | 1u);
+  ASSERT_NE(own, nullptr);
+  EXPECT_EQ(glecma_native_id_of(a, own), GLECMA_NATIVE_ID_ENGINE | 1u);
+  ASSERT_EQ(glecma_native_register(a, 9, &kNativeOther, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_native_by_id(a, 9), &kNativeOther);
+  EXPECT_EQ(glecma_native_by_id(a, 7), &kNative) << "a second registration moved nothing";
+}
+
+namespace {
+
+// An image of a heap holding one native function (id 7), one host object and
+// an object under a shape: what a destination that does not match refuses.
+void take_small(Image * image) {
+  World a(steady());
+  {
+    Scope scope(a.agent);
+    Registered reg;
+    register_everything(a, &reg);
+    GLECMA_Handle table;
+    ASSERT_EQ(glecma_slots_new(a.agent, 3, &table, nullptr), GLECMA_OK);
+    GLECMA_Handle fn;
+    ASSERT_EQ(glecma_native_function_new(a.agent, &kNative, GLECMA_NO_HANDLE, &fn, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_slots_set(a.agent, table, 0, get(a.agent, fn)), GLECMA_OK);
+    GLECMA_Handle host;
+    ASSERT_EQ(glecma_host_object_new(a.agent, reg.plain, GLECMA_NO_HANDLE, &host, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_slots_set(a.agent, table, 1, get(a.agent, host)), GLECMA_OK);
+    ASSERT_EQ(glecma_agent_set_root(a.agent, GLECMA_ROOT_PERSISTENT_TABLE, get(a.agent, table)), GLECMA_OK);
+  }
+  ASSERT_EQ(take(a, image), GRHEAP_OK);
+}
+
+}  // namespace
+
+TEST(HeapImage, ADestinationThatDoesNotMatchTheSourceRefusesTheRestore) {
+  Image image;
+  take_small(&image);
+  ASSERT_FALSE(::testing::Test::HasFailure());
+  {
+    Restored r;
+    restore_into(&r, image.p, GLECMA_SEED_KEEP);
+    EXPECT_EQ(r.restore_result, GRHEAP_OK) << "the control: a destination that matches restores; " << r.why;
+  }
+  {
+    // No host type registered: the object's descriptor is not found.
+    WorldConfig c = steady();
+    c.attach = false;
+    World w(c);
+    GLECMA_Failure f = GLECMA_FAILURE_INIT;
+    ASSERT_EQ(glecma_agent_attach_for_restore(w.ctx, &f, &w.agent), GLECMA_OK);
+    ASSERT_EQ(glecma_native_register(w.agent, 7, &kNative, nullptr), GLECMA_OK);
+    GRHEAP_RestoreEnv env = GRHEAP_RESTORE_ENV_INIT(resolve, nullptr);
+    EXPECT_NE(grheap_image_instantiate(w.heap, image.p, &env), GRHEAP_OK) << "no host type registered";
+  }
+  {
+    // No native registered under id 7: the entry is not found.
+    WorldConfig c = steady();
+    c.attach = false;
+    World w(c);
+    GLECMA_Failure f = GLECMA_FAILURE_INIT;
+    ASSERT_EQ(glecma_agent_attach_for_restore(w.ctx, &f, &w.agent), GLECMA_OK);
+    uint32_t t1, t2;
+    kHostFinal.header.finalizer = host_finalize;
+    ASSERT_EQ(glecma_host_type_register(w.agent, &kHostPlain.header, &t1, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_host_type_register(w.agent, &kHostFinal.header, &t2, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_native_register(w.agent, 9, &kNativeOther, nullptr), GLECMA_OK);
+    GRHEAP_RestoreEnv env = GRHEAP_RESTORE_ENV_INIT(resolve, nullptr);
+    EXPECT_NE(grheap_image_instantiate(w.heap, image.p, &env), GRHEAP_OK) << "an id nothing was registered under";
+  }
+  {
+    // The host types in the other order: the shapes' type identities differ.
+    WorldConfig c = steady();
+    c.attach = false;
+    World w(c);
+    GLECMA_Failure f = GLECMA_FAILURE_INIT;
+    ASSERT_EQ(glecma_agent_attach_for_restore(w.ctx, &f, &w.agent), GLECMA_OK);
+    uint32_t t1, t2;
+    kHostFinal.header.finalizer = host_finalize;
+    ASSERT_EQ(glecma_host_type_register(w.agent, &kHostFinal.header, &t2, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_host_type_register(w.agent, &kHostPlain.header, &t1, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_native_register(w.agent, 7, &kNative, nullptr), GLECMA_OK);
+    GRHEAP_RestoreEnv env = GRHEAP_RESTORE_ENV_INIT(resolve, nullptr);
+    EXPECT_NE(grheap_image_instantiate(w.heap, image.p, &env), GRHEAP_OK) << "types registered in another order";
+  }
+}
+
+int main(int argc, char ** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

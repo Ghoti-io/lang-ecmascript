@@ -1,0 +1,10 @@
+--- a/tests/data-heap-types.tsv
++++ b/tests/data-heap-types.tsv
+@@ -29,7 +29,6 @@
+ lang-ecmascript host object	HostTypes.SlotsKeepWhatTheyHoldAndRawBytesAreKept
+ lang-ecmascript host instance	HostTypes.SlotsKeepWhatTheyHoldAndRawBytesAreKept
+ lang-ecmascript host instance, finalized	HostTypes.AScriptValueInRawBytesFailsTheStrayWordScan
+-lang-ecmascript private name	PrivateNames.IdentityAndDescription
+ lang-ecmascript agent record	AtomIntern.EveryNameKeepsItsAtomAsTheTableGrows
+ lang-ecmascript atom table	AtomIntern.EveryNameKeepsItsAtomAsTheTableGrows
+ lang-ecmascript hash index	AtomIntern.EveryNameKeepsItsAtomAsTheTableGrows

@@ -161,6 +161,8 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_host_object_slot_set(GLECMA_Agent * age
 GLECMA_INTERNAL_API void * glecma_host_object_bytes(const GLECMA_Agent * agent, GLECMA_Value object,
     size_t * out_count);
 
+/** @brief The heap type of the instances of host-defined types, with or without a finalizer. */
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_host_instance_heap_type(bool finalized);
 /** @brief The engine's heap type of host objects. */
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_host_object_heap_type(void);
 
@@ -179,6 +181,14 @@ typedef struct {
  *  codec (the other engine's). */
 GLECMA_INTERNAL_API void glecma_foreign_ref_trace(GRHEAP_Tracer * tracer, void * payload);
 
+/** @brief The image hooks of every foreign reference: a word and nothing that
+ *  names the host, so both write and read nothing (the word is re-encoded by
+ *  the heap's codec, the type's own, like any traced slot). */
+GLECMA_INTERNAL_API GRHEAP_Result glecma_foreign_ref_snapshot(GRCORE_Context * context, void * payload,
+    GRHEAP_ImageWriter * writer);
+GLECMA_INTERNAL_API GRHEAP_Result glecma_foreign_ref_restore(GRCORE_Context * context, void * payload,
+    GRHEAP_ImageReader * reader, void * user);
+
 /**
  * @brief The initialiser of a foreign reference's heap type, for the other
  *   engine's codec: `static const GRHEAP_Type t = GLECMA_FOREIGN_REF_TYPE("name", &codec);`.
@@ -186,7 +196,7 @@ GLECMA_INTERNAL_API void glecma_foreign_ref_trace(GRHEAP_Tracer * tracer, void *
  *   unique in it.
  */
 #define GLECMA_FOREIGN_REF_TYPE(name, codec)                                                                          \
-  GRHEAP_TYPE_INIT_CODEC(name, sizeof(GLECMA_ForeignRef), glecma_foreign_ref_trace, NULL, NULL, NULL, NULL, codec)
+  GRHEAP_TYPE_INIT_CODEC(name, sizeof(GLECMA_ForeignRef), glecma_foreign_ref_trace, NULL, NULL, glecma_foreign_ref_snapshot, glecma_foreign_ref_restore, codec)
 
 /**
  * @brief Makes a foreign reference of heap type `type` holding `word`, one

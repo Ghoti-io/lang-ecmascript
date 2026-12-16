@@ -17,6 +17,11 @@
 #   element_vector_type / _map_type  the store heap types, outside the
 #                                    layer and its header
 #
+# The one other file that may name the two heap types is src/agent/image.c: its
+# table lists every heap type of the engine by its accessor, so that a heap image
+# can name the type of each object it holds. It lists the accessor and nothing of
+# the store (the field, the offset and the structures stay forbidden there).
+#
 # The layer's header, src/object/elements.h, declares the types the heap
 # registers and the form offset a guard reads; it is exempt with the layer.
 # Tests are exempt: they call the layer's entry points and probe it.
@@ -55,7 +60,11 @@ for f in $files; do
   case "$f" in
     "$LAYER" | "$HEADER") continue ;;
   esac
-  hits="$(grep -nE -- '(->|\.)elements\b|offsetof[[:space:]]*\([^)]*\belements\b|\bGLECMA_Element(Vector|Map)\b|\bElement(Vector|Map)\b|glecma_element_(vector|map)_type' "$f" || true)"
+  pattern='(->|\.)elements\b|offsetof[[:space:]]*\([^)]*\belements\b|\bGLECMA_Element(Vector|Map)\b|\bElement(Vector|Map)\b|glecma_element_(vector|map)_type'
+  case "$f" in
+    "$ROOT/src/agent/image.c") pattern='(->|\.)elements\b|offsetof[[:space:]]*\([^)]*\belements\b|\bGLECMA_Element(Vector|Map)\b|\bElement(Vector|Map)\b' ;;
+  esac
+  hits="$(grep -nE -- "$pattern" "$f" || true)"
   if [ -n "$hits" ]; then
     printf '%s\n' "$hits" | while IFS= read -r line; do
       printf 'check-elements: %s:%s: reaches the element store outside the element layer\n' "$f" "$line" >&2

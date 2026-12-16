@@ -1,0 +1,30 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ */
+
+
+/*
+ * The object brands, one row each: GLECMA_BRAND(id, "heap type name", story).
+ * A brand is what a brand check tests: which internal slots an object has. A
+ * row names the brand, the heap type that carries it (the name the type is
+ * given in src/, which is also the name a heap image records) and the story
+ * of the milestone-2 spec that added it. `make check-brands` fails a brand
+ * that src/ defines and this list lacks (an object heap type that
+ * glecma_heap_type_is_object accepts, or the foreign reference's macro), and
+ * a row that no source defines. A story that adds a kind of object adds its
+ * row in the commit that adds the kind; a serializer's class table is built
+ * on this list.
+ *
+ * The foreign reference is the one brand whose heap type is the host's: its
+ * name is the host's, and the row says so.
+ */
+
+GLECMA_BRAND(ORDINARY_OBJECT, "lang-ecmascript ordinary object", 4)
+GLECMA_BRAND(NATIVE_FUNCTION, "lang-ecmascript native function", 6)
+GLECMA_BRAND(ERROR, "lang-ecmascript error", 6)
+GLECMA_BRAND(HOST_OBJECT, "lang-ecmascript host object", 6)
+GLECMA_BRAND(FOREIGN_REFERENCE, "(named by the host: GLECMA_FOREIGN_REF_TYPE)", 6)
