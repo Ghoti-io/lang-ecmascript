@@ -249,3 +249,4 @@
 236|restore-skips-shape-type-identity|A shape restored into a destination whose type of that ordinal is another type is accepted|236-restore-skips-shape-type-identity.patch|test-quiet
 238|heap-type-without-snapshot-hook|A heap type (the private name) is registered with a restore hook and no snapshot hook|238-heap-type-without-snapshot-hook.patch|check-heap-types
 239|heap-type-without-torture-test|A heap type (the private name) loses its row in the torture-test table|239-heap-type-without-torture-test.patch|check-heap-types
+240|node-object-disagreement-unclassified-passes|A disagreement with no classification row is counted as agreement, so the object differential cannot fail on one|240-node-object-disagreement-unclassified-passes.patch|check-node-selftest

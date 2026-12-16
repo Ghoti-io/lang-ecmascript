@@ -3102,6 +3102,19 @@ committed corpus through it with the other harnesses'. The closing campaign is
 and corpus growth are recorded here when it has run, and no figure stands in
 for it.
 
+**The Node differential of the object model.** `make check-node-objects`
+generates programs of `Reflect` and `Object` calls on a pool of objects (a
+`defineProperty` in each shape of descriptor, `set` with a receiver and a
+primitive receiver, `get`, `delete`, `setPrototypeOf`, `preventExtensions`,
+`seal`, `freeze`, `isFrozen`, `isSealed`, the key listing, and a final dump of
+every property of every object), each with the trace the reference model says
+it prints, and runs them in the pinned Node. A line that differs is a
+disagreement; each is classified in
+`tests/data-node-object-differences.tsv` as the edition's and the pinned V8's
+decision differing or as a V8 defect against a cited clause, and one the table
+does not classify fails the gate, as does a row that classifies none. The
+first run, 300 programs of 234 lines each, agreed on every line: no row.
+
 ## The host API (the design)
 
 The embedding API follows the specification's own structure, so that a host

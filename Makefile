@@ -376,7 +376,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-elements check-calls check-stamps check-aliasing check-labels check-edges
 .PHONY: check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
-.PHONY: check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential fetch-node-oracle
+.PHONY: check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle
 .PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
@@ -537,12 +537,25 @@ fetch-node-oracle: ## Pull the pinned Node image (needs the network)
 check-node-selftest: ## The differential's comparison logic and tables, offline
 	@python3 tools/check-node-differential.py --selftest
 	@python3 tools/test-check-node-differential.py
+	@python3 tools/check-node-objects.py --selftest
 
 check-node-differential: $(T262_DRIVER) ## Compare accept/refuse with the pinned Node over test262, the corpus, the fuzz seeds and generated programs
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-differential.py \
 		--driver $(T262_DRIVER) --engine "$(NODE_ORACLE_ENGINE)" --generated $(NODE_GENERATED) \
 		--root $(T262_ROOT) --sums tools/test262/SHA256SUMS \
 		--classification tests/data-test262-classification.tsv --tags tests/data-test262-tags.tsv
+
+# The object model's Node differential: generated programs of Reflect and
+# Object calls, the trace the reference model says each prints, and the pinned
+# Node's (tools/check-node-objects.py). Needs a container engine, so it is not
+# in `make test`; its generator is (NodeObjectPrograms) and so is its offline
+# selftest (check-node-selftest). Every disagreement is classified in
+# tests/data-node-object-differences.tsv.
+NODE_OBJECT_PROGRAMS ?= 300
+
+check-node-objects: $(APP_DIR)/testNodeobjects$(EXE_EXTENSION) ## Compare the object model with the pinned Node over generated programs
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-objects.py \
+		--generator $(APP_DIR)/testNodeobjects$(EXE_EXTENSION) --engine "$(NODE_ORACLE_ENGINE)" --count $(NODE_OBJECT_PROGRAMS)
 
 check-unsupported: ## Fail if GLECMA_ERR_UNSUPPORTED is returned for anything but a feature the build lacks or a stream operation
 	@tools/check-unsupported.sh .

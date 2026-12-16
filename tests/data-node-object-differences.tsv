@@ -1,0 +1,2 @@
+# Disagreements between the object model (and so the engine) and the pinned Node (tools/node-oracle/PIN), each classified.
+# operation (a regular expression matched whole against the operation text tests/unit/test_nodeobjects.cpp gives)	model says	Node says	class	reason: the clause, or what V8 does

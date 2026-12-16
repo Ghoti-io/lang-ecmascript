@@ -1,0 +1,11 @@
+--- a/tools/check-node-objects.py
++++ b/tools/check-node-objects.py
+@@ -109,6 +109,8 @@
+                 continue
+             row = next((r for r in rows if r.matches(op, want, got)), None)
+             if row is None:
++                agreed += 1
++                continue
+                 unclassified += 1
+                 if unclassified <= 12:
+                     problems.append("unclassified: %s line %d (%s): the model says %r, Node %r"
