@@ -158,9 +158,33 @@ def write(path, option, text, wide, second=None):
     with open(path, "wb") as f:
         f.write(header + data)
 
+# The object-model harness (fuzz_object.c): the first byte picks the thresholds (eight settings), then
+# each operation is four bytes (opcode, object, key, value; bit 7 of the opcode arms a refusal, bit 6
+# picks its kind, and an armed operation is followed by a byte naming which allocation it refuses).
+OBJECT_PROGRAMS = {
+    # define, set, get, has, delete, own keys on named and index keys
+    "named": [(0, 0, 0, 3), (0, 0, 1, 11), (4, 0, 0, 19), (5, 0, 1, 0), (6, 0, 2, 0), (3, 0, 0, 0), (7, 0, 0, 0)],
+    "indices": [(0, 1, 6, 3), (0, 1, 7, 11), (0, 1, 8, 19), (0, 1, 9, 27), (7, 1, 0, 0), (12, 1, 0, 1), (7, 1, 0, 0)],
+    "accessors": [(2, 2, 0, 4), (2, 2, 1, 12), (4, 2, 0, 3), (5, 2, 0, 0), (0, 2, 0, 3), (7, 2, 0, 0)],
+    "prototypes": [(0, 0, 0, 3), (8, 3, 0, 4), (5, 3, 0, 0), (4, 3, 0, 9), (8, 0, 0, 20), (6, 3, 0, 0)],
+    "integrity": [(0, 0, 0, 3), (0, 0, 6, 3), (10, 0, 0, 0), (0, 0, 1, 3), (3, 0, 0, 0), (10, 0, 0, 1), (9, 1, 0, 0), (0, 1, 2, 3)],
+    "lazy": [(11, 0, 0, 5), (11, 0, 6, 6), (5, 0, 0, 0), (0, 0, 0, 3), (4, 0, 6, 9), (7, 0, 0, 0)],
+    "collect": [(0, 0, 0, 3), (13, 0, 0, 0), (0, 0, 1, 3), (13, 0, 0, 0), (7, 0, 0, 0)],
+    "symbols": [(0, 0, 11, 3), (0, 0, 0, 3), (0, 0, 6, 3), (7, 0, 0, 0), (3, 0, 11, 0)],
+}
+
+def object_seed(setting, program, armed=None):
+    out = bytearray([setting])
+    for index, (op, obj, key, val) in enumerate(program):
+        if armed is not None and index == armed[0]:
+            out += bytes([op | 0x80 | (0x40 if armed[2] else 0), obj, key, val, armed[1]])
+        else:
+            out += bytes([op, obj, key, val])
+    return bytes(out)
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "corpus")
-    for sub in ("tokenizer", "source", "parser", "goals", "alloc"):
+    for sub in ("tokenizer", "source", "parser", "goals", "alloc", "object"):
         os.makedirs(os.path.join(root, sub), exist_ok=True)
     for name, text in SNIPPETS.items():
         for label, option in OPTIONS:
@@ -217,5 +241,16 @@ def main():
     # A lone surrogate in UTF-16.
     with open(os.path.join(root, "source", "lone-surrogate.bin"), "wb") as f:
         f.write(bytes([0x01]) + "'".encode("utf-16-le") + b"\x00\xd8" + "'".encode("utf-16-le"))
+
+    for name, program in OBJECT_PROGRAMS.items():
+        for setting in range(8):
+            with open(os.path.join(root, "object", "%s-%d.bin" % (name, setting)), "wb") as f:
+                f.write(object_seed(setting, program))
+        # Each operation refused at each of its first allocations, as out of memory and by the budget.
+        for index in range(len(program)):
+            for nth in range(6):
+                for kind in (0, 1):
+                    with open(os.path.join(root, "object", "%s-refused-%d-%d-%d.bin" % (name, index, nth, kind)), "wb") as f:
+                        f.write(object_seed(index % 8, program, (index, nth, kind)))
 
 main()

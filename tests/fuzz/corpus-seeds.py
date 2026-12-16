@@ -11,7 +11,9 @@ from every error that cutting a real program in a place it was not meant to be
 cut gives.
 
 Usage: corpus-seeds.py HARNESS OUT_DIR [--root DIR] [--count N] [--max-bytes N]
-       HARNESS is one of parser, goals, tokenizer, source, alloc.
+       HARNESS is one of parser, goals, tokenizer, source, alloc, object.
+       The object harness reads operation streams, not text, so its seeds are random ones (a setting byte,
+       then operations of four bytes, a refusal armed in some) and need no corpus.
 """
 import argparse
 import importlib.util
@@ -47,9 +49,21 @@ def main():
     parser.add_argument("--count", type=int, default=800)
     parser.add_argument("--max-bytes", type=int, default=6000)
     args = parser.parse_args()
-    rows = corpus.verify(args.root)
     rng = random.Random(262)
     os.makedirs(args.out, exist_ok=True)
+    if args.harness == "object":
+        for index in range(args.count):
+            body = bytearray([rng.randrange(8)])
+            for _ in range(rng.randrange(8, 160)):
+                op = rng.randrange(14) | (0x80 if rng.randrange(4) == 0 else 0) | (0x40 if rng.randrange(2) == 0 else 0)
+                body += bytes([op, rng.randrange(256), rng.randrange(256), rng.randrange(256)])
+                if op & 0x80:
+                    body.append(rng.randrange(256))
+            with open(os.path.join(args.out, "random-%d.bin" % index), "wb") as handle:
+                handle.write(bytes(body))
+        print("corpus-seeds: %d seeds for object in %s" % (args.count, args.out))
+        return
+    rows = corpus.verify(args.root)
     per_file = max(args.count // len(rows), 1)
     written = 0
     for row in rows:

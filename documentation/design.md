@@ -3092,6 +3092,16 @@ the stage that added it. `check-brands` fails a brand the sources define that
 the list lacks and a row no source defines (the list is the one a class table
 for a serializer is built on, so none may be missed).
 
+**Fuzzing the object model.** `tests/fuzz/fuzz_object.c` reads an operation
+stream (a storage setting, then operations of four bytes, a refusal armed in
+some) over four objects and twelve keys and checks, after every operation, the
+invariants of every object, and, for an operation refused, that the state is
+the one found (the two exceptions above). `make fuzz-replay` feeds the whole
+committed corpus through it with the other harnesses'. The closing campaign is
+`make fuzz-campaign` (at least 24 hours a harness); its duration, executions
+and corpus growth are recorded here when it has run, and no figure stands in
+for it.
+
 ## The host API (the design)
 
 The embedding API follows the specification's own structure, so that a host
