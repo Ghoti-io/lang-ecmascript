@@ -32,6 +32,7 @@
 #include "core/core_internal.h"
 #include "heap/heap.h"
 
+#include <ghoti.io/runtime-core/b/budget.h>
 #include <ghoti.io/runtime-heap/heap.h>
 
 #include <stddef.h>
@@ -79,8 +80,41 @@ GLECMA_Result glecma_alloc(GLECMA_Agent * agent, const GRHEAP_Type * type, size_
   return glecma_alloc_with(agent, type, bytes, agent->alloc_lifetime, out_cell, failure);
 }
 
+// The refusal an armed fault stands for. The budget's is made as the heap's
+// would be: the budget is squeezed to what the context holds for one probe
+// allocation of the context's own allocator, which it refuses and counts,
+// and the budget is put back, so that what the caller sees is the real
+// accounting (the refusal count has risen) and the real mapping to a limit.
+static GLECMA_Result fault_refusal(GLECMA_Agent * agent, GLECMA_FaultKind kind, GLECMA_Failure * failure) {
+  if (kind == GLECMA_FAULT_OOM) {
+    return glecma_agent_heap_result(agent, GRHEAP_ERR_OOM, failure);
+  }
+  GRCORE_Context * context = agent->context;
+  uint64_t refusals = grcore_context_memory_refusals(context);
+  uint64_t limit = grcore_context_memory_limit(context);
+  (void)grcore_context_set_memory_bytes(context, grcore_context_memory_in_use(context));
+  void * probe = gcu_allocator_malloc(agent->allocator, 1);
+  (void)grcore_context_set_memory_bytes(context, limit);
+  if (probe != NULL) {
+    gcu_allocator_free(agent->allocator, probe);
+  }
+  return glecma_agent_alloc_failed(context, refusals, failure);
+}
+
+GLECMA_Result glecma_agent_set_alloc_fault(GLECMA_Agent * agent, GLECMA_FaultKind kind, uint64_t nth) {
+  if (agent == NULL || (kind != GLECMA_FAULT_NONE && kind != GLECMA_FAULT_OOM && kind != GLECMA_FAULT_BUDGET)) {
+    return GLECMA_ERR_INVALID;
+  }
+  agent->fault.kind = kind;
+  agent->fault.countdown = kind == GLECMA_FAULT_NONE ? 0 : nth;
+  return GLECMA_OK;
+}
+
 GLECMA_Result glecma_alloc_with(GLECMA_Agent * agent, const GRHEAP_Type * type, size_t bytes,
     GRHEAP_Lifetime lifetime, void ** out_cell, GLECMA_Failure * failure) {
+  if (agent->fault.countdown != 0 && --agent->fault.countdown == 0) {
+    return fault_refusal(agent, (GLECMA_FaultKind)agent->fault.kind, failure);
+  }
   void * cell = NULL;
   GRHEAP_Result r = grheap_alloc_with(agent->heap, type, bytes, lifetime, &cell);
   GLECMA_Result result = glecma_agent_heap_result(agent, r, failure);

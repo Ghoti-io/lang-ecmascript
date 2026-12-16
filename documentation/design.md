@@ -2987,6 +2987,48 @@ compares the list, the generated file and the edition's table.
 creation; the `%Array.prototype%` row binds the cell beside it when the story
 that populates that slot does.
 
+## Refusals, images, fuzzing and the differential
+
+This section is what proves the object model's storage and its refusals as a
+whole, after each part has its own tests.
+
+**Three refusals, told apart.** An operation refused because the allocator
+returned NULL answers `GLECMA_ERR_OOM`; one refused by an option's cap answers
+`GLECMA_ERR_LIMIT` with the option's name as the failure record's limit name;
+one refused by the context's memory budget answers `GLECMA_ERR_LIMIT` with the
+limit name `memory`, and the context's memory-refusal count rises. One test
+(`RefusalSweeps.OneOperationTellsTheAllocatorACapAndTheBudgetApart`) drives
+one operation, the making of a 1 MiB string, into each and compares the result
+and the record. A refusal appends nothing to a result and adds no field to
+`GLECMA_Limits`. The refusals are made by the test instrument of the engine's
+allocation funnel (`glecma_agent_set_alloc_fault`): armed with a kind and a
+count, the nth allocation the engine makes is refused as the allocator would
+(`GLECMA_FAULT_OOM`) or as the budget would (`GLECMA_FAULT_BUDGET`, which
+squeezes the budget to what is in use and has the context's allocator refuse,
+so that the counter really rises). Nothing in the engine reads the instrument
+but the one function every engine allocation goes through.
+
+**A refusal changes nothing the caller can see.** The allocation-failure and
+budget sweeps (`RefusalSweeps.EveryAllocationOfEveryOperation...`) run the
+object model's generated sequences (the reference model of the object
+operations, in `tests/objdiff.h`) under five of its storage settings (the
+thresholds that select a storage form). In each sequence every allocation of
+every operation is refused in turn, five ways: the context's allocator
+returns NULL, the page provider refuses (a short sequence seldom grows the
+heap by a block, so this arm counts few refusals), the engine's own funnel is
+refused as an allocator would and as the budget would, and the budget is set
+to what is in use plus a headroom that is stepped up; the engine's surviving
+state is compared with the model's, property by property, key order and
+prototype link included, not only the status. Two things a refusal may leave
+that the model does not, both invisible to a caller, are accepted and
+compared as such: a lazy data property that was made before a later step of
+the same operation was refused stays made (a lazy property and the data
+property it stands for are one property through every reflection path); and
+`SetIntegrityLevel` is not atomic, as the clause is not (it changes one
+property at a time), so one refused part way leaves the prefix it had done:
+the object not extensible and some properties sealed or frozen. Repeating the
+call finishes it.
+
 ## The host API (the design)
 
 The embedding API follows the specification's own structure, so that a host

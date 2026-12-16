@@ -134,6 +134,12 @@ struct GLECMA_Agent {
    *  native function and the error. */
   uint32_t native_function_type;
   uint32_t error_type;
+  /** The allocation fault a test arms (glecma_agent_set_alloc_fault): the
+   *  countdown to the allocation it refuses, 0 when none is armed. */
+  struct {
+    uint64_t countdown;
+    int kind;
+  } fault;
   /** What the object model has made: for the measurements and the tests. */
   uint64_t shapes_made;
   uint64_t dictionaries_made;

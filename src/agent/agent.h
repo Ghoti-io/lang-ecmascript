@@ -166,6 +166,29 @@ GLECMA_INTERNAL_API const char * glecma_attach_reason_name(GLECMA_AttachReason r
 GLECMA_INTERNAL_API GLECMA_Result glecma_agent_attach(GRCORE_Context * context,
     GLECMA_Failure * failure, GLECMA_Agent ** out_agent);
 
+/** @brief What an armed allocation fault does to the allocation it reaches. */
+typedef enum {
+  GLECMA_FAULT_NONE = 0,
+  /** The heap's allocation answers out of memory, as when the allocator returns NULL. */
+  GLECMA_FAULT_OOM,
+  /** The context's memory budget is squeezed to what is in use for one probe
+   *  allocation, which it refuses (the context's refusal count rises), and
+   *  the heap's allocation answers a limit naming `memory`. */
+  GLECMA_FAULT_BUDGET,
+} GLECMA_FaultKind;
+
+/**
+ * @brief A test instrument: the `nth` (1-based) heap allocation from now,
+ *   through the engine's one allocation entry, is refused as `kind` says,
+ *   once; every other allocation is as it was. `GLECMA_FAULT_NONE` or an
+ *   `nth` of zero disarms it. It costs one load and a compare in an
+ *   allocation, and is how a sweep fails each allocation of an operation in
+ *   turn without the allocator's help (the heap draws its blocks from pages,
+ *   so most of its allocations never reach the allocator).
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for a NULL agent or an unknown kind.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_agent_set_alloc_fault(GLECMA_Agent * agent, GLECMA_FaultKind kind,
+    uint64_t nth);
 
 /** @brief The agent attached to a context; NULL when none (owner only). */
 GLECMA_INTERNAL_API GLECMA_Agent * glecma_agent_of(const GRCORE_Context * context);

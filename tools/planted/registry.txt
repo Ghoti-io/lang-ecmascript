@@ -241,3 +241,5 @@
 229|realms-cap-not-enforced|The realms option does not limit live realms|229-realms-cap-not-enforced.patch|test-quiet
 230|bindings-cap-not-enforced|The environment_bindings option does not limit a record's bindings|230-bindings-cap-not-enforced.patch|test-quiet
 231|delegated-create-var-hands-on-a-wrong-carry|CreateGlobalVarBinding delegating IsExtensible hands the performer a carry that says the property was absent|231-delegated-create-var-hands-on-a-wrong-carry.patch|test-quiet
+# The options, refusals and closing gates (story 8 of the second milestone) register 232 on. Append only.
+232|alloc-fault-never-fires|The allocation-fault instrument counts down and never refuses, so every sweep passes without refusing anything|232-alloc-fault-never-fires.patch|test-quiet

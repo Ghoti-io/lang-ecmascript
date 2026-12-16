@@ -62,6 +62,8 @@ struct TestPages {
   GRCORE_PageProvider vtable = GRCORE_PAGE_PROVIDER_INIT(nullptr, 0, nullptr, nullptr, nullptr);
   size_t granule = 0;
   bool fail = false;
+  size_t fail_at = SIZE_MAX; // refuse the map request with this index (calls counts them all)
+  size_t calls = 0;          // requests made, refused ones included
   long live = 0;
   long misaligned = 0;
   long maps = 0;
@@ -76,7 +78,8 @@ struct TestPages {
       if (n % self->granule != 0) {
         self->misaligned++;
       }
-      if (self->fail) {
+      size_t index = self->calls++;
+      if (self->fail || index == self->fail_at) {
         return nullptr;
       }
       const GRCORE_PageProvider * d = grcore_page_provider_default();
