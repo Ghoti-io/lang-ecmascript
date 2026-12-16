@@ -245,6 +245,11 @@ TEST(Routines, EveryIdIsReturnedAndPerformed) {
     Ans ex = d.ext(x), ec = d.ext(in_c);
     EXPECT_EQ(ex.b, ec.b);
   }
+  // An id no case reached is a failure, not a silence: every routine id the
+  // table names was returned and performed at least once above.
+  for (int id = 1; id < GLECMA_ROUTINE_COUNT; id++) {
+    EXPECT_GT(d.routine_calls[id], 0u) << "routine id " << id << " was never reached by any case";
+  }
   // The two entries no case above passes through, reached as themselves.
   d.delegate_mask = 0;
   GLECMA_Handle y = d.new_exotic();

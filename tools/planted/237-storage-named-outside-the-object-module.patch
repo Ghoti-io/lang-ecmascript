@@ -1,0 +1,11 @@
+--- a/src/env/env.c
++++ b/src/env/env.c
+@@ -27,6 +27,8 @@
+ #include "key/key.h"
+ #include "object/function.h"
+ #include "object/object_internal.h"
++
++_Static_assert(sizeof(GLECMA_Shape) > 0, "a planted read of object storage outside the object module");
+ #include "object/private.h"
+ #include "string/str.h"
+ 

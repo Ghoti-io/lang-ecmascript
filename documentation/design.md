@@ -3092,6 +3092,12 @@ the stage that added it. `check-brands` fails a brand the sources define that
 the list lacks and a row no source defines (the list is the one a class table
 for a serializer is built on, so none may be missed).
 
+**Object storage has one module.** `check-storage` fails a file outside
+`src/object/` that names a shape, a property table, a dictionary, a named
+store or the entry-info words; every operation on an object goes through the
+method table, so an object whose storage is not ordinary is reached by the
+same call.
+
 **Fuzzing the object model.** `tests/fuzz/fuzz_object.c` reads an operation
 stream (a storage setting, then operations of four bytes, a refusal armed in
 some) over four objects and twelve keys and checks, after every operation, the

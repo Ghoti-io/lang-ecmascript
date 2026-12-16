@@ -420,6 +420,40 @@ TEST(RootSource, AValueInARootSlotIsKeptAndRewritten) {
   EXPECT_EQ(glecma_number_value(x), 42.0);
 }
 
+// Every slot a later story fills (the job queue, the run result, the persistent
+// table, the pending exception) keeps its own value across collections and
+// allocations, each rewritten on its own; the one the engine always fills (the
+// realm table) still names a live object after them.
+TEST(RootSource, AValueInEachFillableRootSlotIsKeptAndRewrittenOnItsOwn) {
+  World w;
+  const GLECMA_RootSlot fillable[] = {GLECMA_ROOT_JOB_QUEUE, GLECMA_ROOT_RUN_RESULT, GLECMA_ROOT_PERSISTENT_TABLE,
+      GLECMA_ROOT_PENDING_EXCEPTION};
+  {
+    Scope scope(w.agent);
+    for (size_t i = 0; i < 4; i++) {
+      GLECMA_Handle h;
+      ASSERT_EQ(glecma_slots_new(w.agent, 2, &h, nullptr), GLECMA_OK);
+      ASSERT_EQ(glecma_slots_set(w.agent, h, 1, glecma_number(100.0 + static_cast<double>(i))), GLECMA_OK);
+      ASSERT_EQ(glecma_agent_set_root(w.agent, fillable[i], get(w.agent, h)), GLECMA_OK);
+    }
+  }
+  for (int round = 0; round < 4; round++) {
+    ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
+    Scope scope(w.agent);
+    GLECMA_Handle h;
+    ASSERT_EQ(glecma_slots_new(w.agent, 1, &h, nullptr), GLECMA_OK);  // a GC point
+  }
+  Scope scope(w.agent);
+  for (size_t i = 0; i < 4; i++) {
+    GLECMA_Handle h;
+    ASSERT_EQ(glecma_handle_new(w.agent, glecma_agent_root(w.agent, fillable[i]), &h, nullptr), GLECMA_OK);
+    GLECMA_Value x = GLECMA_UNDEFINED;
+    ASSERT_EQ(glecma_slots_get(w.agent, h, 1, &x), GLECMA_OK) << glecma_root_slot_name(fillable[i]);
+    EXPECT_EQ(glecma_number_value(x), 100.0 + static_cast<double>(i)) << glecma_root_slot_name(fillable[i]);
+  }
+  EXPECT_TRUE(glecma_value_is_object(glecma_agent_root(w.agent, GLECMA_ROOT_REALM_TABLE)));
+}
+
 /* ---- Teardown --------------------------------------------------------- */
 
 namespace {

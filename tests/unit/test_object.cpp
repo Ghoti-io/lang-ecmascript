@@ -548,6 +548,12 @@ TEST(Location, ARecordIsValidUntilTheHoldersShapeChanges) {
   EXPECT_FALSE(taken);
   ASSERT_EQ(glecma_location_store(w.agent, &loc, num(w.agent, 12), &taken), GLECMA_OK);
   EXPECT_FALSE(taken);
+  // A record whose holder is a prototype ends when the prototype's own shape changes.
+  EXPECT_TRUE(glecma_location_valid(w.agent, &on_proto));
+  ASSERT_TRUE(put(w.agent, proto, name_key(w.agent, "added_to_proto"), 1));
+  EXPECT_FALSE(glecma_location_valid(w.agent, &on_proto));
+  ASSERT_EQ(glecma_object_lookup(w.agent, o, b, &on_proto, nullptr), GLECMA_OK);
+  ASSERT_TRUE(on_proto.issued);
   // A read-only slot takes no fast store.
   ASSERT_TRUE(define(w.agent, proto, b, data_desc(num(w.agent, 21), false, true, true)));
   ASSERT_EQ(glecma_object_lookup(w.agent, o, b, &on_proto, nullptr), GLECMA_OK);

@@ -568,6 +568,42 @@ TEST(ElementTruncate, EachFormTruncatesAndClearsWhatItDrops) {
   }
 }
 
+// A weak read (an atom found again) and a range clear (a truncation of an element
+// store) are not GC points of any kind: the heap's counts of points seen and
+// acted on, and of collections and mark steps, do not move across them. The
+// control is an allocation, which moves them.
+TEST(ElementTruncate, AWeakReadAndARangeClearAreNotGcPoints) {
+  World w;
+  Scope scope(w.agent);
+  GLECMA_Handle o = filled(w, GLECMA_ELEMENTS_PACKED, 12);
+  GLECMA_Handle atom;
+  ASSERT_EQ(glecma_atom_from_latin1(w.agent, reinterpret_cast<const uint8_t *>("kept"), 4, &atom, nullptr), GLECMA_OK);
+  auto counts = [&w] {
+    std::vector<uint64_t> c;
+    for (int k = 0; k < GRHEAP_GC_POINT_KIND_COUNT; k++) {
+      uint64_t seen = 0, acted = 0;
+      EXPECT_EQ(grheap_gc_point_counts(w.heap, static_cast<GRHEAP_GcPointKind>(k), &seen, &acted), GRHEAP_OK);
+      c.push_back(seen);
+      c.push_back(acted);
+    }
+    GRHEAP_Stats st = w.stats();
+    c.push_back(st.collections);
+    c.push_back(st.mark_steps);
+    return c;
+  };
+  std::vector<uint64_t> before = counts();
+  GLECMA_Handle again;
+  ASSERT_EQ(glecma_atom_from_latin1(w.agent, reinterpret_cast<const uint8_t *>("kept"), 4, &again, nullptr), GLECMA_OK);
+  EXPECT_EQ(get(w.agent, again), get(w.agent, atom)) << "the weak read found the atom";
+  uint64_t length = 0;
+  glecma_elements_truncate(w.agent, get(w.agent, o), 3, &length);
+  EXPECT_EQ(length, 3u);
+  EXPECT_EQ(counts(), before) << "a weak read or a range clear acted as a GC point";
+  GLECMA_Handle fresh;
+  ASSERT_EQ(glecma_slots_new(w.agent, 1, &fresh, nullptr), GLECMA_OK);
+  EXPECT_NE(counts(), before) << "the control: an allocation is a GC point";
+}
+
 /* ---- Index masking ------------------------------------------------------------------------ */
 
 namespace {

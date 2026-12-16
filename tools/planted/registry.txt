@@ -247,6 +247,7 @@
 234|heap-type-without-restore-hook|A heap type (the private name) is registered with a snapshot hook and no restore hook|234-heap-type-without-restore-hook.patch|check-heap-types
 235|option-default-drifts-from-the-table|An option default changes and the options table of design.md does not|235-option-default-drifts-from-the-table.patch|check-options
 236|restore-skips-shape-type-identity|A shape restored into a destination whose type of that ordinal is another type is accepted|236-restore-skips-shape-type-identity.patch|test-quiet
+237|storage-named-outside-the-object-module|A file outside the object module names the shape layout, a route to object storage the method table does not see|237-storage-named-outside-the-object-module.patch|check-storage
 238|heap-type-without-snapshot-hook|A heap type (the private name) is registered with a restore hook and no snapshot hook|238-heap-type-without-snapshot-hook.patch|check-heap-types
 239|heap-type-without-torture-test|A heap type (the private name) loses its row in the torture-test table|239-heap-type-without-torture-test.patch|check-heap-types
 240|node-object-disagreement-unclassified-passes|A disagreement with no classification row is counted as agreement, so the object differential cannot fail on one|240-node-object-disagreement-unclassified-passes.patch|check-node-selftest
