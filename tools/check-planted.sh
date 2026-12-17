@@ -66,11 +66,17 @@ while IFS='|' read -r id name defect patch gate; do
       controlled="$controlled$gate "
       fresh_copy ;;
   esac
-  (cd "$work" && patch -p1 -s <"$root/tools/planted/$patch") || fail "$id ($name): the patch does not apply"
+  (cd "$work" && patch -p1 -s -f -N -i "$root/tools/planted/$patch" </dev/null) || fail "$id ($name): the patch does not apply"
   case $gate in
     test-quiet|test-torture|test-mark-torture|test-weak-poison|test-timing)
       (cd "$work" && make ${PLANT_JOBS:+-j$PLANT_JOBS} test-build PREFIX="$PREFIX" >"$scratch/build.log" 2>&1) ||
         { grep -m3 'error:' "$scratch/build.log" >&2; fail "$id ($name): the planted tree does not build, so its gate's failure would prove nothing"; } ;;
+    check-planted-patches)
+      # The plant is applied, so its own patch would not apply a second time.
+      # Its row leaves the scratch registry, and the gate can then fail only
+      # for what the plant did to the others. The patch file goes with the row.
+      sed -i "/^$id|/d" "$work/tools/planted/registry.txt" && mv "$work/tools/planted/$patch" "$scratch/own.patch" ||
+        fail "$id ($name): the plant's own row could not be taken out" ;;
   esac
   if (cd "$work" && make ${PLANT_JOBS:+-j$PLANT_JOBS} "$gate" PREFIX="$PREFIX" >"$scratch/plant.log" 2>&1); then
     fail "$id ($name): gate '$gate' PASSED with the defect planted: $defect"

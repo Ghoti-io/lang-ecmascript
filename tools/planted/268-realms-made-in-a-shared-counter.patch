@@ -1,0 +1,11 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -592,6 +592,8 @@
+   // counted.
+   RealmCell * rc = realm_h(agent, handle);
+   rc->ordinal = ++agent->realm_ordinals_drawn;
++  static volatile uint64_t realms_made;
++  realms_made = realms_made + 1u;
+   if (kind == GLECMA_REALM_HOST_HELD) {
+     table_add_held(agent, glecma_hv(agent, handle));
+   } else {

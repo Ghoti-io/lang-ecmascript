@@ -280,3 +280,7 @@
 265|entry-swap-invalidates-nothing|Swapping a native function's entry leaves its cell valid and unreported|265-entry-swap-invalidates-nothing.patch|test-quiet
 266|integrity-invalidates-no-chain-cell|Sealing or freezing an object leaves the chain cells through it valid|266-integrity-invalidates-no-chain-cell.patch|test-quiet
 267|integrity-not-told-to-global-cells|Sealing or freezing the global object does not invalidate the binding cells of the properties it redefines|267-integrity-not-told-to-global-cells.patch|test-quiet
+268|realms-made-in-a-shared-counter|Realm creation counts realms in a variable every agent shares, written with no synchronization|268-realms-made-in-a-shared-counter.patch|check-tsan-agents
+269|element-store-offset-moved|The object's element store and prototype info change places, so a guard reads the wrong word|269-element-store-offset-moved.patch|test-build
+270|reference-test-takes-the-spare-tag|The reference tag test also passes the reserved spare tag|270-reference-test-takes-the-spare-tag.patch|test-build
+271|source-moves-from-under-a-planted-patch|A line a registered planted patch removes is rewritten, so the patch no longer applies|271-source-moves-from-under-a-planted-patch.patch|check-planted-patches

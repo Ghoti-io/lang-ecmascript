@@ -235,7 +235,9 @@ compares the accept and refuse decisions with a pinned Node in a container
 (`make fetch-node-oracle` pulls the image), each disagreement classified in
 `tests/data-node-differences.tsv`. `make check-planted` applies
 each planted defect in `tools/planted/` to a scratch copy and requires its
-gate to fail. `make test-asan`, `make test-tsan` and `make test-valgrind`
+gate to fail; `make test` checks only that every registered patch still applies
+(`make check-planted-patches`), and runs one test, two agents on separate
+threads, under ThreadSanitizer (`make check-tsan-agents`, Linux). `make test-asan`, `make test-tsan` and `make test-valgrind`
 run the same tests under the sanitizers. `make test-timing` runs the checks
 that are ratios of wall-clock times (a parse's time linear in its input, and a
 nest's cost per level flat in its depth); a loaded host moves such a ratio, so

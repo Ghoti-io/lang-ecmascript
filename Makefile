@@ -245,7 +245,7 @@ LIBOBJECTS := $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-bench check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-intrinsics check-gtest-full fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-bench check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-intrinsics check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
 
 # One test binary's run is bounded (tools/run-gtest-full.sh, GTEST_FULL_TIMEOUT,
 # 1800 s unless set); Valgrind runs the slow tests too, at many times the speed.
@@ -376,7 +376,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-elements check-storage check-calls check-stamps check-aliasing check-labels check-edges
 .PHONY: check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
-.PHONY: check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle
+.PHONY: check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle
 .PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
@@ -565,6 +565,10 @@ check-unsupported: ## Fail if GLECMA_ERR_UNSUPPORTED is returned for anything bu
 
 check-planted: ## Apply each planted defect to a scratch tree; its gate must fail (slow; run before closing a change that adds a check)
 	@tools/check-planted.sh
+
+check-planted-patches: ## Fail if a registered planted defect's patch no longer applies, or the registry and the patches disagree
+	@tools/check-planted-patches.sh --selftest
+	@tools/check-planted-patches.sh .
 
 check-gtest-full: ## Prove full-suite selection, zero-test rejection and the per-binary time limit
 	@tools/run-gtest-full.sh --selftest
@@ -837,6 +841,24 @@ ifeq ($(OS_NAME), Linux)
 	@printf '\nTSan suite clean.\n'
 else
 	@printf 'ThreadSanitizer builds are only supported on Linux\n' >&2; exit 1
+endif
+
+# The one suite of test-tsan that `make test` also runs: agents of separate
+# contexts on separate threads make realms, errors and bindings and collect
+# at once, which only ThreadSanitizer can see to be wrong. One test, seconds.
+TSAN_AGENTS_TEST := Agent.AgentsOnSeparateThreadsShareNothing
+
+ifeq ($(OS_NAME), Linux)
+check-tsan-agents: $(TSAN_APP_DIR)/testAgent$(EXE_EXTENSION) ## Run the separate-agents test under TSan
+	@out=$$($(TSAN_RUN_ENV) timeout 600 $(TSAN_APP_DIR)/testAgent$(EXE_EXTENSION) --gtest_filter=$(TSAN_AGENTS_TEST) 2>&1); rc=$$?; \
+	if [ $$rc -ne 0 ] || ! printf '%s\n' "$$out" | grep -q '^\[  PASSED  \] 1 test\.'; then \
+		printf '%s\n' "$$out" >&2; \
+		printf 'check-tsan-agents: %s did not pass under ThreadSanitizer (exit %s)\n' '$(TSAN_AGENTS_TEST)' "$$rc" >&2; exit 1; \
+	fi; \
+	printf 'check-tsan-agents: %s passed under ThreadSanitizer\n' '$(TSAN_AGENTS_TEST)'
+else
+check-tsan-agents: ## Run the separate-agents test under TSan
+	@printf 'check-tsan-agents: ThreadSanitizer is Linux only; not run\n'
 endif
 
 ####################################################################

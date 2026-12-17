@@ -171,6 +171,10 @@ struct GLECMA_Object {
   GLECMA_Value inline_slots[];
 };
 #endif
+/** @brief The offsets a shape guard and a slot access are made of. */
+#define GLECMA_OBJECT_SHAPE 0u
+#define GLECMA_OBJECT_SLOTS 8u
+#define GLECMA_OBJECT_ELEMENTS 16u
 #define GLECMA_OBJECT_HEADER 40u
 
 /** @brief The out-of-line named store: slots past the inline ones (traced, the
@@ -183,6 +187,7 @@ struct GLECMA_NamedStore {
   GLECMA_Value words[];
 };
 #endif
+#define GLECMA_NAMED_STORE_WORDS 8u
 
 /** @brief A dictionary: an insertion-ordered hash table. Entries are (key,
  *  value) word pairs (traced, the first `used`), then an info word per entry,

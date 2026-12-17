@@ -94,7 +94,7 @@ documentation and tested as a choice.
 | Real-world corpus | `tools/corpus/`, `tools/check-corpus.py`, `bench/bench_corpus.c` | Eighteen files of twelve packages fetched by hash and never committed; `check-corpus` parses each as its goal, in both encodings and with both builders, and reads every function again (see "The real-world corpus") |
 | Node differential | `tools/check-node-differential.py`, `tools/node-oracle/`, `tools/gen-programs.py`, `tests/data-node-differences.tsv` | The accept/refuse decision compared with a pinned Node over test262, the corpus, the fuzz seeds and generated programs, every disagreement classified (see "The Node differential") |
 | Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/timing/timing_hostile.cpp`, `tests/hostile_sweeps.h`, `tests/fuzz/` | The doubling (memory in `make test`, time in `make test-timing`), depth (`make test-timing`), limit, allocation-failure and thread sweeps, and five fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
-| Planted defects | `tools/planted/`, `tools/check-planted.sh` | The registry of defects each gate must be seen to fail on, and the target that applies each to a scratch tree; a planted tree must build before a test-running gate's failure counts, and a test binary that runs past its limit (600 s for a plant) is reported as caught by the limit |
+| Planted defects | `tools/planted/`, `tools/check-planted.sh` | The registry of defects each gate must be seen to fail on, and the target that applies each to a scratch tree; a planted tree must build before a test-running gate's failure counts, and a test binary that runs past its limit (600 s for a plant) is reported as caught by the limit. `make check-planted-patches`, part of `make test`, builds nothing: it fails when a registered patch no longer applies or the registry and the patch files disagree, and its selftest plants each disagreement |
 | Test runner | `tools/run-gtest-full.sh` | Runs one whole test binary for a gate: no inherited selection, no zero-test or all-skipped pass, and a time limit per binary (`GTEST_FULL_TIMEOUT`, 1800 s; 14,400 under Valgrind) past which the binary is stopped and the gate fails with a `TIMEOUT` line; `make check-gtest-full` plants each failure, a hang included |
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
 | Clause concordance | `documentation/clause-concordance.tsv`, `tools/ecma262/`, `tools/check-clauses.py` | The 16th-to-17th clause numbers, built from the editions' text, and a gate that fails a cited clause the 17th lacks |
@@ -2344,7 +2344,9 @@ property.
 
 **The layouts.** An object is four traced words (its shape, its named-slot
 store or dictionary, its elements, its prototype info), two counts, and its
-inline slots. A shape is five traced words (parent, prototype, the key of
+inline slots. Static assertions hold the offsets of the shape, the named
+store, the element store, the inline slots and the named store's words, which
+a guard compiled against them relies on. A shape is five traced words (parent, prototype, the key of
 the transition that made it, its transition table, its property table) and
 six plain ones (the object type's ordinal, the property count, the flags,
 how it was made, the transition's entry info, one spare): 96 bytes on
@@ -3253,7 +3255,10 @@ from the specification.
   later.
 - **Interpreter against compiled code**, once the JIT exists, compared frame
   by frame at every poll.
-- **Sanitizers**: ASan with UBSan, TSan and Valgrind, each a make target.
+- **Sanitizers**: ASan with UBSan, TSan and Valgrind, each a make target. One
+  test of the TSan run, two or more agents on separate threads making realms
+  and collecting, is also part of `make test` (`make check-tsan-agents`, Linux),
+  because nothing else in `make test` can see the agents sharing state.
 
 ## Implementation rule
 

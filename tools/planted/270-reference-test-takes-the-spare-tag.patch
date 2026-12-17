@@ -1,0 +1,11 @@
+--- a/src/value/value.h
++++ b/src/value/value.h
+@@ -103,7 +103,7 @@
+ 
+ /** @brief The reference tag test: a word is a reference exactly when these
+  *  bits are all set (the four reference tags 0xFFFC to 0xFFFF). */
+-#define GLECMA_VALUE_REFERENCE_BITS UINT64_C(0xFFFC000000000000)
++#define GLECMA_VALUE_REFERENCE_BITS UINT64_C(0xFFF8000000000000)
+ 
+ /** @brief The codes of the words under ::GLECMA_TAG_MISC. */
+ typedef enum {

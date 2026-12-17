@@ -75,7 +75,10 @@ static GRHEAP_Result no_restore(GRCORE_Context * context, void * payload, GRHEAP
   return GRHEAP_OK;
 }
 
+_Static_assert(offsetof(GLECMA_Object, shape) == GLECMA_OBJECT_SHAPE, "the shape's offset");
+_Static_assert(offsetof(GLECMA_Object, slots) == GLECMA_OBJECT_SLOTS, "the named store's offset");
 _Static_assert(offsetof(GLECMA_Object, inline_slots) == GLECMA_OBJECT_HEADER, "the inline slots' offset");
+_Static_assert(offsetof(GLECMA_NamedStore, words) == GLECMA_NAMED_STORE_WORDS, "the out-of-line slots' offset");
 
 void glecma_object_trace_common(GRHEAP_Tracer * tracer, GLECMA_Object * o) {
   grheap_trace_word(tracer, &o->shape);

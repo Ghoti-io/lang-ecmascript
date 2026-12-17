@@ -85,6 +85,7 @@ typedef struct {
   GLECMA_Value dict; ///< The dictionary: index key words to values and entry infos.
 } Map;
 
+_Static_assert(offsetof(GLECMA_Object, elements) == GLECMA_OBJECT_ELEMENTS, "the element store's offset in an object");
 _Static_assert(offsetof(Vector, form) == GLECMA_ELEMENTS_FORM_OFFSET, "the form is the first word of a vector");
 _Static_assert(offsetof(Map, form) == GLECMA_ELEMENTS_FORM_OFFSET, "the form is the first word of a map");
 _Static_assert(offsetof(Vector, words) == GLECMA_ELEMENT_VECTOR_WORDS, "a vector's words follow its header");
