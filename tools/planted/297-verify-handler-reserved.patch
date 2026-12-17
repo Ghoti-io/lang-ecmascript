@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -510,7 +510,7 @@
+   GLECMA_Unit * u = v->u;
+   for (uint32_t i = 0; i < u->handler_count; i++) {
+     const GLECMA_Handler * h = &u->handlers[i];
+-    if (h->kind == GLECMA_HANDLER_DISPOSAL || h->flags != 0) {
++    if (h->kind == GLECMA_HANDLER_DISPOSAL) {
+       return refuse(v, GLECMA_VERIFY_HANDLER_RESERVED, h->start);
+     }
+     if (h->kind < GLECMA_HANDLER_CATCH || h->kind > GLECMA_HANDLER_ITERATOR_CLOSE || h->start >= h->end ||

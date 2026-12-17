@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -439,7 +439,7 @@
+   if (in->info->flow == GLECMA_FLOW_SWITCH) {
+     const GLECMA_Constant * k = &u->constants[in->operands[1]];
+     for (uint32_t i = 0; i < k->u.table.count; i++) {
+-      if (!is_start(v, k->u.table.targets[i]) || k->u.table.targets[i] <= in->offset) {
++      if (!is_start(v, k->u.table.targets[i])) {
+         return refuse(v, GLECMA_VERIFY_JUMP_TARGET, in->offset);
+       }
+     }

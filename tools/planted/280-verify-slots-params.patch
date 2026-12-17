@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -240,7 +240,7 @@
+     return refuse(v, GLECMA_VERIFY_SLOTS, 0);
+   }
+   for (uint32_t i = 0; i < u->slot_count; i++) {
+-    if (u->slot_types[i] > GLECMA_SLOT_RAW || (i < u->param_count && u->slot_types[i] != GLECMA_SLOT_VALUE)) {
++    if (u->slot_types[i] > GLECMA_SLOT_RAW) {
+       return refuse(v, GLECMA_VERIFY_SLOTS, 0);
+     }
+   }

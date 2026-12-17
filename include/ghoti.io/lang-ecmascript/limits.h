@@ -114,6 +114,30 @@ extern "C" {
 #define GLECMA_LIMIT_NATIVE_STACK_BYTES_DEFAULT (UINT64_C(1) * 1024 * 1024)
 
 /**
+ * @brief The default for ::GLECMA_Limits::instruction_bytes: 16 MiB.
+ *
+ * The caps of a code unit are each far above what a compiler makes from
+ * source that the other caps admit; what they bound is a unit read from bytes,
+ * and the work and memory of verifying it.
+ */
+#define GLECMA_LIMIT_INSTRUCTION_BYTES_DEFAULT (UINT64_C(16) * 1024 * 1024)
+
+/** @brief The default for ::GLECMA_Limits::constants: 1 Mi constants. */
+#define GLECMA_LIMIT_CONSTANTS_DEFAULT (UINT64_C(1) * 1024 * 1024)
+
+/** @brief The default for ::GLECMA_Limits::slots: 65,536 slots. */
+#define GLECMA_LIMIT_SLOTS_DEFAULT UINT64_C(65536)
+
+/** @brief The default for ::GLECMA_Limits::handlers: 65,536 handlers. */
+#define GLECMA_LIMIT_HANDLERS_DEFAULT UINT64_C(65536)
+
+/**
+ * @brief The default for ::GLECMA_Limits::function_depth: 256 units, one inside
+ *   another, the outermost included.
+ */
+#define GLECMA_LIMIT_FUNCTION_DEPTH_DEFAULT UINT64_C(256)
+
+/**
  * @brief Caps checked before the allocation they bound.
  *
  * The first member is the size of the struct the caller was compiled
@@ -152,6 +176,14 @@ typedef struct GLECMA_Limits {
                          ///< it has used against this and refuses with
                          ///< ::GLECMA_ERR_LIMIT naming the field, never a
                          ///< fault.
+  uint64_t instruction_bytes; ///< Bytes of instructions one code unit may hold.
+  uint64_t constants;    ///< Constants one code unit may hold, its names,
+                         ///< template sites, scopes and feedback slots each
+                         ///< counted against the same cap.
+  uint64_t slots;        ///< Slots one frame may have.
+  uint64_t handlers;     ///< Handler table entries one code unit may have.
+  uint64_t function_depth; ///< Code units nested one inside another, the
+                         ///< outermost included.
 } GLECMA_Limits;
 
 /** @brief Initializer for a ::GLECMA_Limits: its size, and every default. */
@@ -159,7 +191,10 @@ typedef struct GLECMA_Limits {
   { (uint32_t)sizeof(GLECMA_Limits), 0u, GLECMA_LIMIT_SOURCE_UNITS_DEFAULT,    \
     GLECMA_LIMIT_TOKENS_DEFAULT, GLECMA_LIMIT_LITERAL_LENGTH_DEFAULT,          \
     GLECMA_LIMIT_NESTING_DEFAULT, GLECMA_LIMIT_NODES_DEFAULT,                  \
-    GLECMA_LIMIT_NATIVE_STACK_BYTES_DEFAULT }
+    GLECMA_LIMIT_NATIVE_STACK_BYTES_DEFAULT,                                   \
+    GLECMA_LIMIT_INSTRUCTION_BYTES_DEFAULT, GLECMA_LIMIT_CONSTANTS_DEFAULT,    \
+    GLECMA_LIMIT_SLOTS_DEFAULT, GLECMA_LIMIT_HANDLERS_DEFAULT,                 \
+    GLECMA_LIMIT_FUNCTION_DEPTH_DEFAULT }
 
 /**
  * @brief Writes the default caps into @p limits.

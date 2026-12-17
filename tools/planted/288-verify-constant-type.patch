@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -400,7 +400,7 @@
+         break;
+       case GLECMA_OPERAND_KSTRING:
+         rule = GLECMA_VERIFY_CONSTANT_OPERAND;
+-        ok = constant_is(u, x, TYPE(STRING));
++        ok = x < u->constant_count;
+         break;
+       case GLECMA_OPERAND_KCLOSURE:
+         rule = GLECMA_VERIFY_CONSTANT_OPERAND;

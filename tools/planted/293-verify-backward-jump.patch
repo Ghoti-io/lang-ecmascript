@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -422,7 +422,7 @@
+         int64_t target = (int64_t)in->offset + x;
+         rule = GLECMA_VERIFY_JUMP_TARGET;
+         ok = is_start(v, target);
+-        if (ok && (target <= (int64_t)in->offset) != (in->info->poll == GLECMA_POLL_BACKEDGE)) {
++        if (ok && 0 && (target <= (int64_t)in->offset) != (in->info->poll == GLECMA_POLL_BACKEDGE)) {
+           return refuse(v, GLECMA_VERIFY_BACKWARD_JUMP, in->offset);
+         }
+         break;

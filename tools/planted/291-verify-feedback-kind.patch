@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -416,7 +416,7 @@
+         break;
+       case GLECMA_OPERAND_FB:
+         rule = GLECMA_VERIFY_FEEDBACK;
+-        ok = x < u->feedback_count && u->feedback[x] == in->info->site;
++        ok = x < u->feedback_count;
+         break;
+       case GLECMA_OPERAND_JUMP: {
+         int64_t target = (int64_t)in->offset + x;

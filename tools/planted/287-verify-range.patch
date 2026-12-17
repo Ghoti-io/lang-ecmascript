@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -361,7 +361,7 @@
+         rule = GLECMA_VERIFY_SLOT_OPERAND;
+         /* The count is the operand after it. */
+         int64_t n = in->operands[i + 1u];
+-        ok = x <= u->slot_count && n <= (int64_t)u->slot_count - x && v->raw_before[x + n] == v->raw_before[x];
++        ok = x <= u->slot_count && n <= (int64_t)u->slot_count - x;
+         break;
+       }
+       case GLECMA_OPERAND_COUNT:

@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -245,7 +245,7 @@
+     }
+   }
+   for (uint32_t i = 0; i < u->written_param_count; i++) {
+-    if (u->written_params[i] >= u->param_count || (i != 0 && u->written_params[i] <= u->written_params[i - 1u])) {
++    if (u->written_params[i] >= u->param_count || (i != 0 && u->written_params[i] < u->written_params[i - 1u])) {
+       return refuse(v, GLECMA_VERIFY_RESTART, 0);
+     }
+   }

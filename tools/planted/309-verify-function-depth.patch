@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -763,7 +763,7 @@
+             c->source_start < u->source_start || c->source_end > u->source_end) {
+           return refuse(v, GLECMA_VERIFY_NESTED, 0);
+         }
+-        if (c->depth >= v->limits.function_depth) {
++        if (c->depth > v->limits.function_depth) {
+           return over(v, "function_depth");
+         }
+         if (c->depth + 1u > u->depth) {

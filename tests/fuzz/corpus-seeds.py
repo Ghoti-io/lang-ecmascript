@@ -11,9 +11,10 @@ from every error that cutting a real program in a place it was not meant to be
 cut gives.
 
 Usage: corpus-seeds.py HARNESS OUT_DIR [--root DIR] [--count N] [--max-bytes N]
-       HARNESS is one of parser, goals, tokenizer, source, alloc, object.
+       HARNESS is one of parser, goals, tokenizer, source, alloc, object, unit.
        The object harness reads operation streams, not text, so its seeds are random ones (a setting byte,
        then operations of four bytes, a refusal armed in some) and need no corpus.
+       The unit harness reads serialized code units; it starts from the committed seeds alone, and no text makes one.
 """
 import argparse
 import importlib.util
@@ -51,6 +52,9 @@ def main():
     args = parser.parse_args()
     rng = random.Random(262)
     os.makedirs(args.out, exist_ok=True)
+    if args.harness == "unit":
+        print("corpus-seeds: none for unit, which starts from the committed seeds")
+        return
     if args.harness == "object":
         for index in range(args.count):
             body = bytearray([rng.randrange(8)])

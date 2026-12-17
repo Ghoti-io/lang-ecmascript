@@ -9,3 +9,8 @@ literal_length
 nesting
 nodes
 native_stack_bytes
+instruction_bytes
+constants
+slots
+handlers
+function_depth

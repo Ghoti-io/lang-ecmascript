@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -350,7 +350,7 @@
+       case GLECMA_OPERAND_W:
+       case GLECMA_OPERAND_RW:
+         rule = GLECMA_VERIFY_SLOT_OPERAND;
+-        ok = x < u->slot_count && u->slot_types[x] == GLECMA_SLOT_VALUE;
++        ok = x < u->slot_count;
+         break;
+       case GLECMA_OPERAND_RAW_R:
+       case GLECMA_OPERAND_RAW_W:

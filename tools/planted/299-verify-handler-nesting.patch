@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -537,7 +537,7 @@
+     while (depth != 0 && u->handlers[open[depth - 1u]].end <= h->start) {
+       depth--;
+     }
+-    if (depth != 0 && h->end > u->handlers[open[depth - 1u]].end) {
++    if (depth != 0 && h->end > u->handlers[open[depth - 1u]].end + 1000u) {
+       ok = refuse(v, GLECMA_VERIFY_HANDLERS, h->start);
+     }
+     open[depth++] = i;

@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -285,7 +285,7 @@
+   uint32_t at = 0;
+   for (; at < u->code_size; at += in.length) {
+     if (!glecma_decode(u->bytes, u->code_size, at, &in)) {
+-      return refuse(v, GLECMA_VERIFY_DECODE, at);
++      return refuse(v, GLECMA_VERIFY_FALL_OFF, at);
+     }
+     if (in.opcode == GLECMA_OP_Break) {
+       return refuse(v, GLECMA_VERIFY_BREAK, at);

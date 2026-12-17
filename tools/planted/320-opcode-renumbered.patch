@@ -1,0 +1,11 @@
+--- a/src/unit/catalog.def
++++ b/src/unit/catalog.def
+@@ -56,7 +56,7 @@
+ GLECMA_OP(Break, 1, CORE, OPS0(), 0, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+ 
+ /* ---- Load, store, move ---------------------------------------------------- */
+-GLECMA_OP(Mov, 2, CORE, OPS2(W, R), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
++GLECMA_OP(Mov, 250, CORE, OPS2(W, R), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+ GLECMA_OP(LoadUndefined, 3, CORE, OPS1(W), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+ GLECMA_OP(LoadNull, 4, CORE, OPS1(W), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+ GLECMA_OP(LoadTrue, 5, CORE, OPS1(W), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)

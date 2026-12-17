@@ -285,3 +285,47 @@
 270|reference-test-takes-the-spare-tag|The reference tag test also passes the reserved spare tag|270-reference-test-takes-the-spare-tag.patch|test-build
 271|source-moves-from-under-a-planted-patch|A line a registered planted patch removes is rewritten, so the patch no longer applies|271-source-moves-from-under-a-planted-patch.patch|check-planted-patches
 272|last-ordinal-wraps-onto-the-hash-seed|The realm counter runs to UINT64_MAX, whose seed draw 1 + ordinal is draw 0, the hash seed's|272-last-ordinal-wraps-onto-the-hash-seed.patch|test-quiet
+# Milestone 3 story 1 (bytecode, verifier, unit records) registers 273 onward.
+273|verify-core-version|A unit of another core version is verified as this one's|273-verify-core-version.patch|test-quiet
+274|verify-set-version|A set one version past the one built is accepted|274-verify-set-version.patch|test-quiet
+275|verify-feature|A unit compiled with a feature the build lacks is accepted|275-verify-feature.patch|test-quiet
+276|verify-slot-cap|A frame of one slot more than the cap is accepted|276-verify-slot-cap.patch|test-quiet
+277|verify-header-kind|A unit's kind and its generator and async flags need not agree|277-verify-header-kind.patch|test-quiet
+278|verify-privilege-origin|Bytes may claim the privilege only the built-in image has|278-verify-privilege-origin.patch|test-quiet
+279|verify-privilege-instruction|An unprivileged unit may hold a privileged instruction|279-verify-privilege-instruction.patch|test-quiet
+280|verify-slots-params|A parameter may be a raw slot|280-verify-slots-params.patch|test-quiet
+281|verify-restart|The restart description may name one parameter twice|281-verify-restart.patch|test-quiet
+282|verify-decode|Bytes that are no instruction are refused under another rule's name|282-verify-decode.patch|test-quiet
+283|verify-break|The reserved break instruction is accepted past the entry|283-verify-break.patch|test-quiet
+284|verify-entry|A second Entry instruction is accepted|284-verify-entry.patch|test-quiet
+285|verify-fall-off|The instructions may run off their end|285-verify-fall-off.patch|test-quiet
+286|verify-slot-type|A value operand may name a raw slot|286-verify-slot-type.patch|test-quiet
+287|verify-range|A slot range may cross into raw slots|287-verify-range.patch|test-quiet
+288|verify-constant-type|A string operand may name a constant of any type|288-verify-constant-type.patch|test-quiet
+289|verify-name-index|A name operand one past the name table is accepted|289-verify-name-index.patch|test-quiet
+290|verify-small-operand|A flags or id operand one past its list is accepted|290-verify-small-operand.patch|test-quiet
+291|verify-feedback-kind|A site may name a feedback slot of another kind|291-verify-feedback-kind.patch|test-quiet
+292|verify-switch-backward|A switch may jump backward, past the poll rule|292-verify-switch-backward.patch|test-quiet
+293|verify-backward-jump|A backward jump need not be the polling one|293-verify-backward-jump.patch|test-quiet
+294|verify-suspension|An await is accepted outside an async unit|294-verify-suspension.patch|test-quiet
+295|verify-tail-call|A tail call is accepted inside a protected range|295-verify-tail-call.patch|test-quiet
+296|verify-poll-table|The poll rule: a poll table entry need not be the poll's offset|296-verify-poll-table.patch|test-quiet
+297|verify-handler-reserved|A handler's reserved flags byte need not be zero|297-verify-handler-reserved.patch|test-quiet
+298|verify-handler-backward|A handler may lie inside or before its range|298-verify-handler-backward.patch|test-quiet
+299|verify-handler-nesting|Protected ranges may cross|299-verify-handler-nesting.patch|test-quiet
+300|verify-loop-interior|A loop may be entered other than at its header|300-verify-loop-interior.patch|test-quiet
+301|verify-scope-reserved|The reserved disposable scope kind is accepted|301-verify-scope-reserved.patch|test-quiet
+302|verify-scope-binding|A binding's dead-zone byte may be two|302-verify-scope-binding.patch|test-quiet
+303|verify-position-line|A position may name line zero|303-verify-position-line.patch|test-quiet
+304|verify-breakable-privileged|A privileged unit may have a breakable location|304-verify-breakable-privileged.patch|test-quiet
+305|verify-block-range|A block-range row need not start an instruction|305-verify-block-range.patch|test-quiet
+306|verify-bigint-constant|A BigInt constant may carry a high zero word|306-verify-bigint-constant.patch|test-quiet
+307|verify-uncompiled-summary|An uncompiled function's summary may hold unknown bits|307-verify-uncompiled-summary.patch|test-quiet
+308|verify-nested-ordinal|A nested unit's ordinal need not be greater than its parent's|308-verify-nested-ordinal.patch|test-quiet
+309|verify-function-depth|A tree one unit deeper than the cap is accepted|309-verify-function-depth.patch|test-quiet
+310|liveness-handler|A throwing instruction's handler keeps nothing live|310-liveness-handler.patch|test-quiet
+311|liveness-one-pass|Liveness is one pass, so a loop's back edge carries nothing|311-liveness-one-pass.patch|test-quiet
+318|privileged-written-to-a-cache|A privileged unit is serialized into a cache|318-privileged-written-to-a-cache.patch|test-quiet
+319|identity-without-tool-flags|The source identity leaves the tool flags out|319-identity-without-tool-flags.patch|test-quiet
+320|opcode-renumbered|An instruction takes a number the registry gives no one|320-opcode-renumbered.patch|check-catalog
+321|catalog-column-empty|A catalog row leaves its cost column empty|321-catalog-column-empty.patch|check-catalog

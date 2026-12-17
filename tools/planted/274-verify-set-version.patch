@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -156,7 +156,7 @@
+     if (k == sizeof(known) / sizeof(known[0])) {
+       return unsupported(v, GLECMA_VERIFY_SET, "an unknown set");
+     }
+-    if (u->sets[i].version > known[k].version) {
++    if (u->sets[i].version > known[k].version + 1u) {
+       return unsupported(v, GLECMA_VERIFY_SET, known[k].name);
+     }
+     /* In ascending order, so that one unit has one header. */

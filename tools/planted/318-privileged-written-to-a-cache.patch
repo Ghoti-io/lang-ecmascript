@@ -1,0 +1,11 @@
+--- a/src/unit/serial.c
++++ b/src/unit/serial.c
+@@ -294,7 +294,7 @@
+   W w = {allocator, NULL, 0, 0, sizes == NULL};
+   for (uint32_t i = 0; i < count; i++) {
+     /* A privileged unit is never written to a cache or a snapshot. */
+-    if (list[i]->privileged != 0 && purpose != GLECMA_SERIAL_IMAGE) {
++    if (list[i]->privileged != 0 && purpose == 0) {
+       result = GLECMA_ERR_INVALID;
+       glecma_failure_set(failure, result, "A privileged code unit is never written to a cache", NULL, NULL, 0,
+           NULL);

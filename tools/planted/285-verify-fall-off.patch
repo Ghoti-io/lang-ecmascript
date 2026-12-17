@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -300,7 +300,7 @@
+     v->offsets[v->count++] = at;
+     flow = in.info->flow;
+   }
+-  if (flow != GLECMA_FLOW_END && flow != GLECMA_FLOW_JUMP) {
++  if (flow != GLECMA_FLOW_END && flow != GLECMA_FLOW_JUMP && flow != GLECMA_FLOW_NEXT) {
+     return refuse(v, GLECMA_VERIFY_FALL_OFF, v->offsets[v->count - 1u]);
+   }
+   return true;

@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -640,7 +640,7 @@
+       bool home = b->home == GLECMA_HOME_SLOT
+           ? b->index < u->slot_count && u->slot_types[b->index] == GLECMA_SLOT_VALUE
+           : b->home == GLECMA_HOME_ENVIRONMENT && b->index < s->binding_count;
+-      if (b->name >= u->name_count || b->tdz > 1u || !home) {
++      if (b->name >= u->name_count || b->tdz > 2u || !home) {
+         return refuse(v, GLECMA_VERIFY_SCOPES, s->start);
+       }
+     }

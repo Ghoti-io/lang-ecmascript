@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -492,7 +492,7 @@
+       return false;
+     }
+     if (in.info->poll != GLECMA_POLL_NONE) {
+-      if (poll >= u->poll_count || u->polls[poll] != in.offset) {
++      if (poll >= u->poll_count) {
+         return refuse(v, GLECMA_VERIFY_POLL_TABLE, in.offset);
+       }
+       poll++;

@@ -19,6 +19,8 @@ under bench/" and exit status 2.
 | `parse-utf8` | every seed (the same five) parsed to a tree with the tree builder; the clock stops before the trees are released | the five seeds |
 | `parse-utf16` | the same, from the seeds transcoded to UTF-16 | the same |
 | `parse-checking-utf8` | the same with the checking builder, which builds no function body | the same |
+| `source-identity-utf8` | the source identity of each seed, already a source: the SHA-256 a load path computes to name a unit | the five seeds |
+| `source-identity-utf16` | the same, from the seeds transcoded to UTF-16 | the same |
 | `tree-destroy` | every seed's tree released; the parse that made it is not in the clock | the same |
 | `parse-module-utf8` | one generated module (imports with attributes, exports of declarations, lists and `default`, and statements) parsed under the Module goal with the tree builder; the clock stops before the tree is released | the generated module, about 256 KiB |
 | `reparse-functions-utf8` | every function of the five parse seeds read again with `glecma_parse_function`, from its range and a context derived from the tree; the first trees and the list of functions are built at setup | the five seeds (the same as `parse-utf8`) |
@@ -795,3 +797,28 @@ Counting, which a rebuild and the fan-out check on every new transition do,
 went from a read of every slot to a field; the cost of the report at
 collection is within the noise of the run, as it should be (it visits only
 the cleared slots, which the collector visited anyway).
+
+Code units added the two source-identity cases. A unit is named by the SHA-256
+of its source and compile options, computed by the security library, so a load
+that looks a unit up pays it. The figures below are from a different machine
+class than those above, a 32-thread x86-64 build host, with the same compiler;
+"before" was taken on the tree before the first change and "after" on the
+last, one run each of fifteen repeats.
+
+| Story | Case | Best | Median | Spread | Throughput | Calibration (best) |
+| --- | --- | --- | --- | --- | --- | --- |
+| M3.1 before | `source-decode-utf8` | 2.33 ms | 2.38 ms | 2.9% | | 1.24 ns/step |
+| M3.1 before | `tokenize-utf8` | 7.46 ms | 7.52 ms | 1.6% | | 1.24 ns/step |
+| M3.1 before | `parse-utf8` | 22.9 ms | 23.4 ms | 2.8% | | 1.24 ns/step |
+| M3.1 after | `source-decode-utf8` | 2.24 ms | 2.36 ms | 7.3% | 334 MiB/s | 1.20 ns/step |
+| M3.1 after | `tokenize-utf8` | 7.97 ms | 8.30 ms | 7.2% | | 1.20 ns/step |
+| M3.1 after | `parse-utf8` | 22.8 ms | 23.4 ms | 4.8% | 55 MiB/s | 1.20 ns/step |
+| M3.1 | `source-identity-utf8` | 4.13 ms | 4.20 ms | 4.2% | 303 MiB/s | 1.20 ns/step |
+| M3.1 | `source-identity-utf16` | 7.86 ms | 8.23 ms | 29.7% | 307 MiB/s | 1.20 ns/step |
+
+The identity costs about 3.2 ns a byte: 1.8 times the decoding of the same
+source and 18% of parsing it (4.13 ms against 22.8 ms for the five seeds,
+1.3 MB). It is affordable on a load that would otherwise parse and compile,
+and it is the first thing to make faster if a cache of compiled units makes
+the hit path the common one. No front-end code changed; the front-end rows
+differ by no more than their spreads.

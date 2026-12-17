@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -224,7 +224,7 @@
+ 
+ static bool check_header(V * v) {
+   const GLECMA_Unit * u = v->u;
+-  if ((u->flags & ~GLECMA_UNIT_FLAGS_MASK) != 0 || !kind_flags_agree(u->kind, u->flags) || u->privileged > 1u ||
++  if ((u->flags & ~GLECMA_UNIT_FLAGS_MASK) != 0 || u->privileged > 1u ||
+       (u->privileged != 0 ? u->visibility != GLECMA_VISIBILITY_PUBLIC_BUILTIN &&
+                   u->visibility != GLECMA_VISIBILITY_PRIVATE_HELPER
+                           : u->visibility != GLECMA_VISIBILITY_NONE) ||

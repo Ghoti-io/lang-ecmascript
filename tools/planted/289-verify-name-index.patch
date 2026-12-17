@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -386,7 +386,7 @@
+         break;
+       case GLECMA_OPERAND_NAME:
+       case GLECMA_OPERAND_PRIVNAME:
+-        ok = x < u->name_count;
++        ok = x <= u->name_count;
+         break;
+       case GLECMA_OPERAND_SCOPE:
+         ok = x < u->scope_count;

@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -165,7 +165,7 @@
+     }
+   }
+   const char * feature = glecma_feature_set_first_unbuilt(&u->features);
+-  if (feature != NULL) {
++  if (feature != NULL && u->core_version == 0) {
+     return unsupported(v, GLECMA_VERIFY_FEATURE, feature);
+   }
+   return true;

@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -293,7 +293,7 @@
+     if (in.info->set == GLECMA_SET_PRIVILEGED && u->privileged == 0) {
+       return refuse(v, GLECMA_VERIFY_PRIVILEGE, at);
+     }
+-    if ((in.opcode == GLECMA_OP_Entry) != (at == 0)) {
++    if (at == 0 && in.opcode != GLECMA_OP_Entry) {
+       return refuse(v, GLECMA_VERIFY_ENTRY, at);
+     }
+     v->index[at] = v->count;

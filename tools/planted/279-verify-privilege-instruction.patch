@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -290,7 +290,7 @@
+     if (in.opcode == GLECMA_OP_Break) {
+       return refuse(v, GLECMA_VERIFY_BREAK, at);
+     }
+-    if (in.info->set == GLECMA_SET_PRIVILEGED && u->privileged == 0) {
++    if (in.info->set == GLECMA_SET_PRIVILEGED && u->privileged == 0 && at == 0) {
+       return refuse(v, GLECMA_VERIFY_PRIVILEGE, at);
+     }
+     if ((in.opcode == GLECMA_OP_Entry) != (at == 0)) {

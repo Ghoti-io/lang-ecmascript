@@ -3,7 +3,8 @@
 # Fail on a dependency edge outside the declared ones, in either place it can
 # hide.
 #
-# lang-ecmascript depends on cutil, unicode, regex, runtime-core and runtime-heap. The rule is checked twice
+# lang-ecmascript depends on cutil, unicode, regex, security, runtime-core and
+# runtime-heap. The rule is checked twice
 # because the two checks see different things: a clean #include list can be
 # right while the shared object still links a forbidden library, and an
 # #include can be forbidden while the link line is clean.
@@ -25,7 +26,7 @@ set -eu
 mode="${1:?usage: check-edges.sh --includes <root> | --links <dir>}"
 target="${2:?usage: check-edges.sh --includes <root> | --links <dir>}"
 
-ALLOWED='cutil|unicode|regex|runtime-core|runtime-heap|lang-ecmascript'
+ALLOWED='cutil|unicode|regex|security|runtime-core|runtime-heap|lang-ecmascript'
 # What may follow an allowed name in a NEEDED entry: the BRANCH suffix of a
 # build that named one (cutil-dev). A different library whose name merely
 # begins with an allowed one (cutil-extra) is an edge, and is no longer

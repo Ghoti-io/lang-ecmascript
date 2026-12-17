@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -696,7 +696,7 @@
+   }
+   for (uint32_t i = 0; i < u->block_count; i++) {
+     const GLECMA_BlockRange * b = &u->blocks[i];
+-    if (!is_start(v, b->offset) || (i != 0 && b->offset <= u->blocks[i - 1u].offset) ||
++    if ((i != 0 && b->offset <= u->blocks[i - 1u].offset) ||
+         b->counter >= u->counter_count || b->start > b->end || b->start < u->source_start ||
+         b->end > u->source_end) {
+       return refuse(v, GLECMA_VERIFY_BLOCK_RANGES, b->offset);

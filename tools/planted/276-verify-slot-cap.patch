@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -181,7 +181,7 @@
+       u->feedback_count > v->limits.constants) {
+     return over(v, "constants");
+   }
+-  if (u->slot_count > v->limits.slots) {
++  if (u->slot_count > v->limits.slots + 1u) {
+     return over(v, "slots");
+   }
+   if (u->handler_count > v->limits.handlers) {

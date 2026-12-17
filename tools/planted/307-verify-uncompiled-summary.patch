@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -721,7 +721,7 @@
+   if (f->start > f->end || f->start < u->source_start || f->end > u->source_end ||
+       f->kind < GLECMA_FNKIND_FUNCTION || f->kind >= GLECMA_FNKIND_COUNT ||
+       !glecma_context_flags_valid(context, GLECMA_CONTEXT_FUNCTION_MASK) ||
+-      (declaration && f->kind > GLECMA_FNKIND_ASYNC_GENERATOR) || (f->summary & ~GLECMA_SUMMARY_MASK) != 0 ||
++      (declaration && f->kind > GLECMA_FNKIND_ASYNC_GENERATOR) ||
+       !names_in_range(u, f->private_names, f->private_name_count) ||
+       !names_in_range(u, f->free_names, f->free_count)) {
+     return refuse(v, GLECMA_VERIFY_UNCOMPILED, 0);

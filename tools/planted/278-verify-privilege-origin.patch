@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -233,7 +233,7 @@
+   }
+   /* The loader, not the bytes, says where a unit came from. */
+   if ((u->privileged != 0 || declared(u, GLECMA_SET_PRIVILEGED)) &&
+-      (v->options->origin != GLECMA_ORIGIN_IMAGE || u->privileged == 0 || !declared(u, GLECMA_SET_PRIVILEGED))) {
++      (u->privileged == 0 || !declared(u, GLECMA_SET_PRIVILEGED))) {
+     return refuse(v, GLECMA_VERIFY_PRIVILEGE, 0);
+   }
+   if (u->param_count > u->slot_count || u->formal_length > u->param_count) {

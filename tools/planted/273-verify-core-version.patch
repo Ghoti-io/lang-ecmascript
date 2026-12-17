@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -136,7 +136,7 @@
+ 
+ static bool check_sets(V * v) {
+   const GLECMA_Unit * u = v->u;
+-  if (u->core_version != GLECMA_CORE_VERSION) {
++  if (u->core_version == 0) {
+     return unsupported(v, GLECMA_VERIFY_CORE_VERSION, "core");
+   }
+   static const struct {

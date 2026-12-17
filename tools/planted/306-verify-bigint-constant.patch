@@ -1,0 +1,12 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -739,8 +739,7 @@
+       case GLECMA_CONSTANT_STRING:
+         break;
+       case GLECMA_CONSTANT_BIGINT:
+-        if (k->u.bigint.negative > 1u || (k->u.bigint.count == 0 && k->u.bigint.negative != 0) ||
+-            (k->u.bigint.count != 0 && k->u.bigint.words[k->u.bigint.count - 1u] == 0)) {
++        if (k->u.bigint.negative > 1u || (k->u.bigint.count == 0 && k->u.bigint.negative != 0)) {
+           return refuse(v, GLECMA_VERIFY_CONSTANTS, 0);
+         }
+         break;

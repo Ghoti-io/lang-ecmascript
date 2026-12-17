@@ -1,0 +1,339 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * The instruction catalog: the one table the interpreter, the verifier, the
+ * disassembler and the compilers read (documentation/design.md, "The
+ * instruction catalog"). tools/check-catalog.py fails a row with a column left
+ * empty, and an opcode number that tools/opcodes.txt does not give its name:
+ * a number is never reused or renumbered.
+ *
+ * GLECMA_OP(name, number, set, operands, cost, steps, effects, reads, writes,
+ *           breakable, site, poll, flow)
+ *
+ * operands  OPS0 .. OPS5 of operand kinds (unit/catalog.h); a kind says the
+ *           operand's role (read, written, both) and what it names. An
+ *           environment access is a DEPTH followed by the binding index it
+ *           reads or writes.
+ * cost      fuel units, the same on every target.
+ * steps     the dispatch steps, the invocations of script or of a host
+ *           callback the interpreter makes, in the edition's order. A step
+ *           names the operation and the 17th edition's clause. An instruction
+ *           whose slow path is delegated whole has one step (the C rule).
+ * effects   THROW, RUN (runs script), ALLOC; NONE.
+ * reads, writes  classes of state: ENV, OBJECT, GLOBAL, REALM, FRAME, AGENT,
+ *           ALL, NONE. Slots are named by the operand roles.
+ * breakable the location kind only this instruction may carry: NONE, CALL,
+ *           RETURN, RESUMPTION, DEBUGGER. Statement start, loop test, loop
+ *           update and arrow body go on the first instruction of the
+ *           construct, whatever it is.
+ * site      the feedback site of the instruction, or NONE; the slot kind
+ *           follows from it.
+ * poll      NONE, ENTRY or BACKEDGE: the table polls.
+ * flow      NEXT, END (never falls through), JUMP, BRANCH, SWITCH.
+ */
+
+/* ---- Reserved ------------------------------------------------------------ */
+/* Patched into a per-context copy of a stream; never emitted, refused by the
+ * verifier. One byte, so it overwrites the start of any instruction. */
+GLECMA_OP(Break, 1, CORE, OPS0(), 0, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+
+/* ---- Load, store, move ---------------------------------------------------- */
+GLECMA_OP(Mov, 2, CORE, OPS2(W, R), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(LoadUndefined, 3, CORE, OPS1(W), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(LoadNull, 4, CORE, OPS1(W), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(LoadTrue, 5, CORE, OPS1(W), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(LoadFalse, 6, CORE, OPS1(W), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(LoadInt, 7, CORE, OPS2(W, IMM), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+/* A Number, BigInt or string constant; a string is materialized on first use. */
+GLECMA_OP(LoadConst, 8, CORE, OPS2(W, KVALUE), 1, STEPS0(), ALLOC | THROW, FRAME, FRAME, NONE, NONE, NONE, NEXT)
+/* The this value; a derived constructor's before super() throws. */
+GLECMA_OP(LoadThis, 9, CORE, OPS1(W), 1, STEPS0(), THROW, FRAME | ENV, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(LoadNewTarget, 10, CORE, OPS1(W), 1, STEPS0(), NONE, FRAME | ENV, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(LoadHomeObject, 11, CORE, OPS1(W), 1, STEPS0(), NONE, FRAME, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(LoadCallee, 12, CORE, OPS1(W), 1, STEPS0(), NONE, FRAME, NONE, NONE, NONE, NONE, NEXT)
+/* The value of a binding not yet initialized. */
+GLECMA_OP(LoadUninitialized, 13, CORE, OPS1(W), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+/* A raw slot: a completion kind or an iteration index. */
+GLECMA_OP(LoadRaw, 14, CORE, OPS2(RAW_W, IMM), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
+/* Throws the ReferenceError of a binding in its temporal dead zone. */
+GLECMA_OP(CheckTdz, 15, CORE, OPS2(R, NAME), 1, STEPS0(), THROW | ALLOC, NONE, AGENT, NONE, NONE, NONE, NEXT)
+/* BindThisValue after super(); a second bind throws. */
+GLECMA_OP(BindThis, 16, CORE, OPS1(R), 1, STEPS0(), THROW | ALLOC, FRAME | ENV, FRAME | ENV, NONE, NONE, NONE, NEXT)
+
+/* ---- Environments --------------------------------------------------------- */
+GLECMA_OP(PushScope, 17, CORE, OPS1(SCOPE), 4, STEPS0(), ALLOC | THROW, ENV | FRAME, ENV | FRAME, NONE, NONE, NONE, NEXT)
+GLECMA_OP(PopScope, 18, CORE, OPS0(), 1, STEPS0(), NONE, ENV | FRAME, FRAME, NONE, NONE, NONE, NEXT)
+/* CreatePerIterationEnvironment (clause 14.7.4.4). */
+GLECMA_OP(CopyScope, 19, CORE, OPS0(), 4, STEPS0(), ALLOC | THROW, ENV | FRAME, ENV | FRAME, NONE, NONE, NONE, NEXT)
+GLECMA_OP(LoadEnv, 20, CORE, OPS3(W, DEPTH, ENV_R), 1, STEPS0(), NONE, ENV | FRAME, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(LoadEnvChecked, 21, CORE, OPS3(W, DEPTH, ENV_R), 1, STEPS0(), THROW | ALLOC, ENV | FRAME, AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(StoreEnv, 22, CORE, OPS3(DEPTH, ENV_W, R), 1, STEPS0(), NONE, ENV | FRAME, ENV, NONE, NONE, NONE, NEXT)
+GLECMA_OP(StoreEnvChecked, 23, CORE, OPS3(DEPTH, ENV_RW, R), 1, STEPS0(), THROW | ALLOC, ENV | FRAME, ENV | AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(InitEnv, 24, CORE, OPS3(DEPTH, ENV_W, R), 1, STEPS0(), NONE, ENV | FRAME, ENV, NONE, NONE, NONE, NEXT)
+/* GlobalDeclarationInstantiation (clause 16.1.7) for a script's declarations. */
+GLECMA_OP(DeclareGlobals, 25, CORE, OPS1(SCOPE), 5, STEPS0(), THROW | ALLOC, GLOBAL | REALM | ENV, GLOBAL | ENV | AGENT, NONE, NONE, NONE, NEXT)
+
+/* ---- Global and dynamic names ---------------------------------------------- */
+GLECMA_OP(LoadGlobal, 26, CORE, OPS3(W, NAME, FB), 2, STEPS1("GetValue of a global reference: [[Get]] (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(LoadGlobalForTypeof, 27, CORE, OPS3(W, NAME, FB), 2, STEPS1("typeof of a global reference: [[Get]] (clause 13.5.3.1)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(StoreGlobal, 28, CORE, OPS3(NAME, R, FB), 2, STEPS1("PutValue of a global reference: [[Set]] (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(DeleteGlobal, 29, CORE, OPS2(W, NAME), 2, STEPS1("delete of a global binding (clause 13.5.1.2)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(LoadName, 30, CORE, OPS3(W, NAME, FB), 2, STEPS1("ResolveBinding and GetValue through with and eval scopes (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(LoadNameForTypeof, 31, CORE, OPS3(W, NAME, FB), 2, STEPS1("typeof of a dynamic reference (clause 13.5.3.1)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+/* The function and the this value of a call by a dynamic name (clause 13.3.6.2). */
+GLECMA_OP(LoadNameForCall, 32, CORE, OPS4(W, W, NAME, FB), 2, STEPS1("ResolveBinding, WithBaseObject and GetValue (clause 13.3.6.2)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+/* The reference of an assignment, resolved before its right-hand side. */
+GLECMA_OP(ResolveName, 33, CORE, OPS2(W, NAME), 2, STEPS1("ResolveBinding through with and eval scopes: HasProperty and Get of @@unscopables (clause 9.1.1.2)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(StoreResolved, 34, CORE, OPS3(R, NAME, R), 2, STEPS1("PutValue of the resolved reference (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(DeleteName, 35, CORE, OPS2(W, NAME), 2, STEPS1("delete of a dynamic reference (clause 13.5.1.2)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(EnterWith, 36, CORE, OPS2(SCOPE, R), 4, STEPS0(), THROW | ALLOC, ENV | FRAME | REALM, ENV | FRAME | AGENT, NONE, NONE, NONE, NEXT)
+
+/* ---- Operators -------------------------------------------------------------- */
+#define GLECMA_BINARY(name, number, clause)                                                             \
+  GLECMA_OP(name, number, CORE, OPS4(W, R, R, FB), 1,                                                   \
+      STEPS1("ApplyStringOrNumericBinaryOperator (clause 13.15.3): " clause), THROW | RUN | ALLOC, ALL, \
+      ALL, NONE, ARITHMETIC, NONE, NEXT)
+GLECMA_BINARY(Add, 37, "ToPrimitive of both, then ToString or ToNumeric")
+GLECMA_BINARY(Sub, 38, "ToNumeric of both")
+GLECMA_BINARY(Mul, 39, "ToNumeric of both")
+GLECMA_BINARY(Div, 40, "ToNumeric of both")
+GLECMA_BINARY(Mod, 41, "ToNumeric of both")
+GLECMA_BINARY(Exp, 42, "ToNumeric of both")
+GLECMA_BINARY(ShiftLeft, 43, "ToNumeric of both")
+GLECMA_BINARY(ShiftRight, 44, "ToNumeric of both")
+GLECMA_BINARY(ShiftRightUnsigned, 45, "ToNumeric of both")
+GLECMA_BINARY(BitAnd, 46, "ToNumeric of both")
+GLECMA_BINARY(BitOr, 47, "ToNumeric of both")
+GLECMA_BINARY(BitXor, 48, "ToNumeric of both")
+#undef GLECMA_BINARY
+#define GLECMA_BINARY_IMM(name, number)                                                        \
+  GLECMA_OP(name, number, CORE, OPS4(W, R, IMM, FB), 1,                                        \
+      STEPS1("ApplyStringOrNumericBinaryOperator with a Number right operand (clause 13.15.3)"), \
+      THROW | RUN | ALLOC, ALL, ALL, NONE, ARITHMETIC, NONE, NEXT)
+GLECMA_BINARY_IMM(AddImm, 49)
+GLECMA_BINARY_IMM(SubImm, 50)
+GLECMA_BINARY_IMM(MulImm, 51)
+GLECMA_BINARY_IMM(BitAndImm, 52)
+GLECMA_BINARY_IMM(BitOrImm, 53)
+GLECMA_BINARY_IMM(ShiftLeftImm, 54)
+GLECMA_BINARY_IMM(ShiftRightImm, 55)
+#undef GLECMA_BINARY_IMM
+#define GLECMA_COMPARE(name, number, step)                                                  \
+  GLECMA_OP(name, number, CORE, OPS4(W, R, R, FB), 1, STEPS1(step), THROW | RUN | ALLOC, ALL, \
+      ALL, NONE, COMPARISON, NONE, NEXT)
+GLECMA_COMPARE(LessThan, 56, "IsLessThan (clause 7.2.12)")
+GLECMA_COMPARE(GreaterThan, 57, "IsLessThan, operands swapped (clause 13.10.1)")
+GLECMA_COMPARE(LessEqual, 58, "IsLessThan (clause 13.10.1)")
+GLECMA_COMPARE(GreaterEqual, 59, "IsLessThan (clause 13.10.1)")
+GLECMA_COMPARE(InstanceOf, 60, "InstanceofOperator: @@hasInstance, [[Get]] of prototype (clause 13.10.2)")
+GLECMA_COMPARE(In, 61, "ToPropertyKey and HasProperty (clause 13.10.1)")
+GLECMA_COMPARE(Equal, 62, "IsLooselyEqual (clause 7.2.13)")
+GLECMA_COMPARE(NotEqual, 63, "IsLooselyEqual (clause 7.2.13)")
+#undef GLECMA_COMPARE
+GLECMA_OP(StrictEqual, 64, CORE, OPS4(W, R, R, FB), 1, STEPS0(), NONE, NONE, NONE, NONE, COMPARISON, NONE, NEXT)
+GLECMA_OP(StrictNotEqual, 65, CORE, OPS4(W, R, R, FB), 1, STEPS0(), NONE, NONE, NONE, NONE, COMPARISON, NONE, NEXT)
+GLECMA_OP(LessThanImm, 66, CORE, OPS4(W, R, IMM, FB), 1, STEPS1("IsLessThan with a Number right operand (clause 7.2.12)"), THROW | RUN | ALLOC, ALL, ALL, NONE, COMPARISON, NONE, NEXT)
+GLECMA_OP(StrictEqualImm, 67, CORE, OPS4(W, R, IMM, FB), 1, STEPS0(), NONE, NONE, NONE, NONE, COMPARISON, NONE, NEXT)
+#define GLECMA_UNARY(name, number, step)                                                \
+  GLECMA_OP(name, number, CORE, OPS3(W, R, FB), 1, STEPS1(step), THROW | RUN | ALLOC, ALL, \
+      ALL, NONE, UNARY, NONE, NEXT)
+GLECMA_UNARY(Negate, 68, "ToNumeric (clause 7.1.3)")
+GLECMA_UNARY(BitNot, 69, "ToNumeric (clause 7.1.3)")
+GLECMA_UNARY(Increment, 70, "ToNumeric (clause 7.1.3)")
+GLECMA_UNARY(Decrement, 71, "ToNumeric (clause 7.1.3)")
+#undef GLECMA_UNARY
+GLECMA_OP(LogicalNot, 72, CORE, OPS3(W, R, FB), 1, STEPS0(), NONE, NONE, NONE, NONE, UNARY, NONE, NEXT)
+GLECMA_OP(TypeOf, 73, CORE, OPS3(W, R, FB), 1, STEPS0(), ALLOC | THROW, NONE, NONE, NONE, UNARY, NONE, NEXT)
+#define GLECMA_CONVERT(name, number, step)                                              \
+  GLECMA_OP(name, number, CORE, OPS3(W, R, FB), 1, STEPS1(step), THROW | RUN | ALLOC, ALL, \
+      ALL, NONE, CONVERSION, NONE, NEXT)
+GLECMA_CONVERT(ToNumber, 74, "ToNumber (clause 7.1.4)")
+GLECMA_CONVERT(ToNumeric, 75, "ToNumeric (clause 7.1.3)")
+GLECMA_CONVERT(ToString, 76, "ToString (clause 7.1.17)")
+GLECMA_CONVERT(ToPropertyKey, 77, "ToPropertyKey (clause 7.1.19)")
+#undef GLECMA_CONVERT
+GLECMA_OP(ToObject, 78, CORE, OPS3(W, R, FB), 4, STEPS0(), THROW | ALLOC, REALM, AGENT, NONE, CONVERSION, NONE, NEXT)
+GLECMA_OP(RequireObjectCoercible, 79, CORE, OPS1(R), 1, STEPS0(), THROW | ALLOC, NONE, AGENT, NONE, NONE, NONE, NEXT)
+
+/* ---- Properties ------------------------------------------------------------- */
+GLECMA_OP(GetNamed, 80, CORE, OPS4(W, R, NAME, FB), 2, STEPS1("GetValue: [[Get]] (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(SetNamed, 81, CORE, OPS4(R, NAME, R, FB), 2, STEPS1("PutValue: [[Set]] (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(GetKeyed, 82, CORE, OPS4(W, R, R, FB), 2, STEPS1("ToPropertyKey, then [[Get]] (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
+GLECMA_OP(SetKeyed, 83, CORE, OPS4(R, R, R, FB), 2, STEPS1("ToPropertyKey, then [[Set]] (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
+GLECMA_OP(DeleteNamed, 84, CORE, OPS3(W, R, NAME), 2, STEPS1("ToObject and [[Delete]] (clause 13.5.1.2)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(DeleteKeyed, 85, CORE, OPS3(W, R, R), 2, STEPS1("ToPropertyKey and [[Delete]] (clause 13.5.1.2)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+/* CreateDataPropertyOrThrow of an object literal or a class element. */
+GLECMA_OP(DefineNamed, 86, CORE, OPS4(R, NAME, R, FB), 2, STEPS1("[[DefineOwnProperty]] (clause 7.3.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(DefineKeyed, 87, CORE, OPS4(R, R, R, FB), 2, STEPS1("ToPropertyKey, then [[DefineOwnProperty]] (clause 13.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
+/* A method, getter or setter of an object literal or a class; FLAGS says
+ * which and whether it is enumerable (clause 10.2.8). */
+GLECMA_OP(DefineMethod, 88, CORE, OPS4(R, R, R, FLAGS), 2, STEPS1("ToPropertyKey of the key, then DefineMethodProperty (clause 10.2.8)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(GetSuperNamed, 89, CORE, OPS3(W, NAME, FB), 2, STEPS1("GetValue of a super reference: [[Get]] (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(GetSuperKeyed, 90, CORE, OPS3(W, R, FB), 2, STEPS1("ToPropertyKey and [[Get]] of a super reference (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
+GLECMA_OP(SetSuperNamed, 91, CORE, OPS3(NAME, R, FB), 2, STEPS1("PutValue of a super reference: [[Set]] (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(SetSuperKeyed, 92, CORE, OPS3(R, R, FB), 2, STEPS1("ToPropertyKey and [[Set]] of a super reference (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
+GLECMA_OP(SetPrototype, 93, CORE, OPS2(R, R), 2, STEPS0(), THROW | ALLOC, OBJECT | REALM, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+/* Private names are identities made per class evaluation (clause 7.3.30). */
+GLECMA_OP(NewPrivateName, 94, CORE, OPS2(W, PRIVNAME), 4, STEPS0(), ALLOC | THROW, NONE, AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(GetPrivate, 95, CORE, OPS4(W, R, R, FB), 2, STEPS1("PrivateGet: a private accessor's getter (clause 7.3.30)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(SetPrivate, 96, CORE, OPS4(R, R, R, FB), 2, STEPS1("PrivateSet: a private accessor's setter (clause 7.3.31)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(HasPrivate, 97, CORE, OPS4(W, R, R, FB), 2, STEPS0(), THROW | ALLOC, OBJECT, AGENT, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(AddPrivateField, 98, CORE, OPS3(R, R, R), 2, STEPS0(), THROW | ALLOC, OBJECT, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(AddPrivateMethod, 99, CORE, OPS3(R, R, R), 2, STEPS0(), THROW | ALLOC, OBJECT, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(AddPrivateAccessor, 100, CORE, OPS4(R, R, R, R), 2, STEPS0(), THROW | ALLOC, OBJECT, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+
+/* ---- Literals --------------------------------------------------------------- */
+GLECMA_OP(NewObject, 101, CORE, OPS2(W, FB), 4, STEPS0(), ALLOC | THROW, REALM, NONE, NONE, LITERAL, NONE, NEXT)
+GLECMA_OP(NewArray, 102, CORE, OPS3(W, IMM, FB), 4, STEPS0(), ALLOC | THROW, REALM, NONE, NONE, LITERAL, NONE, NEXT)
+GLECMA_OP(ArrayPush, 103, CORE, OPS2(R, R), 2, STEPS0(), ALLOC | THROW, OBJECT, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(ArrayHole, 104, CORE, OPS1(R), 1, STEPS0(), ALLOC | THROW, OBJECT, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+/* Spread into an array, or into an argument list kept as an array. */
+GLECMA_OP(ArraySpread, 105, CORE, OPS2(R, R), 4, STEPS1("GetIterator and IteratorStepValue to the end (clause 13.2.4.2)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+/* CopyDataProperties (clause 7.3.25) of an object spread, or of a rest
+ * property, excluding COUNT keys from RANGE. */
+GLECMA_OP(CopyDataProperties, 106, CORE, OPS4(R, R, RANGE, COUNT), 4, STEPS1("CopyDataProperties: getters and Proxy traps (clause 7.3.25)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+/* A closure of a nested code unit or of an uncompiled function; the home
+ * object, private environment and name are set by the instructions below. */
+GLECMA_OP(CreateClosure, 107, CORE, OPS3(W, KCLOSURE, FB), 4, STEPS0(), ALLOC | THROW, ENV | FRAME | REALM, NONE, NONE, LITERAL, NONE, NEXT)
+/* ClassDefinitionEvaluation's constructor and prototype (clause 15.7.14): the
+ * constructor and the prototype written, from the constructor's unit, the
+ * prototype's prototype and the constructor's prototype. */
+GLECMA_OP(CreateClass, 108, CORE, OPS5(W, W, KUNIT, R, R), 5, STEPS0(), ALLOC | THROW, ENV | FRAME | REALM, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(SetHomeObject, 109, CORE, OPS2(R, R), 1, STEPS0(), NONE, NONE, OBJECT, NONE, NONE, NONE, NEXT)
+/* SetFunctionName (clause 10.2.9) from a computed key or a symbol. */
+GLECMA_OP(SetFunctionName, 110, CORE, OPS3(R, R, FLAGS), 2, STEPS0(), ALLOC | THROW, OBJECT, OBJECT, NONE, NONE, NONE, NEXT)
+/* GetTemplateObject (clause 13.2.8.4): the object the evaluation record
+ * holds for a site, made at first use. */
+GLECMA_OP(GetTemplateObject, 111, CORE, OPS2(W, SITE), 4, STEPS0(), ALLOC | THROW, REALM, AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(CreateMappedArguments, 112, CORE, OPS2(W, FB), 4, STEPS0(), ALLOC | THROW, FRAME | ENV | REALM, NONE, NONE, LITERAL, NONE, NEXT)
+GLECMA_OP(CreateUnmappedArguments, 113, CORE, OPS2(W, FB), 4, STEPS0(), ALLOC | THROW, FRAME | REALM, NONE, NONE, LITERAL, NONE, NEXT)
+GLECMA_OP(CreateRestArray, 114, CORE, OPS3(W, IMM, FB), 4, STEPS0(), ALLOC | THROW, FRAME | REALM, NONE, NONE, LITERAL, NONE, NEXT)
+/* A regular expression literal: its pattern and its flags, string constants. */
+GLECMA_OP(RegExpLiteral, 115, CORE, OPS4(W, KSTRING, KSTRING, FB), 4, STEPS0(), ALLOC | THROW, REALM, NONE, NONE, LITERAL, NONE, NEXT)
+
+/* ---- Calls ------------------------------------------------------------------ */
+/* A call whose arguments are COUNT slots from RANGE; the callee's frame
+ * receives them. CallWithThis takes a this value (a method call). */
+GLECMA_OP(Call, 116, CORE, OPS5(W, R, RANGE, COUNT, FB), 5, STEPS1("[[Call]] (clause 7.3.13)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CALL, NONE, NEXT)
+GLECMA_OP(CallWithThis, 117, CORE, OPS5(W, R, RANGE, COUNT, FB), 5, STEPS1("[[Call]] with the first slot of the range as this (clause 13.3.6.2)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CALL, NONE, NEXT)
+GLECMA_OP(Construct, 118, CORE, OPS5(W, R, RANGE, COUNT, FB), 5, STEPS1("[[Construct]] (clause 7.3.14)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CONSTRUCT, NONE, NEXT)
+GLECMA_OP(SuperCall, 119, CORE, OPS4(W, RANGE, COUNT, FB), 5, STEPS1("[[Construct]] of the super constructor (clause 13.3.7.1)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CONSTRUCT, NONE, NEXT)
+GLECMA_OP(CallSpread, 120, CORE, OPS5(W, R, R, R, FB), 5, STEPS1("[[Call]] with an argument list from an array (clause 13.3.6.2)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CALL, NONE, NEXT)
+GLECMA_OP(ConstructSpread, 121, CORE, OPS4(W, R, R, FB), 5, STEPS1("[[Construct]] with an argument list from an array (clause 7.3.14)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CONSTRUCT, NONE, NEXT)
+GLECMA_OP(SuperCallSpread, 122, CORE, OPS3(W, R, FB), 5, STEPS1("[[Construct]] of the super constructor, spread (clause 13.3.7.1)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CONSTRUCT, NONE, NEXT)
+/* A direct eval when the callee is %eval%, else an ordinary call (clause 13.3.6.1). */
+GLECMA_OP(CallEval, 123, CORE, OPS5(W, R, RANGE, COUNT, FB), 5, STEPS1("PerformEval, or [[Call]] (clause 19.2.1.1)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CALL, NONE, NEXT)
+/* Proper tail calls (clause 15.10): strict code, outside every handler. */
+GLECMA_OP(TailCall, 124, CORE, OPS4(R, RANGE, COUNT, FB), 5, STEPS1("PrepareForTailCall and [[Call]] (clause 15.10.3)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CALL, NONE, END)
+GLECMA_OP(TailCallWithThis, 125, CORE, OPS4(R, RANGE, COUNT, FB), 5, STEPS1("PrepareForTailCall and [[Call]] (clause 15.10.3)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CALL, NONE, END)
+GLECMA_OP(TailCallSpread, 126, CORE, OPS4(R, R, R, FB), 5, STEPS1("PrepareForTailCall and [[Call]] (clause 15.10.3)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CALL, NONE, END)
+/* import() (clause 13.3.10): a promise, the host's loading hook (M5 s3). */
+GLECMA_OP(ImportCall, 127, CORE, OPS4(W, R, R, FB), 5, STEPS1("EvaluateImportCall: ToString of the specifier and the options' getters (clause 13.3.10.1)"), THROW | RUN | ALLOC, ALL, ALL, CALL, CALL, NONE, NEXT)
+GLECMA_OP(ImportMeta, 128, CORE, OPS1(W), 4, STEPS1("HostGetImportMetaProperties (clause 13.3.12.1)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+
+/* ---- Control ---------------------------------------------------------------- */
+/* The function entry: the first instruction of every unit, and its entry poll. */
+GLECMA_OP(Entry, 129, CORE, OPS0(), 1, STEPS0(), THROW | ALLOC, FRAME, FRAME, NONE, NONE, ENTRY, NEXT)
+GLECMA_OP(Jump, 130, CORE, OPS1(JUMP), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, JUMP)
+/* The polling backward jump to a loop head: the only backward jump. */
+GLECMA_OP(JumpLoop, 131, CORE, OPS1(JUMP), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, BACKEDGE, JUMP)
+#define GLECMA_BRANCH_OP(name, number)                                                                   \
+  GLECMA_OP(name, number, CORE, OPS3(R, FB, JUMP), 1, STEPS0(), NONE, NONE, NONE, NONE, BRANCH, NONE, BRANCH)
+GLECMA_BRANCH_OP(JumpIfTrue, 132)
+GLECMA_BRANCH_OP(JumpIfFalse, 133)
+GLECMA_BRANCH_OP(JumpIfNullish, 134)
+GLECMA_BRANCH_OP(JumpIfNotNullish, 135)
+GLECMA_BRANCH_OP(JumpIfUndefined, 136)
+GLECMA_BRANCH_OP(JumpIfNotUndefined, 137)
+#undef GLECMA_BRANCH_OP
+/* A jump table of forward offsets, indexed by a raw slot; an index past the
+ * table falls through. The finally dispatch and a dense switch. */
+GLECMA_OP(Switch, 138, CORE, OPS2(RAW_R, KTABLE), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, SWITCH)
+GLECMA_OP(Return, 139, CORE, OPS1(R), 1, STEPS0(), NONE, FRAME, FRAME, RETURN, NONE, NONE, END)
+
+/* ---- Exceptions -------------------------------------------------------------- */
+GLECMA_OP(Throw, 140, CORE, OPS1(R), 5, STEPS0(), THROW, NONE, AGENT, NONE, NONE, NONE, END)
+GLECMA_OP(Rethrow, 141, CORE, OPS1(R), 5, STEPS0(), THROW, NONE, AGENT, NONE, NONE, NONE, END)
+/* A named error the engine raises: a code of the checked-in error table. */
+GLECMA_OP(ThrowError, 142, CORE, OPS2(ERRCODE, NAME), 5, STEPS0(), THROW | ALLOC, REALM, AGENT, NONE, NONE, NONE, END)
+
+/* ---- Iteration --------------------------------------------------------------- */
+/* GetIterator (clause 7.4.4): the iterator and its next method. */
+GLECMA_OP(GetIterator, 143, CORE, OPS3(W, W, R), 5, STEPS1("GetIterator (clause 7.4.4)"), THROW | RUN | ALLOC, ALL, ALL, CALL, NONE, NONE, NEXT)
+GLECMA_OP(GetAsyncIterator, 144, CORE, OPS3(W, W, R), 5, STEPS1("GetIterator, async (clause 7.4.4)"), THROW | RUN | ALLOC, ALL, ALL, CALL, NONE, NONE, NEXT)
+/* IteratorStepValue (clause 7.4.10): the value, or the jump when done. */
+GLECMA_OP(IteratorStep, 145, CORE, OPS4(W, R, R, JUMP), 5, STEPS1("IteratorStepValue: next, done, value (clause 7.4.10)"), THROW | RUN | ALLOC, ALL, ALL, CALL, NONE, NONE, BRANCH)
+/* IteratorClose (clause 7.4.11); FLAGS says whether a completion that throws
+ * is already in hand, which its own errors never replace. */
+GLECMA_OP(IteratorClose, 146, CORE, OPS2(R, FLAGS), 5, STEPS1("IteratorClose: return (clause 7.4.11)"), THROW | RUN | ALLOC, ALL, ALL, CALL, NONE, NONE, NEXT)
+/* The key list of for-in (clause 14.7.5.6), then each key that is still there. */
+GLECMA_OP(ForInPrepare, 147, CORE, OPS2(W, R), 5, STEPS1("EnumerateObjectProperties: Proxy traps (clause 14.7.5.9)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(ForInNext, 148, CORE, OPS3(W, R, JUMP), 2, STEPS1("the next enumerated key: Proxy traps (clause 14.7.5.9)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, BRANCH)
+
+/* ---- Suspension -------------------------------------------------------------- */
+/* The suspension before a generator's body (clause 27.5.3.1). */
+GLECMA_OP(InitialYield, 149, CORE, OPS0(), 5, STEPS0(), THROW | ALLOC, FRAME | ENV, FRAME | AGENT, NONE, NONE, NONE, NEXT)
+/* Yields a value; the resumption writes its value and, raw, its kind. */
+GLECMA_OP(Yield, 150, CORE, OPS3(W, RAW_W, R), 5, STEPS0(), THROW | ALLOC, FRAME | AGENT, FRAME | AGENT, RESUMPTION, NONE, NONE, NEXT)
+/* One round of yield* (clause 15.5.5): yields the inner result, resumed with
+ * a value and a kind. */
+GLECMA_OP(YieldDelegate, 151, CORE, OPS4(W, RAW_W, R, R), 5, STEPS0(), THROW | ALLOC, FRAME | AGENT, FRAME | AGENT, RESUMPTION, NONE, NONE, NEXT)
+GLECMA_OP(Await, 152, CORE, OPS2(W, R), 5, STEPS1("Await: the resolution of the value (clause 27.7.5.3)"), THROW | RUN | ALLOC, ALL, ALL, RESUMPTION, NONE, NONE, NEXT)
+GLECMA_OP(GeneratorReturn, 153, CORE, OPS1(R), 5, STEPS0(), ALLOC | THROW, FRAME, FRAME | AGENT, RETURN, NONE, NONE, END)
+
+/* ---- Debugger ----------------------------------------------------------------- */
+/* The debugger statement (clause 14.16.1): a no-op until a break patch is
+ * armed on it. */
+GLECMA_OP(Debugger, 154, CORE, OPS0(), 1, STEPS0(), NONE, NONE, NONE, DEBUGGER, NONE, NONE, NEXT)
+
+/* ---- The privileged set: the dialect's intrinsics, host operations and
+ * kernel calls. Legal only in a unit from the built-in image. ----------------- */
+GLECMA_OP(IntrinsicToObject, 192, PRIVILEGED, OPS2(W, R), 4, STEPS0(), THROW | ALLOC, REALM, AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicToLength, 193, PRIVILEGED, OPS2(W, R), 1, STEPS1("ToLength: ToNumber of an object (clause 7.1.20)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicToPropertyKey, 194, PRIVILEGED, OPS2(W, R), 1, STEPS1("ToPropertyKey (clause 7.1.19)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicToPrimitive, 195, PRIVILEGED, OPS3(W, R, ID), 1, STEPS1("ToPrimitive with a hint (clause 7.1.1)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicGetMethod, 196, PRIVILEGED, OPS3(W, R, R), 2, STEPS1("GetMethod: [[Get]] (clause 7.3.10)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicCreateDataPropertyOrThrow, 197, PRIVILEGED, OPS3(R, R, R), 2, STEPS1("[[DefineOwnProperty]] (clause 7.3.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicDefinePropertyOrThrow, 198, PRIVILEGED, OPS4(R, R, R, FLAGS), 2, STEPS1("[[DefineOwnProperty]] (clause 7.3.8)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicDeletePropertyOrThrow, 199, PRIVILEGED, OPS2(R, R), 2, STEPS1("[[Delete]] (clause 7.3.9)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicHasProperty, 200, PRIVILEGED, OPS3(W, R, R), 2, STEPS1("HasProperty: a Proxy trap (clause 7.3.11)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicOwnKeys, 201, PRIVILEGED, OPS2(W, R), 4, STEPS1("[[OwnPropertyKeys]]: a Proxy trap (clause 7.3.23)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+/* Internal slots, by brand: an id of brands.def. */
+GLECMA_OP(IntrinsicHasBrand, 202, PRIVILEGED, OPS3(W, R, ID), 1, STEPS0(), NONE, OBJECT, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicGetSlot, 203, PRIVILEGED, OPS4(W, R, ID, ID), 1, STEPS0(), THROW | ALLOC, OBJECT, AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicSetSlot, 204, PRIVILEGED, OPS4(R, ID, ID, R), 1, STEPS0(), THROW | ALLOC, OBJECT, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+/* Call and construct with an explicit this and an argument list. */
+GLECMA_OP(IntrinsicCall, 205, PRIVILEGED, OPS4(W, R, RANGE, COUNT), 5, STEPS1("[[Call]] (clause 7.3.13)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicConstruct, 206, PRIVILEGED, OPS4(W, R, R, R), 5, STEPS1("[[Construct]] with a new target (clause 7.3.14)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicTailCall, 207, PRIVILEGED, OPS3(R, RANGE, COUNT), 5, STEPS1("[[Call]] in tail position (clause 15.10.3)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, END)
+GLECMA_OP(IntrinsicGet, 208, PRIVILEGED, OPS2(W, ID), 1, STEPS0(), NONE, REALM, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicCurrentRealm, 209, PRIVILEGED, OPS1(W), 1, STEPS0(), NONE, REALM, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicFunctionRealm, 210, PRIVILEGED, OPS2(W, R), 1, STEPS0(), THROW | ALLOC, OBJECT | REALM, AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicResumeGenerator, 211, PRIVILEGED, OPS4(W, R, ID, R), 5, STEPS1("GeneratorResume (clause 27.5.3.3)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicEnqueueJob, 212, PRIVILEGED, OPS3(R, RANGE, COUNT), 4, STEPS0(), ALLOC | THROW, AGENT, AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicCallHook, 213, PRIVILEGED, OPS4(W, ID, RANGE, COUNT), 5, STEPS1("a host hook"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicThrow, 214, PRIVILEGED, OPS3(ERRCODE, RANGE, COUNT), 5, STEPS0(), THROW | ALLOC, REALM, AGENT, NONE, NONE, NONE, END)
+/* A host type's operation that is not an internal method: the operation,
+ * the receiver and the arguments from RANGE. */
+GLECMA_OP(CallHostOperation, 215, PRIVILEGED, OPS5(W, ID, R, RANGE, COUNT), 5, STEPS1("the host operation (host type registration)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+/* A kernel: its status in a raw slot (DONE, THREW, RETRY_MEMORY, UNWIND,
+ * MORE, NOT_APPLICABLE), its result in a value slot. It never calls script. */
+GLECMA_OP(KernelCall, 216, PRIVILEGED, OPS5(RAW_W, W, ID, RANGE, COUNT), 5, STEPS0(), THROW | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)

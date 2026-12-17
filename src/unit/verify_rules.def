@@ -1,0 +1,54 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/* The verifier's rules: GLECMA_RULE(id, name). Every rule has a test that
+ * breaks it and a planted defect that removes its check. */
+GLECMA_RULE(CORE_VERSION, "core-version")
+GLECMA_RULE(SET, "extension-set")
+GLECMA_RULE(FEATURE, "feature")
+GLECMA_RULE(HEADER, "header")
+GLECMA_RULE(PRIVILEGE, "privilege")
+GLECMA_RULE(SLOTS, "slots")
+GLECMA_RULE(DECODE, "decode")
+GLECMA_RULE(BREAK, "break-instruction")
+GLECMA_RULE(SLOT_OPERAND, "slot-operand")
+GLECMA_RULE(CONSTANT_OPERAND, "constant-operand")
+GLECMA_RULE(TABLE_OPERAND, "table-operand")
+GLECMA_RULE(SMALL_OPERAND, "small-operand")
+GLECMA_RULE(FEEDBACK, "feedback-slot")
+GLECMA_RULE(JUMP_TARGET, "jump-target")
+GLECMA_RULE(BACKWARD_JUMP, "backward-jump")
+GLECMA_RULE(LOOPS, "loop-nesting")
+GLECMA_RULE(FALL_OFF, "fall-off-end")
+GLECMA_RULE(ENTRY, "function-entry")
+GLECMA_RULE(POLL_TABLE, "poll-table")
+GLECMA_RULE(HANDLERS, "handler-table")
+GLECMA_RULE(HANDLER_RESERVED, "reserved-handler")
+GLECMA_RULE(SCOPES, "scope-table")
+GLECMA_RULE(SCOPE_RESERVED, "reserved-scope")
+GLECMA_RULE(POSITIONS, "position-table")
+GLECMA_RULE(BREAKABLE, "breakable-kind")
+GLECMA_RULE(BLOCK_RANGES, "block-ranges")
+GLECMA_RULE(TAIL_CALL, "tail-call")
+GLECMA_RULE(SUSPENSION, "suspension")
+GLECMA_RULE(CONSTANTS, "constant-pool")
+GLECMA_RULE(UNCOMPILED, "uncompiled-constant")
+GLECMA_RULE(NESTED, "nested-unit")
+GLECMA_RULE(RESTART, "restart-description")

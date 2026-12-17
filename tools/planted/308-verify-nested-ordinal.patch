@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -759,7 +759,7 @@
+       case GLECMA_CONSTANT_UNIT: {
+         const GLECMA_Unit * c = k->u.unit;
+         if (c == NULL || c->code == NULL || c->privileged != u->privileged ||
+-            memcmp(c->identity, u->identity, sizeof(u->identity)) != 0 || c->ordinal <= u->ordinal ||
++            memcmp(c->identity, u->identity, sizeof(u->identity)) != 0 ||
+             c->source_start < u->source_start || c->source_end > u->source_end) {
+           return refuse(v, GLECMA_VERIFY_NESTED, 0);
+         }

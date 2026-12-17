@@ -75,6 +75,7 @@
 #include "agent/agent_internal.h"
 #include "heap/heap.h"
 #include "lex/lexer.h"
+#include "unit/identity.h"
 #include "key/key.h"
 #include "object/methods.h"
 #include "object/object.h"
@@ -337,6 +338,35 @@ static uint64_t tokenize_run(uint64_t iterations, double * elapsed, bool utf16) 
   }
   *elapsed = now_ns() - start;
   return sink;
+}
+
+/* One unit of work is the source identity of every seed: what a load path
+ * computes to name a source, beside the decode and the parse of the same
+ * bytes. */
+static uint64_t identity_run(uint64_t iterations, double * elapsed, bool utf16) {
+  load_seeds();
+  uint64_t sink = 0;
+  const GLECMA_IdentityOptions options = {GLECMA_PARSE_SCRIPT, 0, 0, 0, NULL, 0, NULL};
+  double start = now_ns();
+  for (uint64_t i = 0; i < iterations; i++) {
+    for (size_t s = 0; s < seed_count; s++) {
+      uint8_t identity[GLECMA_IDENTITY_SIZE];
+      if (glecma_source_identity(utf16 ? seeds[s].source16 : seeds[s].source8, &options, identity) != GLECMA_OK) {
+        setup_failed("a source identity was refused");
+      }
+      sink += identity[0];
+    }
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
+static uint64_t identity_utf8_run(uint64_t iterations, double * elapsed) {
+  return identity_run(iterations, elapsed, false);
+}
+
+static uint64_t identity_utf16_run(uint64_t iterations, double * elapsed) {
+  return identity_run(iterations, elapsed, true);
 }
 
 static uint64_t tokenize_utf8_run(uint64_t iterations, double * elapsed) {
@@ -1259,6 +1289,8 @@ static const Case cases[] = {
   {"parse-utf8", parse_utf8_run, tokenize_utf8_bytes, tokenize_tokens, 50ull, 1ull},
   {"parse-utf16", parse_utf16_run, tokenize_utf16_bytes, tokenize_tokens, 50ull, 1ull},
   {"parse-checking-utf8", parse_checking_utf8_run, tokenize_utf8_bytes, tokenize_tokens, 50ull, 1ull},
+  {"source-identity-utf8", identity_utf8_run, tokenize_utf8_bytes, NULL, 100ull, 1ull},
+  {"source-identity-utf16", identity_utf16_run, tokenize_utf16_bytes, NULL, 100ull, 1ull},
   {"tree-destroy", tree_destroy_run, tokenize_utf8_bytes, NULL, 50ull, 1ull},
   {"parse-module-utf8", parse_module_run, module_bytes_per_iter, NULL, 50ull, 1ull},
   {"reparse-functions-utf8", reparse_run, reparse_bytes_per_iter, NULL, 50ull, 1ull},

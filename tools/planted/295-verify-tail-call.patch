@@ -1,0 +1,12 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -465,8 +465,7 @@
+     case GLECMA_OP_IntrinsicTailCall:
+       /* Tail position (clause 15.10.1): strict code, not a generator or an
+        * async function, and no protected range around it. */
+-      if ((flags & GLECMA_UNIT_STRICT) == 0 || (flags & (GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) != 0 ||
+-          glecma_unit_handler(v->u, in->offset) != NULL) {
++      if ((flags & GLECMA_UNIT_STRICT) == 0 || (flags & (GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) != 0) {
+         return refuse(v, GLECMA_VERIFY_TAIL_CALL, in->offset);
+       }
+       return true;

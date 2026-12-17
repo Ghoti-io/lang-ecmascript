@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -861,7 +861,7 @@
+    * in its own slot. */
+   if ((in->info->effects & GLECMA_EFFECT_THROW) != 0) {
+     const GLECMA_Handler * h = glecma_unit_handler(u, in->offset);
+-    if (h != NULL) {
++    if (h != NULL && h == NULL) {
+       const uint64_t * from = u->live_in + (size_t)block_at(u, h->target) * words;
+       for (uint32_t w = 0; w < words; w++) {
+         uint64_t bits = from[w];

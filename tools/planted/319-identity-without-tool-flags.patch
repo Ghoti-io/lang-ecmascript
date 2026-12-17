@@ -1,0 +1,11 @@
+--- a/src/unit/identity.c
++++ b/src/unit/identity.c
+@@ -81,7 +81,7 @@
+   add_u32(&h, options->goal);
+   add_u32(&h, options->context);
+   add_u32(&h, options->kind);
+-  add_u32(&h, options->tool_flags);
++  add_u32(&h, 0);
+   uint32_t count = options->features == NULL ? 0 : options->features->count;
+   if (count > sizeof(options->features->names) / sizeof(options->features->names[0])) {
+     return GLECMA_ERR_INVALID;

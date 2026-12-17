@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -663,7 +663,7 @@
+       continue;
+     }
+     /* A privileged unit has no breakable location. */
+-    bool ok = u->privileged == 0;
++    bool ok = true;
+     GLECMA_Instruction in;
+     (void)glecma_decode(u->bytes, u->code_size, p->offset, &in);
+     switch (p->kind) {

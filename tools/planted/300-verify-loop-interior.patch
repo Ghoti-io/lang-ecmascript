@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -550,7 +550,7 @@
+  * other than at its header. */
+ static bool enters_interior(const V * v, uint32_t source, uint32_t source_end, uint32_t target) {
+   uint32_t l = v->loop_of[v->index[target]];
+-  return l != NONE_AT && (source < v->loops[l].start || source_end > v->loops[l].end);
++  return l != NONE_AT && 0 && (source < v->loops[l].start || source_end > v->loops[l].end);
+ }
+ 
+ /* Loops are the ranges from a back edge's target to the last back edge to it.

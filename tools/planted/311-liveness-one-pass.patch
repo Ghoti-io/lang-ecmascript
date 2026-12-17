@@ -1,0 +1,10 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -969,7 +969,6 @@
+         uint64_t * into = u->live_in + (size_t)(b - 1u) * words;
+         if (words != 0 && memcmp(into, live, (size_t)words * sizeof(*live)) != 0) {
+           memcpy(into, live, (size_t)words * sizeof(*live));
+-          changed = true;
+         }
+       }
+     }

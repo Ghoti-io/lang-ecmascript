@@ -61,6 +61,21 @@ GLECMA_Result glecma_limits_default(GLECMA_Limits * limits) {
   if (WITHIN(limits->size, native_stack_bytes)) {
     limits->native_stack_bytes = GLECMA_LIMIT_NATIVE_STACK_BYTES_DEFAULT;
   }
+  if (WITHIN(limits->size, instruction_bytes)) {
+    limits->instruction_bytes = GLECMA_LIMIT_INSTRUCTION_BYTES_DEFAULT;
+  }
+  if (WITHIN(limits->size, constants)) {
+    limits->constants = GLECMA_LIMIT_CONSTANTS_DEFAULT;
+  }
+  if (WITHIN(limits->size, slots)) {
+    limits->slots = GLECMA_LIMIT_SLOTS_DEFAULT;
+  }
+  if (WITHIN(limits->size, handlers)) {
+    limits->handlers = GLECMA_LIMIT_HANDLERS_DEFAULT;
+  }
+  if (WITHIN(limits->size, function_depth)) {
+    limits->function_depth = GLECMA_LIMIT_FUNCTION_DEPTH_DEFAULT;
+  }
   return GLECMA_OK;
 }
 
@@ -87,6 +102,21 @@ bool glecma_limits_resolve(const GLECMA_Limits * limits, GLECMA_Limits * out) {
     }
     if (WITHIN(limits->size, native_stack_bytes)) {
       resolved.native_stack_bytes = limits->native_stack_bytes;
+    }
+    if (WITHIN(limits->size, instruction_bytes)) {
+      resolved.instruction_bytes = limits->instruction_bytes;
+    }
+    if (WITHIN(limits->size, constants)) {
+      resolved.constants = limits->constants;
+    }
+    if (WITHIN(limits->size, slots)) {
+      resolved.slots = limits->slots;
+    }
+    if (WITHIN(limits->size, handlers)) {
+      resolved.handlers = limits->handlers;
+    }
+    if (WITHIN(limits->size, function_depth)) {
+      resolved.function_depth = limits->function_depth;
     }
   }
   *out = resolved;

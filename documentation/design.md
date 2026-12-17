@@ -93,7 +93,7 @@ documentation and tested as a choice.
 | Benchmark harness | `bench/`, `benchmarks.md` | `make bench`, a smoke run and an empty-`bench/` gate in `make test`, a calibration case, and the decoder, tokenizer, parser, tree destruction, module and function re-parse cases over small seed files and, in `bench_corpus.c`, over the real-world corpus with each case's peak memory; no budget is asserted, and the first figures are in the history |
 | Real-world corpus | `tools/corpus/`, `tools/check-corpus.py`, `bench/bench_corpus.c` | Eighteen files of twelve packages fetched by hash and never committed; `check-corpus` parses each as its goal, in both encodings and with both builders, and reads every function again (see "The real-world corpus") |
 | Node differential | `tools/check-node-differential.py`, `tools/node-oracle/`, `tools/gen-programs.py`, `tests/data-node-differences.tsv` | The accept/refuse decision compared with a pinned Node over test262, the corpus, the fuzz seeds and generated programs, every disagreement classified (see "The Node differential") |
-| Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/timing/timing_hostile.cpp`, `tests/hostile_sweeps.h`, `tests/fuzz/` | The doubling (memory in `make test`, time in `make test-timing`), depth (`make test-timing`), limit, allocation-failure and thread sweeps, and five fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
+| Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/timing/timing_hostile.cpp`, `tests/hostile_sweeps.h`, `tests/fuzz/` | The doubling (memory in `make test`, time in `make test-timing`), depth (`make test-timing`), limit, allocation-failure and thread sweeps, and seven fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
 | Planted defects | `tools/planted/`, `tools/check-planted.sh` | The registry of defects each gate must be seen to fail on, and the target that applies each to a scratch tree; a planted tree must build before a test-running gate's failure counts, and a test binary that runs past its limit (600 s for a plant) is reported as caught by the limit. `make check-planted-patches`, part of `make test`, builds nothing: it fails when a registered patch no longer applies or the registry and the patch files disagree, and its selftest plants each disagreement |
 | Test runner | `tools/run-gtest-full.sh` | Runs one whole test binary for a gate: no inherited selection, no zero-test or all-skipped pass, and a time limit per binary (`GTEST_FULL_TIMEOUT`, 1800 s; 14,400 under Valgrind) past which the binary is stopped and the gate fails with a `TIMEOUT` line; `make check-gtest-full` plants each failure, a hang included |
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
@@ -121,6 +121,7 @@ documentation and tested as a choice.
 | Host types and foreign references | `src/object/host.c` (internal) | The host-object heap type over runtime-heap's host instances, the one fill of a descriptor's method table, and the foreign reference over another engine's codec (see "Host object types", "Foreign references") |
 | Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
 | Watches | `src/object/watch.c` (internal) | Set and clear of a write or read watch, the agent's table of watches, the `watches` option and the watch hook's routes (see "Watches") |
+| Code units | `src/unit/` (internal), `make check-catalog` | The bytecode: the instruction catalog, the unit and its tables, the verifier with its liveness, the text dump, the serialized form and the source identity (see "Code units") |
 | Watch measurement | `bench/watches.c` | The time of setting and clearing one watch with 64, 4,095 and 65,535 set (see "Watches") |
 | Object-storage measurement | `bench/object_shapes.c`, `tools/measure-shape-placement.py` | The transition table's bytes and collection time per child against one weak cell per child, the bytes per property in each form, and the shape counts with the prototype in the shape against in the object |
 
@@ -246,6 +247,20 @@ cap.
 | `nesting` | Levels of syntactic nesting: a statement, an assignment expression, a prefix operator, a pattern or an `**` operand inside another | 256 | See "Recursive descent and the stack" |
 | `nodes` | Nodes one parse builds (the checking builder counts the nodes it skips as the tree builder counts the ones it builds, so both refuse the same input) | 16 Mi (16,777,216) | See "Measured defaults" below |
 | `native_stack_bytes` | Native stack, in bytes, that the caller grants one parse beyond the point of the call | 1 MiB (1,048,576) | See "Recursive descent and the stack" |
+
+A code unit has five caps of its own, checked when the unit is sealed, by
+whoever made it:
+
+| Field | Caps | Default | Why |
+| --- | --- | --- | --- |
+| `instruction_bytes` | Bytes of instructions of one unit, and the words of its liveness table | 16 Mi | Far above the code of any one function; bounds the verifier's working memory, which is linear in it |
+| `constants` | Constants of one unit; also its names, template sites, scopes and feedback slots, each | 1 Mi | A generated table of literals is the large case |
+| `slots` | Slots of one frame | 65,536 | The reach of a two-byte operand |
+| `handlers` | Handler table entries of one unit | 65,536 | One per `try` and iteration, with room |
+| `function_depth` | Units nested one inside another, the outermost counting one | 256 | The `nesting` cap's default, which bounds what a compiler can make |
+
+These five are chosen as bounds on hostile input, not measured from a
+corpus: there is no compiler yet to measure.
 
 **Measured defaults.** Both are measured on one machine class (a 12-thread
 x86-64 laptop, GCC 16.2 `-O2`) over thirteen widely deployed JavaScript files
@@ -1079,7 +1094,7 @@ for it.
 
 ## Fuzzing
 
-Five harnesses, `tests/fuzz/fuzz_tokenizer.c`, `fuzz_source.c`, `fuzz_parser.c`,
+Seven harnesses, five of them over source text: `tests/fuzz/fuzz_tokenizer.c`, `fuzz_source.c`, `fuzz_parser.c`,
 `fuzz_goals.c` and `fuzz_alloc.c`, are libFuzzer targets (`make fuzz-tokenizer`
 and so on) and, with a replay driver, plain programs (`make fuzz-replay`) that
 run every file of the seed corpus through the same entry point. The replay
@@ -1136,10 +1151,18 @@ its end) are under the build directory and never the committed seeds; an
 input that crashed is a regression test once it is copied to
 `tests/fuzz/corpus/<harness>/` with its fix, and the campaign of a changed
 parser is run again from the start, because a campaign over a changed parser is
-not a campaign over the final one. `make -j5 fuzz-campaign` runs all five side by
-side. The floor for a milestone's close is eight hours per harness; a campaign of a day per
+not a campaign over the final one. `make -j7 fuzz-campaign` runs all seven side
+by side. The floor for a milestone's close is eight hours per harness; a campaign of a day per
 harness, on the final commit, is a condition for the suite's first release to be
 decided, necessary and never sufficient, because the parser changes in later milestones.
+
+The unit harness (`fuzz_unit.c`) reads an input as the serialized form of a
+code unit, from each origin (a cache and the built-in image). What is accepted
+is dumped whole and written again, and must come back byte for byte. Its seeds
+are three units made by the tests (`GLECMA_WRITE_SEEDS=tests/fuzz/corpus/unit`
+with `testUnit` rewrites them, which a change to the instruction catalog
+requires, because it changes the producer identity); a campaign starts from
+those alone. The object harness is described with the object model.
 
 ## Hostile input
 
@@ -1148,7 +1171,7 @@ to the parser, and what states each:
 
 | Claim | What states it | Where |
 | --- | --- | --- |
-| No input crashes it, leaks, or takes it past a limit | Five libFuzzer harnesses over every entry, run for hours each at the close; their seeds replayed in `make test` and under ASan and UBSan | "Fuzzing" |
+| No input crashes it, leaks, or takes it past a limit | Five libFuzzer harnesses over every parse entry, run for hours each at the close; their seeds replayed in `make test` and under ASan and UBSan | "Fuzzing" |
 | Failing any allocation of any parse is `GLECMA_ERR_OOM` with nothing left held | `Hostile.EveryAllocationOf...` (every goal, both builders, three ways to make a source, a dynamic function), and the `fuzz_alloc` harness over the inputs a fuzzer finds | below |
 | Memory grows linearly with the size of the input, within a stated factor | `Hostile.DoublingTheInputKeepsMemoryLinear` (`make test`), sixty-eight families of input at six sizes each | below |
 | Time grows linearly with the size of the input, within a stated factor | `HostileTiming.DoublingTheInputKeepsTimeLinear` (`make test-timing`, on a quiet host), the same families and sizes | below |
@@ -3182,6 +3205,149 @@ disagreement; each is classified in
 decision differing or as a V8 defect against a cited clause, and one the table
 does not classify fails the gate, as does a row that classifies none. The
 first run, 300 programs of 234 lines each, agreed on every line: no row.
+
+## Code units
+
+A code unit is one function, script, module body, eval body or class field
+initializer as bytecode (`src/unit/`, internal). It is immutable once
+sealed, holds no heap reference, belongs to no agent, and is counted through
+runtime-core's code handle, so one unit is run by every context that loads
+it. It is allocated through the allocator it is made with; with a group's
+counting allocator its memory is charged to the cluster. A draft is filled by
+a compiler, by the loader of the serialized form, or by the tests' assembler,
+and **sealing runs the verifier**: there is no unverified unit to run.
+
+### The shape and the operands
+
+The machine is a **register machine**: three-address instructions over the
+frame's slots. **Wide operands are spelled by a prefix**: an operand is one
+byte, `Wide` before an instruction makes each two and `ExtraWide` four; a
+jump's displacement is two bytes, and four under either prefix.
+
+Three shapes (registers, an accumulator with registers, a stack) were built
+as prototypes, each with three encodings (the prefix, fixed 16-bit and fixed
+32-bit operands), and run over six small programs (an integer loop, recursive
+calls, property access, closures, string building, `try`/`finally`), on a
+32-thread x86-64 build host with GCC 16.2.0 `-O2`, three runs of fifteen
+repeats. Geometric means relative to registers with a prefix; a row's best
+time spread by a median of 3% between runs (22% at worst):
+
+| Shape, encoding | Time | Bytes | Time, every operand wide | Bytes, wide |
+| --- | --- | --- | --- | --- |
+| registers, prefix | 1.00 | 1.00 | 1.00 | 1.00 |
+| registers, fixed 16-bit | 0.98 | 1.51 | 0.79 | 0.87 |
+| registers, fixed 32-bit | 1.23 | 2.74 | 0.76 | 1.58 |
+| accumulator, prefix | 1.07 | 0.91 | 1.39 | 0.82 |
+| accumulator, fixed 16-bit | 1.20 | 1.27 | 1.02 | 0.74 |
+| accumulator, fixed 32-bit | 1.71 | 2.12 | 1.00 | 1.23 |
+| stack, prefix | 1.21 | 0.84 | 1.31 | 0.69 |
+| stack, fixed 16-bit | 1.26 | 1.13 | 1.03 | 0.67 |
+| stack, fixed 32-bit | 1.85 | 1.83 | 1.08 | 1.08 |
+
+The stack shape is the smallest and runs 1.4 to 1.8 times the instructions of
+the register one; the accumulator saves a tenth of the bytes for 7% of the
+time, and loses more when operands are wide. Fixed 16-bit operands are no
+faster in the common case and half as large again. The cost of the choice:
+when every operand is wide, the prefix is a fifth slower than fixed 16-bit.
+The prototypes allocated registers naively, so their frames were the largest
+of the three (848 bytes against 440 in the recursive case).
+
+### The instruction catalog
+
+`src/unit/catalog.def` is the one table the verifier, the dump and, later, the
+interpreter and compilers read: for each instruction its number, name,
+extension set, operands with their roles, fuel cost, dispatch steps with the
+clause of each, effects (throws, runs script, allocates), classes of state
+read and written, breakable kind, feedback site, poll and control flow.
+`make check-catalog` fails a row with a column left empty, a row whose columns
+contradict each other, and an opcode number that `tools/opcodes.txt`, which is
+append-only, does not give that name: **a number is never reused**.
+
+- `Break` (1) is reserved for a per-context patched copy of a stream. It is
+  never emitted and the verifier refuses it; there is no debug-site
+  instruction.
+- `Entry` is every unit's first instruction and no other; `Entry` and
+  `JumpLoop`, the one backward jump, are the polls of the poll table.
+- A suspending instruction is a `begin` and a `finish(step, value)`; the legal
+  resume points of an instruction are step 0 and the steps below its count.
+- Feedback operands name a slot whose site kind the unit declares; the kind
+  of the slot (operand, call target, element, allocation, branch) follows
+  from the site's.
+- The `Intrinsic` instructions, `CallHostOperation` and `KernelCall` are the
+  **privileged set**. A privileged unit comes only from the built-in image.
+  A kernel call answers one of six statuses: done, threw, retry after a
+  memory refusal, unwind, more, not applicable.
+
+### The unit
+
+- **Header**: core version; the (extension set id, version) list, ids
+  ascending; kind; flags; ordinal (the function's pre-order index); privilege
+  and visibility; feature set; source identity; source range.
+- **Frame**: slot count, each slot a value or a raw slot, parameter count and
+  formal length, and the restart description (the parameters the body may
+  write).
+- **Tables**: instructions; the constant pool (Numbers as IEEE 754 bits,
+  BigInt magnitudes, UTF-16 strings, nested units, uncompiled-function
+  constants, jump tables); names; template sites; scopes; handlers; the
+  position table; the poll table (offsets only); the block-range table;
+  the feedback slots' site kinds; and the liveness table the verifier makes.
+
+An **uncompiled-function constant** holds exactly what the function re-parse
+goal takes (`GLECMA_FunctionContext`, with the declaration flag) and the
+scope summary; its feature set is its unit's.
+
+**Reserved and empty**: the `disposal` set (version 0: a handler kind, whose
+flags byte is zero, and a scope kind, both refused), the `coverage` set
+(version 0: the block-range table, whose rows must start instructions), and
+the privileged set's bit and visibility outside the image.
+
+A set this build does not know, a set at a higher version, a later core
+version and a feature it lacks are refused as unsupported, named.
+
+### The verifier
+
+`src/unit/verify_rules.def` names the rules; a refusal names the rule and the
+instruction's offset. It checks the header, privilege by the loader's origin,
+every instruction's decoding and every operand against its role (slot type,
+ranges, constant types, table indices, feedback kind, jump targets), the poll
+table against the polling instructions, handlers (nested or disjoint, forward),
+loops (nested, entered only at the header, at most 1,024 deep), scopes,
+positions and breakable kinds, block ranges, tail calls (strict code, no
+protected range), suspension against the kind, nested units (same source,
+later ordinal, range inside) and uncompiled constants. It recurses on nothing.
+What it cannot check is an environment access's depth and binding index, which
+depend on the environments the unit is closed over; the interpreter keeps that
+bounds check.
+
+**Liveness** is computed per basic block: the slots live on entry, a handler's
+target included for an instruction that can throw. Structured loops make one
+reverse pass per level of nesting enough. `glecma_unit_live_at` answers for
+any instruction.
+
+### The serialized form
+
+A permanent prefix (the magic `GLCU`, a container kind, a format version, a
+producer identity), a unit count, and the units in pre-order, little-endian
+and fixed-width; a nested unit is the index of a later one. One unit has one
+form. The producer identity is the SHA-256 of the library's version and its
+catalog, so **the form is private to a build**. Bytes that break the format
+they claim are corrupt; a well-formed container this build cannot use
+(another build, a later format, another kind of container) is unsupported,
+saying which. A privileged unit is never written to a cache, and bytes read
+from one cannot claim the privilege. `make fuzz-unit` fuzzes the reader and,
+through it, the verifier; the committed seeds are replayed by `make test`.
+
+The dump (`glecma_unit_dump`) is a text form of a unit and the units in it,
+for tests and for people; there is no assembler for it.
+
+### Source identity
+
+A unit names its source by the SHA-256 of the source with its goal, context
+flags (strictness among them), dynamic-function kind, tool flags, feature
+names in name order, private names in scope, encoding and code units. The
+hash is the security library's; this library implements none. A source given
+as UTF-8 and the same text given as UTF-16 have different identities. See
+[benchmarks.md](benchmarks.md) for what it costs beside a parse.
 
 ## The host API (the design)
 

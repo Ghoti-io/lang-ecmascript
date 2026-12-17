@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -626,7 +626,7 @@
+   const GLECMA_Unit * u = v->u;
+   for (uint32_t i = 0; i < u->scope_count; i++) {
+     const GLECMA_UnitScope * s = &u->scopes[i];
+-    if (s->kind == GLECMA_SCOPE_DISPOSABLE) {
++    if (s->kind == 99u) {
+       return refuse(v, GLECMA_VERIFY_SCOPE_RESERVED, s->start);
+     }
+     if (s->kind < GLECMA_SCOPE_BLOCK || s->kind > GLECMA_SCOPE_CLASS || s->start > s->end ||

@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -514,7 +514,7 @@
+       return refuse(v, GLECMA_VERIFY_HANDLER_RESERVED, h->start);
+     }
+     if (h->kind < GLECMA_HANDLER_CATCH || h->kind > GLECMA_HANDLER_ITERATOR_CLOSE || h->start >= h->end ||
+-        !is_start(v, h->start) || !is_boundary(v, h->end) || !is_start(v, h->target) || h->target < h->end ||
++        !is_start(v, h->start) || !is_boundary(v, h->end) || !is_start(v, h->target) ||
+         h->slot >= u->slot_count || u->slot_types[h->slot] != GLECMA_SLOT_VALUE) {
+       return refuse(v, GLECMA_VERIFY_HANDLERS, h->start);
+     }

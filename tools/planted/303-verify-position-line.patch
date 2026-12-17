@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -655,7 +655,7 @@
+   }
+   for (uint32_t i = 0; i < u->position_count; i++) {
+     const GLECMA_Position * p = &u->positions[i];
+-    if (!is_start(v, p->offset) || (i != 0 && p->offset <= u->positions[i - 1u].offset) || p->line == 0 ||
++    if (!is_start(v, p->offset) || (i != 0 && p->offset <= u->positions[i - 1u].offset) ||
+         p->kind >= GLECMA_LOCATION_KIND_COUNT) {
+       return refuse(v, GLECMA_VERIFY_POSITIONS, p->offset);
+     }
