@@ -335,3 +335,5 @@
 319|identity-without-tool-flags|The source identity leaves the tool flags out|319-identity-without-tool-flags.patch|test-quiet
 320|opcode-renumbered|An instruction takes a number the registry gives no one|320-opcode-renumbered.patch|check-catalog
 321|catalog-column-empty|A catalog row leaves its cost column empty|321-catalog-column-empty.patch|check-catalog
+322|poll-identity-ignores-callback-step|Inside a host callback the poll identity keeps the header's step|322-poll-identity-ignores-callback-step.patch|test-quiet
+323|poll-identity-reads-a-record-as-a-frame|A boundary frame's slots are read as a script frame's header|323-poll-identity-reads-a-record-as-a-frame.patch|test-quiet

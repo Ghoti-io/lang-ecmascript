@@ -1,0 +1,11 @@
+--- a/src/unit/frame.c
++++ b/src/unit/frame.c
+@@ -63,7 +63,7 @@
+   }
+   out->record = at.function;
+   out->offset = glecma_frame_operation_offset(operation);
+-  out->step = callback.in_callback != 0 ? callback.step : glecma_frame_operation_step(operation);
++  out->step = glecma_frame_operation_step(operation);
+   out->poll_index = callback.poll_index;
+   out->continuation = callback.continuation;
+   return true;

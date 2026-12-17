@@ -25,10 +25,15 @@
 #include "../unit_assembler.h"
 
 #include "object/function.h"
+#include "agent/agent_internal.h"
 #include "realm/realm.h"
+#include "unit/frame.h"
 #include "unit/records.h"
 
+#include <ghoti.io/runtime-core/a/continuation.h>
+#include <ghoti.io/runtime-core/a/engine.h>
 #include <ghoti.io/runtime-core/b/group.h>
+#include <ghoti.io/runtime-core/b/poll.h>
 
 #include <array>
 #include <vector>
@@ -328,6 +333,91 @@ TEST(UnitRecords, AUnitMadeThroughTheGroupsAllocatorIsChargedToIt) {
     EXPECT_GT(grcore_group_memory_in_use(w.group), before);
   }
   EXPECT_EQ(grcore_group_memory_in_use(w.group), before);
+}
+
+// The identity at a poll of each kind: entry and back-edge (step 0), a throw
+// point or allocation poll (the operation's step), and a poll inside a host
+// callback (the callback's step and the count of its polls). There is no
+// interpreter, so the test does what one does at each.
+TEST(Frames, ThePollIdentityAtAPollOfEachKind) {
+  World w;
+  GRCORE_Context * context = w.agent->context;
+  static const GRCORE_EngineDescriptor descriptor = GRCORE_ENGINE_DESCRIPTOR_INIT(
+      "frame test", nullptr, nullptr, nullptr, {nullptr, nullptr, nullptr}, {0, 0, 0}, nullptr, nullptr, nullptr,
+      nullptr);
+  GRCORE_EngineId engine = 0;
+  ASSERT_EQ(grcore_engine_register(context, &descriptor, &engine), GRCORE_OK);
+  GRCORE_Stack * stack = grcore_context_stack(context);
+  GRCORE_FrameRef frame;
+  ASSERT_EQ(grcore_stack_push(stack, engine, GLECMA_FRAME_HEADER_SLOTS + 2, &frame), GRCORE_OK);
+  ASSERT_EQ(grcore_stack_slot_set(stack, frame, GLECMA_FRAME_ARGUMENTS,
+                glecma_frame_arguments(GLECMA_FRAME_SCRIPT, 3)),
+      GRCORE_OK);
+  auto poll_at = [&](uint32_t offset, uint32_t step) {
+    EXPECT_EQ(grcore_stack_slot_set(stack, frame, GLECMA_FRAME_OPERATION, glecma_frame_operation(offset, step)),
+        GRCORE_OK);
+    grcore_stack_poll(context, 7, offset);
+  };
+  auto expect = [&](uint32_t offset, uint32_t step, uint32_t index) {
+    GLECMA_PollIdentity id{};
+    ASSERT_TRUE(glecma_frame_poll_identity(stack, frame, &id));
+    EXPECT_EQ(id.record, 7u);
+    EXPECT_EQ(id.offset, offset);
+    EXPECT_EQ(id.step, step);
+    EXPECT_EQ(id.poll_index, index);
+    EXPECT_EQ(id.continuation, 0u);
+  };
+  poll_at(0, 0); // Entry.
+  expect(0, 0, 0);
+  poll_at(40, 0); // Back edge.
+  expect(40, 0, 0);
+  poll_at(12, 2); // A throw point, or an allocation, in the third step.
+  expect(12, 2, 0);
+  ASSERT_EQ(grcore_stack_callback_begin(stack, frame, 1), GRCORE_OK);
+  expect(12, 1, 0);
+  grcore_runtime_poll(context, 1, GRCORE_Location{nullptr, 0});
+  grcore_runtime_poll(context, 1, GRCORE_Location{nullptr, 0});
+  expect(12, 1, 1); // The index of the latest poll, from 0.
+  ASSERT_EQ(grcore_stack_callback_end(stack, frame), GRCORE_OK);
+  expect(12, 2, 0);
+
+  // The callback returns PENDING: the boundary frame carries the identity of
+  // the operation it continues, and waits for continuation 0. Its slots are
+  // core's, whatever a saved value looks like.
+  ASSERT_EQ(grcore_stack_callback_begin(stack, frame, 1), GRCORE_OK);
+  const uint64_t saved[2] = {glecma_frame_arguments(GLECMA_FRAME_SCRIPT, 0), 0};
+  GRCORE_FrameRef record;
+  ASSERT_EQ(grcore_continuation_push(stack, engine, 1, 0, 1, saved, 2, &record), GRCORE_OK);
+  GLECMA_PollIdentity boundary{};
+  ASSERT_TRUE(glecma_frame_poll_identity(stack, record, &boundary));
+  EXPECT_EQ(boundary.record, 7u);
+  EXPECT_EQ(boundary.offset, 12u);
+  EXPECT_EQ(boundary.step, 1u);
+  EXPECT_EQ(boundary.poll_index, 0u);
+  EXPECT_EQ(boundary.continuation, 1u);
+  // The continuation runs with the record popped, and its polls are told apart
+  // from the first body's.
+  ASSERT_EQ(grcore_continuation_deliver(stack, record, GRCORE_CALLEE_RETURNED, 0), GRCORE_OK);
+  GRCORE_FrameRef below;
+  ASSERT_EQ(grcore_continuation_resume(stack, record, &below), GRCORE_OK);
+  grcore_runtime_poll(context, 1, GRCORE_Location{nullptr, 0});
+  GLECMA_PollIdentity continued{};
+  ASSERT_TRUE(glecma_frame_poll_identity(stack, below, &continued));
+  EXPECT_EQ(continued.step, 1u);
+  EXPECT_EQ(continued.poll_index, 0u);
+  EXPECT_EQ(continued.continuation, 1u);
+  ASSERT_EQ(grcore_stack_callback_end(stack, frame), GRCORE_OK);
+
+  // Not a script frame, and a header that disagrees with the poll.
+  GLECMA_PollIdentity id{};
+  ASSERT_EQ(grcore_stack_slot_set(stack, frame, GLECMA_FRAME_OPERATION, glecma_frame_operation(13, 0)), GRCORE_OK);
+  EXPECT_FALSE(glecma_frame_poll_identity(stack, frame, &id));
+  ASSERT_EQ(grcore_stack_slot_set(stack, frame, GLECMA_FRAME_OPERATION, glecma_frame_operation(12, 0)), GRCORE_OK);
+  ASSERT_EQ(grcore_stack_slot_set(stack, frame, GLECMA_FRAME_ARGUMENTS,
+                glecma_frame_arguments(GLECMA_FRAME_NATIVE, 3)),
+      GRCORE_OK);
+  EXPECT_FALSE(glecma_frame_poll_identity(stack, frame, &id));
+  EXPECT_EQ(grcore_stack_pop(stack), GRCORE_OK);
 }
 
 int main(int argc, char ** argv) {

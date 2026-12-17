@@ -1,0 +1,11 @@
+--- a/src/unit/frame.c
++++ b/src/unit/frame.c
+@@ -37,7 +37,7 @@
+   if (stack == NULL || out == NULL || grcore_stack_frame_kind(stack, frame, &kind) != GRCORE_OK) {
+     return false;
+   }
+-  if (kind == GRCORE_FRAME_BOUNDARY) {
++  if (kind == GRCORE_FRAME_BOUNDARY && frame.offset == 0) {
+     // A continuation record on top (its callee has no guest frame): core keeps
+     // the whole identity, and the record's slots are not a header.
+     if (grcore_stack_identity(stack, frame, &at) != GRCORE_OK ||

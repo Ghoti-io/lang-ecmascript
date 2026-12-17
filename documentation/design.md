@@ -122,6 +122,7 @@ documentation and tested as a choice.
 | Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
 | Watches | `src/object/watch.c` (internal) | Set and clear of a write or read watch, the agent's table of watches, the `watches` option and the watch hook's routes (see "Watches") |
 | Code units | `src/unit/` (internal), `make check-catalog` | The bytecode: the instruction catalog, the unit and its tables, the verifier with its liveness, the text dump, the serialized form and the source identity (see "Code units") |
+| Frames and the poll identity | `src/unit/frame.c` (internal) | The frame kinds (script, native, boundary), the script frame's header and the poll identity read back from a frame (see "Frames and the poll identity") |
 | Unit and evaluation records | `src/unit/records.c` (internal) | What a context keeps about the units it runs, per realm and per evaluation (see "Unit records and evaluation records") |
 | Watch measurement | `bench/watches.c` | The time of setting and clearing one watch with 64, 4,095 and 65,535 set (see "Watches") |
 | Object-storage measurement | `bench/object_shapes.c`, `tools/measure-shape-placement.py` | The transition table's bytes and collection time per child against one weak cell per child, the bytes per property in each form, and the shape counts with the prototype in the shape against in the object |
@@ -3349,6 +3350,27 @@ names in name order, private names in scope, encoding and code units. The
 hash is the security library's; this library implements none. A source given
 as UTF-8 and the same text given as UTF-16 have different identities. See
 [benchmarks.md](benchmarks.md) for what it costs beside a parse.
+
+## Frames and the poll identity
+
+The layout of a frame on runtime-core's guest stack (`src/unit/frame.h`,
+internal). There are three kinds: **script**, a frame of a code unit;
+**native**, an opaque host function; and **boundary**, runtime-core's
+continuation record, which this library does not define. A script frame is a
+header followed by the unit's slots: the function, `this`, `new.target`, the
+environment, the evaluation record and the unit record (values the collector
+traces), then two raw words, the offset of the operation in progress with its
+dispatch step, and the frame's kind with the argument count.
+
+A **poll identity** is (unit record number, bytecode offset, dispatch step,
+callback poll index, continuation), the same on every tier. The step and the
+index are zero at an entry or back-edge poll; a throw point and an allocation
+poll carry the operation's step. Inside a host callback the step is the
+callback's, the index is that of the callback's latest poll, and the
+continuation says which of its bodies is running; runtime-core keeps all
+three. While a callback waits for a guest call, the continuation record on top
+carries the identity of the operation it continues; a poll made there (a callee
+with no guest frame) has the record's. A test reads the identity at each.
 
 ## Unit records and evaluation records
 
