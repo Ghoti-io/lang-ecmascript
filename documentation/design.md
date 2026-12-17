@@ -122,6 +122,7 @@ documentation and tested as a choice.
 | Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
 | Watches | `src/object/watch.c` (internal) | Set and clear of a write or read watch, the agent's table of watches, the `watches` option and the watch hook's routes (see "Watches") |
 | Code units | `src/unit/` (internal), `make check-catalog` | The bytecode: the instruction catalog, the unit and its tables, the verifier with its liveness, the text dump, the serialized form and the source identity (see "Code units") |
+| Unit and evaluation records | `src/unit/records.c` (internal) | What a context keeps about the units it runs, per realm and per evaluation (see "Unit records and evaluation records") |
 | Watch measurement | `bench/watches.c` | The time of setting and clearing one watch with 64, 4,095 and 65,535 set (see "Watches") |
 | Object-storage measurement | `bench/object_shapes.c`, `tools/measure-shape-placement.py` | The transition table's bytes and collection time per child against one weak cell per child, the bytes per property in each form, and the shape counts with the prototype in the shape against in the object |
 
@@ -3348,6 +3349,28 @@ names in name order, private names in scope, encoding and code units. The
 hash is the security library's; this library implements none. A source given
 as UTF-8 and the same text given as UTF-16 have different identities. See
 [benchmarks.md](benchmarks.md) for what it costs beside a parse.
+
+## Unit records and evaluation records
+
+A context's state for the units it runs is in heap objects
+(`src/unit/records.c`, internal), so it dies with what it belongs to and a
+minor collection scans no list of loaded code.
+
+- A **unit record** belongs to one (source identity, ordinal) pair in one
+  realm, in the realm's unit-record table. It is made at the **bind point**
+  (the start of evaluation of a script, module or eval body; a function's
+  first call), numbered there from one counter per context, and can exist
+  with no unit: before a compile and after its bytecode is dropped, keeping
+  its number. It holds the counted reference to the unit, the materialized
+  string constants, the feedback slots (weak, with a failed-speculation bit
+  each), the instruction-stream pointer, and, laid out but unused, the
+  compiled-code entry, the call and back-edge counters and coverage.
+- A heap image keeps a record and its number and not its unit.
+- An **evaluation record** is one evaluation of one parse. It holds the
+  template objects, by unit ordinal and site, so two evaluations of one
+  program have distinct ones.
+- A **function object** holds its evaluation record and its ordinal, and no
+  reference to a unit. Calling one waits for the interpreter.
 
 ## The host API (the design)
 

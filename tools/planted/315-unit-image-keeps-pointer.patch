@@ -1,0 +1,10 @@
+--- a/src/unit/records.c
++++ b/src/unit/records.c
+@@ -125,7 +125,6 @@
+   (void)context;
+   (void)writer;
+   UnitRecord * r = payload;
+-  r->unit = NULL;
+   r->entry = NULL;
+   r->instructions = NULL;
+   r->call_count = 0;

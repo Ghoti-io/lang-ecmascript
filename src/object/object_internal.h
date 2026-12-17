@@ -415,6 +415,7 @@ GLECMA_INTERNAL_API void glecma_cell_invalidate(GLECMA_Agent * agent, GLECMA_Val
 /* function.c: the engine's own brands */
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_native_function_heap_type(void);
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_error_heap_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_script_function_heap_type(void);
 
 /* lazy.c */
 GLECMA_INTERNAL_API GLECMA_Result glecma_materialize_test_digits(GLECMA_Agent * agent, GLECMA_Value argument,

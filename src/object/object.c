@@ -129,7 +129,7 @@ const GRHEAP_Type * glecma_accessor_pair_type(void) {
 }
 
 bool glecma_heap_type_is_object(const GRHEAP_Type * type) {
-  return type == &object_type || type == glecma_native_function_heap_type() || type == glecma_error_heap_type() ||
+  return type == &object_type || type == glecma_native_function_heap_type() || type == glecma_script_function_heap_type() || type == glecma_error_heap_type() ||
          type == glecma_host_object_heap_type();
 }
 

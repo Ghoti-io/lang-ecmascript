@@ -1,0 +1,11 @@
+--- a/src/unit/records.c
++++ b/src/unit/records.c
+@@ -683,7 +683,7 @@
+   GLECMA_Value array = glecma_slots_value_words(e->units, NULL)[ordinal];
+   uint32_t n = 0;
+   GLECMA_Value * sites = glecma_slots_value_words(array, &n);
+-  if (site >= n || !glecma_value_is_undefined(sites[site])) {
++  if (site >= n) {
+     return invalid(failure, "No such template site, or one that has its object");
+   }
+   glecma_store(agent, glecma_value_cell(array), &sites[site], glecma_hv(agent, object));

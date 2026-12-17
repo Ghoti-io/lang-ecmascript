@@ -36,6 +36,8 @@
 //     refused, by the function and by a restore.
 
 #include "../objdiff.h"
+#include "../unit_assembler.h"
+#include "unit/records.h"
 
 #include "key/key.h"
 #include "object/function.h"
@@ -46,6 +48,7 @@
 #include "string/str.h"
 #include "bigint/bigint.h"
 
+#include <array>
 #include <ghoti.io/runtime-heap/heap.h>
 #include <ghoti.io/runtime-heap/image.h>
 
@@ -56,6 +59,9 @@ using namespace glecma_test;
 using namespace glecma_objdiff;
 
 namespace {
+
+using glecma_test::Asm;
+using Identity = std::array<uint8_t, GLECMA_IDENTITY_SIZE>;
 
 GLECMA_Result native_steps(GLECMA_Agent * agent, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle, GLECMA_Outcome * out,
     GLECMA_Failure * failure) {
@@ -309,7 +315,7 @@ bool image_names(const GRHEAP_Image * image, const char * name) {
 enum Anchor : uint32_t {
   A_LATIN1, A_UTF16, A_SYMBOL, A_REGISTERED, A_BIGINT, A_ATOM, A_PRIVATE_NAME, A_ENV_DECL, A_ENV_FUNCTION,
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
-  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_COUNT
+  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_COUNT
 };
 
 GLECMA_Handle slot_at(GLECMA_Agent * a, GLECMA_Handle table, uint32_t i) {
@@ -414,6 +420,26 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   EXPECT_TRUE(put(a, in_map, index_key(a, 5), 55));
   EXPECT_TRUE(put(a, in_map, index_key(a, 90000), 56));
   put_at(A_MAP, in_map);
+  // A unit record with a unit and its feedback, an evaluation record with a
+  // template object, and a function object of that evaluation.
+  GLECMA_Handle realm = slot_at(a, table, A_REALM_HELD);
+  Asm assembled;
+  assembled.u->privileged = 0;
+  ASSERT_EQ(glecma_unit_add_feedback(assembled.u, GLECMA_SITE_CALL), GLECMA_OK);
+  assembled.emit(GLECMA_OP_Entry);
+  assembled.emit(GLECMA_OP_LoadUndefined, {0});
+  assembled.emit(GLECMA_OP_Return, {0});
+  ASSERT_EQ(assembled.seal(), GLECMA_OK);
+  ASSERT_EQ(glecma_unit_record_bind(a, realm, assembled.u->identity, 0, &h, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_unit_record_install(a, h, assembled.u, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_unit_record_set_feedback(a, h, 0, obj, nullptr), GLECMA_OK);
+  put_at(A_UNIT_RECORD, h);
+  GLECMA_Handle eval;
+  ASSERT_EQ(glecma_evaluation_new(a, realm, assembled.u->identity, &eval, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_evaluation_set_template(a, eval, 0, 0, 1, obj, nullptr), GLECMA_OK);
+  put_at(A_EVALUATION, eval);
+  ASSERT_EQ(glecma_script_function_new(a, eval, 0, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_OK);
+  put_at(A_SCRIPT_FUNCTION, h);
   *out_anchor = table;
 }
 
@@ -496,6 +522,29 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
 
   EXPECT_TRUE(glecma_value_is_bigint(get(a, at(A_BIGINT))));
   EXPECT_EQ(glecma_native_entry(a, get(a, at(A_NATIVE))), &kNative) << "the entry is found again by its id";
+  // The unit record keeps its number and holds no unit; what names the
+  // evaluation still does.
+  GLECMA_UnitRecordView record{};
+  ASSERT_EQ(glecma_unit_record_view(a, at(A_UNIT_RECORD), &record), GLECMA_OK);
+  EXPECT_EQ(record.number, 1u);
+  EXPECT_EQ(record.unit, nullptr) << "an image holds no code";
+  EXPECT_EQ(record.instructions, nullptr);
+  GLECMA_Handle got;
+  bool found = false;
+  ASSERT_EQ(glecma_evaluation_template(a, at(A_EVALUATION), 0, 0, &got, &found, nullptr), GLECMA_OK);
+  ASSERT_TRUE(found);
+  EXPECT_EQ(get(a, got), get(a, at(A_OBJECT)));
+  uint32_t ordinal = 7;
+  ASSERT_EQ(glecma_script_function_info(a, at(A_SCRIPT_FUNCTION), &got, &ordinal, nullptr), GLECMA_OK);
+  EXPECT_EQ(get(a, got), get(a, at(A_EVALUATION)));
+  EXPECT_EQ(ordinal, 0u);
+  // The numbers go on from what was drawn.
+  Identity other{};
+  other[0] = 200;
+  GLECMA_Handle next;
+  ASSERT_EQ(glecma_unit_record_bind(a, slot_at(a, table, A_REALM_HELD), other.data(), 0, &next, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_unit_record_view(a, next, &record), GLECMA_OK);
+  EXPECT_EQ(record.number, 2u);
   GLECMA_ErrorKind kind;
   ASSERT_TRUE(glecma_error_kind(a, get(a, at(A_ERROR)), &kind));
   EXPECT_EQ(kind, GLECMA_ERROR_RANGE);

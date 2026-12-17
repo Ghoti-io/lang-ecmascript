@@ -1,0 +1,12 @@
+--- a/src/unit/records.c
++++ b/src/unit/records.c
+@@ -409,7 +409,8 @@
+   glecma_store(agent, record, &record->feedback, GLECMA_UNDEFINED);
+   glecma_store(agent, record, &record->coverage, GLECMA_UNDEFINED);
+   // Numbered last: nothing above that can fail has used a number.
+-  record->number = (uint32_t)++agent->unit_records_drawn;
++  agent->unit_records_drawn++;
++  record->number = ((const UnitTable *)cell_of_type(agent, table, &table_type))->count + 1u;
+   UnitTable * t = cell_of_type(agent, table, &table_type);
+   GLECMA_Value * records = glecma_slots_value_words(t->records, NULL);
+   glecma_store(agent, glecma_value_cell(t->records), &records[t->count], glecma_hv(agent, *out_record));

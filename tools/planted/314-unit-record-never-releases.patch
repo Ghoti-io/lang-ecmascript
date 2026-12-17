@@ -1,0 +1,10 @@
+--- a/src/unit/records.c
++++ b/src/unit/records.c
+@@ -83,7 +83,6 @@
+ 
+ static void record_destroy(void * payload) {
+   UnitRecord * r = payload;
+-  glecma_unit_release(r->unit);
+   if (r->entry != NULL) {
+     grcore_code_release(r->entry);
+   }

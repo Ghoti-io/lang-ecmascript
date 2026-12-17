@@ -29,6 +29,7 @@
 
 #include "env/env.h"
 #include "realm/realm.h"
+#include "unit/records.h"
 
 #include <set>
 #include <string>

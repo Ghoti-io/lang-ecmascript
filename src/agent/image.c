@@ -41,6 +41,7 @@
 #include "object/object_internal.h"
 #include "object/private.h"
 #include "realm/realm.h"
+#include "unit/records.h"
 #include "string/str.h"
 
 #include <ghoti.io/runtime-heap/type.h>
@@ -111,6 +112,10 @@ static const TypeFn type_fns[] = {
     glecma_private_env_type,
     glecma_realm_type,
     glecma_unit_table_type,
+    glecma_unit_record_type,
+    glecma_feedback_type,
+    glecma_evaluation_type,
+    glecma_script_function_heap_type,
     glecma_realm_table_type,
 };
 
@@ -167,6 +172,7 @@ GLECMA_Result glecma_agent_settle_restored(GLECMA_Agent * agent, GLECMA_RestoreS
   uint64_t own_seed = agent->hash_seed;
   agent->symbol_serial = c.symbol_serial;
   agent->realm_ordinals_drawn = c.realm_ordinals_drawn;
+  agent->unit_records_drawn = c.unit_records_drawn;
   agent->hash_seed = c.hash_seed;
   agent->hash_epoch = c.hash_epoch;
   agent->record_ready = record_complete(agent);

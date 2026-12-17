@@ -142,6 +142,19 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_native_cell(GLECMA_Agent * agent, GLECM
     GLECMA_Handle * out_cell, GLECMA_Failure * failure);
 
 /** @brief The native error kinds (clause 20.5.5) and Error itself. */
+/**
+ * @brief A function of bytecode: an ordinary object holding its evaluation
+ *   record and its ordinal, and no reference to a code unit; its code is
+ *   reached through the unit record of its realm (unit/records.h). Calling one
+ *   waits for the interpreter. A GC point.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_new(GLECMA_Agent * agent, GLECMA_Handle evaluation,
+    uint32_t ordinal, GLECMA_Handle proto, GLECMA_Handle * out_function, GLECMA_Failure * failure);
+
+/** @brief A script function's evaluation record, in a new handle, and ordinal. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_info(GLECMA_Agent * agent, GLECMA_Handle function,
+    GLECMA_Handle * out_evaluation, uint32_t * out_ordinal, GLECMA_Failure * failure);
+
 typedef enum {
   GLECMA_ERROR_PLAIN = 0,
   GLECMA_ERROR_EVAL,

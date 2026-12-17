@@ -32,6 +32,8 @@
 #include "heap/heap.h"
 #include "key/key.h"
 #include "object/function.h"
+
+#include "unit/records.h"
 #include "realm/realm.h"
 #include "object/object_internal.h"
 #include "string/str.h"
@@ -124,12 +126,34 @@ static const GRHEAP_Type native_function_type = GRHEAP_TYPE_INIT_CODEC("lang-ecm
     GLECMA_OBJECT_HEADER + sizeof(NativeTail), native_trace, NULL, NULL, native_snapshot, native_restore,
     &glecma_value_codec);
 
+/** @brief A script function's tail. */
+typedef struct {
+  GLECMA_Value evaluation;
+  uint32_t ordinal;
+  uint32_t reserved;
+} ScriptTail;
+
+static void script_trace(GRHEAP_Tracer * tracer, void * payload) {
+  GLECMA_Object * o = payload;
+  glecma_object_trace_common(tracer, o);
+  ScriptTail * t = glecma_object_tail(o);
+  grheap_trace_word(tracer, &t->evaluation);
+}
+
+static const GRHEAP_Type script_function_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript script function",
+    GLECMA_OBJECT_HEADER + sizeof(ScriptTail), script_trace, NULL, NULL, no_snapshot, no_restore,
+    &glecma_value_codec);
+
 static const GRHEAP_Type error_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript error",
     GLECMA_OBJECT_HEADER + sizeof(ErrorTail), error_trace, NULL, NULL, no_snapshot, no_restore,
     &glecma_value_codec);
 
 const GRHEAP_Type * glecma_native_function_heap_type(void) {
   return &native_function_type;
+}
+
+const GRHEAP_Type * glecma_script_function_heap_type(void) {
+  return &script_function_type;
 }
 
 const GRHEAP_Type * glecma_error_heap_type(void) {
@@ -159,6 +183,7 @@ static const GLECMA_ObjectMethods native_methods = {
 };
 
 static const GLECMA_ObjectTypeIdentity native_identity = {0, 0, "lang-ecmascript native function", 1};
+static const GLECMA_ObjectTypeIdentity script_identity = {0, 0, "lang-ecmascript script function", 1};
 static const GLECMA_ObjectTypeIdentity error_identity = {0, 0, "lang-ecmascript error", 1};
 
 static GLECMA_Result type_of(GLECMA_Agent * agent, uint32_t * slot, const GLECMA_ObjectTypeIdentity * identity,
@@ -170,7 +195,7 @@ static GLECMA_Result type_of(GLECMA_Agent * agent, uint32_t * slot, const GLECMA
 }
 
 // The engine's own object types are registered when an agent attaches, native
-// function first and error second, so that a host's types take the ordinals
+// function first, error second and script function third, so that a host's types take the ordinals
 // after them and a heap image's destination, which registers the same types in
 // the same order, finds every shape's type at the ordinal the image recorded.
 GLECMA_Result glecma_function_types_register(GLECMA_Agent * agent, GLECMA_Failure * failure) {
@@ -178,7 +203,11 @@ GLECMA_Result glecma_function_types_register(GLECMA_Agent * agent, GLECMA_Failur
   if (r != GLECMA_OK) {
     return r;
   }
-  return type_of(agent, &agent->error_type, &error_identity, glecma_ordinary_methods(), failure);
+  r = type_of(agent, &agent->error_type, &error_identity, glecma_ordinary_methods(), failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  return type_of(agent, &agent->script_function_type, &script_identity, glecma_ordinary_methods(), failure);
 }
 
 /* ---- Native functions ------------------------------------------------------------------------- */
@@ -345,6 +374,49 @@ GLECMA_Result glecma_native_function_new(GLECMA_Agent * agent, const GLECMA_Nati
   }
   *out_function = function;
   return glecma_object_ok(failure);
+}
+
+/* ---- Script functions ------------------------------------------------------------------------- */
+
+GLECMA_Result glecma_script_function_new(GLECMA_Agent * agent, GLECMA_Handle evaluation, uint32_t ordinal,
+    GLECMA_Handle proto, GLECMA_Handle * out_function, GLECMA_Failure * failure) {
+  if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
+    return GLECMA_ERR_INVALID;
+  }
+  GLECMA_Value e = GLECMA_UNDEFINED;
+  if (agent == NULL || out_function == NULL || glecma_handle_get(agent, evaluation, &e) != GLECMA_OK ||
+      !glecma_value_is_object(e) || grheap_type_of(agent->heap, glecma_value_cell(e)) != glecma_evaluation_type()) {
+    return glecma_object_invalid(failure, "A NULL agent or output, or not an evaluation record");
+  }
+  GLECMA_Result r = type_of(agent, &agent->script_function_type, &script_identity, glecma_ordinary_methods(),
+      failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  r = glecma_object_alloc(agent, agent->script_function_type, &script_function_type, sizeof(ScriptTail), proto,
+      out_function, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_Object * o = glecma_cell_of(glecma_hv(agent, *out_function));
+  ScriptTail * t = glecma_object_tail(o);
+  t->ordinal = ordinal;
+  glecma_store(agent, o, &t->evaluation, glecma_hv(agent, evaluation));
+  return glecma_object_ok(failure);
+}
+
+GLECMA_Result glecma_script_function_info(GLECMA_Agent * agent, GLECMA_Handle function,
+    GLECMA_Handle * out_evaluation, uint32_t * out_ordinal, GLECMA_Failure * failure) {
+  GLECMA_Value f = GLECMA_UNDEFINED;
+  if (agent == NULL || out_evaluation == NULL || out_ordinal == NULL ||
+      glecma_handle_get(agent, function, &f) != GLECMA_OK || !glecma_value_is_object(f) ||
+      grheap_type_of(agent->heap, glecma_value_cell(f)) != &script_function_type) {
+    return glecma_object_invalid(failure, "Not a script function, or a NULL output");
+  }
+  const ScriptTail * t = glecma_object_tail(glecma_cell_of(f));
+  *out_ordinal = t->ordinal;
+  GLECMA_Result r = glecma_handle_new(agent, t->evaluation, out_evaluation, failure);
+  return r == GLECMA_OK ? glecma_object_ok(failure) : r;
 }
 
 GLECMA_Result glecma_native_swap_entry(GLECMA_Agent * agent, GLECMA_Handle function, const GLECMA_Native * entry,

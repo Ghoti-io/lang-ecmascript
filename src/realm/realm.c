@@ -19,6 +19,7 @@
  */
 
 #include "realm/realm.h"
+#include "unit/records.h"
 
 #include "agent/agent_internal.h"
 #include "env/env.h"
@@ -88,17 +89,6 @@ _Static_assert(offsetof(RealmCell, host_defined) == offsetof(RealmCell, global_o
     "the realm's traced words are contiguous");
 
 typedef struct {
-  uint32_t count;
-  uint32_t reserved;
-  GLECMA_Value records; ///< The unit records, filled by the module story; undefined until then.
-} UnitTable;
-
-static void units_trace(GRHEAP_Tracer * tracer, void * payload) {
-  UnitTable * t = payload;
-  grheap_trace_word(tracer, &t->records);
-}
-
-typedef struct {
   uint32_t held_used;
   uint32_t weak_capacity;
   uint32_t weak_used;
@@ -147,11 +137,10 @@ static const GRHEAP_WeakSpec table_weak = {GRHEAP_WEAK_ARRAY, offsetof(RealmTabl
 
 static const GRHEAP_Type realm_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript realm", sizeof(RealmCell), realm_trace, NULL,
     NULL, no_snapshot, no_restore, &glecma_value_codec);
-static const GRHEAP_Type units_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript unit-record table", sizeof(UnitTable),
-    units_trace, NULL, NULL, no_snapshot, no_restore, &glecma_value_codec);
 // The realm table is the one heap object every agent has (attach makes it), so
 // it carries the agent's own counters through an image: the hash seed and
-// epoch the indexes of the heap were taken under, the symbol serial (a symbol's
+// epoch the indexes of the heap were taken under, the unit records numbered,
+// the symbol serial (a symbol's
 // hash is made from it, and it is never reused) and the realm ordinals drawn
 // (an ordinal is never reused). The restore hook only reads them into the
 // agent, which applies them when it is settled (glecma_agent_settle_restored):
@@ -172,6 +161,9 @@ static GRHEAP_Result table_snapshot(GRCORE_Context * context, void * payload, GR
   if (r == GRHEAP_OK) {
     r = grheap_image_writer_u64(writer, agent->realm_ordinals_drawn);
   }
+  if (r == GRHEAP_OK) {
+    r = grheap_image_writer_u64(writer, agent->unit_records_drawn);
+  }
   return r;
 }
 
@@ -180,11 +172,12 @@ static GRHEAP_Result table_restore(GRCORE_Context * context, void * payload, GRH
   (void)payload;
   (void)user;
   GLECMA_Agent * agent = glecma_agent_of(context);
-  GLECMA_RestoredCounters c = {false, 0, 0, 0, 0};
+  GLECMA_RestoredCounters c = {false, 0, 0, 0, 0, 0};
   if (agent == NULL || grheap_image_reader_u64(reader, &c.hash_seed) != GRHEAP_OK ||
       grheap_image_reader_u32(reader, &c.hash_epoch) != GRHEAP_OK ||
       grheap_image_reader_u64(reader, &c.symbol_serial) != GRHEAP_OK ||
-      grheap_image_reader_u64(reader, &c.realm_ordinals_drawn) != GRHEAP_OK) {
+      grheap_image_reader_u64(reader, &c.realm_ordinals_drawn) != GRHEAP_OK ||
+      grheap_image_reader_u64(reader, &c.unit_records_drawn) != GRHEAP_OK) {
     return GRHEAP_ERR_INVALID;
   }
   c.valid = true;
@@ -197,10 +190,6 @@ static const GRHEAP_Type table_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript re
 
 const GRHEAP_Type * glecma_realm_type(void) {
   return &realm_type;
-}
-
-const GRHEAP_Type * glecma_unit_table_type(void) {
-  return &units_type;
 }
 
 const GRHEAP_Type * glecma_realm_table_type(void) {
@@ -456,16 +445,7 @@ static GLECMA_Result build(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Fai
   RealmCell * rc = realm_h(agent, realm);
   glecma_store(agent, rc, &rc->intrinsics, glecma_hv(agent, array));
 
-  void * raw = NULL;
-  r = glecma_alloc(agent, &units_type, sizeof(UnitTable), &raw, failure);
-  if (r != GLECMA_OK) {
-    return r;
-  }
-  UnitTable * ut = raw;
-  ut->count = 0;
-  ut->reserved = 0;
-  glecma_store(agent, ut, &ut->records, GLECMA_UNDEFINED);
-  r = glecma_handle_new(agent, glecma_value_from_cell(GLECMA_TAG_OBJECT, ut), &units, failure);
+  r = glecma_unit_table_new(agent, &units, failure);
   if (r != GLECMA_OK) {
     return r;
   }
@@ -687,15 +667,6 @@ GLECMA_Result glecma_realm_set_host_defined(GLECMA_Agent * agent, GLECMA_Handle 
   }
   glecma_store(agent, rc, &rc->host_defined, glecma_hv(agent, value));
   return GLECMA_OK;
-}
-
-uint32_t glecma_unit_table_count(const GLECMA_Agent * agent, GLECMA_Handle units) {
-  GLECMA_Value v;
-  if (glecma_handle_get(agent, units, &v) != GLECMA_OK || !glecma_value_is_object(v)) {
-    return 0;
-  }
-  void * cell = glecma_value_cell(v);
-  return grheap_type_of(agent->heap, cell) == &units_type ? ((const UnitTable *)cell)->count : 0u;
 }
 
 /* ---- The current realm -------------------------------------------------------------------------- */

@@ -1,0 +1,11 @@
+--- a/src/unit/records.c
++++ b/src/unit/records.c
+@@ -385,7 +385,7 @@
+   GLECMA_Handle table;
+   bool found = false;
+   GLECMA_Result r = find_in_realm(agent, realm, identity, ordinal, &table, out_record, &found, failure);
+-  if (r != GLECMA_OK || found) {
++  if (r != GLECMA_OK) {
+     return r;
+   }
+   if (agent->unit_records_drawn >= UINT32_MAX) {

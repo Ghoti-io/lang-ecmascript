@@ -82,6 +82,7 @@ typedef struct {
   uint32_t hash_epoch;
   uint64_t symbol_serial;
   uint64_t realm_ordinals_drawn;
+  uint64_t unit_records_drawn;
 } GLECMA_RestoredCounters;
 
 /** @brief A registered object type: its identity, its method table and, for
@@ -155,6 +156,7 @@ struct GLECMA_Agent {
   /** The ordinals of the engine's own types, 0 until first registered: the
    *  native function and the error. */
   uint32_t native_function_type;
+  uint32_t script_function_type;
   uint32_t error_type;
   /** The registered native entries (see glecma_native_register). */
   GLECMA_NativeRow * natives;
@@ -174,6 +176,8 @@ struct GLECMA_Agent {
 
   /** The realm ordinals drawn: a 64-bit counter that only rises, so that an
    *  ordinal is never reused in the agent; the next realm's is one more. */
+  /** The unit records numbered (unit/records.h): a number is never reused. */
+  uint64_t unit_records_drawn;
   uint64_t realm_ordinals_drawn;
   /** The lifetime hint of ::glecma_alloc: the default, except while a realm
    *  is being created, when what it makes lives as long as the agent. */

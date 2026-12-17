@@ -7,7 +7,7 @@
 """The type gate: every heap type of src/ has a snapshot hook, a restore hook
 and a torture test, and none is listed as waiting.
 
-  - the types: every GRHEAP_TYPE_INIT_CODEC in src/ (and the environment
+  - the types: every GRHEAP_TYPE_INIT_CODEC and GRHEAP_TYPE_INIT_ALL in src/ (and the environment
     macro's rows and the host instances' macro) names a type;
   - each type has a snapshot and a restore argument that is not NULL;
   - tests/data-heap-types.tsv has one row per type, naming a TEST that exists
@@ -72,10 +72,12 @@ root = sys.argv[1] if len(sys.argv) > 1 else "."
 types = {}  # name -> (path, snapshot, restore)
 for path in sorted(glob.glob(root + "/src/**/*.c", recursive=True)):
     text = read(path)
-    for m in re.finditer(r"GRHEAP_TYPE_INIT_CODEC\(", text):
+    for m in re.finditer(r"GRHEAP_TYPE_INIT_(CODEC|ALL)\(", text):
+        # The two initialisers share their first eight arguments.
         args = split_args(text[m.end():])
-        if len(args) != 8:
-            fail("%s: a GRHEAP_TYPE_INIT_CODEC with %d arguments" % (path, len(args)))
+        wanted = 8 if m.group(1) == "CODEC" else 11
+        if len(args) != wanted:
+            fail("%s: a GRHEAP_TYPE_INIT_%s with %d arguments" % (path, m.group(1), len(args)))
         name = args[0]
         if name == "name":
             continue  # the macro's own body: its rows are the macro's uses

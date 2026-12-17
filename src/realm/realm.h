@@ -97,7 +97,6 @@ typedef enum {
 
 /** @brief The realm and unit-record table heap types, and the realm table's. */
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_realm_type(void);
-GLECMA_INTERNAL_API const GRHEAP_Type * glecma_unit_table_type(void);
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_realm_table_type(void);
 
 /** @brief Makes the empty realm table and puts it in the `realm_table` root
@@ -183,9 +182,6 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_realm_host_defined(GLECMA_Agent * agent
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_set_host_defined(GLECMA_Agent * agent, GLECMA_Handle realm,
     GLECMA_Handle value, GLECMA_Failure * failure);
 
-/** @brief The unit-record table's record count and its records word, for the
- *  module story that fills it. */
-GLECMA_INTERNAL_API uint32_t glecma_unit_table_count(const GLECMA_Agent * agent, GLECMA_Handle units);
 
 /** @brief The realm whose functions are running (the current Realm Record):
  *  makes the realm in `realm` the current one (no handle: none), and finds it.

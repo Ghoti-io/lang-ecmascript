@@ -1,0 +1,10 @@
+--- a/src/agent/image.c
++++ b/src/agent/image.c
+@@ -172,7 +172,6 @@
+   uint64_t own_seed = agent->hash_seed;
+   agent->symbol_serial = c.symbol_serial;
+   agent->realm_ordinals_drawn = c.realm_ordinals_drawn;
+-  agent->unit_records_drawn = c.unit_records_drawn;
+   agent->hash_seed = c.hash_seed;
+   agent->hash_epoch = c.hash_epoch;
+   agent->record_ready = record_complete(agent);

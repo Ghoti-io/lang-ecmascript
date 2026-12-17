@@ -325,6 +325,12 @@
 309|verify-function-depth|A tree one unit deeper than the cap is accepted|309-verify-function-depth.patch|test-quiet
 310|liveness-handler|A throwing instruction's handler keeps nothing live|310-liveness-handler.patch|test-quiet
 311|liveness-one-pass|Liveness is one pass, so a loop's back edge carries nothing|311-liveness-one-pass.patch|test-quiet
+312|unit-number-per-realm|Unit records are numbered within their realm, so two realms repeat a number|312-unit-number-per-realm.patch|test-quiet
+313|unit-bind-makes-another|A second bind makes a second record|313-unit-bind-makes-another.patch|test-quiet
+314|unit-record-never-releases|A record that dies keeps its reference to the unit|314-unit-record-never-releases.patch|test-quiet
+315|unit-image-keeps-pointer|A heap image keeps a record's pointer to its unit|315-unit-image-keeps-pointer.patch|test-quiet
+316|unit-numbers-not-restored|A restored agent numbers its unit records from the start again|316-unit-numbers-not-restored.patch|test-quiet
+317|template-object-replaced|A template site's object may be replaced|317-template-object-replaced.patch|test-quiet
 318|privileged-written-to-a-cache|A privileged unit is serialized into a cache|318-privileged-written-to-a-cache.patch|test-quiet
 319|identity-without-tool-flags|The source identity leaves the tool flags out|319-identity-without-tool-flags.patch|test-quiet
 320|opcode-renumbered|An instruction takes a number the registry gives no one|320-opcode-renumbered.patch|check-catalog
