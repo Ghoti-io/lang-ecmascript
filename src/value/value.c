@@ -28,8 +28,6 @@
 
 #include "value/value.h"
 
-#include <math.h>
-
 // The spare tag is reserved and nothing builds on it: it lies outside the
 // reference tag test (so a word with it would never be traced) and outside
 // the Number range, and no constructor here makes it.
@@ -74,12 +72,13 @@ GLECMA_Value glecma_number(double d) {
   if (d != d) {
     return GLECMA_VALUE_CANONICAL_NAN;
   }
-  // In range and integral, and not -0 (a zero whose sign bit is set). The
-  // range test comes first: converting a double outside int32 range is
-  // undefined.
+  // In range and integral, and not -0 (a zero whose sign bit is set; read from
+  // the bits, because mingw's signbit() converts to float, which the build
+  // refuses). The range test comes first: converting a double outside int32
+  // range is undefined.
   if (int32_form && d >= -2147483648.0 && d <= 2147483647.0) {
     int32_t i = (int32_t)d;
-    if ((double)i == d && !(i == 0 && signbit(d))) {
+    if ((double)i == d && !(i == 0 && glecma_double_bits(d) >> 63 != 0)) {
       return glecma_value_tagged(GLECMA_TAG_INT32, (uint32_t)i);
     }
   }

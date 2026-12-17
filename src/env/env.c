@@ -233,10 +233,6 @@ static GLECMA_Result name_atom(GLECMA_Agent * agent, GLECMA_Handle name, GLECMA_
   return glecma_atom_from_string(agent, name, out, failure);
 }
 
-static GLECMA_Value * table_words(GLECMA_Value table, uint32_t * n) {
-  return glecma_slots_value_words(table, n);
-}
-
 static void tstore(GLECMA_Agent * agent, GLECMA_Value array, uint32_t i, GLECMA_Value v) {
   uint32_t n = 0;
   GLECMA_Value * words = glecma_slots_value_words(array, &n);

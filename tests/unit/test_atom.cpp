@@ -81,13 +81,6 @@ GLECMA_Handle atom16_h(GLECMA_Agent * agent, const std::u16string & name) {
   return h;
 }
 
-GLECMA_Value atom16(GLECMA_Agent * agent, const std::u16string & name) {
-  GLECMA_Handle h = GLECMA_NO_HANDLE;
-  EXPECT_EQ(glecma_atom_from_utf16(agent, reinterpret_cast<const uint16_t *>(name.data()), name.size(), &h, nullptr),
-      GLECMA_OK);
-  return get(agent, h);
-}
-
 GLECMA_Handle string16(GLECMA_Agent * agent, const std::u16string & text) {
   GLECMA_Handle h = GLECMA_NO_HANDLE;
   EXPECT_EQ(glecma_string_from_utf16(agent, reinterpret_cast<const uint16_t *>(text.data()), text.size(), &h, nullptr),

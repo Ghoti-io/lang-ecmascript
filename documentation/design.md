@@ -1695,10 +1695,10 @@ What the figures say:
   double. A's class tests are all on the word.
 - The second engine in the heap costs the mark loop 7 to 11% for every
   candidate alike: that is the per-slot codec's cost, not the word's.
-- The 32-bit figures are not measured yet: runtime-heap does not build for a
-  32-bit target. Every candidate encodes the whole 32-bit address there, and
-  the harness's loops are taken again on the 32-bit cross gate once the heap
-  runs on one.
+- The 32-bit figures are not measured. Every candidate encodes the whole
+  32-bit address there, and the engine builds and passes its tests on i686,
+  but that gate runs under an emulator, where a time says nothing about the
+  target. They need a 32-bit host.
 
 **Decision: A**, which is what the engine is built on, decided in the second
 milestone's story 1 and approved by the owner on this measurement. The word is

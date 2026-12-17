@@ -52,12 +52,12 @@
 #define MEASURE_REPEATS 9
 
 /* A measurement that cannot set itself up must not report a short, fast run. */
-static _Noreturn void measure_setup_failed(const char * what) {
+static inline _Noreturn void measure_setup_failed(const char * what) {
   fprintf(stderr, "measure: setup failed: %s\n", what);
   abort();
 }
 
-static double measure_now_ns(void) {
+static inline double measure_now_ns(void) {
   struct timespec ts;
   if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
     return 0.0;
@@ -67,7 +67,7 @@ static double measure_now_ns(void) {
 
 /* splitmix64: the generator every population is drawn from, so a figure can be
  * taken again from the same population. */
-static uint64_t measure_next(uint64_t * state) {
+static inline uint64_t measure_next(uint64_t * state) {
   uint64_t z = (*state += 0x9E3779B97F4A7C15ull);
   z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
   z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
@@ -75,13 +75,13 @@ static uint64_t measure_next(uint64_t * state) {
 }
 
 /* A double in [0, 1) from 53 random bits. */
-static double measure_unit(uint64_t * state) {
+static inline double measure_unit(uint64_t * state) {
   return (double)(measure_next(state) >> 11) * (1.0 / 9007199254740992.0);
 }
 
 /* The calibration: a serial xorshift64 chain, the benchmark set's, so a
  * figure here reads against the same machine figure as one there. */
-static uint64_t measure_calibration(uint64_t iterations, double * elapsed) {
+static inline uint64_t measure_calibration(uint64_t iterations, double * elapsed) {
   uint64_t x = 0x9E3779B97F4A7C15ull;
   double start = measure_now_ns();
   for (uint64_t i = 0; i < iterations; i++) {
@@ -93,7 +93,7 @@ static uint64_t measure_calibration(uint64_t iterations, double * elapsed) {
   return x;
 }
 
-static int measure_compare_double(const void * a, const void * b) {
+static inline int measure_compare_double(const void * a, const void * b) {
   double x = *(const double *)a;
   double y = *(const double *)b;
   return (x > y) - (x < y);
@@ -106,7 +106,7 @@ typedef struct {
 } MeasureFigure;
 
 /* Sorts `ns` (one entry per repeat, each for `units` units) into a figure. */
-static MeasureFigure measure_figure(double * ns, int repeats, double units) {
+static inline MeasureFigure measure_figure(double * ns, int repeats, double units) {
   qsort(ns, (size_t)repeats, sizeof(ns[0]), measure_compare_double);
   MeasureFigure f;
   f.best = ns[0] / units;
@@ -127,7 +127,7 @@ typedef struct {
 
 /* `tune`, when not NULL, sets engine options on the context's options before
  * the context is made (a world whose option is not the default). */
-static void measure_world_open_tuned(MeasureWorld * w, uint64_t gc_threshold, void (*tune)(GRCORE_Options *)) {
+static inline void measure_world_open_tuned(MeasureWorld * w, uint64_t gc_threshold, void (*tune)(GRCORE_Options *)) {
   memset(w, 0, sizeof(*w));
   GRCORE_Options * o = NULL;
   if (grcore_group_create(NULL, NULL, &w->group) != GRCORE_OK || grcore_options_create(NULL, &o) != GRCORE_OK) {
@@ -154,17 +154,17 @@ static void measure_world_open_tuned(MeasureWorld * w, uint64_t gc_threshold, vo
   grheap_options_destroy(h);
 }
 
-static void measure_world_open(MeasureWorld * w, uint64_t gc_threshold) {
+static inline void measure_world_open(MeasureWorld * w, uint64_t gc_threshold) {
   measure_world_open_tuned(w, gc_threshold, NULL);
 }
 
-static void measure_world_close(MeasureWorld * w) {
+static inline void measure_world_close(MeasureWorld * w) {
   if (grcore_context_destroy(w->ctx) != GRCORE_OK || grcore_group_destroy(w->group) != GRCORE_OK) {
     measure_setup_failed("tearing the world down");
   }
 }
 
-static GRHEAP_Stats measure_stats(const MeasureWorld * w) {
+static inline GRHEAP_Stats measure_stats(const MeasureWorld * w) {
   GRHEAP_Stats s;
   if (grheap_stats(w->heap, &s) != GRHEAP_OK) {
     measure_setup_failed("heap statistics");

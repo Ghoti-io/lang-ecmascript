@@ -126,7 +126,7 @@ static double double_of(uint64_t b) {
 static bool int32_of(double d, int32_t * out) {
   if (d >= -2147483648.0 && d <= 2147483647.0) {
     int32_t i = (int32_t)d;
-    if ((double)i == d && !(i == 0 && signbit(d))) {
+    if ((double)i == d && !(i == 0 && bits_of(d) >> 63 != 0)) {
       *out = i;
       return true;
     }

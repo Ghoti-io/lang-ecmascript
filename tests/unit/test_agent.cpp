@@ -170,17 +170,27 @@ TEST(Agent, AHeapWhoseAddressRangeIsWiderThanTheWordIsRefused) {
   // A range so narrow that the host's mappings cannot lie below it passes the
   // address check, and then cannot hold the realm table the agent allocates
   // on attach: the refusal is the allocator's (out of memory), with the
-  // context as it was and the counters at zero when it is destroyed.
+  // context as it was and the counters at zero when it is destroyed. Where a
+  // pointer is eight bytes, mappings lie above 4 GiB, so 32 bits is such a
+  // range; where it is four, 32 bits is every address and 16 bits is one.
   {
     WorldConfig c = steady();
     c.attach = false;
-    c.address_bits = 32;
+    c.address_bits = sizeof(void *) == 8 ? 32u : 16u;
     World w(c);
     GLECMA_Agent * agent = nullptr;
     GLECMA_Failure failure = GLECMA_FAILURE_INIT;
     EXPECT_EQ(glecma_agent_attach(w.ctx, &failure, &agent), GLECMA_ERR_OOM);
     EXPECT_EQ(agent, nullptr);
   }
+}
+
+// On a 32-bit target the heap's default range is the whole address space, 32
+// bits, which the word's 48 cover.
+TEST(Agent, TheHeapsDefaultAddressRangeIsAccepted) {
+  World w(steady());
+  EXPECT_EQ(w.attached, GLECMA_OK);
+  EXPECT_EQ(grheap_address_bits(w.heap), sizeof(void *) == 8 ? 48u : 32u);
 }
 
 TEST(Agent, AnArenaHeapIsRefused) {

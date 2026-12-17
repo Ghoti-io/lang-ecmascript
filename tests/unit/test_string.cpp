@@ -37,7 +37,13 @@
 #include <string>
 #include <vector>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <sys/mman.h>
 #endif
 
@@ -591,14 +597,16 @@ TEST(StringUnits, EveryOperationAcceptsTheCapAndRefusesOnePast) {
 // At the default cap, a request one past it is refused before a unit of it
 // is read: the input lies in a mapping that cannot be read at all.
 TEST(StringUnits, TheDefaultCapIsRefusedBeforeTheInputIsRead) {
-#if defined(_WIN32)
-  GTEST_SKIP() << "the unreadable reservation is a POSIX mapping";
-#else
   World w(steady());
   Scope scope(w.agent);
   const size_t over = (size_t{1} << 30);
+#if defined(_WIN32)
+  void * reserved = VirtualAlloc(nullptr, over * 2, MEM_RESERVE, PAGE_NOACCESS);
+  ASSERT_NE(reserved, nullptr);
+#else
   void * reserved = mmap(nullptr, over * 2, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
   ASSERT_NE(reserved, MAP_FAILED);
+#endif
   GLECMA_Handle h = GLECMA_NO_HANDLE;
   GLECMA_Failure f = GLECMA_FAILURE_INIT;
   HeapState before = HeapState::of(w);
@@ -608,6 +616,9 @@ TEST(StringUnits, TheDefaultCapIsRefusedBeforeTheInputIsRead) {
   EXPECT_STREQ(f.limit, "string_units");
   EXPECT_EQ(h, GLECMA_NO_HANDLE);
   EXPECT_TRUE(HeapState::of(w) == before);
+#if defined(_WIN32)
+  VirtualFree(reserved, 0, MEM_RELEASE);
+#else
   munmap(reserved, over * 2);
 #endif
 }

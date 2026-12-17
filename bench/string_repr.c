@@ -589,7 +589,9 @@ static void load_generated(void) {
   uint64_t state = 0x5EED0002ull;
   uint16_t buffer[1024];
   for (int l = 0; l < GEN_LENGTHS; l++) {
-    size_t count = smoke ? 8 : (l == 2 ? 512 : 4096);
+    /* A smoke repeat has to outlast a tick of the coarsest clock it runs on
+     * (100 ns on Windows), or it measures no time and the run fails. */
+    size_t count = smoke ? 64 : (l == 2 ? 512 : 4096);
     for (int w = 0; w < 2; w++) {
       for (size_t i = 0; i < count; i++) {
         for (uint32_t k = 0; k < gen_length[l]; k++) {
