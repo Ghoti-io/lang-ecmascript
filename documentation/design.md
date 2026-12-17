@@ -2912,12 +2912,17 @@ slots, are the debugger's.
 
 **Cost of the method table.** Routing every operation through the table made the
 generic operations about twice as slow as the shape search they replaced: a
-[[Get]] of an own data property 164 ns where it was 80, a [[Set]] of an existing one 199 ns where 118,
-and an element read through [[Get]] 154 ns where 71 (`benchmarks.md`, "Elements, watches, host
-types and realms"; the step is the commit that introduced the table, not the watches). Each call opens a handle scope and
-makes two handles before it searches. It has not been profiled and no budget on [[Get]] is set;
-the location records (26 ns a load) are the path meant for hot access, and a fast
-path for an own data property that makes no handle is the change to try first.
+[[Get]] of an own data property 164 ns where it was 80, a [[Set]] of an existing
+one 199 ns where 118, and an element read through [[Get]] 154 ns where 71. A
+profile put the cost in handle traffic (scopes opened, handles made and looked
+up, arguments checked twice), not in the call through the table. The fast paths
+("The fast paths of [[Get]], [[Set]] and [[HasProperty]]", under "Objects and
+shapes") answer the ordinary cases without it, at 54, 54 and 46 ns, below the
+figures from before the table; the figures, and the profile's, are in
+`benchmarks.md`. What they decline still pays the handle protocol, as do
+[[DefineOwnProperty]], [[Delete]] and [[GetOwnProperty]] through the table. No
+budget on [[Get]] is set, and the location records (26 ns a load) are the path
+meant for a script's hot accesses.
 
 ## Environments
 

@@ -703,12 +703,11 @@ watches' (0e408b6 added nothing the case resolves: the watch is one
 flag test on a property that has none). The step is in the route the method table gives the
 operation: reading the source, each call enters through the table, opens a handle scope and
 makes a cursor and a getter handle before it searches the shape, where the M2.5
-path searched and returned. That is a reading, not a profile, and no fast path (an own
-data property found before any handle is made) has been written. A script's hot property access is meant
+path searched and returned. That was a reading; the profile and the fast paths written after it are under
+"The fast paths of [[Get]], [[Set]] and [[HasProperty]]" below. A script's hot property access is meant
 to go through the location records (`object-location-load-256`, 6.5 to 7.0 us, about 26 ns a load, not
-moved by any of the three stories), not through [[Get]]. This is a finding for
-the owner, not a budget: no budget on [[Get]] has been set, and none is claimed
-met.
+moved by any of the three stories), not through [[Get]]. No budget on [[Get]] has been set, and none is
+claimed met.
 
 `bench/elements.c`, M2.5 after and M2.7 after (the same program, no change between): 
 
@@ -734,6 +733,44 @@ creating a realm costs 5.5 us at 1,000 realms (4.1 KB of heap and 26 objects eac
 one, 13 us and 6.9 KB, includes the shapes and atoms every later realm shares), and keying,
 creating, initializing and reading one binding 0.8 us. These are first
 measurements with no earlier program to compare to.
+
+### The fast paths of [[Get]], [[Set]] and [[HasProperty]] (before and after)
+
+Profiled first (callgrind, release build, instructions per operation inside
+the measured entry, 2,560 operations): the own-property [[Get]] took 1,720
+instructions before the method table and 3,615 after it, a [[Set]] 2,860 and
+4,735, a [[Get]] four prototypes up 3,834 and 6,336. The difference is handle
+traffic, not the dispatch through the table and not the shape search (under
+200 instructions of the 3,615): 18 handle lookups a get where there had been
+8, six handles made where there had been two, two scopes opened where one had
+been, and the arguments checked by the entry and again by the Ordinary method.
+The fast paths (design.md) answer from storage without making any of it.
+
+Three trees measured alternating, three rounds each, on one 32-thread x86-64
+build host (GCC 16.2.0, `-O2`, release; calibration 1.17 ns/step on every run;
+spread within a run 9% or less): the tree before the method table, the tree
+with the table and no fast path, and the tree with the fast paths. The figure
+is the best of the three rounds, per operation; the `object-has-*` cases were
+added to the oldest tree for this, and the `object-dispatch-*` cases, which
+call through the table, have no figure there because it had no table.
+
+| Operation | Before the table | With the table | With the fast paths |
+| --- | --- | --- | --- |
+| [[Get]], own data property (`object-get-own-256`) | 74.6 ns | 164.7 ns | 54.0 ns |
+| [[Get]], four prototypes up (`object-get-chain4-256`) | 158.6 ns | 276.8 ns | 57.1 ns |
+| [[Set]], existing property (`object-set-existing-256`) | 114.0 ns | 212.7 ns | 54.4 ns |
+| Element read through [[Get]], 64 / 65,536 / 4,194,304 elements | 70.6 / 71.0 / 70.3 ns | 153.5 / 157.5 / 160.8 ns | 45.2 / 46.6 / 45.6 ns |
+| [[HasProperty]], own (`object-has-own-256`) | 27.8 ns | 107.6 ns | 33.9 ns |
+| [[HasProperty]], four up (`object-has-chain4-256`) | 36.5 ns | 178.7 ns | 42.8 ns |
+| `O.[[Get]]` through the table (`object-dispatch-get-own-256`) | none | 161.0 ns | 77.9 ns |
+| `O.[[Set]]` through the table (`object-dispatch-set-existing-256`) | none | 203.7 ns | 84.0 ns |
+| Location load (`object-location-load-256`, unchanged path) | 25.1 ns | 26.3 ns | 26.8 ns |
+
+[[HasProperty]] is the one row not back to where it was (6 ns more): before the
+table it read storage with nothing to ask, and the walk now asks each object's
+type whether its methods are the Ordinary ones. `object-create-add-8` and the
+dictionary case, which take no fast path, are within the spreads of the tree
+with the table.
 
 ### The cleared report (before and after)
 
