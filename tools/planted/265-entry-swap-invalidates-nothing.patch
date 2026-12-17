@@ -1,0 +1,11 @@
+--- a/src/object/function.c
++++ b/src/object/function.c
+@@ -363,7 +363,7 @@
+   // request makes a new one.
+   GLECMA_Value cell = t->cell;
+   glecma_store(agent, glecma_cell_of(f), &t->cell, GLECMA_UNDEFINED);
+-  glecma_cell_invalidate(agent, cell, GLECMA_CELL_STORE_NATIVE_ENTRY_ENTRY_SWAPPED);
++  (void)cell;
+   return glecma_object_ok(failure);
+ }
+ 

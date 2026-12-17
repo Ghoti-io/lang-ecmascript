@@ -22,9 +22,10 @@
 // store cells.def names performed at every position of the chain, exactly
 // the cells at and below the change invalidated and each reported once to
 // the test's recipient, the changes no lookup can see invalidating none, and
-// the chains no cell may stand for. The environment at the end fails the
-// suite when a store cells.def names was never performed, or the test a row
-// names did not run and pass.
+// the chains no cell may stand for. The listener at the end fails a test a
+// cells.def row names when that run of it did not perform the row's store,
+// filtered or not, and the environment fails the suite when a row names a
+// test this program does not hold.
 
 #include "../agent_fixture.h"
 #include "../driver.h"
@@ -92,40 +93,183 @@ GLECMA_Handle chain_cell(GLECMA_Agent * agent, GLECMA_Handle o) {
   return c;
 }
 
-// Performs a store at one object; returns whether the store under test is
-// the one the engine reports for it.
-void perform(GLECMA_Agent * agent, GLECMA_CellStore store, GLECMA_Handle o) {
-  bool ok = false, found = false;
+// The routes by which each prototype-chain store is made. Each row of
+// cells.def is one store the engine reports; the object model reaches it from
+// more than one operation, and each is taken here.
+enum class Way {
+  // PROPERTY_ADDED
+  AddDefine, AddAccessor, AddSet, AddLazy, AddOrdinaryDefine, AddOrdinarySet, AddValidateAndApply,
+  // PROPERTY_DELETED, PROTOTYPE_CHANGED, WATCH_CHANGED
+  Plain,
+  // PROPERTY_RECONFIGURED
+  ReconfigureDefine, ReconfigureToAccessor, ReconfigureAccessorPair, ReconfigureOrdinaryDefine, Seal, Freeze,
+  SealOperation, FreezeOperation,
+  // DICTIONARY_ENTERED
+  PastThePropertyThreshold, DeleteBeforeTheLast, NoTransitionForAnAdd, NoTransitionForAReconfigure,
+  NoTransitionForAPrototype, NoTransitionForExtensions, NoTransitionForIntegrity,
+};
+
+std::vector<Way> ways(GLECMA_CellStore store) {
   switch (store) {
     case GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_ADDED:
-      ASSERT_TRUE(put(agent, o, name_key(agent, "added"), 1));
+      return {Way::AddDefine, Way::AddAccessor, Way::AddSet, Way::AddLazy, Way::AddOrdinaryDefine, Way::AddOrdinarySet,
+          Way::AddValidateAndApply};
+    case GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_RECONFIGURED:
+      return {Way::ReconfigureDefine, Way::ReconfigureToAccessor, Way::ReconfigureAccessorPair,
+          Way::ReconfigureOrdinaryDefine, Way::Seal, Way::Freeze, Way::SealOperation, Way::FreezeOperation};
+    case GLECMA_CELL_STORE_PROTOTYPE_CHAIN_DICTIONARY_ENTERED:
+      return {Way::PastThePropertyThreshold, Way::DeleteBeforeTheLast, Way::NoTransitionForAnAdd,
+          Way::NoTransitionForAReconfigure, Way::NoTransitionForAPrototype, Way::NoTransitionForExtensions,
+          Way::NoTransitionForIntegrity};
+    default:
+      return {Way::Plain};
+  }
+}
+
+// Before any cell is made: what a route needs the object to hold already.
+void prepare(GLECMA_Agent * agent, Way way, GLECMA_Handle o) {
+  if (way == Way::ReconfigureAccessorPair) {
+    ASSERT_TRUE(define(agent, o, name_key(agent, "pair"), accessor_desc(GLECMA_NO_HANDLE, GLECMA_NO_HANDLE)));
+  }
+}
+
+// An operation that returns an outcome, finished in C for an ordinary object.
+void done(GLECMA_Agent * agent, const std::function<GLECMA_Result(GLECMA_Outcome *)> & fn) {
+  GLECMA_Outcome out = GLECMA_OUTCOME_INIT;
+  ASSERT_EQ(glecma_outcome_prepare(agent, &out, nullptr), GLECMA_OK);
+  ASSERT_EQ(fn(&out), GLECMA_OK);
+  ASSERT_EQ(out.completion, GLECMA_DONE);
+}
+
+// From here on no shape makes a transition, so a change of shape is a change
+// to the dictionary form.
+void no_transitions(GLECMA_Agent * agent) {
+  GLECMA_ShapeThresholds t{128, 0, 4};
+  ASSERT_EQ(glecma_agent_set_shape_thresholds(agent, &t), GLECMA_OK);
+}
+
+// Performs a store at one object by one route.
+void perform(GLECMA_Agent * agent, GLECMA_CellStore store, Way way, GLECMA_Handle o) {
+  bool ok = false, found = false;
+  GLECMA_Handle added = name_key(agent, "added");
+  GLECMA_Handle m0 = name_key(agent, "m0");
+  GLECMA_PropertyDescriptor fresh = data_desc(num(agent, 1));
+  GLECMA_PropertyDescriptor locked = data_desc(num(agent, 1), false, true, true);
+  switch (way) {
+    case Way::AddDefine:
+      ASSERT_TRUE(put(agent, o, added, 1));
       break;
-    case GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_DELETED:
-      ASSERT_TRUE(del_prop(agent, o, name_key(agent, "m1"))); // the last added: no dictionary
+    case Way::AddAccessor:
+      ASSERT_TRUE(define(agent, o, added, accessor_desc(GLECMA_NO_HANDLE, GLECMA_NO_HANDLE)));
+      break;
+    case Way::AddSet:
+      ASSERT_TRUE(set_value(agent, o, added, num(agent, 1)));
+      break;
+    case Way::AddLazy:
+      ASSERT_EQ(glecma_object_define_lazy(agent, o, added, GLECMA_ATTR_ALL, GLECMA_MATERIALIZER_TEST_DIGITS,
+                    glecma_number_from_int32(5), &ok, nullptr),
+          GLECMA_OK);
+      ASSERT_TRUE(ok);
+      break;
+    case Way::AddOrdinaryDefine:
+      done(agent, [&](GLECMA_Outcome * out) {
+        return glecma_ordinary_define_own_property(agent, o, added, &fresh, out, nullptr);
+      });
+      break;
+    case Way::AddOrdinarySet:
+      done(agent, [&](GLECMA_Outcome * out) {
+        return glecma_ordinary_set(agent, o, added, num(agent, 1), o, out, nullptr);
+      });
+      break;
+    case Way::AddValidateAndApply:
+      done(agent, [&](GLECMA_Outcome * out) {
+        return glecma_validate_and_apply(agent, o, added, true, &fresh, nullptr, out, nullptr);
+      });
+      break;
+    case Way::Plain:
+      if (store == GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_DELETED) {
+        ASSERT_TRUE(del_prop(agent, o, name_key(agent, "m1"))); // the last added: no dictionary
+        ASSERT_FALSE(glecma_object_is_dictionary(get(agent, o)));
+      }
+      else if (store == GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROTOTYPE_CHANGED) {
+        ASSERT_EQ(glecma_object_set_prototype(agent, o, new_object(agent), &ok, nullptr), GLECMA_OK);
+        ASSERT_TRUE(ok);
+      }
+      else if (store == GLECMA_CELL_STORE_PROTOTYPE_CHAIN_WATCH_CHANGED) {
+        ASSERT_EQ(glecma_object_set_watch_bits(agent, o, m0, GLECMA_WATCH_WRITE, &found, nullptr), GLECMA_OK);
+        ASSERT_TRUE(found);
+      }
+      else {
+        FAIL() << "a store this test does not perform: " << glecma_cell_store_name(store);
+      }
+      break;
+    case Way::ReconfigureDefine:
+      ASSERT_TRUE(define(agent, o, m0, locked));
+      break;
+    case Way::ReconfigureToAccessor:
+      ASSERT_TRUE(define(agent, o, m0, accessor_desc(GLECMA_NO_HANDLE, GLECMA_NO_HANDLE)));
+      break;
+    case Way::ReconfigureAccessorPair: {
+      // The same attributes and kind, another getter: the pair changes in place.
+      GLECMA_Handle getter = new_object(agent);
+      ASSERT_TRUE(define(agent, o, name_key(agent, "pair"), accessor_desc(getter, GLECMA_NO_HANDLE)));
+      break;
+    }
+    case Way::ReconfigureOrdinaryDefine:
+      done(agent, [&](GLECMA_Outcome * out) {
+        return glecma_ordinary_define_own_property(agent, o, m0, &locked, out, nullptr);
+      });
+      break;
+    case Way::Seal:
+    case Way::Freeze: {
+      GLECMA_IntegrityLevel level = way == Way::Seal ? GLECMA_INTEGRITY_SEALED : GLECMA_INTEGRITY_FROZEN;
+      ASSERT_EQ(glecma_object_set_integrity(agent, o, level, nullptr), GLECMA_OK);
+      ASSERT_EQ(glecma_object_test_integrity(agent, o, level, &ok, nullptr), GLECMA_OK);
+      ASSERT_TRUE(ok);
       ASSERT_FALSE(glecma_object_is_dictionary(get(agent, o)));
       break;
-    case GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_RECONFIGURED:
-      ASSERT_TRUE(define(agent, o, name_key(agent, "m0"), data_desc(num(agent, 1), false, true, true)));
+    }
+    case Way::SealOperation:
+    case Way::FreezeOperation: {
+      GLECMA_IntegrityLevel level = way == Way::SealOperation ? GLECMA_INTEGRITY_SEALED : GLECMA_INTEGRITY_FROZEN;
+      done(agent, [&](GLECMA_Outcome * out) {
+        return glecma_op_set_integrity_level(agent, o, level, out, nullptr);
+      });
       break;
-    case GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROTOTYPE_CHANGED:
+    }
+    case Way::PastThePropertyThreshold: {
+      GLECMA_ShapeThresholds t{0, 64, 4};
+      ASSERT_EQ(glecma_agent_set_shape_thresholds(agent, &t), GLECMA_OK);
+      ASSERT_TRUE(put(agent, o, added, 1)); // the object becomes a dictionary first
+      break;
+    }
+    case Way::DeleteBeforeTheLast:
+      ASSERT_TRUE(del_prop(agent, o, m0));
+      break;
+    case Way::NoTransitionForAnAdd:
+      no_transitions(agent);
+      ASSERT_TRUE(put(agent, o, added, 1));
+      break;
+    case Way::NoTransitionForAReconfigure:
+      no_transitions(agent);
+      ASSERT_TRUE(define(agent, o, m0, locked));
+      break;
+    case Way::NoTransitionForAPrototype:
+      no_transitions(agent);
       ASSERT_EQ(glecma_object_set_prototype(agent, o, new_object(agent), &ok, nullptr), GLECMA_OK);
       ASSERT_TRUE(ok);
       break;
-    case GLECMA_CELL_STORE_PROTOTYPE_CHAIN_DICTIONARY_ENTERED: {
-      GLECMA_ShapeThresholds t{0, 64, 4};
-      ASSERT_EQ(glecma_agent_set_shape_thresholds(agent, &t), GLECMA_OK);
-      // Past the property threshold: the object becomes a dictionary first.
-      ASSERT_TRUE(put(agent, o, name_key(agent, "into dictionary"), 1));
-      ASSERT_TRUE(glecma_object_is_dictionary(get(agent, o)));
+    case Way::NoTransitionForExtensions:
+      no_transitions(agent);
+      ASSERT_EQ(glecma_object_prevent_extensions(agent, o, nullptr), GLECMA_OK);
       break;
-    }
-    case GLECMA_CELL_STORE_PROTOTYPE_CHAIN_WATCH_CHANGED:
-      ASSERT_EQ(glecma_object_set_watch_bits(agent, o, name_key(agent, "m0"), GLECMA_WATCH_WRITE, &found, nullptr),
-          GLECMA_OK);
-      ASSERT_TRUE(found);
+    case Way::NoTransitionForIntegrity:
+      no_transitions(agent);
+      ASSERT_EQ(glecma_object_set_integrity(agent, o, GLECMA_INTEGRITY_FROZEN, nullptr), GLECMA_OK);
       break;
-    default:
-      FAIL() << "a store this test does not perform: " << glecma_cell_store_name(store);
+  }
+  if (store == GLECMA_CELL_STORE_PROTOTYPE_CHAIN_DICTIONARY_ENTERED) {
+    ASSERT_TRUE(glecma_object_is_dictionary(get(agent, o)));
   }
 }
 
@@ -152,8 +296,8 @@ TEST(ProtoCells, TheCellsAreNamedByTheirRows) {
   EXPECT_EQ(glecma_cell_store_name(GLECMA_CELL_STORE_COUNT), nullptr);
 }
 
-// For every store, at every position of a chain of four: the cells of the
-// object changed and of every object below it are invalidated and reported
+// For every store, by every route that makes it, at every position of a chain
+// of four: the cells of the object changed and of every object below it are invalidated and reported
 // once each; the cells above are untouched; and the store's count rises by
 // exactly the cells it invalidated.
 TEST(ProtoCells, EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt) {
@@ -162,12 +306,15 @@ TEST(ProtoCells, EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowI
     if (glecma_cell_store_cell(store) != GLECMA_CELL_PROTOTYPE_CHAIN) {
       continue; // the indexed cell's stores are the IndexedCells suite's
     }
+    for (Way way : ways(store)) {
     for (int at = 0; at < 4; at++) {
+      SCOPED_TRACE(testing::Message() << glecma_cell_store_name(store) << " route " << static_cast<int>(way) << " at " << at);
       World w;
       Scope scope(w.agent);
       Recipient r;
       r.install(w.agent);
       std::vector<GLECMA_Handle> chain = make_chain(w.agent);
+      prepare(w.agent, way, chain[at]);
       for (GLECMA_Handle o : chain) {
         GLECMA_Handle c = chain_cell(w.agent, o);
         ASSERT_NE(c, GLECMA_NO_HANDLE);
@@ -177,7 +324,7 @@ TEST(ProtoCells, EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowI
       }
       collect(w);
       uint64_t before = glecma_cell_store_count(store);
-      perform(w.agent, store, chain[at]);
+      perform(w.agent, store, way, chain[at]);
       collect(w);
       int invalidated = 0;
       for (int i = 0; i < 4; i++) {
@@ -190,6 +337,7 @@ TEST(ProtoCells, EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowI
       EXPECT_EQ(r.strays, 0);
       EXPECT_EQ(glecma_cell_store_count(store) - before, static_cast<uint64_t>(invalidated))
           << glecma_cell_store_name(store) << " at " << at;
+    }
     }
   }
 }
@@ -229,6 +377,35 @@ TEST(ProtoCells, WhatNoLookupCanSeeInvalidatesNoCell) {
   GLECMA_Handle fresh = chain_cell(w.agent, chain[3]);
   EXPECT_TRUE(glecma_cell_value_valid(w.agent, get(w.agent, fresh)));
   EXPECT_NE(get(w.agent, fresh), get(w.agent, r.cells[3]));
+}
+
+// Sealing what is sealed and freezing what is frozen change no attribute, and
+// an object with no named property has none to change: no cell is invalidated.
+TEST(ProtoCells, AnIntegrityLevelThatChangesNoNamedPropertyInvalidatesNoCell) {
+  for (GLECMA_IntegrityLevel level : {GLECMA_INTEGRITY_SEALED, GLECMA_INTEGRITY_FROZEN}) {
+    World w;
+    Scope scope(w.agent);
+    Recipient r;
+    r.install(w.agent);
+    std::vector<GLECMA_Handle> chain = make_chain(w.agent);
+    ASSERT_EQ(glecma_object_set_integrity(w.agent, chain[1], level, nullptr), GLECMA_OK);
+    GLECMA_Handle bare = new_object(w.agent, chain[3]);
+    ASSERT_TRUE(put(w.agent, bare, index_key(w.agent, 0), 1));
+    std::vector<GLECMA_Handle> objects = chain;
+    objects.push_back(bare);
+    for (GLECMA_Handle o : objects) {
+      r.cells.push_back(chain_cell(w.agent, o));
+      r.reports.push_back(0);
+    }
+    uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_RECONFIGURED);
+    ASSERT_EQ(glecma_object_set_integrity(w.agent, chain[1], level, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_object_set_integrity(w.agent, bare, level, nullptr), GLECMA_OK);
+    for (size_t i = 0; i < objects.size(); i++) {
+      EXPECT_TRUE(glecma_cell_value_valid(w.agent, get(w.agent, r.cells[i]))) << i;
+      EXPECT_EQ(r.reports[i], 0) << i;
+    }
+    EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_RECONFIGURED), before);
+  }
 }
 
 // No cell stands for a chain with a dictionary or a watched shape on it.
@@ -278,19 +455,47 @@ TEST(ProtoCells, CellsNobodyHoldsAreCollected) {
 
 namespace {
 
+// The ways an element comes to be defined (the ELEMENT_DEFINED store): the
+// object model's define, the Ordinary internal method and the applying step it
+// is built from; plain elements (a vector), others (a map) and accessors.
+enum class Defined { Locked, Plain, Accessor, OrdinaryMethod, ValidateAndApply };
+
 // Adds an element at index 5 to the object by one route.
-void add_element(GLECMA_Agent * agent, GLECMA_CellStore route, GLECMA_Handle o) {
+void add_element(GLECMA_Agent * agent, GLECMA_CellStore route, Defined way, GLECMA_Handle o) {
   bool ok = false;
+  GLECMA_Handle five = index_key(agent, 5);
   switch (route) {
-    case GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED:
-      ASSERT_TRUE(define(agent, o, index_key(agent, 5), data_desc(num(agent, 1), false, false, false)));
+    case GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED: {
+      GLECMA_PropertyDescriptor plain = data_desc(num(agent, 1));
+      GLECMA_Outcome out = GLECMA_OUTCOME_INIT;
+      ASSERT_EQ(glecma_outcome_prepare(agent, &out, nullptr), GLECMA_OK);
+      switch (way) {
+        case Defined::Locked:
+          ASSERT_TRUE(define(agent, o, five, data_desc(num(agent, 1), false, false, false)));
+          break;
+        case Defined::Plain:
+          ASSERT_TRUE(define(agent, o, five, plain));
+          break;
+        case Defined::Accessor:
+          ASSERT_TRUE(define(agent, o, five, accessor_desc(GLECMA_NO_HANDLE, GLECMA_NO_HANDLE)));
+          break;
+        case Defined::OrdinaryMethod:
+          ASSERT_EQ(glecma_ordinary_define_own_property(agent, o, five, &plain, &out, nullptr), GLECMA_OK);
+          ASSERT_EQ(out.completion, GLECMA_DONE);
+          break;
+        case Defined::ValidateAndApply:
+          ASSERT_EQ(glecma_validate_and_apply(agent, o, five, true, &plain, nullptr, &out, nullptr), GLECMA_OK);
+          ASSERT_EQ(out.completion, GLECMA_DONE);
+          break;
+      }
       break;
+    }
     case GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET:
-      ASSERT_TRUE(set_value(agent, o, index_key(agent, 5), num(agent, 1)));
+      ASSERT_TRUE(set_value(agent, o, five, num(agent, 1)));
       break;
     case GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_LAZY_DEFINED:
-      ASSERT_EQ(glecma_object_define_lazy(agent, o, index_key(agent, 5), GLECMA_ATTR_ALL,
-                    GLECMA_MATERIALIZER_TEST_DIGITS, glecma_number_from_int32(5), &ok, nullptr),
+      ASSERT_EQ(glecma_object_define_lazy(agent, o, five, GLECMA_ATTR_ALL, GLECMA_MATERIALIZER_TEST_DIGITS,
+                    glecma_number_from_int32(5), &ok, nullptr),
           GLECMA_OK);
       ASSERT_TRUE(ok);
       break;
@@ -312,7 +517,7 @@ GLECMA_Handle indexed_cell(GLECMA_Agent * agent, std::vector<GLECMA_Handle> obje
 // cell naming other objects, and every chain cell, is untouched. Before it,
 // what is not an element added changes nothing: a named property added, an
 // element added to another object, an integer index past the array range.
-void indexed_route(GLECMA_CellStore route) {
+void indexed_route(GLECMA_CellStore route, Defined way = Defined::Locked) {
   for (int which = 0; which < 2; which++) {
     World w;
     Scope scope(w.agent);
@@ -344,7 +549,7 @@ void indexed_route(GLECMA_CellStore route) {
     r.reports[2] = 0;
     collect(w);
     uint64_t before = glecma_cell_store_count(route);
-    add_element(w.agent, route, target);
+    add_element(w.agent, route, way, target);
     collect(w);
     EXPECT_FALSE(glecma_cell_value_valid(w.agent, get(w.agent, mine))) << glecma_cell_store_name(route) << " " << which;
     EXPECT_EQ(r.reports[0], 1);
@@ -356,8 +561,8 @@ void indexed_route(GLECMA_CellStore route) {
     EXPECT_EQ(glecma_cell_store_count(route) - before, 1u) << glecma_cell_store_name(route);
     // With the element there, no cell is given; once it is gone, one is.
     EXPECT_EQ(indexed_cell(w.agent, {object_proto, array_proto}), GLECMA_NO_HANDLE);
-    // The define route made it not configurable (so in a map), which stays.
-    bool removable = route != GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED;
+    // A locked define made it not configurable (so in a map), which stays.
+    bool removable = route != GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED || way != Defined::Locked;
     EXPECT_EQ(del_prop(w.agent, target, index_key(w.agent, 5)), removable);
     if (!removable) {
       continue;
@@ -371,7 +576,11 @@ void indexed_route(GLECMA_CellStore route) {
 }  // namespace
 
 TEST(IndexedCells, AnElementDefinedOnANamedObjectInvalidatesTheCell) {
-  indexed_route(GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED);
+  for (Defined way : {Defined::Locked, Defined::Plain, Defined::Accessor, Defined::OrdinaryMethod,
+           Defined::ValidateAndApply}) {
+    SCOPED_TRACE(static_cast<int>(way));
+    indexed_route(GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED, way);
+  }
 }
 
 TEST(IndexedCells, AnElementASetMakesOnANamedObjectInvalidatesTheCell) {
@@ -653,6 +862,48 @@ TEST(GlobalCells, DeletingTheGlobalObjectsPropertyInvalidatesTheCell) {
   EXPECT_FALSE(f.valid(c2));
 }
 
+// Sealing and freezing the global object redefine its properties (clause
+// 7.3.15, by [[DefineOwnProperty]]), so the cells of the properties whose
+// attributes change are invalidated, in either form of the object; a property
+// that already holds the level keeps its cell.
+TEST(GlobalCells, SealingOrFreezingTheGlobalObjectInvalidatesTheCellsOfWhatItChanges) {
+  for (GLECMA_IntegrityLevel level : {GLECMA_INTEGRITY_SEALED, GLECMA_INTEGRITY_FROZEN}) {
+    for (int form = 0; form < 3; form++) {
+      SCOPED_TRACE(testing::Message() << "level " << static_cast<int>(level) << " form " << form);
+      World w;
+      Scope scope(w.agent);
+      Globals f(w);
+      GLECMA_Agent * a = w.agent;
+      GLECMA_Handle v = name_key(a, "v"), u = name_key(a, "u"), held = name_key(a, "held");
+      ASSERT_TRUE(put(a, f.g, v, 1));
+      ASSERT_TRUE(put(a, f.g, u, 2));
+      ASSERT_TRUE(define(a, f.g, held, data_desc(num(a, 3), false, true, false))); // already at both levels
+      if (form == 1) {
+        ASSERT_TRUE(del_prop(a, f.g, u)); // the last but one: a dictionary
+        ASSERT_TRUE(put(a, f.g, u, 2));
+        ASSERT_TRUE(del_prop(a, f.g, v));
+        ASSERT_TRUE(put(a, f.g, v, 1));
+        ASSERT_TRUE(glecma_object_is_dictionary(get(a, f.g)));
+      }
+      else if (form == 2) {
+        GLECMA_ShapeThresholds t{128, 0, 4}; // the level's own step finds no transition
+        ASSERT_EQ(glecma_agent_set_shape_thresholds(a, &t), GLECMA_OK);
+      }
+      GLECMA_Handle cv = f.cell(v), cu = f.cell(u), ch = f.cell(held);
+      ASSERT_NE(cv, GLECMA_NO_HANDLE);
+      ASSERT_NE(cu, GLECMA_NO_HANDLE);
+      ASSERT_NE(ch, GLECMA_NO_HANDLE);
+      uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
+      collect(w);
+      ASSERT_EQ(glecma_object_set_integrity(a, f.g, level, nullptr), GLECMA_OK);
+      EXPECT_FALSE(f.valid(cv));
+      EXPECT_FALSE(f.valid(cu));
+      EXPECT_TRUE(f.valid(ch)) << "nothing of this property changed";
+      EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED) - before, 2u);
+    }
+  }
+}
+
 TEST(GlobalCells, WritingTheGlobalObjectsPropertyInvalidatesTheCell) {
   World w;
   Scope scope(w.agent);
@@ -672,6 +923,32 @@ TEST(GlobalCells, WritingTheGlobalObjectsPropertyInvalidatesTheCell) {
   GLECMA_Handle c2 = f.cell(u);
   EXPECT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_set_mutable_binding(a, f.env, u, num(a, 9), false, o, nullptr); }));
   EXPECT_FALSE(f.valid(c2));
+  // Every way a value is written over the property: the fast path, the slow
+  // one behind it, the Ordinary internal method, and a watched property.
+  for (int way = 0; way < 4; way++) {
+    SCOPED_TRACE(way);
+    GLECMA_Handle k = name_key(a, "way" + std::to_string(way));
+    ASSERT_TRUE(put(a, f.g, k, 1));
+    if (way == 3) {
+      bool found = false;
+      ASSERT_EQ(glecma_object_set_watch_bits(a, f.g, k, GLECMA_WATCH_WRITE, &found, nullptr), GLECMA_OK);
+      ASSERT_TRUE(found);
+    }
+    GLECMA_Handle held = f.cell(k);
+    ASSERT_NE(held, GLECMA_NO_HANDLE);
+    ASSERT_TRUE(f.valid(held));
+    uint64_t counted = glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_SET);
+    glecma_agent_set_slow_paths_only(a, way == 1 || way == 2);
+    if (way == 2) {
+      EXPECT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_ordinary_set(a, f.g, k, num(a, 2), f.g, o, nullptr); }));
+    }
+    else {
+      EXPECT_TRUE(set_value(a, f.g, k, num(a, 2)));
+    }
+    glecma_agent_set_slow_paths_only(a, false);
+    EXPECT_FALSE(f.valid(held));
+    EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_SET) - counted, 1u);
+  }
   // A read does not.
   GLECMA_Handle c3 = f.cell(v);
   EXPECT_EQ(get_value(a, f.g, v), glecma_number_from_int32(2));
@@ -695,33 +972,50 @@ TEST(GlobalCells, WritingTheGlobalObjectsPropertyInvalidatesTheCell) {
 
 namespace {
 
-// After every test: each store cells.def names was performed, and the test
-// its row names ran and passed. Under a gtest filter the check does not
-// apply, since the named test may not have been selected.
+std::string full_name(const ::testing::TestInfo & t) {
+  return std::string(t.test_suite_name()) + "." + t.name();
+}
+
+// The test a cells.def row names performs the row's store: counted across that
+// one run of it, so no other test's stores stand in for it and a filtered run
+// checks what it selects.
+class CellsDefListener : public ::testing::EmptyTestEventListener {
+  uint64_t before[GLECMA_CELL_STORE_COUNT] = {};
+  void OnTestStart(const ::testing::TestInfo &) override {
+    for (int s = 0; s < GLECMA_CELL_STORE_COUNT; s++) {
+      before[s] = glecma_cell_store_count(static_cast<GLECMA_CellStore>(s));
+    }
+  }
+  void OnTestEnd(const ::testing::TestInfo & t) override {
+    for (int s = 0; s < GLECMA_CELL_STORE_COUNT; s++) {
+      auto store = static_cast<GLECMA_CellStore>(s);
+      if (full_name(t) == glecma_cell_store_test(store)) {
+        EXPECT_GT(glecma_cell_store_count(store), before[s])
+            << "cells.def names this test for the store " << glecma_cell_store_name(store)
+            << ", which this run of it did not perform";
+      }
+    }
+  }
+};
+
+// Every row names a test this program holds, whether or not this run selects
+// it.
 class CellsDefEnvironment : public ::testing::Environment {
  public:
   void TearDown() override {
-    if (::testing::GTEST_FLAG(filter) != "*") {
-      return;
-    }
     const ::testing::UnitTest * unit = ::testing::UnitTest::GetInstance();
     for (int s = 0; s < GLECMA_CELL_STORE_COUNT; s++) {
       auto store = static_cast<GLECMA_CellStore>(s);
-      EXPECT_GT(glecma_cell_store_count(store), 0u)
-          << "cells.def names the store " << glecma_cell_store_name(store) << ", which no test performed";
       std::string want = glecma_cell_store_test(store);
-      bool passed = false;
+      bool held = false;
       for (int i = 0; i < unit->total_test_suite_count(); i++) {
         const ::testing::TestSuite * suite = unit->GetTestSuite(i);
         for (int j = 0; j < suite->total_test_count(); j++) {
-          const ::testing::TestInfo * t = suite->GetTestInfo(j);
-          if (std::string(suite->name()) + "." + t->name() == want && t->should_run() && t->result()->Passed()) {
-            passed = true;
-          }
+          held = held || full_name(*suite->GetTestInfo(j)) == want;
         }
       }
-      EXPECT_TRUE(passed) << "cells.def names " << want << " for " << glecma_cell_store_name(store)
-                          << ", which did not run and pass";
+      EXPECT_TRUE(held) << "cells.def names " << want << " for " << glecma_cell_store_name(store)
+                        << ", a test this program does not hold";
     }
   }
 };
@@ -731,5 +1025,6 @@ class CellsDefEnvironment : public ::testing::Environment {
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   ::testing::AddGlobalTestEnvironment(new CellsDefEnvironment);
+  ::testing::UnitTest::GetInstance()->listeners().Append(new CellsDefListener);
   return RUN_ALL_TESTS();
 }

@@ -2470,9 +2470,11 @@ holder's shape still changes for the last two, so a location record naming
 it is no longer valid. Each invalidation is
 reported, once per cell, to the agent's internal hook (`invalidated`, plain C,
 no script; the tests are its only recipient), and counted per store. The cells
-suite performs each store at each position of a chain of four and fails when
-a row's store was never performed or its named test did not run and pass. No
-cell is given for a chain with a dictionary or a watched shape on it.
+suite performs each prototype-chain store, by each operation that makes it, at
+each position of a chain of four. A test that a row names fails when that run
+of it did not perform the row's store, a filtered run included, and the suite
+fails when a row names a test it does not hold. No cell is given for a chain
+with a dictionary or a watched shape on it.
 
 **The watch bits.** A key's entry carries two bits, write and read, and a
 shape carries their union in the flags word every access reads. Setting a
@@ -2994,7 +2996,8 @@ global object's side record holds (key, cell) pairs, scanned linearly: a
 global object carries few cells, and the scan runs only on an object that has
 any (one test of its side record's word). A define of the property
 (`property_defined`, both when its attributes change and when only its value
-is applied), its delete (`property_deleted`) and a write by any route
+is applied, an integrity level that changes its attributes included), its
+delete (`property_deleted`) and a write by any route
 (`property_set`; a data property's value is what a compiled read returns)
 invalidate it, and the object's value store declines the in-place fast path
 while a cell is registered. An accessor property gets no cell. Each store has

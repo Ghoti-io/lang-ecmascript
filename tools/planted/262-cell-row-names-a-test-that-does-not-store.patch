@@ -1,0 +1,11 @@
+--- a/src/object/cells.def
++++ b/src/object/cells.def
+@@ -55,7 +55,7 @@
+ GLECMA_CELL_STORE(NO_INDEXED_PROTOTYPE, ELEMENT_DEFINED, "element_defined",
+     "IndexedCells.AnElementDefinedOnANamedObjectInvalidatesTheCell")
+ GLECMA_CELL_STORE(NO_INDEXED_PROTOTYPE, ELEMENT_SET, "element_set",
+-    "IndexedCells.AnElementASetMakesOnANamedObjectInvalidatesTheCell")
++    "IndexedCells.AnElementDefinedOnANamedObjectInvalidatesTheCell")
+ GLECMA_CELL_STORE(NO_INDEXED_PROTOTYPE, ELEMENT_LAZY_DEFINED, "element_lazy_defined",
+     "IndexedCells.ALazyElementDefinedOnANamedObjectInvalidatesTheCell")
+ 

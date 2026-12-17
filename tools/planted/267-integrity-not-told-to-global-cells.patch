@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -1615,7 +1615,7 @@
+     GLECMA_Object * o = obj_of(agent, object);
+     if (child != GLECMA_NO_HANDLE) {
+       glecma_store(agent, o, &o->shape, glecma_hv(agent, child));
+-      if (made == GLECMA_MADE_INTEGRITY) {
++      if (made == GLECMA_MADE_INTEGRITY && info == 0u) {
+         const GLECMA_Shape * s = shape_of(o);
+         for (uint32_t i = 0; i < s->count; i++) {
+           if (glecma_shape_info_at(s->parent, i) != glecma_shape_info_at(o->shape, i)) {

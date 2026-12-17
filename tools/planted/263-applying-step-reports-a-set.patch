@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -2205,7 +2205,7 @@
+   }
+   r = materialize(agent, object, key, failure);
+   if (r == GLECMA_OK) {
+-    r = apply(agent, object, key, desc, GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED, failure);
++    r = apply(agent, object, key, desc, GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET, failure);
+   }
+   return r == GLECMA_OK ? glecma_done_boolean(out, true, failure) : r;
+ }

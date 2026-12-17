@@ -1586,7 +1586,9 @@ GLECMA_Result glecma_object_is_extensible(GLECMA_Agent * agent, GLECMA_Handle ob
 }
 
 // A transition with no key (extensions, integrity), or the same change in
-// place in a dictionary by `in_place`.
+// place in a dictionary. An integrity level redefines the properties whose
+// attributes it changes (clause 7.3.15, by [[DefineOwnProperty]]), so each of
+// those is reported to the global binding cells of the object.
 static GLECMA_Result shape_step(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_ShapeMade made, uint32_t info,
     GLECMA_Failure * failure) {
   GLECMA_Result r = glecma_scope_open(agent, failure);
@@ -1609,6 +1611,15 @@ static GLECMA_Result shape_step(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
     GLECMA_Object * o = obj_of(agent, object);
     if (child != GLECMA_NO_HANDLE) {
       glecma_store(agent, o, &o->shape, glecma_hv(agent, child));
+      if (made == GLECMA_MADE_INTEGRITY) {
+        const GLECMA_Shape * s = shape_of(o);
+        for (uint32_t i = 0; i < s->count; i++) {
+          if (glecma_shape_info_at(s->parent, i) != glecma_shape_info_at(o->shape, i)) {
+            glecma_global_key_changed(agent, glecma_hv(agent, object), glecma_shape_key_at(o->shape, i),
+                GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
+          }
+        }
+      }
     } else if (made == GLECMA_MADE_EXTENSIONS) {
       shape_of(o)->flags &= ~GLECMA_SHAPE_EXTENSIBLE;
     } else {
@@ -1620,7 +1631,11 @@ static GLECMA_Result shape_step(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
           if (info == GLECMA_INTEGRITY_FROZEN && glecma_info_kind(x) != GLECMA_PROP_ACCESSOR) {
             x &= ~GLECMA_ATTR_WRITABLE;
           }
-          di[e] = x;
+          if (x != di[e]) {
+            di[e] = x;
+            glecma_global_key_changed(agent, glecma_hv(agent, object), d->entries[2u * e],
+                GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
+          }
         }
       }
     }
