@@ -625,10 +625,10 @@ endif
 # alone.
 ####################################################################
 
-# A suite makes a heap exactly when it uses the fixture that stands for the
-# host; the front end's suites make none, and the modes would act on nothing.
-TORTURE_SUITES := $(shell grep -l 'agent_fixture.h' tests/unit/test_*.cpp 2>/dev/null | sort | while read f; do \
-	basename "$$f" .cpp | sed 's/test_/test/; s/^test\([a-z]\)/test\U\1/'; done)
+# A suite makes a heap exactly when it includes the fixture that stands for the
+# host, itself or through another header of tests/ (tools/torture-suites.sh);
+# the front end's suites make none, and the modes would act on nothing.
+TORTURE_SUITES := $(shell tools/torture-suites.sh)
 TORTURE_EXECUTABLES := $(addprefix $(APP_DIR)/,$(addsuffix $(EXE_EXTENSION),$(TORTURE_SUITES)))
 # 0 is the system's own granule.
 TORTURE_GRANULES ?= 0 16384 65536

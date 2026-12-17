@@ -271,3 +271,4 @@
 257|dispatch-skips-own-get|The [[Get]] dispatcher answers from storage for an object whose type has its own [[Get]]|257-dispatch-skips-own-get.patch|test-quiet
 258|dispatch-skips-own-set|The [[Set]] dispatcher stores to storage for an object whose type has its own [[Set]]|258-dispatch-skips-own-set.patch|test-quiet
 259|dispatch-skips-own-has|The [[HasProperty]] dispatcher answers from storage for an object whose type has its own [[HasProperty]]|259-dispatch-skips-own-has.patch|test-quiet
+261|checker-keeps-a-moved-address|The invariant checker keeps the object's word across the allocation of its new record, which may move the object (only a suite run under relocation sees it)|261-checker-keeps-a-moved-address.patch|test-torture

@@ -40,24 +40,42 @@ struct Seen {
   GLECMA_Value object, key, before, after;
 };
 
-// The hook: records every access it is given.
+// The hook: records every access it is given. The object and the key are kept
+// in a slot array, which the heap traces: the operation may move them after
+// the hook returns. The hook allocates nothing; a slot store is no GC point.
 struct Watcher {
+  static constexpr uint32_t ROOM = 64; // accesses between two takes
+  GLECMA_Agent * agent = nullptr;
+  GLECMA_Handle kept = GLECMA_NO_HANDLE;
   std::vector<Seen> seen;
-  static void hook(void * user, GLECMA_Agent *, const GLECMA_WatchAccess * a) {
+  static void hook(void * user, GLECMA_Agent * agent, const GLECMA_WatchAccess * a) {
     EXPECT_EQ(a->reserved, 0u);
-    static_cast<Watcher *>(user)->seen.push_back({a->access, a->object, a->key, a->before, a->after});
+    auto * w = static_cast<Watcher *>(user);
+    uint32_t at = static_cast<uint32_t>(w->seen.size());
+    ASSERT_LT(at, ROOM);
+    EXPECT_EQ(glecma_slots_set(agent, w->kept, 2 * at, a->object), GLECMA_OK);
+    EXPECT_EQ(glecma_slots_set(agent, w->kept, 2 * at + 1, a->key), GLECMA_OK);
+    w->seen.push_back({a->access, GLECMA_UNDEFINED, GLECMA_UNDEFINED, a->before, a->after});
   }
-  void install(GLECMA_Agent * agent) {
+  // In a scope that outlives the watcher's use.
+  void install(GLECMA_Agent * a) {
+    agent = a;
+    ASSERT_EQ(glecma_slots_new(a, 2 * ROOM, &kept, nullptr), GLECMA_OK);
     GLECMA_InternalHooks h{};
     h.size = sizeof(h);
     h.watch = &Watcher::hook;
     h.watch_user = this;
-    ASSERT_EQ(glecma_agent_set_internal_hooks(agent, &h), GLECMA_OK);
+    ASSERT_EQ(glecma_agent_set_internal_hooks(a, &h), GLECMA_OK);
   }
-  // The accesses since the last take.
+  // The accesses since the last take, their objects and keys where they are
+  // now.
   std::vector<Seen> take() {
     std::vector<Seen> s;
     s.swap(seen);
+    for (uint32_t i = 0; i < s.size(); i++) {
+      EXPECT_EQ(glecma_slots_get(agent, kept, 2 * i, &s[i].object), GLECMA_OK);
+      EXPECT_EQ(glecma_slots_get(agent, kept, 2 * i + 1, &s[i].key), GLECMA_OK);
+    }
     return s;
   }
 };
@@ -381,12 +399,13 @@ TEST(Watches, SetAndClearEachKind) {
     ASSERT_TRUE(define(a, t, x, data_desc(num(a, 2), false, true, true)));
     ASSERT_TRUE(put(a, t, s, 3));
   }
-  GLECMA_Value shared = shape_of(a, twin);
-  ASSERT_EQ(shape_of(a, o), shared);
+  GLECMA_Handle shared = hold(a, shape_of(a, twin));
+  ASSERT_EQ(shape_of(a, o), get(a, shared));
   auto same_as_twin = [&](const char * what) {
     EXPECT_EQ(list_length(a, d.keys(o).v), 3u) << what;
     for (uint32_t i = 0; i < 3; i++) {
-      EXPECT_EQ(get(a, arg(a, d.keys(o).v, i)), get(a, arg(a, d.keys(twin).v, i))) << what;
+      GLECMA_Handle mine = arg(a, d.keys(o).v, i), theirs = arg(a, d.keys(twin).v, i);
+      EXPECT_EQ(get(a, mine), get(a, theirs)) << what;
     }
     for (GLECMA_Handle k : {x, y, s}) {
       Ans p = d.gop(o, k), q = d.gop(twin, k);
@@ -396,11 +415,11 @@ TEST(Watches, SetAndClearEachKind) {
       EXPECT_EQ(p.d.configurable, q.d.configurable) << what;
       EXPECT_EQ(get(a, p.d.value), get(a, q.d.value)) << what;
     }
-    EXPECT_EQ(shape_of(a, twin), shared) << what << ": the twin left its shape";
+    EXPECT_EQ(shape_of(a, twin), get(a, shared)) << what << ": the twin left its shape";
   };
 
   ASSERT_TRUE(watch(a, o, x, GLECMA_WATCH_WRITE));
-  EXPECT_NE(shape_of(a, o), shared);
+  EXPECT_NE(shape_of(a, o), get(a, shared));
   EXPECT_EQ(glecma_object_watch_bits(a, o), GLECMA_WATCH_WRITE);
   EXPECT_EQ(glecma_object_watch_bits(a, twin), 0u);
   ASSERT_TRUE(watch(a, o, x, GLECMA_WATCH_WRITE));

@@ -301,6 +301,7 @@ GLECMA_Result glecma_invariants_check(GLECMA_Agent * agent, GLECMA_Handle record
   GLECMA_Handle next;
   r = glecma_slots_new(agent, (keep + add) * ROW, &next, failure);
   if (r == GLECMA_OK) {
+    self = glecma_hv(agent, object); // the allocation may have moved it
     uint32_t at = 0;
     for (uint32_t i = 0; i < nrec; i++) {
       if (word(agent, record, i * ROW) != self) {

@@ -1898,8 +1898,9 @@ the new array and then finds the old one again through its handle (the
 allocation may have moved it) and copies its words through the store entry.
 
 **The torture gates**, both in `make test`, run every suite that makes a heap
-(every suite that uses the fixture that stands for the host,
-`tests/agent_fixture.h`) again with the heap's instruments on, under a page
+(every suite that includes the fixture that stands for the host,
+`tests/agent_fixture.h`, itself or through another header of `tests/`;
+`tools/torture-suites.sh` lists them) again with the heap's instruments on, under a page
 provider of the system's granule, of 16 KiB and of 64 KiB; no constant of the
 engine assumes a page size.
 
@@ -1917,7 +1918,9 @@ Each arm's report lists the GC points seen and acted on by kind
 (`tools/check-gc-points.py`) and fails when a kind the engine has
 (`tests/data-gc-point-kinds.tsv`) was not acted on, when a kind it does not
 list was seen, when a world ran under another granule than its arm, and,
-under torture, when the heap loaded does not relocate. Each was seen to fail
+under torture, when the heap loaded does not relocate. A test world that
+turns a torture mode on itself reports nothing, so the report counts only what
+the arm's mode did. Each was seen to fail
 on a planted defect (`tools/planted/`): a local held unrooted across an
 allocation, a field written without the barrier, a trace function that omits
 a field, and a type that names another engine's codec fail the first; an

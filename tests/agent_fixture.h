@@ -9,7 +9,9 @@
 //
 // When GLECMA_TEST_GC_REPORT names a file, every world appends the GC points
 // its heap saw and acted on, by kind, when it is destroyed; the torture gates
-// read it (tools/check-gc-points.py).
+// read it (tools/check-gc-points.py). A world that turns a torture mode on
+// itself appends nothing: what it acted on says nothing about the mode the
+// arm set.
 
 #ifndef GHOTI_IO_GLECMA_TESTS_AGENT_FIXTURE_H
 #define GHOTI_IO_GLECMA_TESTS_AGENT_FIXTURE_H
@@ -139,8 +141,10 @@ struct World {
   GLECMA_Agent * agent = nullptr;
   GLECMA_Failure failure = GLECMA_FAILURE_INIT;
   GLECMA_Result attached = GLECMA_ERR_INTERNAL;
+  bool forced_torture = false; // the config turned a torture mode on
 
   explicit World(const WorldConfig & config = WorldConfig()) : pages(test_page_granule()) {
+    forced_torture = config.torture > 0 || config.mark_torture > 0;
     EXPECT_EQ(grcore_group_create(allocator.get(), &pages.vtable, &group), GRCORE_OK);
     if (config.master_seeded) {
       EXPECT_EQ(grcore_group_seed(group, config.master_seed), GRCORE_OK);
@@ -215,7 +219,7 @@ struct World {
 
   void report_gc_points() const {
     const char * path = std::getenv("GLECMA_TEST_GC_REPORT");
-    if (path == nullptr || *path == '\0' || heap == nullptr) {
+    if (path == nullptr || *path == '\0' || heap == nullptr || forced_torture) {
       return;
     }
     std::FILE * f = std::fopen(path, "a");

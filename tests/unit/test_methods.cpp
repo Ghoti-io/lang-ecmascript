@@ -662,9 +662,12 @@ TEST(Operations, CallAndTheCallableTests) {
   EXPECT_EQ(d.call(o, o, {}).c, GLECMA_THREW);
   EXPECT_TRUE(thrown_type_error(a));
   EXPECT_EQ(v_of(a, d.call(f, o, {num(a, 5), num(a, 6)}).v), glecma_number_from_int32(7));
-  EXPECT_EQ(v_of(a, d.call(x, o, {}).v), v_of(a, o)) << "the exotic [[Call]] in C";
+  // The call first: it may move the object the two words are read for.
+  GLECMA_Handle in_c = d.call(x, o, {}).v;
+  EXPECT_EQ(v_of(a, in_c), v_of(a, o)) << "the exotic [[Call]] in C";
   d.delegate_mask = 1u << X_CALL;
-  EXPECT_EQ(v_of(a, d.call(x, o, {}).v), v_of(a, o)) << "and delegated";
+  GLECMA_Handle delegated = d.call(x, o, {}).v;
+  EXPECT_EQ(v_of(a, delegated), v_of(a, o)) << "and delegated";
   d.delegate_mask = 0;
   GLECMA_Outcome out = GLECMA_OUTCOME_INIT;
   EXPECT_EQ(glecma_obj_call(a, o, o, hold(a, GLECMA_UNDEFINED), &out, nullptr), GLECMA_ERR_INVALID);

@@ -71,20 +71,32 @@ GLECMA_Outcome pset(GLECMA_Agent * a, GLECMA_Handle o, GLECMA_Handle n, GLECMA_H
   return out;
 }
 
-// The agent's row: records what it was asked, answers `allow`.
+// The agent's row: records what it was asked, answers `allow`. The realm and
+// the object are kept in a slot array, which the heap traces: the add may move
+// them after the row returns.
 struct Seam {
   bool allow = true;
   int asked = 0;
-  GLECMA_Value realm = GLECMA_HOLE;
-  GLECMA_Value object = GLECMA_HOLE;
-  static bool ask(void * user, GLECMA_Agent *, GLECMA_Value realm, GLECMA_Value object) {
+  GLECMA_Agent * agent = nullptr;
+  GLECMA_Handle kept = GLECMA_NO_HANDLE;
+  static bool ask(void * user, GLECMA_Agent * agent, GLECMA_Value realm, GLECMA_Value object) {
     auto * s = static_cast<Seam *>(user);
     s->asked++;
-    s->realm = realm;
-    s->object = object;
+    EXPECT_EQ(glecma_slots_set(agent, s->kept, 0, realm), GLECMA_OK);
+    EXPECT_EQ(glecma_slots_set(agent, s->kept, 1, object), GLECMA_OK);
     return s->allow;
   }
+  GLECMA_Value at(uint32_t i) const {
+    GLECMA_Value v = GLECMA_HOLE;
+    EXPECT_EQ(glecma_slots_get(agent, kept, i, &v), GLECMA_OK);
+    return v;
+  }
+  GLECMA_Value realm() const { return at(0); }
+  GLECMA_Value object() const { return at(1); }
+  // In a scope that outlives the seam's use.
   void install(GLECMA_Agent * a) {
+    agent = a;
+    ASSERT_EQ(glecma_slots_new(a, 2, &kept, nullptr), GLECMA_OK);
     GLECMA_InternalHooks hooks{};
     hooks.size = sizeof(hooks);
     hooks.can_add_private_element = &Seam::ask;
@@ -293,8 +305,8 @@ TEST(PrivateElements, TheSeamRefusesAndLeavesTheObjectUnchanged) {
   seam.allow = false;
   EXPECT_TRUE(threw_type_error(a, field_add(a, h, n, num(a, 1), realm)));
   EXPECT_EQ(seam.asked, 1);
-  EXPECT_EQ(seam.realm, get(a, realm));
-  EXPECT_EQ(seam.object, get(a, h));
+  EXPECT_EQ(seam.realm(), get(a, realm));
+  EXPECT_EQ(seam.object(), get(a, h));
   EXPECT_EQ(glecma_private_element_count(a, get(a, h)), 0u);
   seam.allow = true;
   EXPECT_EQ(field_add(a, h, n, num(a, 2)).completion, GLECMA_DONE);
@@ -302,7 +314,7 @@ TEST(PrivateElements, TheSeamRefusesAndLeavesTheObjectUnchanged) {
   EXPECT_EQ(glecma_private_element_count(a, get(a, h)), 1u);
   EXPECT_EQ(field_add(a, h, private_name(a, "q"), num(a, 2)).completion, GLECMA_DONE)
       << "no realm: the row is given undefined";
-  EXPECT_EQ(seam.realm, GLECMA_UNDEFINED);
+  EXPECT_EQ(seam.realm(), GLECMA_UNDEFINED);
 
   // An object that is not a host object is never refused, and the row is
   // not asked about it (clause 7.3.29: only a host-defined exotic object).

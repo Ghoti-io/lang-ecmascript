@@ -76,7 +76,9 @@ struct Run {
     record_x = hold(a, GLECMA_UNDEFINED);
   }
 
-  // A value word as the same thing on either side: an object by its index.
+  // A value word as the same thing on either side: an object by its index, a
+  // key by its index. Never by its address, which a collection changes between
+  // the answers of the two sides.
   std::string canon(GLECMA_Value v) {
     for (int i = 0; i < OBJECTS; i++) {
       if (v == get(a, c.objs[i]) || v == get(a, x.objs[i])) {
@@ -86,6 +88,11 @@ struct Run {
     for (size_t i = 0; i < fns.size(); i++) {
       if (v == get(a, fns[i])) {
         return "fn" + std::to_string(i);
+      }
+    }
+    for (size_t i = 0; i < keys.size(); i++) {
+      if (v == get(a, keys[i])) {
+        return "key" + std::to_string(i);
       }
     }
     std::ostringstream s;
