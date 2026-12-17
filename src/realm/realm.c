@@ -389,7 +389,7 @@ uint64_t glecma_realm_ordinals_drawn(const GLECMA_Agent * agent) {
 }
 
 GLECMA_Result glecma_realm_ordinals_set(GLECMA_Agent * agent, uint64_t drawn) {
-  if (agent == NULL || drawn < agent->realm_ordinals_drawn) {
+  if (agent == NULL || drawn < agent->realm_ordinals_drawn || drawn > GLECMA_REALM_ORDINAL_LAST) {
     return GLECMA_ERR_INVALID;
   }
   agent->realm_ordinals_drawn = drawn;
@@ -544,7 +544,7 @@ GLECMA_Result glecma_realm_create(GLECMA_Agent * agent, GLECMA_RealmKind kind, c
         "realms", 0, NULL);
     return GLECMA_ERR_LIMIT;
   }
-  if (agent->realm_ordinals_drawn == UINT64_MAX) {
+  if (agent->realm_ordinals_drawn >= GLECMA_REALM_ORDINAL_LAST) {
     glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The realm ordinals are spent", NULL, "realm_ordinals", 0, NULL);
     return GLECMA_ERR_LIMIT;
   }

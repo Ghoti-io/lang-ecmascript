@@ -1,0 +1,11 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -544,7 +544,7 @@
+         "realms", 0, NULL);
+     return GLECMA_ERR_LIMIT;
+   }
+-  if (agent->realm_ordinals_drawn >= GLECMA_REALM_ORDINAL_LAST) {
++  if (agent->realm_ordinals_drawn == UINT64_MAX) {
+     glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The realm ordinals are spent", NULL, "realm_ordinals", 0, NULL);
+     return GLECMA_ERR_LIMIT;
+   }

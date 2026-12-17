@@ -147,10 +147,16 @@ GLECMA_INTERNAL_API bool glecma_realm_has_feature(const GLECMA_Agent * agent, GL
  *  host-held among them. */
 GLECMA_INTERNAL_API uint32_t glecma_realm_live_count(const GLECMA_Agent * agent);
 GLECMA_INTERNAL_API uint32_t glecma_realm_held_count(const GLECMA_Agent * agent);
+/** @brief The last ordinal a realm can carry. A realm's `Math.random` seed is
+ *  draw 1 + ordinal of its context's seed, and draw 0 is the agent's hash
+ *  seed, so the counter stops one short of the value whose draw would wrap to
+ *  0. */
+#define GLECMA_REALM_ORDINAL_LAST (UINT64_MAX - 1u)
+
 /** @brief The ordinals drawn so far; the next realm's ordinal is one more. */
 GLECMA_INTERNAL_API uint64_t glecma_realm_ordinals_drawn(const GLECMA_Agent * agent);
 /** @brief Sets the counter, for the test of its end: a value below the drawn
- *  count is refused. */
+ *  count, or past ::GLECMA_REALM_ORDINAL_LAST, is refused. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_ordinals_set(GLECMA_Agent * agent, uint64_t drawn);
 
 /** @brief An intrinsic of the realm, in a new handle (undefined while the row

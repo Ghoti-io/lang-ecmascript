@@ -3041,7 +3041,9 @@ agent, which only rises and is never reused: a realm created after another was
 collected has a new ordinal. The `realms` option caps the live realms, host-held
 and uncollected collectable alike, not the ordinals drawn; a creation past it is
 `GLECMA_ERR_LIMIT` naming `realms`. A spent counter is `GLECMA_ERR_LIMIT`
-naming `realm_ordinals`.
+naming `realm_ordinals`; the counter ends at 2^64 - 2, because a realm's
+`Math.random` seed is draw 1 + ordinal of its context's seed and draw 0 is the
+agent's hash seed, so no ordinal's draw can wrap onto it.
 
 **Sharing.** Atoms, the registered-symbol table and the well-known symbols
 belong to the agent, so two realms of one agent make the same atom for the same

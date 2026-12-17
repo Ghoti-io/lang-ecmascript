@@ -284,3 +284,4 @@
 269|element-store-offset-moved|The object's element store and prototype info change places, so a guard reads the wrong word|269-element-store-offset-moved.patch|test-build
 270|reference-test-takes-the-spare-tag|The reference tag test also passes the reserved spare tag|270-reference-test-takes-the-spare-tag.patch|test-build
 271|source-moves-from-under-a-planted-patch|A line a registered planted patch removes is rewritten, so the patch no longer applies|271-source-moves-from-under-a-planted-patch.patch|check-planted-patches
+272|last-ordinal-wraps-onto-the-hash-seed|The realm counter runs to UINT64_MAX, whose seed draw 1 + ordinal is draw 0, the hash seed's|272-last-ordinal-wraps-onto-the-hash-seed.patch|test-quiet

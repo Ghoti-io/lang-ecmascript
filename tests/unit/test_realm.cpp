@@ -388,21 +388,70 @@ TEST(Realms, TheRealmsOptionCapsLiveRealmsNotOrdinals) {
   }
 }
 
+// What a realm's seed will be drawn by (draw 1 + ordinal of the context's
+// seed): under one master seed the agent's hash seed (draw 0) and each realm's
+// draw are the same in every run, each realm's differs from the hash seed and
+// from every other's, a collected realm's draw is not handed out again, and a
+// host's hash seed replaces draw 0 alone.
+TEST(Realms, TheOrdinalTiesEachRealmToADrawOfItsOwnBesideTheHashSeed) {
+  auto draws = [](uint64_t master, const uint64_t * host_seed, uint64_t * out_hash) {
+    WorldConfig c;
+    c.master_seeded = true;
+    c.master_seed = master;
+    if (host_seed != nullptr) {
+      uint64_t h = *host_seed;
+      c.engine_options = [h](GRCORE_Options * o) { ASSERT_EQ(glecma_options_set_hash_seed(o, h), GLECMA_OK); };
+    }
+    World w(c);
+    Scope scope(w.agent);
+    GLECMA_Agent * a = w.agent;
+    *out_hash = glecma_agent_hash_seed(a);
+    if (host_seed == nullptr) {
+      EXPECT_EQ(*out_hash, grcore_context_seed_draw(w.ctx, 0));
+    }
+    std::vector<uint64_t> out;
+    for (int i = 0; i < 4; i++) {
+      GLECMA_Handle r = make(a, i == 1 ? GLECMA_REALM_COLLECTABLE : GLECMA_REALM_HOST_HELD);
+      uint64_t ordinal = glecma_realm_ordinal(a, r);
+      EXPECT_EQ(ordinal, static_cast<uint64_t>(i) + 1u) << "creation order alone decides it";
+      out.push_back(grcore_context_seed_draw(w.ctx, 1u + ordinal));
+    }
+    return out;
+  };
+  uint64_t hash = 0, again = 0, other_hash = 0, hosted = 0;
+  std::vector<uint64_t> first = draws(11, nullptr, &hash);
+  std::vector<uint64_t> second = draws(11, nullptr, &again);
+  std::vector<uint64_t> third = draws(12, nullptr, &other_hash);
+  const uint64_t host = 0x5eed;
+  std::vector<uint64_t> overridden = draws(11, &host, &hosted);
+  EXPECT_EQ(hash, again);
+  EXPECT_EQ(first, second) << "a supplied master seed reproduces every realm's draw";
+  EXPECT_NE(hash, other_hash);
+  EXPECT_NE(first, third);
+  EXPECT_EQ(hosted, host);
+  EXPECT_EQ(overridden, first) << "the host's hash seed changes no realm's draw";
+  std::set<uint64_t> distinct(first.begin(), first.end());
+  distinct.insert(hash);
+  EXPECT_EQ(distinct.size(), 5u);
+}
+
 TEST(Realms, TheOrdinalCounterEndsWithALimitNamingIt) {
   World w;
   Scope scope(w.agent);
   GLECMA_Agent * a = w.agent;
   make(a, GLECMA_REALM_HOST_HELD);
   EXPECT_EQ(glecma_realm_ordinals_set(a, 0), GLECMA_ERR_INVALID) << "the counter only rises";
-  ASSERT_EQ(glecma_realm_ordinals_set(a, UINT64_MAX - 1u), GLECMA_OK);
+  // UINT64_MAX is no ordinal: draw 1 + it would be draw 0, the hash seed's.
+  EXPECT_EQ(glecma_realm_ordinals_set(a, UINT64_MAX), GLECMA_ERR_INVALID);
+  ASSERT_EQ(glecma_realm_ordinals_set(a, UINT64_MAX - 2u), GLECMA_OK);
   GLECMA_Handle last = make(a, GLECMA_REALM_HOST_HELD);
-  EXPECT_EQ(glecma_realm_ordinal(a, last), UINT64_MAX);
+  EXPECT_EQ(glecma_realm_ordinal(a, last), UINT64_MAX - 1u);
   GLECMA_Failure f = GLECMA_FAILURE_INIT;
   GLECMA_Handle over;
   uint32_t live = glecma_realm_live_count(a);
   EXPECT_EQ(glecma_realm_create(a, GLECMA_REALM_HOST_HELD, nullptr, &over, &f), GLECMA_ERR_LIMIT);
   EXPECT_STREQ(f.limit, "realm_ordinals");
-  EXPECT_EQ(glecma_realm_ordinals_drawn(a), UINT64_MAX);
+  EXPECT_EQ(glecma_realm_ordinals_drawn(a), UINT64_MAX - 1u);
   EXPECT_EQ(glecma_realm_live_count(a), live);
 }
 
