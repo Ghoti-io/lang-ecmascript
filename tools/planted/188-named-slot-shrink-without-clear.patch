@@ -1,9 +1,9 @@
 --- a/src/object/object.c
 +++ b/src/object/object.c
-@@ -852,7 +852,7 @@
-       // object goes back to the shape it had before the add.
+@@ -1201,7 +1201,7 @@
        void * holder = NULL;
        GLECMA_Value * slot = slot_ptr(o, w.index, &holder);
+       GLECMA_Value before = data_or_absent(ow, &w);
 -      (void)grheap_clear_range(agent->heap, holder, slot, sizeof(GLECMA_Value));
 +      (void)slot;
        if (w.index < o->inline_capacity) {
