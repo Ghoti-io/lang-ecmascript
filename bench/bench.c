@@ -76,6 +76,7 @@
 #include "heap/heap.h"
 #include "lex/lexer.h"
 #include "key/key.h"
+#include "object/methods.h"
 #include "object/object.h"
 #include "string/str.h"
 #include "value/value.h"
@@ -1088,6 +1089,79 @@ static uint64_t object_set_run(uint64_t iterations, double * elapsed) {
   return sink;
 }
 
+/* One unit: 256 [[HasProperty]] of own properties, or of one four prototypes up. */
+static uint64_t object_has_run(uint64_t iterations, double * elapsed, GLECMA_Handle object, const GLECMA_Handle * keys,
+    uint32_t nkeys) {
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    for (uint32_t i = 0; i < 256; i++) {
+      bool has = false;
+      if (glecma_object_has_property(value_agent, object, keys[i % nkeys], &has, NULL) != GLECMA_OK || !has) {
+        setup_failed("a has");
+      }
+      sink += has;
+    }
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
+static uint64_t object_has_own_run(uint64_t iterations, double * elapsed) {
+  load_objects();
+  GLECMA_Handle keys[8];
+  for (uint32_t i = 0; i < 8; i++) {
+    keys[i] = object_key(i);
+  }
+  return object_has_run(iterations, elapsed, object_eight, keys, 8);
+}
+
+static uint64_t object_has_chain_run(uint64_t iterations, double * elapsed) {
+  load_objects();
+  return object_has_run(iterations, elapsed, object_deep, &object_deep_key, 1);
+}
+
+/* One unit: 256 O.[[Get]] or O.[[Set]] through the object's method table, the
+ * outcome's handles made once a unit, as a caller that keeps them would. */
+static uint64_t object_dispatch_run(uint64_t iterations, double * elapsed, int set) {
+  load_objects();
+  GLECMA_Handle keys[8];
+  for (uint32_t i = 0; i < 8; i++) {
+    keys[i] = object_key(i);
+  }
+  GLECMA_Handle v;
+  if (glecma_handle_new(value_agent, glecma_number_from_int32(9), &v, NULL) != GLECMA_OK) {
+    setup_failed("a value");
+  }
+  uint64_t sink = 0;
+  double start = now_ns();
+  for (uint64_t it = 0; it < iterations; it++) {
+    if (glecma_scope_open(value_agent, NULL) != GLECMA_OK) {
+      setup_failed("a scope");
+    }
+    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+    for (uint32_t i = 0; i < 256; i++) {
+      GLECMA_Result r = set ? glecma_obj_set(value_agent, object_eight, keys[i & 7u], v, object_eight, &o, NULL)
+                            : glecma_obj_get(value_agent, object_eight, keys[i & 7u], object_eight, &o, NULL);
+      if (r != GLECMA_OK || o.completion != GLECMA_DONE) {
+        setup_failed("a dispatch");
+      }
+      sink += o.value;
+    }
+    glecma_scope_close(value_agent);
+  }
+  *elapsed = now_ns() - start;
+  return sink;
+}
+
+static uint64_t object_dispatch_get_run(uint64_t iterations, double * elapsed) {
+  return object_dispatch_run(iterations, elapsed, 0);
+}
+
+static uint64_t object_dispatch_set_run(uint64_t iterations, double * elapsed) {
+  return object_dispatch_run(iterations, elapsed, 1);
+}
+
 /* One unit: 256 loads through one location record (lookup once per unit). */
 static uint64_t object_location_run(uint64_t iterations, double * elapsed) {
   load_objects();
@@ -1201,6 +1275,10 @@ static const Case cases[] = {
   {"object-get-own-256", object_get_own_run, NULL, NULL, 50000ull, 10ull},
   {"object-get-chain4-256", object_get_chain_run, NULL, NULL, 50000ull, 10ull},
   {"object-set-existing-256", object_set_run, NULL, NULL, 50000ull, 10ull},
+  {"object-has-own-256", object_has_own_run, NULL, NULL, 50000ull, 10ull},
+  {"object-has-chain4-256", object_has_chain_run, NULL, NULL, 50000ull, 10ull},
+  {"object-dispatch-get-own-256", object_dispatch_get_run, NULL, NULL, 50000ull, 10ull},
+  {"object-dispatch-set-existing-256", object_dispatch_set_run, NULL, NULL, 50000ull, 10ull},
   {"object-location-load-256", object_location_run, NULL, NULL, 50000ull, 10ull},
   {"object-dictionary-add-delete-64", object_dictionary_run, NULL, NULL, 5000ull, 2ull},
 };

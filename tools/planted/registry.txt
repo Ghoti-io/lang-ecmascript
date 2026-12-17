@@ -251,3 +251,23 @@
 238|heap-type-without-snapshot-hook|A heap type (the private name) is registered with a restore hook and no snapshot hook|238-heap-type-without-snapshot-hook.patch|check-heap-types
 239|heap-type-without-torture-test|A heap type (the private name) loses its row in the torture-test table|239-heap-type-without-torture-test.patch|check-heap-types
 240|node-object-disagreement-unclassified-passes|A disagreement with no classification row is counted as agreement, so the object differential cannot fail on one|240-node-object-disagreement-unclassified-passes.patch|check-node-selftest
+# The fast paths of [[Get]], [[Set]] and [[HasProperty]] register 241 on. Append only.
+241|fast-walk-takes-watched-shape|The fast walk of [[Get]] and [[HasProperty]] takes a shape that carries a watch bit|241-fast-walk-takes-watched-shape.patch|test-quiet
+242|fast-set-takes-watched-shape|The fast [[Set]] takes a shape that carries a watch bit|242-fast-set-takes-watched-shape.patch|test-quiet
+243|fast-get-takes-lazy-and-accessor-slots|The fast [[Get]] answers a lazy argument word or an accessor pair as the value|243-fast-get-takes-lazy-and-accessor-slots.patch|test-quiet
+244|fast-set-ignores-writable|The fast [[Set]] stores to a property that is not writable|244-fast-set-ignores-writable.patch|test-quiet
+245|fast-set-takes-another-receiver|The fast [[Set]] stores to the object when the receiver is another|245-fast-set-takes-another-receiver.patch|test-quiet
+246|fast-set-global-store-untold|The fast [[Set]] of a global object's property does not report the store to its binding cell|246-fast-set-global-store-untold.patch|test-quiet
+247|fast-walk-ignores-own-get-own-property|The fast walk reads the storage of an object whose type has its own [[GetOwnProperty]]|247-fast-walk-ignores-own-get-own-property.patch|test-quiet
+248|fast-set-ignores-own-define-own-property|The fast [[Set]] stores past a receiver's own [[DefineOwnProperty]]|248-fast-set-ignores-own-define-own-property.patch|test-quiet
+249|fast-walk-passes-a-parents-own-get|The fast [[Get]] walks into a parent whose type has its own [[Get]]|249-fast-walk-passes-a-parents-own-get.patch|test-quiet
+250|fast-walk-passes-a-parents-own-has|The fast [[HasProperty]] walks into a parent whose type has its own [[HasProperty]]|250-fast-walk-passes-a-parents-own-has.patch|test-quiet
+251|fast-walk-ignores-own-get-prototype-of|The fast walk reads the prototype past a type's own [[GetPrototypeOf]]|251-fast-walk-ignores-own-get-prototype-of.patch|test-quiet
+252|fast-get-takes-watched-element|The fast [[Get]] reads an element whose entry carries a watch bit|252-fast-get-takes-watched-element.patch|test-quiet
+253|fast-set-takes-watched-element|The fast [[Set]] writes an element whose entry carries a watch bit|253-fast-set-takes-watched-element.patch|test-quiet
+254|fast-has-takes-watched-element|The fast [[HasProperty]] takes an element whose entry carries a watch bit|254-fast-has-takes-watched-element.patch|test-quiet
+255|fast-set-ignores-own-get-own-property|The fast [[Set]] reads the storage of a receiver whose type has its own [[GetOwnProperty]]|255-fast-set-ignores-own-get-own-property.patch|test-quiet
+256|fast-set-takes-lazy-slot|The fast [[Set]] stores over a lazy slot as if it held the value|256-fast-set-takes-lazy-slot.patch|test-quiet
+257|dispatch-skips-own-get|The [[Get]] dispatcher answers from storage for an object whose type has its own [[Get]]|257-dispatch-skips-own-get.patch|test-quiet
+258|dispatch-skips-own-set|The [[Set]] dispatcher stores to storage for an object whose type has its own [[Set]]|258-dispatch-skips-own-set.patch|test-quiet
+259|dispatch-skips-own-has|The [[HasProperty]] dispatcher answers from storage for an object whose type has its own [[HasProperty]]|259-dispatch-skips-own-has.patch|test-quiet

@@ -1,0 +1,11 @@
+--- a/src/object/methods.c
++++ b/src/object/methods.c
+@@ -392,7 +392,7 @@
+   const GLECMA_ObjectMethods * m = NULL;
+   GLECMA_Result r = dispatch_begin(agent, object, key, true, out, &m, failure);
+   bool has = false;
+-  if (r == GLECMA_OK && FAST_ENTRY(agent, m, has_property) &&
++  if (r == GLECMA_OK && grcore_context_is_owner(agent->context) &&
+       glecma_object_fast_has(agent, glecma_hv(agent, object), glecma_hv(agent, key), &has)) {
+     return glecma_done_boolean(out, has, failure);
+   }

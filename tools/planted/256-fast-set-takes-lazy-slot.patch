@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -379,7 +379,7 @@
+     return false;
+   }
+   Own w = own_find(agent, object, key);
+-  if (!w.found || glecma_info_kind(w.info) != GLECMA_PROP_DATA || glecma_info_watch(w.info) != 0 ||
++  if (!w.found || glecma_info_watch(w.info) != 0 ||
+       (glecma_info_attrs(w.info) & GLECMA_ATTR_WRITABLE) == 0) {
+     return false;
+   }

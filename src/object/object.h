@@ -425,6 +425,44 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_location_load(GLECMA_Agent * agent, con
 GLECMA_INTERNAL_API GLECMA_Result glecma_location_store(GLECMA_Agent * agent, const GLECMA_PropertyLocation * location,
     GLECMA_Handle value, bool * out_taken);
 
+/* ---- The fast paths of [[Get]], [[Set]] and [[HasProperty]] ------------------------------ */
+
+/**
+ * @brief OrdinaryGet where it needs no handle: the value of a data property
+ *   found on `object` or up its chain, or undefined at the chain's end.
+ *   False, with nothing done, when the answer is anything else's work: an
+ *   accessor, a lazy slot, a watched element, a shape with either watch bit,
+ *   an object asked whose [[GetOwnProperty]] or [[GetPrototypeOf]] is not the
+ *   Ordinary one, a parent whose [[Get]] is not, or an agent set to take the
+ *   slow paths only. The words are an object of this agent and a property
+ *   key, already checked. No allocation and no GC point.
+ */
+GLECMA_INTERNAL_API bool glecma_object_fast_get(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_Value * out_value);
+
+/** @brief As ::glecma_object_fast_get for OrdinaryHasProperty (whose parents'
+ *  [[HasProperty]] is the Ordinary one): an accessor and a lazy slot are
+ *  properties like any other. */
+GLECMA_INTERNAL_API bool glecma_object_fast_has(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    bool * out_has);
+
+/**
+ * @brief OrdinarySet where it needs no handle: a store to an existing own
+ *   writable data property of the receiver, which is `object` itself, with the
+ *   global binding report that store makes. False, with nothing changed, for
+ *   everything else: another receiver, a property not own, not writable, an
+ *   accessor or lazy, a watched element or a shape with either watch bit, or
+ *   an object whose [[GetOwnProperty]] or [[DefineOwnProperty]] is not the
+ *   Ordinary one, or an agent set to take the slow paths only. No allocation
+ *   and no GC point.
+ */
+GLECMA_INTERNAL_API bool glecma_object_fast_set(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_Value value, GLECMA_Value receiver);
+
+/** @brief Makes the fast paths decline everything (or not), so that a test can
+ *  run the same operations by the slow paths and compare. */
+GLECMA_INTERNAL_API void glecma_agent_set_slow_paths_only(GLECMA_Agent * agent, bool slow_only);
+
 /* ---- Validity cells ------------------------------------------------------------------------- */
 
 /** @brief The named cells, one per row of cells.def. */

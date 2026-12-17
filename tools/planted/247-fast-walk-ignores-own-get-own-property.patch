@@ -1,0 +1,12 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -312,9 +312,6 @@
+     GLECMA_Value * out_holder, Own * out_own) {
+   GLECMA_Value c = object;
+   for (;;) {
+-    if (!OWN_ORDINARY(agent, c, get_own_property)) {
+-      return false;
+-    }
+     const GLECMA_Shape * s = shape_of(glecma_cell_of(c));
+     if ((s->flags & GLECMA_SHAPE_WATCH_MASK) != 0) {
+       return false;

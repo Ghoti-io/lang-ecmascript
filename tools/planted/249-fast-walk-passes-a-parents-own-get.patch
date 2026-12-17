@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -331,7 +331,7 @@
+     if (!glecma_value_is_object(parent)) {
+       return true;
+     }
+-    if (has ? !OWN_ORDINARY(agent, parent, has_property) : !OWN_ORDINARY(agent, parent, get)) {
++    if (has ? !OWN_ORDINARY(agent, parent, has_property) : false) {
+       return false;
+     }
+     c = parent;

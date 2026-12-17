@@ -294,6 +294,13 @@ bool glecma_is_constructor(const GLECMA_Agent * agent, GLECMA_Value v) {
 
 /* ---- Dispatch ---------------------------------------------------------------------------------- */
 
+// Whether a dispatcher may answer by the fast path: the object's own entry is
+// the Ordinary one, whose checks dispatch_begin has made and whose outcome it
+// has prepared. A thread that does not own the agent is left to the entry,
+// which refuses it.
+#define FAST_ENTRY(agent, table, entry) \
+  ((table)->entry == glecma_ordinary_##entry && grcore_context_is_owner((agent)->context))
+
 // The checks every dispatcher makes, then the outcome prepared; `*out_table`
 // is the object's table.
 static GLECMA_Result dispatch_begin(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key, bool keyed,
@@ -384,6 +391,11 @@ GLECMA_Result glecma_obj_has_property(GLECMA_Agent * agent, GLECMA_Handle object
     GLECMA_Outcome * out, GLECMA_Failure * failure) {
   const GLECMA_ObjectMethods * m = NULL;
   GLECMA_Result r = dispatch_begin(agent, object, key, true, out, &m, failure);
+  bool has = false;
+  if (r == GLECMA_OK && FAST_ENTRY(agent, m, has_property) &&
+      glecma_object_fast_has(agent, glecma_hv(agent, object), glecma_hv(agent, key), &has)) {
+    return glecma_done_boolean(out, has, failure);
+  }
   return r == GLECMA_OK ? m->has_property(agent, object, key, out, failure) : r;
 }
 
@@ -394,6 +406,10 @@ GLECMA_Result glecma_obj_get(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_
   GLECMA_Value v = GLECMA_UNDEFINED;
   if (r == GLECMA_OK && glecma_handle_get(agent, receiver, &v) != GLECMA_OK) {
     r = glecma_object_invalid(failure, "A receiver handle that is not valid");
+  }
+  if (r == GLECMA_OK && FAST_ENTRY(agent, m, get) &&
+      glecma_object_fast_get(agent, glecma_hv(agent, object), glecma_hv(agent, key), &v)) {
+    return glecma_done_value(agent, out, v, failure);
   }
   return r == GLECMA_OK ? m->get(agent, object, key, receiver, out, failure) : r;
 }
@@ -406,6 +422,11 @@ GLECMA_Result glecma_obj_set(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_
   if (r == GLECMA_OK &&
       (glecma_handle_get(agent, value, &v) != GLECMA_OK || glecma_handle_get(agent, receiver, &v) != GLECMA_OK)) {
     r = glecma_object_invalid(failure, "A value or receiver handle that is not valid");
+  }
+  if (r == GLECMA_OK && FAST_ENTRY(agent, m, set) &&
+      glecma_object_fast_set(agent, glecma_hv(agent, object), glecma_hv(agent, key), glecma_hv(agent, value),
+          glecma_hv(agent, receiver))) {
+    return glecma_done_boolean(out, true, failure);
   }
   return r == GLECMA_OK ? m->set(agent, object, key, value, receiver, out, failure) : r;
 }

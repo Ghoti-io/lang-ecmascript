@@ -1,0 +1,11 @@
+--- a/src/object/methods.c
++++ b/src/object/methods.c
+@@ -423,7 +423,7 @@
+       (glecma_handle_get(agent, value, &v) != GLECMA_OK || glecma_handle_get(agent, receiver, &v) != GLECMA_OK)) {
+     r = glecma_object_invalid(failure, "A value or receiver handle that is not valid");
+   }
+-  if (r == GLECMA_OK && FAST_ENTRY(agent, m, set) &&
++  if (r == GLECMA_OK && grcore_context_is_owner(agent->context) &&
+       glecma_object_fast_set(agent, glecma_hv(agent, object), glecma_hv(agent, key), glecma_hv(agent, value),
+           glecma_hv(agent, receiver))) {
+     return glecma_done_boolean(out, true, failure);

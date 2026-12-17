@@ -144,6 +144,9 @@ struct GLECMA_Agent {
   /** The internal hooks: the invalidation report, the watch hook and the
    *  private-element check. */
   GLECMA_InternalHooks hooks;
+  /** Set by ::glecma_agent_set_slow_paths_only: the fast paths of the object
+   *  model decline everything, so a test runs the same operations both ways. */
+  bool slow_paths_only;
   /** The object types registered past the ordinary one: ordinal i + 1 is
    *  `types[i]`, its name owned by the agent. */
   GLECMA_ObjectTypeEntry * types;

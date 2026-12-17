@@ -1,0 +1,12 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -323,9 +323,6 @@
+     *out_holder = c;
+     if (out_own->found) {
+       return true;
+-    }
+-    if (!OWN_ORDINARY(agent, c, get_prototype_of)) {
+-      return false;
+     }
+     GLECMA_Value parent = s->proto;
+     if (!glecma_value_is_object(parent)) {

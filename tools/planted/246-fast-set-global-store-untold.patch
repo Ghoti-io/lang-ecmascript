@@ -1,0 +1,10 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -384,7 +384,6 @@
+     return false;
+   }
+   own_store(agent, object, &w, value);
+-  glecma_global_key_changed(agent, object, key, GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_SET);
+   return true;
+ }
+ 

@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -351,7 +351,7 @@
+   }
+   // An accessor's getter is a delegate, a lazy value is materialized and a
+   // watched element is reported: the slow path's work.
+-  if (glecma_info_kind(w.info) != GLECMA_PROP_DATA || glecma_info_watch(w.info) != 0) {
++  if (glecma_info_kind(w.info) != GLECMA_PROP_DATA) {
+     return false;
+   }
+   *out_value = own_value(holder, &w);

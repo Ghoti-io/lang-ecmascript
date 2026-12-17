@@ -238,7 +238,9 @@ GLECMA_INTERNAL_API bool glecma_is_constructor(const GLECMA_Agent * agent, GLECM
 /* ---- Dispatch: O.[[Method]](...) -------------------------------------------------------- */
 
 /**
- * @brief Each calls the object's own entry. ::GLECMA_ERR_INVALID for an
+ * @brief Each calls the object's own entry; where that entry is the Ordinary
+ *   [[Get]], [[Set]] or [[HasProperty]], the answer may come from the fast
+ *   path first (object/object.h). ::GLECMA_ERR_INVALID for an
  *   object that is not this engine's, a key that is not a property key, or a
  *   NULL output. [[Call]] and [[Construct]] are dispatched by the call seam
  *   (call/call.h), never from the object model.

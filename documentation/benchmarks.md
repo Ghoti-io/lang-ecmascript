@@ -35,6 +35,10 @@ under bench/" and exit status 2.
 | `object-get-own-256` | 256 gets of own data properties of an eight-property object (four inline, four in the named store) | the object, made at setup |
 | `object-get-chain4-256` | 256 gets of a property found four prototypes up | the chain, made at setup |
 | `object-set-existing-256` | 256 sets (OrdinarySet) of existing writable data properties | the eight-property object |
+| `object-has-own-256` | 256 [[HasProperty]] of own properties | the eight-property object |
+| `object-has-chain4-256` | 256 [[HasProperty]] of a property found four prototypes up | the chain |
+| `object-dispatch-get-own-256` | 256 gets as above, each through the object's method table (`O.[[Get]](P, O)`), the outcome's handles kept for the unit | the eight-property object |
+| `object-dispatch-set-existing-256` | 256 sets as above, through the method table | the eight-property object |
 | `object-location-load-256` | one lookup, then 256 loads through the location record it issued, each checking the holder's shape | the same object |
 | `object-dictionary-add-delete-64` | an object in the dictionary form (property threshold 0) given 64 properties, then each deleted in the order made, so entries are emptied from the front and compacted | 64 index keys, made at setup |
 

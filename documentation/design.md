@@ -2487,6 +2487,39 @@ may keep: never for a dictionary holder, a watched shape, or a lazy slot not
 yet made. It is valid exactly while the holder has the shape it names, and
 the fast load and store go through it with no lookup.
 
+**The fast paths of [[Get]], [[Set]] and [[HasProperty]].** The C entries and
+the Ordinary methods of the table first try an answer that needs no handle
+(`glecma_object_fast_get`, `_has`, `_set`), and take the clauses' steps from
+the first when that declines. The dispatchers of [[Get]], [[Set]] and
+[[HasProperty]] try it too, when the object's own entry is the Ordinary one, so
+that such a call checks its arguments and prepares its outcome once. Nothing was done by then: the walk reads storage
+only, with no allocation, no GC point and no effect. The read walk goes up the
+chain while each object answers [[GetOwnProperty]] and [[GetPrototypeOf]] the
+Ordinary way and each parent's [[Get]] or [[HasProperty]] is the Ordinary one,
+and ends at a data property or at the chain's end; the write is only an
+existing own writable data property of the receiver, and makes the global
+binding report that store makes. It declines:
+
+| Condition | Planted |
+| --- | --- |
+| A shape with either watch bit | 241 (read walk), 242 (store) |
+| A watched element (its entry's bit; the shape carries none) | 252, 253, 254 |
+| An accessor, or a lazy slot not yet made ([[HasProperty]] takes both) | 243, 256 |
+| A property that is not writable, or a receiver other than the object | 244, 245 |
+| An object asked with its own [[GetOwnProperty]] or [[GetPrototypeOf]] | 247, 251, 255 |
+| A receiver with its own [[DefineOwnProperty]] | 248 |
+| A parent with its own [[Get]] or [[HasProperty]] | 249, 250 |
+
+Planted 246 drops the store's binding report, and 257 to 259 let a dispatcher
+answer for an object whose own [[Get]], [[Set]] or [[HasProperty]] is not the
+Ordinary one. A thread that does not own the
+agent takes the slow path, which refuses it. An operation answered this way
+opens no scope, so the `handle_scope_depth` and `handles` caps refuse it only
+where it makes a handle (the C `get`'s result). `testFastpath` runs each
+condition with the fast paths on and with them switched off
+(`glecma_agent_set_slow_paths_only`) and compares what each operation answers
+and leaves behind.
+
 **Lazy data slots** (`object/materializers.def`). A lazy slot holds an
 argument word and names a registered materializer by id (never by address,
 so an image can name it): engine C code that runs no script and makes the

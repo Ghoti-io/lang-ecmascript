@@ -1,0 +1,12 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -361,8 +361,7 @@
+ bool glecma_object_fast_has(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, bool * out_has) {
+   GLECMA_Value holder;
+   Own w;
+-  if (agent->slow_paths_only || !walk_fast(agent, object, key, true, &holder, &w) ||
+-      (w.found && glecma_info_watch(w.info) != 0)) {
++  if (agent->slow_paths_only || !walk_fast(agent, object, key, true, &holder, &w)) {
+     return false;
+   }
+   *out_has = w.found;

@@ -296,6 +296,102 @@ static void own_store(GLECMA_Agent * agent, GLECMA_Value object, const Own * w, 
   glecma_store(agent, holder, slot, v);
 }
 
+/* ---- The fast paths --------------------------------------------------------------- */
+
+// The walk of OrdinaryGet and OrdinaryHasProperty while nothing needs a
+// handle: every object asked answers [[GetOwnProperty]] and
+// [[GetPrototypeOf]] the Ordinary way (and, above the first, `entry_ordinary`
+// says its [[Get]] or [[HasProperty]] is the Ordinary one, so the walk would
+// not have left it for the parent's method), and no shape on it is watched.
+// It reads storage only: no allocation, no GC point, no call, no effect, so a
+// caller that gets false starts the operation from its first step.
+//
+// True with `*out_holder` the object that has `key` and `*out_own` what it
+// found, or with `*out_own` not found at the chain's end.
+static bool walk_fast(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, bool has,
+    GLECMA_Value * out_holder, Own * out_own) {
+  GLECMA_Value c = object;
+  for (;;) {
+    if (!OWN_ORDINARY(agent, c, get_own_property)) {
+      return false;
+    }
+    const GLECMA_Shape * s = shape_of(glecma_cell_of(c));
+    if ((s->flags & GLECMA_SHAPE_WATCH_MASK) != 0) {
+      return false;
+    }
+    *out_own = own_find(agent, c, key);
+    *out_holder = c;
+    if (out_own->found) {
+      return true;
+    }
+    if (!OWN_ORDINARY(agent, c, get_prototype_of)) {
+      return false;
+    }
+    GLECMA_Value parent = s->proto;
+    if (!glecma_value_is_object(parent)) {
+      return true;
+    }
+    if (has ? !OWN_ORDINARY(agent, parent, has_property) : !OWN_ORDINARY(agent, parent, get)) {
+      return false;
+    }
+    c = parent;
+  }
+}
+
+bool glecma_object_fast_get(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_Value * out_value) {
+  GLECMA_Value holder;
+  Own w;
+  if (agent->slow_paths_only || !walk_fast(agent, object, key, false, &holder, &w)) {
+    return false;
+  }
+  if (!w.found) {
+    *out_value = GLECMA_UNDEFINED;
+    return true;
+  }
+  // An accessor's getter is a delegate, a lazy value is materialized and a
+  // watched element is reported: the slow path's work.
+  if (glecma_info_kind(w.info) != GLECMA_PROP_DATA || glecma_info_watch(w.info) != 0) {
+    return false;
+  }
+  *out_value = own_value(holder, &w);
+  return true;
+}
+
+bool glecma_object_fast_has(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, bool * out_has) {
+  GLECMA_Value holder;
+  Own w;
+  if (agent->slow_paths_only || !walk_fast(agent, object, key, true, &holder, &w) ||
+      (w.found && glecma_info_watch(w.info) != 0)) {
+    return false;
+  }
+  *out_has = w.found;
+  return true;
+}
+
+bool glecma_object_fast_set(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, GLECMA_Value value,
+    GLECMA_Value receiver) {
+  // Only an own writable data property of the receiver itself: a chain walk, a
+  // new property, a setter and every refusal are the slow path's.
+  if (agent->slow_paths_only || receiver != object || !OWN_ORDINARY(agent, object, get_own_property) ||
+      !OWN_ORDINARY(agent, object, define_own_property) ||
+      (shape_of(glecma_cell_of(object))->flags & GLECMA_SHAPE_WATCH_MASK) != 0) {
+    return false;
+  }
+  Own w = own_find(agent, object, key);
+  if (!w.found || glecma_info_kind(w.info) != GLECMA_PROP_DATA || glecma_info_watch(w.info) != 0 ||
+      (glecma_info_attrs(w.info) & GLECMA_ATTR_WRITABLE) == 0) {
+    return false;
+  }
+  own_store(agent, object, &w, value);
+  glecma_global_key_changed(agent, object, key, GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_SET);
+  return true;
+}
+
+void glecma_agent_set_slow_paths_only(GLECMA_Agent * agent, bool slow_only) {
+  agent->slow_paths_only = slow_only;
+}
+
 // The named properties: what the object_properties cap counts. The elements
 // have caps of their own.
 static uint32_t own_count(const GLECMA_Object * o) {
@@ -1159,6 +1255,11 @@ GLECMA_Result glecma_object_has_property(GLECMA_Agent * agent, GLECMA_Handle obj
   if (r != GLECMA_OK) {
     return r;
   }
+  // A thread that does not own the agent takes the slow path, which refuses it.
+  if (grcore_context_is_owner(agent->context) &&
+      glecma_object_fast_has(agent, glecma_hv(agent, object), glecma_hv(agent, key), out_has)) {
+    return glecma_object_ok(failure);
+  }
   r = glecma_scope_open(agent, failure);
   if (r != GLECMA_OK) {
     return r;
@@ -1193,6 +1294,17 @@ GLECMA_Result glecma_object_get(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
     return glecma_object_invalid(failure, "A receiver handle that is not valid");
   }
   GLECMA_Handle result;
+  GLECMA_Value found = GLECMA_UNDEFINED;
+  if (grcore_context_is_owner(agent->context) &&
+      glecma_object_fast_get(agent, glecma_hv(agent, object), glecma_hv(agent, key), &found)) {
+    r = glecma_handle_new(agent, found, &result, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+    out->getter = false;
+    out->handle = result;
+    return glecma_object_ok(failure);
+  }
   r = glecma_handle_new(agent, GLECMA_UNDEFINED, &result, failure);
   if (r != GLECMA_OK) {
     return r;
@@ -1242,6 +1354,14 @@ GLECMA_Result glecma_object_set(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
   GLECMA_Value scratch = GLECMA_UNDEFINED;
   if (glecma_handle_get(agent, value, &scratch) != GLECMA_OK || glecma_handle_get(agent, receiver, &scratch) != GLECMA_OK) {
     return glecma_object_invalid(failure, "A value or receiver handle that is not valid");
+  }
+  if (grcore_context_is_owner(agent->context) &&
+      glecma_object_fast_set(agent, glecma_hv(agent, object), glecma_hv(agent, key), glecma_hv(agent, value),
+          glecma_hv(agent, receiver))) {
+    out->setter = false;
+    out->ok = true;
+    out->handle = GLECMA_NO_HANDLE;
+    return glecma_object_ok(failure);
   }
   GLECMA_Handle result;
   r = glecma_handle_new(agent, GLECMA_UNDEFINED, &result, failure);
@@ -2096,6 +2216,11 @@ GLECMA_Result glecma_ordinary_has_property(GLECMA_Agent * agent, GLECMA_Handle o
   if (r != GLECMA_OK) {
     return r;
   }
+  bool has = false;
+  if (grcore_context_is_owner(agent->context) &&
+      glecma_object_fast_has(agent, glecma_hv(agent, object), glecma_hv(agent, key), &has)) {
+    return glecma_done_boolean(out, has, failure);
+  }
   r = glecma_scope_open(agent, failure);
   if (r != GLECMA_OK) {
     return r;
@@ -2159,6 +2284,11 @@ GLECMA_Result glecma_ordinary_get(GLECMA_Agent * agent, GLECMA_Handle object, GL
   GLECMA_Value scratch = GLECMA_UNDEFINED;
   if (glecma_handle_get(agent, receiver, &scratch) != GLECMA_OK) {
     return glecma_object_invalid(failure, "A receiver handle that is not valid");
+  }
+  GLECMA_Value fast = GLECMA_UNDEFINED;
+  if (grcore_context_is_owner(agent->context) &&
+      glecma_object_fast_get(agent, glecma_hv(agent, object), glecma_hv(agent, key), &fast)) {
+    return glecma_done_value(agent, out, fast, failure);
   }
   r = glecma_scope_open(agent, failure);
   if (r != GLECMA_OK) {
@@ -2332,6 +2462,11 @@ GLECMA_Result glecma_ordinary_set(GLECMA_Agent * agent, GLECMA_Handle object, GL
   GLECMA_Value scratch = GLECMA_UNDEFINED;
   if (glecma_handle_get(agent, value, &scratch) != GLECMA_OK || glecma_handle_get(agent, receiver, &scratch) != GLECMA_OK) {
     return glecma_object_invalid(failure, "A value or receiver handle that is not valid");
+  }
+  if (grcore_context_is_owner(agent->context) &&
+      glecma_object_fast_set(agent, glecma_hv(agent, object), glecma_hv(agent, key), glecma_hv(agent, value),
+          glecma_hv(agent, receiver))) {
+    return glecma_done_boolean(out, true, failure);
   }
   r = glecma_scope_open(agent, failure);
   if (r != GLECMA_OK) {
