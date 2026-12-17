@@ -1,0 +1,13 @@
+--- a/src/object/host.c
++++ b/src/object/host.c
+@@ -256,6 +256,10 @@
+     return GLECMA_ERR_INVALID;
+   }
+   grheap_store_word(glecma_agent_heap(agent), instance, slot, value);
++  if (instance->type->byte_count >= sizeof value) {
++    unsigned char * bytes = grheap_host_instance_bytes(instance);
++    memcpy(bytes + (instance->type->byte_count / sizeof value - 1) * sizeof value, &value, sizeof value);
++  }
+   return GLECMA_OK;
+ }
+ 

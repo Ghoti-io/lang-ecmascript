@@ -29,11 +29,13 @@
 
 #include "../driver.h"
 
+#include "bigint/bigint.h"
 #include "object/host.h"
 
 #include <ghoti.io/runtime-heap/heap.h>
 
 #include <cstring>
+#include <vector>
 
 using namespace glecma_test;
 
@@ -68,8 +70,6 @@ GLECMA_HostType make_point_type(const char * name = "test_point") {
   t.table.methods.get = point_get;
   return t;
 }
-
-}  // namespace
 
 TEST(HostTypes, RegistrationFillsTheUnsetEssentialMethods) {
   World w;
@@ -189,42 +189,89 @@ TEST(HostTypes, SlotsKeepWhatTheyHoldAndRawBytesAreKept) {
   EXPECT_FALSE(d.setp(o, name_key(a, "own"), num(a, 6), o).b);
 }
 
+// One heap value of each reference tag, and a string large enough to have a
+// mapping of its own.
+struct Kind4 {
+  const char * name;
+  GLECMA_Handle value;
+};
+
+std::vector<Kind4> heap_values(GLECMA_Agent * a) {
+  GLECMA_Handle big = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_bigint_from_int64(a, INT64_C(1) << 62, &big, nullptr), GLECMA_OK);
+  return {{"object", new_object(a)}, {"string", name_key(a, "a string value")},
+      {"large string", name_key(a, std::string(100000, 's'))}, {"symbol", symbol_key(a, "hidden")}, {"bigint", big}};
+}
+
+WorldConfig scanning() {
+  WorldConfig c;
+  c.torture = 1;
+  c.verify = 1; // count, do not abort
+  c.relocate = 0; // a planted word keeps naming its referent
+  c.mark_torture = 0;
+  return c;
+}
+
 // The stray-word scan: an instance made while the heap's torture is on is
 // scanned at every marking trace, and a script value written into its raw
-// bytes is found. The control, plain data in the same bytes, finds nothing.
-// Relocation is off so that the planted word still names its object.
+// bytes is found, whatever its kind. The controls, plain data in the same
+// bytes and the same value in a slot, find nothing.
 TEST(HostTypes, AScriptValueInRawBytesFailsTheStrayWordScan) {
-  for (bool plant : {false, true}) {
-    SCOPED_TRACE(plant ? "planted" : "control");
-    WorldConfig c;
-    c.torture = 1;
-    c.verify = 1; // count, do not abort
-    c.relocate = 0;
-    c.mark_torture = 0;
-    World w(c);
-    Scope scope(w.agent);
-    GLECMA_Agent * a = w.agent;
-    static GLECMA_HostType point = make_point_type("test_point_scan");
-    uint32_t type = 0;
-    ASSERT_EQ(glecma_host_type_register(a, &point.header, &type, nullptr), GLECMA_OK);
-    GLECMA_Handle o = GLECMA_NO_HANDLE;
-    ASSERT_EQ(glecma_host_object_new(a, type, GLECMA_NO_HANDLE, &o, nullptr), GLECMA_OK);
-    GLECMA_Handle live = new_object(a);
+  World w(scanning());
+  Scope scope(w.agent);
+  GLECMA_Agent * a = w.agent;
+  static GLECMA_HostType point = make_point_type("test_point_scan");
+  uint32_t type = 0;
+  ASSERT_EQ(glecma_host_type_register(a, &point.header, &type, nullptr), GLECMA_OK);
+  GLECMA_Handle o = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_host_object_new(a, type, GLECMA_NO_HANDLE, &o, nullptr), GLECMA_OK);
+  // Collects with `word` in the raw bytes and answers how many stray words
+  // the scan counted; the bytes are cleared again.
+  auto scan = [&](uint64_t word) {
     uint64_t before = w.stats().host_stray_words;
-    auto * bytes = static_cast<Point *>(glecma_host_object_bytes(a, get(a, o), nullptr));
-    bytes->spare[1] = plant ? get(a, live) : 0x0001000200030004ull;
+    static_cast<Point *>(glecma_host_object_bytes(a, get(a, o), nullptr))->spare[1] = word;
     collect(w);
     uint64_t found = w.stats().host_stray_words - before;
-    if (plant) {
-      EXPECT_GT(found, 0u) << "a script value in raw bytes was not found";
-    } else {
-      EXPECT_EQ(found, 0u);
+    static_cast<Point *>(glecma_host_object_bytes(a, get(a, o), nullptr))->spare[1] = 0;
+    return found;
+  };
+  EXPECT_EQ(scan(0x0001000200030004ull), 0u) << "plain data";
+  for (const Kind4 & k : heap_values(a)) {
+    SCOPED_TRACE(k.name);
+    ASSERT_EQ(glecma_host_object_slot_set(a, o, 0, get(a, k.value)), GLECMA_OK);
+    EXPECT_EQ(scan(0), 0u) << "the value in a slot is not a stray";
+    EXPECT_GT(scan(get(a, k.value)), 0u) << "a script value in raw bytes was not found";
+  }
+  EXPECT_EQ(w.stats().host_canary_violations, 0u);
+}
+
+// The engine writes no script value into raw bytes of its own accord: after
+// values of every kind went through the slots and the object was used, the
+// scan has found nothing. Planted defect 260 keeps a copy of a stored slot
+// value in the raw bytes, which only the scan can see.
+TEST(HostTypes, TheEngineLeavesNoScriptValueInRawBytes) {
+  World w(scanning());
+  Scope scope(w.agent);
+  Driver d(w.agent);
+  GLECMA_Agent * a = w.agent;
+  static GLECMA_HostType point = make_point_type("test_point_clean");
+  uint32_t type = 0;
+  ASSERT_EQ(glecma_host_type_register(a, &point.header, &type, nullptr), GLECMA_OK);
+  GLECMA_Handle o = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_host_object_new(a, type, GLECMA_NO_HANDLE, &o, nullptr), GLECMA_OK);
+  uint64_t before = w.stats().host_stray_words;
+  for (const Kind4 & k : heap_values(a)) {
+    SCOPED_TRACE(k.name);
+    for (uint32_t i = 0; i < 2; i++) {
+      ASSERT_EQ(glecma_host_object_slot_set(a, o, i, get(a, k.value)), GLECMA_OK);
     }
-    EXPECT_EQ(w.stats().host_canary_violations, 0u);
-    bytes = static_cast<Point *>(glecma_host_object_bytes(a, get(a, o), nullptr));
-    bytes->spare[1] = 0;
+    EXPECT_TRUE(d.setp(o, name_key(a, "own"), k.value, o).b);
+    collect(w);
+    EXPECT_EQ(w.stats().host_stray_words - before, 0u);
   }
 }
+
+}  // namespace
 
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);

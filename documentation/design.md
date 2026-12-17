@@ -2817,7 +2817,11 @@ trace checks it and scans the bytes for a word that names a live object
 (`host_canary_violations`, `host_stray_words`, abort under verify-abort). A
 test host type outside `src/` (two slots and a raw-bytes struct) runs under
 both torture modes, and a planted script value in its raw bytes is counted
-by the scan while the control, the same word in a slot, is not.
+by the scan, whatever the kind of the value (object, string, symbol, BigInt),
+while the controls, plain data in the same bytes and the value in a slot, are
+not. Planted defect 260 has the engine keep a copy of a stored slot value in
+the raw bytes, and only the scan's count catches it. The scan reads aligned
+8-byte words.
 
 A descriptor that lists a weak slot is refused. The registry of host types
 and its seal, the scheduling of finalizers and the images of raw bytes are
