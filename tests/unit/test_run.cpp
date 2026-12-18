@@ -100,7 +100,10 @@ struct Machine {
   }
 
   // Compiles and runs a script; the value is its completion value.
-  Ran Run(const std::string & source, bool strict = false) {
+  // A fault kind and count refuse that allocation of the run (as in test_interp's sweep); a pause for memory is answered
+  // with the limit the world started with.
+  uint64_t pauses = 0;
+  Ran Run(const std::string & source, bool strict = false, GLECMA_FaultKind fault = GLECMA_FAULT_NONE, uint64_t fault_at = 0) {
     Ran out;
     Parsed p = Parse(source, strict);
     EXPECT_EQ(p.result, GLECMA_OK) << source;
@@ -119,7 +122,20 @@ struct Machine {
     EXPECT_EQ(glecma_unit_record_bind(w.agent, realm, id.data(), unit->ordinal, &record, nullptr), GLECMA_OK);
     EXPECT_EQ(glecma_unit_record_install(w.agent, record, unit, nullptr), GLECMA_OK);
     EXPECT_EQ(glecma_run_prepare_script(w.agent, record, GLECMA_NO_HANDLE, nullptr), GLECMA_OK);
+    uint64_t limit = grcore_context_memory_limit(w.ctx);
+    if (fault != GLECMA_FAULT_NONE) {
+      EXPECT_EQ(glecma_agent_set_alloc_fault(w.agent, fault, fault_at), GLECMA_OK);
+    }
     out.result = grcore_run(w.ctx, glecma_agent_entry, w.agent, &out.outcome);
+    pauses = 0;
+    while (out.result == GRCORE_OK && out.outcome == GRCORE_OUTCOME_PAUSED) {
+      pauses++;
+      grcore_context_set_memory_bytes(w.ctx, limit);
+      out.result = grcore_resume(w.ctx, &out.outcome);
+    }
+    if (fault != GLECMA_FAULT_NONE) {
+      (void)glecma_agent_set_alloc_fault(w.agent, GLECMA_FAULT_NONE, 0);
+    }
     out.reason = glecma_interp_reason(w.agent);
     out.value = glecma_agent_root(w.agent, GLECMA_ROOT_RUN_RESULT);
     out.thrown = glecma_agent_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION);
@@ -162,6 +178,13 @@ TEST(Run, ArithmeticAndLiterals) {
 
 TEST(Run, VariablesFunctionsAndClosures) {
   Machine m;
+  // A binding two environments out: the hop count is the compiler's, and one hop off reads the wrong binding.
+  EXPECT_EQ(Eval(m, "function a() { var x = 1; function b() { var y = 20; function c() { return x + y; } "
+                    "return c(); } return b(); } a();"),
+      "21");
+  EXPECT_EQ(Eval(m, "function a() { var x = 1; function b() { var y = 20; function c() { var z = 300; "
+                    "return function() { return x + y + z; }; } return c()(); } return b(); } a();"),
+      "321");
   EXPECT_EQ(Eval(m, "var a = 1; let b = 2; a + b;"), "3");
   EXPECT_EQ(Eval(m, "function f(x, y) { return x + y; } f(3, 4);"), "7");
   EXPECT_EQ(Eval(m, "function mk() { var n = 0; return function() { n = n + 1; return n; }; } "
@@ -215,8 +238,76 @@ TEST(Run, ExceptionsAndTheEnvironmentTheyUnwindTo) {
   EXPECT_EQ(Eval(m, "var got = 0; try { let z = 1; { let q = 2; var fnq = function() { return q; }; "
                     "throw 1; } } catch (e) { got = e; } got;"),
       "1");
+  // The handler runs in the environment it was entered from: a captured binding of the function is read after the
+  // throw left a block whose own captured binding had made an environment.
+  EXPECT_EQ(Eval(m, "function outer() { let a = 5; let g = function() { return a; }; "
+                    "try { let q = 2; let h = function() { return q; }; throw 1; } "
+                    "catch (e) { return a + e + g(); } } outer();"),
+      "11");
   Ran r = m.Run("throw 'uncaught';");
   EXPECT_EQ(r.result, GRCORE_ERR_GUEST);
+}
+
+// Every allocation of a run that uses the instructions of this story refused in turn, as a budget refusal and as an
+// out-of-memory refusal: each run finishes with the right answer (a budget refusal pauses for memory and the step is run
+// again) or ends with the memory unwind, with nothing left on the stack and nothing a script could catch.
+TEST(Run, EveryAllocationOfTheStoryInstructionsRefusedInTurn) {
+  const std::string program =
+      "function F(a) { this.v = a; } var o = new F(3); function mk(x) { return function() { return x + 1; }; } "
+      "var s = 'a' + 1 + o.v; function g(a) { arguments[0] = 4; return a; } function u(a) { 'use strict'; "
+      "return arguments.length; } let c = mk(2)(); const k = {m() { return 1; }, n: 2}; "
+      "c + g(1) + (s === 'a13' ? 3 : 0) + u(1, 2) + k.m() + k.n;";
+  // 3 + 4 + 3 + 2 + 1 + 2
+  uint64_t unwound = 0, clean = 0, paused = 0;
+  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
+    for (uint64_t n = 1; n <= 700; n++) {
+      WorldConfig c;
+      c.reserve = 0;
+      Machine m(c);
+      Ran r = m.Run(program, false, kind, n);
+      if (r.result == GRCORE_OK) {
+        EXPECT_EQ(r.text, "15") << "kind " << kind << " n " << n;
+        (m.pauses > 0 ? paused : clean)++;
+      } else {
+        EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n
+                                                                                      << " result " << r.result;
+        EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
+        EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
+        unwound++;
+      }
+    }
+  }
+  EXPECT_GT(unwound, 0u);
+  EXPECT_GT(clean, 0u);
+  (void)paused;
+}
+
+TEST(Run, TheConversionFastPaths) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "'' + 0.1;"), "0.1");
+  EXPECT_EQ(Eval(m, "'' + 1e21;"), "1e+21");
+  EXPECT_EQ(Eval(m, "'' + 123456789012;"), "123456789012");
+  EXPECT_EQ(Eval(m, "'' + -0;"), "0");
+  EXPECT_EQ(Eval(m, "'' + (1 / 3);"), "0.3333333333333333");
+  EXPECT_EQ(Eval(m, "'' + 1e-7;"), "1e-7");
+  EXPECT_EQ(Eval(m, "'' + (0 / 0);"), "NaN");
+  EXPECT_EQ(Eval(m, "'' + (1 / 0);"), "Infinity");
+  EXPECT_EQ(Eval(m, "+'  12  ';"), "12");
+  EXPECT_EQ(Eval(m, "+'0x1f';"), "31");
+  EXPECT_EQ(Eval(m, "+'0b101';"), "5");
+  EXPECT_EQ(Eval(m, "+'0o17';"), "15");
+  EXPECT_EQ(Eval(m, "+'';"), "0");
+  EXPECT_EQ(Eval(m, "'' + (+'abc');"), "NaN");
+  EXPECT_EQ(Eval(m, "+'1e3';"), "1000");
+  EXPECT_EQ(Eval(m, "'' + (+'-Infinity');"), "-Infinity");
+  EXPECT_EQ(Eval(m, "'' + (+'1_0');"), "NaN");
+  EXPECT_EQ(Eval(m, "'3' * '4';"), "12");
+  EXPECT_EQ(Eval(m, "+true + +null;"), "1");
+  EXPECT_EQ(Eval(m, "'' + (+undefined);"), "NaN");
+  // An object operand declines before anything observable: the run ends unsupported and no guest code ran.
+  Ran r = m.Run("var seen = 0; var o = {valueOf: function() { seen = 1; return 2; }}; o + 1;");
+  EXPECT_NE(r.result, GRCORE_OK);
+  EXPECT_EQ(r.reason, GLECMA_REASON_UNSUPPORTED);
 }
 
 TEST(Run, ConstructorsAndObjects) {

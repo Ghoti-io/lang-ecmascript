@@ -52,6 +52,7 @@
 
 static bool smoke = false;
 static bool plain_once = false; /* for a profiler: the plain loop, once, no calibration */
+static bool double_loop = false; /* the loop's sum accumulates 0.5, a double, instead of the counter */
 static double plain_total_ns = 0.0; /* the best unpaused run, for the paused ones to be read against */
 
 static int repeats(void) {
@@ -90,11 +91,16 @@ static GLECMA_Unit * build_loop(int64_t n, uint32_t head, uint32_t done, uint32_
   emit(u, GLECMA_OP_Entry, 0, 0, 0, 0);
   emit(u, GLECMA_OP_LoadInt, 0, 0, 0, 0);
   emit(u, GLECMA_OP_LoadInt, 1, 0, 0, 0);
+  if (double_loop) {
+    emit(u, GLECMA_OP_LoadInt, 3, 1, 0, 0);
+    emit(u, GLECMA_OP_LoadInt, 4, 2, 0, 0);
+    emit(u, GLECMA_OP_Div, 3, 3, 4, feedback(u, GLECMA_SITE_ARITHMETIC));
+  }
   *out_head = u->code_size;
   emit(u, GLECMA_OP_LessThanImm, 2, 0, n, feedback(u, GLECMA_SITE_COMPARISON));
   uint32_t at = u->code_size;
   emit(u, GLECMA_OP_JumpIfFalse, 2, feedback(u, GLECMA_SITE_BRANCH), (int64_t)done - (int64_t)at, 0);
-  emit(u, GLECMA_OP_Add, 1, 1, 0, feedback(u, GLECMA_SITE_ARITHMETIC));
+  emit(u, GLECMA_OP_Add, 1, 1, double_loop ? 3 : 0, feedback(u, GLECMA_SITE_ARITHMETIC));
   emit(u, GLECMA_OP_AddImm, 0, 0, 1, feedback(u, GLECMA_SITE_ARITHMETIC));
   at = u->code_size;
   *glecma_unit_add_poll(u) = at;
@@ -202,7 +208,7 @@ static void measure_loop(int64_t n, uint64_t every) {
   for (int r = 0; r < repeats(); r++) {
     t = run_once(n, every);
     ns[r] = t.ns;
-    if (t.result != (double)n * (double)(n - 1) / 2.0) {
+    if (t.result != (double_loop ? (double)n * 0.5 : (double)n * (double)(n - 1) / 2.0)) {
       measure_setup_failed("the loop's sum");
     }
   }
@@ -210,8 +216,8 @@ static void measure_loop(int64_t n, uint64_t every) {
   double total = f.best * (double)t.instructions;
   if (every == 0) {
     plain_total_ns = total;
-    printf("interp loop n=%-8lld %llu instructions, no pauses: %.2f ns an instruction (median %.2f, spread %.1f%%)\n",
-        (long long)n, (unsigned long long)t.instructions, f.best, f.median, f.spread);
+    printf("interp %sloop n=%-8lld %llu instructions, no pauses: %.2f ns an instruction (median %.2f, spread %.1f%%)\n",
+        double_loop ? "double " : "", (long long)n, (unsigned long long)t.instructions, f.best, f.median, f.spread);
   } else {
     printf("interp loop n=%-8lld pause at every %-4llu polls: %llu pauses, %.2f ns an instruction (median %.2f, "
            "spread %.1f%%), %.0f ns a poll over the plain run (the pending request makes every poll ask the key; a pause itself "
@@ -248,11 +254,15 @@ int main(int argc, char ** argv) {
   if (smoke) {
     measure_loop(1000, 0);
     measure_loop(1000, 10);
+    double_loop = true;
+    measure_loop(1000, 0);
   } else {
     measure_loop(1000000, 0);
     measure_loop(1000000, 1000);
     measure_loop(1000000, 100);
     measure_loop(1000000, 10);
+    double_loop = true;
+    measure_loop(1000000, 0);
   }
   printf("(sink %llx)\n", (unsigned long long)sink);
   return 0;

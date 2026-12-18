@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -222,7 +222,7 @@
+   }
+   uintptr_t here = COMPILE_STACK_POSITION();
+   uintptr_t used = c->stack_base > here ? c->stack_base - here : here - c->stack_base;
+-  if ((uint64_t)used + COMPILE_STACK_RESERVE > c->limits.native_stack_bytes) {
++  if (0 && (uint64_t)used + COMPILE_STACK_RESERVE > c->limits.native_stack_bytes) {
+     c->result = GLECMA_ERR_LIMIT;
+     c->message = "the program nests deeper than the native stack the compiler may use";
+     c->limit_name = "native_stack_bytes";

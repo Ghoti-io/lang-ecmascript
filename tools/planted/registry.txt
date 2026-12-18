@@ -348,3 +348,8 @@
 331|interp-call-reenters-the-loop|A script call runs its callee in a loop nested in C instead of a frame the one loop switches to|331-interp-call-reenters-the-loop.patch|test-quiet
 332|interp-native-activation-omitted|A native call enters no activation record|332-interp-native-activation-omitted.patch|test-quiet
 333|libm-strtod-in-literal|A decimal literal is read by the C library's strtod instead of math|333-libm-strtod-in-literal.patch|check-libm
+334|interp-catch-keeps-inner-environment|A catch handler runs in the environment that was current at the throw, not the one it was entered from|334-interp-catch-keeps-inner-environment.patch|test-quiet
+335|compile-tdz-check-never-emitted|A read of a lexical binding that is not provably initialized emits no TDZ check|335-compile-tdz-check-never-emitted.patch|test-quiet
+336|arguments-index-never-mapped|No index of a mapped arguments object is taken to be mapped, so it never aliases its parameter|336-arguments-index-never-mapped.patch|test-quiet
+337|compile-recursion-unbounded|The compiler never compares the native stack it used with native_stack_bytes|337-compile-recursion-unbounded.patch|test-quiet
+338|interp-env-hop-off-by-one|A bound environment is looked up one hop further out than the compiler said|338-interp-env-hop-off-by-one.patch|test-quiet

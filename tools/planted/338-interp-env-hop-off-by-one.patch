@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1782,7 +1782,7 @@
+   GLECMA_Value ev = r->S[GLECMA_FRAME_ENVIRONMENT];
+   GLECMA_Handle h = GLECMA_NO_HANDLE;
+   GLECMA_Result s = glecma_handle_new(r->agent, ev, &h, NULL);
+-  for (uint32_t i = 0; i < depth && s == GLECMA_OK; i++) {
++  for (uint32_t i = 0; i < depth + (depth > 0 ? 1u : 0u) && s == GLECMA_OK; i++) {
+     GLECMA_Handle next = GLECMA_NO_HANDLE;
+     s = glecma_env_outer(r->agent, h, &next, NULL);
+     h = next;

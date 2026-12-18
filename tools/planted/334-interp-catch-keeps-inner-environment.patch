@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -787,7 +787,7 @@
+       return engine_limit(r, GLECMA_REASON_UNSUPPORTED);
+     }
+     if (h != NULL) {
+-      restore_env(r, pc, h->target);
++      (void)restore_env;
+       SLOT(r, h->slot) = glecma_agent_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION);
+       (void)glecma_agent_set_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
+       save_op(r, h->target, 0);

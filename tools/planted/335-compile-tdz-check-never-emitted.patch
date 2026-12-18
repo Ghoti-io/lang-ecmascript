@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -834,7 +834,7 @@
+   const GLECMA_Decl * d = &c->an->decls[decl];
+   BindInfo * b = &c->bind[decl];
+   const bool lexical = is_lexical_decl(d) || (d->flags & GLECMA_DF_BLOCK_FUNCTION) != 0;
+-  const bool check = lexical && (!b->initialized || b->no_elide);
++  const bool check = false && lexical;
+   switch (b->home) {
+   case HOME_SLOT:
+     if (check) {

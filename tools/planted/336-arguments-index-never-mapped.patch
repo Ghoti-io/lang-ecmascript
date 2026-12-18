@@ -1,0 +1,11 @@
+--- a/src/object/arguments.c
++++ b/src/object/arguments.c
+@@ -95,7 +95,7 @@
+   }
+   const ArgumentsTail * t = tail_of(ov);
+   double d = glecma_number_value(kv);
+-  if (d >= (double)t->count || !glecma_value_is_object(t->flags)) {
++  if (1 || d >= (double)t->count || !glecma_value_is_object(t->flags)) {
+     return false;
+   }
+   uint32_t n = 0;
