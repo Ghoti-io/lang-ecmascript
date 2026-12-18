@@ -703,7 +703,8 @@ def test_text(root, name):
 # a pass; each names the story or milestone that clears it.
 BARE_OUTSIDE = re.compile(r"(?<![\w$.])(Math|Date|JSON|RegExp|Map|Set|WeakMap|WeakSet|parseInt|parseFloat|isNaN|isFinite)\b"
                           r"|\bthis\.(parseInt|parseFloat|isNaN|isFinite)\b|\.(toFixed|forEach|concat|slice|indexOf|map|filter"
-                          r"|reduce|split|replace|charAt|keys)\(")
+                          r"|reduce|split|replace|charAt|keys|toLowerCase|toUpperCase)\("
+                          r"|\b(Proxy|Reflect)\b")
 GENERATOR_OR_ASYNC = re.compile(r"\basync\s+function\b|\bfunction\s*\*|\basync\s*\*|\*\s*[\w$]+\s*\(|\basync\s*\(|\basync\s+[\w$]+\s*=>")
 PARAMETER_SCOPE = re.compile(r"dflt-params-ref|params-dflt|paramsbody|arguments-with-arguments|scope-body-lex-open|"
                              r"scope-param|S13_A15_T4")
@@ -723,6 +724,8 @@ def failure_cause(root, name, detail):
         return "not built: a generator or async function (M3 story 7)"
     if BARE_OUTSIDE.search(text) or re.search(r"\bsymA\b.*valueOf|valueOf\(\).*\bsymA\b", text, re.S):
         return "outside the table: a built-in the minimal intrinsics do not list (M4)"
+    if "is not a constructor" in detail and ".bind(" in text:
+        return "outside the table: a bound function's [[Construct]], which Function.prototype.bind's functions lack (M4)"
     if "Array.prototype.toString" in detail or re.search(r"\[\[?_\s*=", text):
         return "outside the table: Array.prototype.toString (M4)"
     if re.search(r"Object\(Symbol\(", text):

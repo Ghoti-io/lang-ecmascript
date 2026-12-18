@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3923,7 +3923,7 @@
+       s = glecma_outcome_prepare(agent, &o, NULL);
+     }
+     if (s == GLECMA_OK) {
+-      s = get ? glecma_obj_get(agent, base, key, recv, &o, NULL) : glecma_obj_set(agent, base, key, v, recv, &o, NULL);
++      s = get ? glecma_obj_get(agent, base, key, recv, &o, NULL) : glecma_obj_set(agent, base, key, v, base, &o, NULL);
+     }
+     refresh(r);
+     dst = get ? (uint32_t)in->operands[0] : UINT32_MAX;

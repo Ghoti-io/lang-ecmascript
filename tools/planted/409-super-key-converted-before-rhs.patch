@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -1418,7 +1418,7 @@
+         emit2(f, GLECMA_OP_Mov, t, kv);
+         kv = (int32_t)t;
+       }
+-      if (convert_key) {
++      if (convert_key || super_ref) {
+         // The base is checked before the key is converted: a null base is a TypeError whatever the key's conversion does.
+         // (A super reference's base is no value of the program's.)
+         if (!super_ref) {

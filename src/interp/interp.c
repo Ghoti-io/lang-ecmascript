@@ -1453,12 +1453,17 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_Construct:
   case GLECMA_OP_CallSpread:
   case GLECMA_OP_ConstructSpread:
+  case GLECMA_OP_SuperCall:
+  case GLECMA_OP_SuperCallSpread:
   case GLECMA_OP_GetNamed:
   case GLECMA_OP_GetKeyed:
+  case GLECMA_OP_GetSuperNamed:
+  case GLECMA_OP_GetSuperKeyed:
   case GLECMA_OP_LoadGlobal:
   case GLECMA_OP_LoadGlobalForTypeof:
   case GLECMA_OP_LoadEnv:
   case GLECMA_OP_LoadEnvChecked:
+  case GLECMA_OP_LoadEnvRaw:
   case GLECMA_OP_IntrinsicToLength:
   case GLECMA_OP_IntrinsicToPropertyKey:
   case GLECMA_OP_IntrinsicToPrimitive:
@@ -1490,6 +1495,21 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
     SLOT(r, in.operands[0]) = v;
     break;
   }
+  case GLECMA_OP_SetSuperNamed:
+  case GLECMA_OP_SetSuperKeyed:
+    // The routine that did the [[Set]] answers whether it succeeded (a setter's call always does): in strict code a
+    // refusal is a TypeError (clause 6.2.5.6 PutValue step 5.d).
+    if ((r->unit->flags & GLECMA_UNIT_STRICT) != 0 && value == glecma_value_from_bool(false)) {
+      GLECMA_Result s = glecma_scope_open(r->agent, NULL);
+      GLECMA_Result result = GLECMA_OK;
+      if (s != GLECMA_OK) {
+        return end_out_of_memory(r);
+      }
+      Performed p = throw_expr(r, GLECMA_ERROR_CODE_CANNOT_ASSIGN_READ_ONLY, &result);
+      (void)glecma_scope_close(r->agent);
+      return p == P_THREW ? throw_top(r) : end_out_of_memory(r);
+    }
+    break;
   case GLECMA_OP_IntrinsicTailCall:
     r->instr++;
     return do_return(r, value); // the call's value is this unit's
@@ -1897,6 +1917,22 @@ static Flow do_return(Run * r, GLECMA_Value value) {
       !glecma_value_is_object(value)) {
     value = r->S[GLECMA_FRAME_THIS];
   }
+  if (r->unit->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR && !glecma_value_is_object(value) &&
+      grcore_stack_frame_count(r->stack) > r->base + 1) {
+    // A derived constructor's result that is no object is an error of the construct, thrown once the body has ended:
+    // the unbound `this` (clause 10.2.2 step 12.a) or a value that is neither an object nor undefined (step 10.b).
+    const uint32_t code = value == GLECMA_UNINITIALIZED ? GLECMA_ERROR_CODE_THIS_BEFORE_SUPER : GLECMA_ERROR_CODE_DERIVED_RETURN;
+    flush_fuel(r);
+    pop_top(r);
+    GLECMA_Result opened = glecma_scope_open(r->agent, NULL);
+    GLECMA_Result result = GLECMA_OK;
+    if (opened != GLECMA_OK) {
+      return end_out_of_memory(r);
+    }
+    Performed p = throw_row(r, code, NULL, &result);
+    (void)glecma_scope_close(r->agent);
+    return p == P_THREW ? throw_top(r) : end_out_of_memory(r);
+  }
   flush_fuel(r);
   if (grcore_stack_frame_count(r->stack) <= r->base + 1) {
     if (r->nested) {
@@ -2269,19 +2305,43 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_CallWithThis:
   case GLECMA_OP_Construct:
   case GLECMA_OP_CallSpread:
-  case GLECMA_OP_ConstructSpread: {
+  case GLECMA_OP_ConstructSpread:
+  case GLECMA_OP_SuperCall:
+  case GLECMA_OP_SuperCallSpread: {
     // A spread call carries its arguments in an array the call collected (the kernel args_from_array reads it); the
-    // others carry them in a range of slots.
-    bool spread = in->opcode == GLECMA_OP_CallSpread || in->opcode == GLECMA_OP_ConstructSpread;
-    bool constructs = in->opcode == GLECMA_OP_Construct || in->opcode == GLECMA_OP_ConstructSpread;
-    uint32_t first = spread ? 0u : (uint32_t)in->operands[2], count = spread ? 0u : (uint32_t)in->operands[3];
+    // others carry them in a range of slots. super(...) (clause 13.3.7.1) is a construct of the constructor's
+    // [[Prototype]] with the frame's new target, whose arguments are the operands one place earlier (it has no callee).
+    const bool super_call = in->opcode == GLECMA_OP_SuperCall || in->opcode == GLECMA_OP_SuperCallSpread;
+    bool spread = in->opcode == GLECMA_OP_CallSpread || in->opcode == GLECMA_OP_ConstructSpread ||
+        in->opcode == GLECMA_OP_SuperCallSpread;
+    bool constructs = in->opcode == GLECMA_OP_Construct || in->opcode == GLECMA_OP_ConstructSpread || super_call;
+    uint32_t first = spread ? 0u : (uint32_t)in->operands[super_call ? 1 : 2];
+    uint32_t count = spread ? 0u : (uint32_t)in->operands[super_call ? 2 : 3];
     bool with_this = in->opcode == GLECMA_OP_CallWithThis;
     if (with_this && count == 0) {
       (void)glecma_scope_close(agent);
       return engine_limit(r, GLECMA_REASON_INTERNAL);
     }
     uint32_t argc = with_this ? count - 1 : count;
-    s = glecma_handle_new(agent, SLOT(r, in->operands[1]), &h1, NULL);
+    GLECMA_Handle new_target = GLECMA_NO_HANDLE;
+    if (super_call) {
+      // GetSuperConstructor (clause 13.3.7.2): the [[Prototype]] of the active function, which an arrow function takes
+      // from the function around it. It is no constructor, or null, a TypeError once the arguments are evaluated.
+      GLECMA_Value fv = r->S[GLECMA_FRAME_FUNCTION], home = GLECMA_UNDEFINED, outer = GLECMA_UNDEFINED;
+      if (glecma_script_function_home(agent, fv, &home, &outer) == GLECMA_OK && glecma_value_is_object(outer)) {
+        fv = outer;
+      }
+      GLECMA_Handle active;
+      s = glecma_handle_new(agent, fv, &active, NULL);
+      if (s == GLECMA_OK) {
+        s = glecma_object_get_prototype(agent, active, &h1, NULL);
+      }
+      if (s == GLECMA_OK) {
+        s = glecma_handle_new(agent, r->S[GLECMA_FRAME_NEW_TARGET], &new_target, NULL);
+      }
+    } else {
+      s = glecma_handle_new(agent, SLOT(r, in->operands[1]), &h1, NULL);
+    }
     if (s == GLECMA_OK) {
       GLECMA_Value tv = with_this ? SLOT(r, first) : in->opcode == GLECMA_OP_CallSpread ? SLOT(r, in->operands[2])
                                                                                        : GLECMA_UNDEFINED;
@@ -2289,7 +2349,9 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     if (s == GLECMA_OK && spread) {
       GLECMA_Handle source = GLECMA_NO_HANDLE;
-      s = glecma_handle_new(agent, SLOT(r, in->opcode == GLECMA_OP_CallSpread ? in->operands[3] : in->operands[2]),
+      s = glecma_handle_new(agent, SLOT(r, in->opcode == GLECMA_OP_CallSpread ? in->operands[3]
+                                          : super_call                            ? in->operands[1]
+                                                                                  : in->operands[2]),
           &source, NULL);
       if (s == GLECMA_OK) {
         GLECMA_KernelStatus status;
@@ -2317,7 +2379,10 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     if (constructs) {
       // [[Construct]] of an ordinary script function (clause 10.2.2): the new object takes its prototype from
       // the function's `prototype` property; the call runs with it as `this` and the function as new.target.
-      GLECMA_Value cv = SLOT(r, in->operands[1]);
+      if (new_target == GLECMA_NO_HANDLE) {
+        new_target = h1;
+      }
+      GLECMA_Value cv = GLECMA_UNDEFINED;
       GLECMA_Handle callee_record, callee_eval;
       GLECMA_UnitRecordView view;
       GLECMA_Handle ignored_eval;
@@ -2340,7 +2405,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         GLECMA_Outcome co = GLECMA_OUTCOME_INIT;
         s = glecma_outcome_prepare(agent, &co, NULL);
         if (s == GLECMA_OK) {
-          s = glecma_obj_construct(agent, h1, args, h1, &co, NULL);
+          s = glecma_obj_construct(agent, h1, args, new_target, &co, NULL);
         }
         r->S = grcore_stack_slots(r->stack, r->frame);
         if (s != GLECMA_OK) {
@@ -2366,6 +2431,22 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       if (!call_unit(r, h1, &callee_eval, &callee_record, &view.unit, &p, &result)) {
         goto constructed; // its first call: a cap, a refusal or the end of a run
       }
+      if (view.unit->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR) {
+        // A derived constructor makes no object: `super()` binds the object its parent made (clause 10.2.2 step 6).
+        GLECMA_Handle none;
+        s = glecma_handle_new(agent, GLECMA_UNDEFINED, &none, NULL);
+        if (s != GLECMA_OK) {
+          result = s;
+          p = P_REFUSED;
+          goto constructed;
+        }
+        h2 = none;
+        r->construct_target = new_target;
+        save_op(r, pc, 0);
+        dst = (uint32_t)in->operands[0];
+        p = perform_call(r, h1, h2, args, GLECMA_ROUTINE_NONE, 0, &value, &result);
+        goto constructed;
+      }
       if (view.unit->kind != GLECMA_FNKIND_FUNCTION && view.unit->kind != GLECMA_FNKIND_CONSTRUCTOR) {
         if (view.unit->kind == GLECMA_FNKIND_ARROW || view.unit->kind == GLECMA_FNKIND_METHOD ||
             view.unit->kind == GLECMA_FNKIND_GETTER || view.unit->kind == GLECMA_FNKIND_SETTER) {
@@ -2381,7 +2462,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         s = glecma_outcome_prepare(agent, &go, NULL);
       }
       if (s == GLECMA_OK) {
-        s = glecma_op_get(agent, h1, key, &go, NULL);
+        s = glecma_op_get(agent, new_target, key, &go, NULL);
       }
       if (s == GLECMA_OK && go.completion != GLECMA_DONE) {
         return decline(r); // an accessor `prototype` runs script
@@ -2413,7 +2494,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         goto constructed;
       }
       h2 = made;
-      r->construct_target = h1;
+      r->construct_target = new_target;
     }
     save_op(r, pc, 0);
     dst = (uint32_t)in->operands[0];
@@ -2988,6 +3069,18 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
   }
   if (t == GLECMA_OK) {
     t = glecma_script_function_set_captures(agent, fn, env, th, nt);
+  }
+  if (t == GLECMA_OK && arrow) {
+    // An arrow function's `super` is its enclosing function's: the home object and the constructor it reads are that
+    // function's, which is the creating frame's function, or the one it was itself taken from.
+    GLECMA_Value cf = r->S[GLECMA_FRAME_FUNCTION], home = GLECMA_UNDEFINED, outer = GLECMA_UNDEFINED;
+    if (glecma_value_is_object(cf) && glecma_script_function_home(agent, cf, &home, &outer) == GLECMA_OK) {
+      GLECMA_Handle active;
+      t = glecma_handle_new(agent, glecma_value_is_object(outer) ? outer : cf, &active, NULL);
+      if (t == GLECMA_OK) {
+        t = glecma_script_function_set_home(agent, fn, GLECMA_NO_HANDLE, active);
+      }
+    }
   }
   if (t == GLECMA_OK) {
     GLECMA_Handle len, name;
@@ -3647,6 +3740,10 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
       s = define_named_data(r, fn, "name", name, false, false, true);
     }
     if (s == GLECMA_OK) {
+      // The method's [[HomeObject]] is the object it is defined on (clause 10.2.8 step 3), which `super.x` reads.
+      s = glecma_script_function_set_home(agent, fn, obj, GLECMA_NO_HANDLE);
+    }
+    if (s == GLECMA_OK) {
       GLECMA_PropertyDescriptor d;
       s = glecma_desc_prepare(agent, &d, NULL);
       if (s == GLECMA_OK) {
@@ -3683,6 +3780,32 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
   return finish_op(r, in, pc, p, GLECMA_NO_HANDLE, result, UINT32_MAX, refusals_before);
 }
 
+/* Whether a value is a constructor (clause 7.2.4): a script function made from a plain function or a class constructor
+ * (its kind is in the constant it was made from, which is known before its first call), or an object whose own
+ * [[Construct]] says so. */
+static bool value_is_constructor(Run * r, GLECMA_Value v) {
+  GLECMA_Agent * agent = r->agent;
+  if (!glecma_value_is_object(v)) {
+    return false;
+  }
+  if (glecma_value_is_script_function(agent, v)) {
+    GLECMA_Handle fh, origin = GLECMA_NO_HANDLE;
+    uint32_t index = UINT32_MAX;
+    GLECMA_UnitRecordView view;
+    if (glecma_handle_new(agent, v, &fh, NULL) != GLECMA_OK ||
+        glecma_script_function_origin(agent, fh, &origin, &index) != GLECMA_OK || origin == GLECMA_NO_HANDLE ||
+        glecma_unit_record_view(agent, origin, &view) != GLECMA_OK || view.unit == NULL ||
+        index >= view.unit->constant_count) {
+      return false;
+    }
+    const GLECMA_Constant * c = &view.unit->constants[index];
+    uint32_t kind = c->type == GLECMA_CONSTANT_UNIT ? c->u.unit->kind
+                    : c->type == GLECMA_CONSTANT_UNCOMPILED ? c->u.uncompiled.kind : 0u;
+    return kind == GLECMA_FNKIND_FUNCTION || kind == GLECMA_FNKIND_CONSTRUCTOR || kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR;
+  }
+  return glecma_is_constructor(agent, v);
+}
+
 /* ---- The story-3 instructions that run in a scope ---------------------------------------------------- */
 
 static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
@@ -3716,6 +3839,101 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     break;
   }
+  case GLECMA_OP_CheckHeritage: {
+    // ClassDefinitionEvaluation steps 8 and 9 (clause 15.7.14): mode 0, the value of `extends` is null or a constructor;
+    // mode 1, its `prototype` is an object or null.
+    GLECMA_Value hv = SLOT(r, in->operands[0]);
+    bool ok = glecma_value_is_null(hv) || (in->operands[1] == 0 ? value_is_constructor(r, hv) : glecma_value_is_object(hv));
+    if (!ok) {
+      p = throw_row(r, in->operands[1] == 0 ? GLECMA_ERROR_CODE_HERITAGE_NOT_CONSTRUCTOR
+                                           : GLECMA_ERROR_CODE_HERITAGE_BAD_PROTOTYPE, NULL, &result);
+    }
+    break;
+  }
+  case GLECMA_OP_BindThis:
+    // BindThisValue (clause 9.1.1.3.1) after super(): the binding must still be in its dead zone.
+    if (SLOT(r, in->operands[0]) != GLECMA_UNINITIALIZED) {
+      p = throw_row(r, GLECMA_ERROR_CODE_SUPER_CALLED_TWICE, NULL, &result);
+    }
+    break;
+  case GLECMA_OP_DerivedReturn: {
+    // The value a derived constructor returns (clause 10.2.2 step 10): an object is the result, undefined is the binding
+    // of `this` (the dead zone's marker while it is unbound), and any other value is kept, which is the TypeError. Nothing
+    // is thrown here: the errors belong to the construct, after the body, so that no handler of the body sees them
+    // (do_return).
+    GLECMA_Value rv = SLOT(r, in->operands[1]);
+    dst = (uint32_t)in->operands[0];
+    s = glecma_handle_new(agent, glecma_value_is_undefined(rv) ? SLOT(r, in->operands[2]) : rv, &value, NULL);
+    if (s != GLECMA_OK) {
+      result = s;
+      p = P_REFUSED;
+    }
+    break;
+  }
+  case GLECMA_OP_GetSuperNamed:
+  case GLECMA_OP_GetSuperKeyed:
+  case GLECMA_OP_SetSuperNamed:
+  case GLECMA_OP_SetSuperKeyed: {
+    // A super reference (clauses 13.3.7.1, 6.2.5.5 and 6.2.5.6): the property is looked up on the prototype of the active
+    // function's home object, with `this` as the receiver, so that a getter or a setter found there sees it. An arrow
+    // function's home object is that of the function around it.
+    const bool get = in->opcode == GLECMA_OP_GetSuperNamed || in->opcode == GLECMA_OP_GetSuperKeyed;
+    const bool keyed = in->opcode == GLECMA_OP_GetSuperKeyed || in->opcode == GLECMA_OP_SetSuperKeyed;
+    GLECMA_Value fv = r->S[GLECMA_FRAME_FUNCTION], hv = GLECMA_UNDEFINED, ov = GLECMA_UNDEFINED;
+    if (glecma_script_function_home(agent, fv, &hv, &ov) == GLECMA_OK && glecma_value_is_object(ov)) {
+      GLECMA_Value ignored = GLECMA_UNDEFINED;
+      if (glecma_script_function_home(agent, ov, &hv, &ignored) != GLECMA_OK) {
+        hv = GLECMA_UNDEFINED;
+      }
+    }
+    if (!glecma_value_is_object(hv)) {
+      (void)glecma_scope_close(agent);
+      return engine_limit(r, GLECMA_REASON_INTERNAL);
+    }
+    GLECMA_Handle hh, base, recv, key = GLECMA_NO_HANDLE;
+    s = glecma_handle_new(agent, hv, &hh, NULL);
+    if (s == GLECMA_OK) {
+      s = glecma_object_get_prototype(agent, hh, &base, NULL);
+    }
+    if (s == GLECMA_OK) {
+      GLECMA_Value bv = GLECMA_UNDEFINED;
+      (void)glecma_handle_get(agent, base, &bv);
+      if (!glecma_value_is_object(bv)) {
+        p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result); // a null prototype: ToObject of the base
+        break;
+      }
+      s = glecma_handle_new(agent, SLOT(r, in->operands[get ? 1 : 0]), &recv, NULL);
+    }
+    if (s == GLECMA_OK) {
+      if (keyed) {
+        GLECMA_ConvStatus st = GLECMA_CONV_DONE;
+        s = glecma_fast_to_property_key(agent, SLOT(r, in->operands[get ? 2 : 1]), &key, &st, NULL);
+        if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
+          (void)glecma_scope_close(agent);
+          return engine_limit(r, GLECMA_REASON_INTERNAL); // the compiler converts the key first
+        }
+      } else {
+        s = name_atom(r, (uint32_t)in->operands[get ? 2 : 1], &key);
+      }
+    }
+    if (s == GLECMA_OK && !get) {
+      s = glecma_handle_new(agent, SLOT(r, in->operands[2]), &v, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_outcome_prepare(agent, &o, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = get ? glecma_obj_get(agent, base, key, recv, &o, NULL) : glecma_obj_set(agent, base, key, v, recv, &o, NULL);
+    }
+    refresh(r);
+    dst = get ? (uint32_t)in->operands[0] : UINT32_MAX;
+    if (s == GLECMA_OK && !get && o.completion == GLECMA_DONE && !o.boolean && strict) {
+      p = throw_row(r, GLECMA_ERROR_CODE_CANNOT_ASSIGN_READ_ONLY, NULL, &result);
+      break;
+    }
+    p = settle_outcome(r, pc, s, &o, &value, &result);
+    break;
+  }
   case GLECMA_OP_ThrowError: {
     // The instruction's code is the index of unit/errors.def, whose first five rows are the five the compiler
     // raises by name: each takes the name of the binding it concerns.
@@ -3727,12 +3945,25 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   }
   case GLECMA_OP_LoadEnv:
   case GLECMA_OP_LoadEnvChecked:
+  case GLECMA_OP_LoadEnvRaw:
   case GLECMA_OP_StoreEnv:
   case GLECMA_OP_StoreEnvChecked:
   case GLECMA_OP_InitEnv: {
-    bool load = in->opcode == GLECMA_OP_LoadEnv || in->opcode == GLECMA_OP_LoadEnvChecked;
+    bool load = in->opcode == GLECMA_OP_LoadEnv || in->opcode == GLECMA_OP_LoadEnvChecked ||
+        in->opcode == GLECMA_OP_LoadEnvRaw;
     uint32_t depth = (uint32_t)in->operands[load ? 1 : 0], index = (uint32_t)in->operands[load ? 2 : 1];
     s = env_at(r, depth, &env);
+    if (s == GLECMA_OK && in->opcode == GLECMA_OP_LoadEnvRaw) {
+      // The binding as it is, in its dead zone or not (what a derived constructor asks of its `this`).
+      bool initialized = true;
+      if (!glecma_env_slot_info(agent, env, index, &initialized, NULL)) {
+        s = GLECMA_ERR_INTERNAL;
+      }
+      if (s == GLECMA_OK && !initialized) {
+        SLOT(r, in->operands[0]) = GLECMA_UNINITIALIZED;
+        break;
+      }
+    }
     if (s == GLECMA_OK) {
       s = glecma_outcome_prepare(agent, &o, NULL);
     }
@@ -3900,6 +4131,9 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     if (s == GLECMA_OK) {
       s = define_named_data(r, value, "prototype", proto, false, false, false);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_script_function_set_home(agent, value, proto, GLECMA_NO_HANDLE);
     }
     r->S = grcore_stack_slots(r->stack, r->frame);
     if (s != GLECMA_OK) {
@@ -4205,6 +4439,16 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_LoadUninitialized: SLOT(r, in.operands[0]) = GLECMA_UNINITIALIZED; break;
   case GLECMA_OP_LoadNewTarget: SLOT(r, in.operands[0]) = r->S[GLECMA_FRAME_NEW_TARGET]; break;
   case GLECMA_OP_LoadCallee: SLOT(r, in.operands[0]) = r->S[GLECMA_FRAME_FUNCTION]; break;
+  case GLECMA_OP_LoadHomeObject: {
+    // The [[HomeObject]] of the active function: an arrow function's is the one of the function around it.
+    GLECMA_Value fv = r->S[GLECMA_FRAME_FUNCTION], home = GLECMA_UNDEFINED, outer = GLECMA_UNDEFINED;
+    if (glecma_script_function_home(r->agent, fv, &home, &outer) == GLECMA_OK && glecma_value_is_object(outer) &&
+        glecma_script_function_home(r->agent, outer, &home, &outer) != GLECMA_OK) {
+      home = GLECMA_UNDEFINED;
+    }
+    SLOT(r, in.operands[0]) = home;
+    break;
+  }
   case GLECMA_OP_Debugger:
     break; // no debugger is attached to this loop: the instruction is the place a later one stops
   case GLECMA_OP_Jump:
@@ -4289,9 +4533,13 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_Construct:
   case GLECMA_OP_CallSpread:
   case GLECMA_OP_ConstructSpread:
+  case GLECMA_OP_SuperCall:
+  case GLECMA_OP_SuperCallSpread:
     return object_op(r, &in, pc);
   case GLECMA_OP_PushScope: case GLECMA_OP_PopScope: case GLECMA_OP_CopyScope: case GLECMA_OP_CheckTdz:
-  case GLECMA_OP_ThrowError: case GLECMA_OP_LoadEnv: case GLECMA_OP_LoadEnvChecked: case GLECMA_OP_StoreEnv:
+  case GLECMA_OP_BindThis: case GLECMA_OP_DerivedReturn: case GLECMA_OP_CheckHeritage:
+  case GLECMA_OP_GetSuperNamed: case GLECMA_OP_GetSuperKeyed: case GLECMA_OP_SetSuperNamed: case GLECMA_OP_SetSuperKeyed:
+  case GLECMA_OP_ThrowError: case GLECMA_OP_LoadEnv: case GLECMA_OP_LoadEnvChecked: case GLECMA_OP_LoadEnvRaw: case GLECMA_OP_StoreEnv:
   case GLECMA_OP_StoreEnvChecked: case GLECMA_OP_InitEnv: case GLECMA_OP_DeclareGlobals:
   case GLECMA_OP_LoadGlobal: case GLECMA_OP_LoadGlobalForTypeof: case GLECMA_OP_StoreGlobal:
   case GLECMA_OP_CheckGlobalBinding:

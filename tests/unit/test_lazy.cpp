@@ -470,6 +470,15 @@ const Story5Program kStory6Programs[] = {
     {"var r = ''; try { class T { [T]() { } } } catch (e) { r += e instanceof ReferenceError ? 'R' : '?'; } "
      "class U { static f() { try { U = 1; } catch (e) { return e instanceof TypeError ? 'T' : '?'; } } } r + U.f();",
         "RT"},
+    // Derived classes: super() through a default constructor and an arrow function, super properties with a getter, the
+    // dead zone of `this`, and a result that replaces it.
+    {"class A { constructor(x) { this.x = x; } get g() { return this.x * 2; } m() { return 'A' + this.x; } } "
+     "class B extends A { m() { return 'B' + super.m(); } get g() { return super.g + 1; } } "
+     "class C extends B { constructor() { var f = () => super(4); f(); } } var c = new C(); c.m() + c.g;",
+        "BA49"},
+    {"class A { } class D extends A { constructor() { try { this.q; } catch (e) { var r = e instanceof ReferenceError; } super(); "
+     "this.r = r; } } class E extends A { constructor() { super(); return { o: 5 }; } } new D().r + new E().o;",
+        "6"},
 };
 
 std::vector<Story5Program> story_programs() {

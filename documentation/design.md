@@ -3751,7 +3751,7 @@ Memory exhaustion is not an exception and runs neither a catch clause nor a fina
 ### What the compiler does not lower yet
 
 A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": classes
-with an `extends` clause, fields, static blocks or private names, `super`,
+with fields, static blocks or private names, `delete super.x`,
 generators and async functions, `with`, direct `eval`, and import and export. This is an interim answer,
 never a public one; each construct is lowered by the story that builds its instructions and the test of the refusal
 moves to the instruction's own test then. The recursion of the compiler is bounded by `native_stack_bytes`: the check
@@ -3791,6 +3791,26 @@ stays. A class with no constructor is given a unit of its own, which the parser 
 ordinal in the numbering of the units) and the compiler makes in both compile modes; its range is the class's text. A
 class constructor has no [[Call]]: calling one is `CLASS_CONSTRUCTOR_CALL`, a TypeError, and a base class's
 [[Construct]] makes its object from the new target's `prototype` as a plain function's does.
+
+**Derived classes.** A heritage is evaluated in the class scope, then `CheckHeritage` tests that it is null or a
+constructor (a constructor is a function whose unit is a plain function or a class constructor, which is known before its
+first call) and, after an ordinary `GetNamed` of its `prototype` (so that a getter is a dispatch step), that the result is
+an object or null. The constructor of a derived class has a binding of its own for `this`, named `this`, which no
+program can write: it is a `let` binding in the constructor's scope, in its dead zone until `super()` returns, and an
+arrow function inside the constructor captures it as it captures any binding. `this`, `super()` and `super.x` read it
+through the ordinary checked load, which is the ReferenceError before `super()`. `super(...)` is `SuperCall` (or
+`SuperCallSpread`): the callee is the [[Prototype]] of the active function (an arrow function's active function is the one
+it was made in, recorded when the closure is made), the new target is the frame's, and the instruction is a construct
+that gives the new target to the parent. `BindThis` then takes the raw value of the binding (read by `LoadEnvRaw`, which
+answers the dead zone's marker instead of throwing) and throws `SUPER_CALLED_TWICE` when it is bound: the arguments
+have been evaluated by then, as the clause orders. `DerivedReturn` makes the result of the constructor: an object is the
+result, undefined is the binding of `this` (a ReferenceError while it is unbound), anything else a TypeError. A derived
+class with no constructor is given the unit `constructor(...args) { super(...args); }` without the iteration of the
+array that the clause's text would make observable (clause 15.7.14 step 14 does not iterate). A function's home object is
+a word of the function (the other word is the function an arrow was made in): `DefineMethod` and `CreateClass` set it, and
+`super.x`, `super[x]` and the writes and calls through them are `GetSuperNamed`, `GetSuperKeyed`, `SetSuperNamed` and
+`SetSuperKeyed`, which look the property up on the home object's prototype with `this` as the receiver, so that a getter
+or setter found there sees it; a key is converted before the instruction.
 
 A word read before a point that can collect (an allocation, a conversion) is read again from its handle after it; the
 collection-and-relocation arm of `tests/unit/test_run.cpp` found two places where it was not.

@@ -138,6 +138,8 @@ typedef struct {
   GLECMA_Value this_value;  ///< An arrow function's `this`.
   GLECMA_Value new_target;  ///< An arrow function's new.target.
   GLECMA_Value origin;      ///< The unit record of the code that made the closure; undefined for none.
+  GLECMA_Value home;        ///< [[HomeObject]] (clause 10.2): the object a method or constructor was defined on; undefined for none.
+  GLECMA_Value outer;       ///< An arrow function's enclosing function that is not an arrow (its [[HomeObject]] and constructor are the arrow's); undefined for none.
   uint32_t ordinal;
   uint32_t index;           ///< The constant of that unit the closure was made from.
 } ScriptTail;
@@ -151,6 +153,8 @@ static void script_trace(GRHEAP_Tracer * tracer, void * payload) {
   grheap_trace_word(tracer, &t->this_value);
   grheap_trace_word(tracer, &t->new_target);
   grheap_trace_word(tracer, &t->origin);
+  grheap_trace_word(tracer, &t->home);
+  grheap_trace_word(tracer, &t->outer);
 }
 
 static const GRHEAP_Type script_function_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript script function",
@@ -475,6 +479,8 @@ GLECMA_Result glecma_script_function_new(GLECMA_Agent * agent, GLECMA_Handle eva
   glecma_store(agent, o, &t->environment, GLECMA_UNDEFINED);
   glecma_store(agent, o, &t->this_value, GLECMA_UNDEFINED);
   glecma_store(agent, o, &t->new_target, GLECMA_UNDEFINED);
+  glecma_store(agent, o, &t->home, GLECMA_UNDEFINED);
+  glecma_store(agent, o, &t->outer, GLECMA_UNDEFINED);
   return glecma_object_ok(failure);
 }
 
@@ -513,6 +519,38 @@ GLECMA_Result glecma_script_function_captures(GLECMA_Agent * agent, GLECMA_Value
   *out_environment = t->environment;
   *out_this = t->this_value;
   *out_new_target = t->new_target;
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_script_function_set_home(GLECMA_Agent * agent, GLECMA_Handle function, GLECMA_Handle home,
+    GLECMA_Handle outer) {
+  GLECMA_Value f = GLECMA_UNDEFINED, h = GLECMA_UNDEFINED, ou = GLECMA_UNDEFINED;
+  if (agent == NULL || glecma_handle_get(agent, function, &f) != GLECMA_OK || !glecma_value_is_object(f) ||
+      grheap_type_of(agent->heap, glecma_value_cell(f)) != &script_function_type) {
+    return GLECMA_ERR_INVALID;
+  }
+  if (home != GLECMA_NO_HANDLE) {
+    (void)glecma_handle_get(agent, home, &h);
+  }
+  if (outer != GLECMA_NO_HANDLE) {
+    (void)glecma_handle_get(agent, outer, &ou);
+  }
+  GLECMA_Object * o = glecma_cell_of(f);
+  ScriptTail * t = glecma_object_tail(o);
+  glecma_store(agent, o, &t->home, h);
+  glecma_store(agent, o, &t->outer, ou);
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_script_function_home(GLECMA_Agent * agent, GLECMA_Value function, GLECMA_Value * out_home,
+    GLECMA_Value * out_outer) {
+  if (agent == NULL || !glecma_value_is_object(function) ||
+      grheap_type_of(agent->heap, glecma_value_cell(function)) != &script_function_type) {
+    return GLECMA_ERR_INVALID;
+  }
+  const ScriptTail * t = glecma_object_tail(glecma_cell_of(function));
+  *out_home = t->home;
+  *out_outer = t->outer;
   return GLECMA_OK;
 }
 

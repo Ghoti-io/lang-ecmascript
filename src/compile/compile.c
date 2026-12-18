@@ -225,6 +225,8 @@ struct Compiler {
   size_t source_end;
   uint32_t stack_levels;  /* The deepest recursion, for the tests. */
   uint32_t ordinals;
+  uint32_t this_sym;      /* The analysis's symbol for a derived constructor's binding of `this`. */
+  bool this_sym_set;
   uint32_t verify_rule;   /* The verifier's rule when a unit did not seal. */
   uint32_t verify_offset;
   bool eval;              /* Indirect eval code (clause 19.2.1.1): a unit of the eval kind. */
@@ -794,6 +796,7 @@ static GLECMA_Binding * table_entry(Fn * f, GLECMA_Binding * table, uint32_t * c
 
 /* Begins a scope: assigns its bindings a home, and makes the environment when one is needed. The caller owns
  * `fr` (it lives as long as the scope's code is being generated). */
+static uint32_t this_symbol(Compiler * c);
 static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok) {
   Compiler * c = f->c;
   const GLECMA_Analysis * an = c->an;
@@ -876,7 +879,7 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
       b->index = alloc_slot(f);
     }
     b->initialized = lexical ? 0u : 1u;
-    if (!tdz_elision_ok && lexical) {
+    if ((!tdz_elision_ok && lexical) || (d->kind == GLECMA_BDECL_LET && d->symbol == this_symbol(c))) {
       b->no_elide = 1;
     }
     if (table != NULL && !(mapped_here && param_here)) {
@@ -1060,6 +1063,85 @@ static void store_decl(Fn * f, uint32_t decl, uint32_t src, bool init, uint32_t 
   }
 }
 
+/* ---- `this` in a derived constructor ------------------------------------------------------------ */
+
+/* A derived constructor's `this` is a binding of its own, in its dead zone until `super()` returns (clause 10.2.1.2), which
+ * an arrow function inside it captures like any other. Its name is `this`, which no program can declare. */
+static uint32_t this_symbol(Compiler * c) {
+  if (!c->this_sym_set) {
+    static const uint16_t name[] = {'t', 'h', 'i', 's'};
+    c->this_sym = glecma_analysis_symbol(c->an, name, 4);
+    c->this_sym_set = true;
+  }
+  return c->this_sym;
+}
+
+/* Whether the `this` of the code being compiled is that binding: the code of a derived constructor, or of an arrow
+ * function inside one (or one compiled alone, which then finds the binding among the names it was given). */
+static bool this_is_binding(Fn * f) {
+  for (Fn * g = f; g != NULL; g = g->outer) {
+    if (g->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR) {
+      return true;
+    }
+    if (!g->arrow) {
+      return false;
+    }
+  }
+  return f->arrow;
+}
+
+/* The declaration of that binding visible from here, or none. */
+static uint32_t this_binding(Fn * f) {
+  if (!this_is_binding(f)) {
+    return GLECMA_NO_DECL;
+  }
+  uint32_t symbol = this_symbol(f->c);
+  uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : resolve_decl(f, symbol);
+  if (d != GLECMA_NO_DECL) {
+    f->c->bind[d].no_elide = 1; // `super()` may be conditional: every read checks
+  }
+  return d;
+}
+
+/* The value of a binding as it is, in its dead zone or not: what `super()` checks before it binds, and what the
+ * result of a derived constructor reads. */
+static int32_t load_decl_raw(Fn * f, uint32_t decl, int32_t dst) {
+  BindInfo * b = &f->c->bind[decl];
+  if (b->home == HOME_SLOT) {
+    if (dst >= 0 && (uint32_t)dst != b->index) {
+      emit2(f, GLECMA_OP_Mov, (uint32_t)dst, b->index);
+      return dst;
+    }
+    return (int32_t)b->index;
+  }
+  uint32_t to = dst >= 0 ? (uint32_t)dst : alloc_slot(f);
+  emit3(f, GLECMA_OP_LoadEnvRaw, to, bind_hops(f, b), b->index);
+  return (int32_t)to;
+}
+
+/* Returns `src`; a derived constructor's result is made from it first (clause 10.2.2 step 10). */
+static void emit_return(Fn * f, uint32_t src, const GLECMA_Node * node) {
+  if (f->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR) {
+    uint32_t d = this_binding(f);
+    if (d != GLECMA_NO_DECL) {
+      uint32_t mark = f->next_slot;
+      int32_t raw = load_decl_raw(f, d, -1);
+      uint32_t t = alloc_slot(f);
+      emit3(f, GLECMA_OP_DerivedReturn, t, src, (uint32_t)raw);
+      if (node != NULL) {
+        set_position(f, node, GLECMA_LOCATION_RETURN);
+      }
+      emit1(f, GLECMA_OP_Return, t);
+      f->next_slot = mark;
+      return;
+    }
+  }
+  if (node != NULL) {
+    set_position(f, node, GLECMA_LOCATION_RETURN);
+  }
+  emit1(f, GLECMA_OP_Return, src);
+}
+
 /* ---- Expressions ------------------------------------------------------------------------------- */
 
 static int32_t expr(Fn * f, const GLECMA_Node * node, int32_t dst);
@@ -1240,6 +1322,17 @@ static void emit_binary(Fn * f, uint32_t opcode, uint32_t dst, uint32_t a, uint3
   emit4(f, opcode, dst, a, b, new_site(f, opcode));
 }
 
+/* The value of `this` where it is read: the binding of a derived constructor (checked), else the frame's. */
+static int32_t this_value(Fn * f, int32_t dst) {
+  uint32_t bound = this_binding(f);
+  if (bound != GLECMA_NO_DECL) {
+    return load_decl(f, bound, dst, this_symbol(f->c));
+  }
+  uint32_t to = temp_dst(f, dst);
+  emit1(f, GLECMA_OP_LoadThis, to);
+  return (int32_t)to;
+}
+
 static void emit_unary(Fn * f, uint32_t opcode, uint32_t dst, uint32_t a) {
   emit3(f, opcode, dst, a, new_site(f, opcode));
 }
@@ -1251,6 +1344,8 @@ typedef struct Ref {
   uint32_t symbol;
   uint32_t obj;
   uint32_t key;  /* a slot (keyed) or a name index (named) */
+  bool is_super; /* `super.x`: `obj` is the slot of `this`, and the base is the home object's prototype */
+  bool converted; /* the key of a keyed reference is a property key already */
 } Ref;
 
 #define REF_NAME 0u
@@ -1301,11 +1396,10 @@ static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, boo
     return;
   case GLECMA_NODE_MEMBER_EXPRESSION: {
     const GLECMA_Node * obj = glecma_node_child(target, 0);
-    if (kind_of(obj) == GLECMA_NODE_SUPER) {
-      unbuilt(f->c, "a super property assignment");
-      return;
-    }
-    int32_t o = expr(f, obj, -1);
+    const bool super_ref = kind_of(obj) == GLECMA_NODE_SUPER;
+    // `super.x` reads `this` first (clause 13.3.7.1), which is a ReferenceError before super() in a derived constructor.
+    int32_t o = super_ref ? this_value(f, -1) : expr(f, obj, -1);
+    ref->is_super = super_ref;
     if (!is_temp(f, (uint32_t)o, current_mark(f)) && !rhs_simple) {
       uint32_t t = alloc_slot(f);
       emit2(f, GLECMA_OP_Mov, t, o);
@@ -1326,10 +1420,14 @@ static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, boo
       }
       if (convert_key) {
         // The base is checked before the key is converted: a null base is a TypeError whatever the key's conversion does.
-        emit1(f, GLECMA_OP_RequireObjectCoercible, ref->obj);
+        // (A super reference's base is no value of the program's.)
+        if (!super_ref) {
+          emit1(f, GLECMA_OP_RequireObjectCoercible, ref->obj);
+        }
         uint32_t t = alloc_slot(f);
         emit_unary(f, GLECMA_OP_ToPropertyKey, t, (uint32_t)kv);
         kv = (int32_t)t;
+        ref->converted = true;
       }
       ref->kind = REF_KEYED;
       ref->key = (uint32_t)kv;
@@ -1363,12 +1461,14 @@ static int32_t ref_get(Fn * f, const Ref * ref, const GLECMA_Node * target, int3
   }
   case REF_NAMED: {
     uint32_t to = temp_dst(f, dst);
-    emit4(f, GLECMA_OP_GetNamed, to, ref->obj, ref->key, new_site(f, GLECMA_OP_GetNamed));
+    const uint32_t op = ref->is_super ? GLECMA_OP_GetSuperNamed : GLECMA_OP_GetNamed;
+    emit4(f, op, to, ref->obj, ref->key, new_site(f, op));
     return (int32_t)to;
   }
   default: {
     uint32_t to = temp_dst(f, dst);
-    emit4(f, GLECMA_OP_GetKeyed, to, ref->obj, ref->key, new_site(f, GLECMA_OP_GetKeyed));
+    const uint32_t op = ref->is_super ? GLECMA_OP_GetSuperKeyed : GLECMA_OP_GetKeyed;
+    emit4(f, op, to, ref->obj, ref->key, new_site(f, op));
     return (int32_t)to;
   }
   }
@@ -1383,12 +1483,23 @@ static void ref_put(Fn * f, const Ref * ref, const GLECMA_Node * target, uint32_
       emit3(f, GLECMA_OP_StoreGlobal, name_index_node(f, target), src, new_site(f, GLECMA_OP_StoreGlobal));
     }
     return;
-  case REF_NAMED:
-    emit4(f, GLECMA_OP_SetNamed, ref->obj, ref->key, src, new_site(f, GLECMA_OP_SetNamed));
+  case REF_NAMED: {
+    const uint32_t op = ref->is_super ? GLECMA_OP_SetSuperNamed : GLECMA_OP_SetNamed;
+    emit4(f, op, ref->obj, ref->key, src, new_site(f, op));
     return;
-  default:
-    emit4(f, GLECMA_OP_SetKeyed, ref->obj, ref->key, src, new_site(f, GLECMA_OP_SetKeyed));
+  }
+  default: {
+    if (ref->is_super && !ref->converted) {
+      // ToPropertyKey of `super[key]` comes after the right-hand side is evaluated (clause 13.15.2 step 1.e).
+      uint32_t key = alloc_slot(f);
+      emit_unary(f, GLECMA_OP_ToPropertyKey, key, ref->key);
+      emit4(f, GLECMA_OP_SetSuperKeyed, ref->obj, key, src, new_site(f, GLECMA_OP_SetSuperKeyed));
+      return;
+    }
+    const uint32_t op = ref->is_super ? GLECMA_OP_SetSuperKeyed : GLECMA_OP_SetKeyed;
+    emit4(f, op, ref->obj, ref->key, src, new_site(f, op));
     return;
+  }
   }
 }
 
@@ -1992,8 +2103,23 @@ static uint32_t add_bigint(Fn * f, const GLECMA_Node * n) {
 static int32_t member_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   const GLECMA_Node * obj = glecma_node_child(n, 0);
   if (kind_of(obj) == GLECMA_NODE_SUPER) {
-    unbuilt(f->c, "a super property");
-    return 0;
+    uint32_t to = temp_dst(f, dst);
+    uint32_t mark = f->next_slot;
+    int32_t th = this_value(f, -1);
+    uint32_t name;
+    if ((glecma_node_flags(n) & GLECMA_NODEF_COMPUTED) == 0) {
+      if (!property_name(f, n, &name)) {
+        return 0;
+      }
+      emit4(f, GLECMA_OP_GetSuperNamed, to, (uint32_t)th, name, new_site(f, GLECMA_OP_GetSuperNamed));
+    } else {
+      int32_t k = expr(f, glecma_node_child(n, 1), -1);
+      uint32_t key = alloc_slot(f);
+      emit_unary(f, GLECMA_OP_ToPropertyKey, key, (uint32_t)k);
+      emit4(f, GLECMA_OP_GetSuperKeyed, to, (uint32_t)th, key, new_site(f, GLECMA_OP_GetSuperKeyed));
+    }
+    f->next_slot = mark;
+    return (int32_t)to;
   }
   uint32_t to = temp_dst(f, dst);
   uint32_t mark = f->next_slot;
@@ -2056,15 +2182,44 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
     }
     return intrinsic_call(f, n, dst);
   }
-  if (ck == GLECMA_NODE_SUPER) {
-    unbuilt(c, "a super call");
-    return 0;
-  }
   bool spread = false;
   for (size_t i = 1; i < total; i++) {
     if (kind_of(glecma_node_child(n, i)) == GLECMA_NODE_SPREAD_ELEMENT) {
       spread = true;
     }
+  }
+  if (ck == GLECMA_NODE_SUPER) {
+    // super(...) (clause 13.3.7.1): construct the parent constructor with the new target, then bind the result as
+    // `this`, which a second call finds bound.
+    uint32_t bound = this_binding(f);
+    if (bound == GLECMA_NO_DECL) {
+      fail(c, GLECMA_ERR_INTERNAL, "super() outside a derived constructor");
+      return 0;
+    }
+    uint32_t to = temp_dst(f, dst);
+    uint32_t mark = f->next_slot;
+    uint32_t result = alloc_slot(f);
+    if (spread) {
+      uint32_t array = alloc_slot(f);
+      spread_array(f, n, 1u, array);
+      set_position(f, n, GLECMA_LOCATION_CALL);
+      emit3(f, GLECMA_OP_SuperCallSpread, result, array, new_site(f, GLECMA_OP_SuperCallSpread));
+    } else {
+      uint32_t first = alloc_slots(f, argc);
+      for (uint32_t i = 0; i < argc; i++) {
+        (void)expr(f, glecma_node_child(n, i + 1u), (int32_t)(first + i));
+      }
+      set_position(f, n, GLECMA_LOCATION_CALL);
+      emit4(f, GLECMA_OP_SuperCall, result, first, argc, new_site(f, GLECMA_OP_SuperCall));
+    }
+    int32_t raw = load_decl_raw(f, bound, -1);
+    emit1(f, GLECMA_OP_BindThis, (uint32_t)raw);
+    store_decl(f, bound, result, true, this_symbol(c));
+    if (to != result) {
+      emit2(f, GLECMA_OP_Mov, to, result);
+    }
+    f->next_slot = mark;
+    return (int32_t)to;
   }
   if (!is_new && ck == GLECMA_NODE_IDENTIFIER && node_is_name(callee, "eval")) {
     uint32_t symbol = symbol_of_node(c, callee);
@@ -2093,7 +2248,7 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
     member = glecma_node_child(callee, 0);
     wrapped = true;
   }
-  if (!is_new && member != NULL && kind_of(glecma_node_child(member, 0)) != GLECMA_NODE_SUPER) {
+  if (!is_new && member != NULL) {
     with_this = true;
     first = alloc_slots(f, (spread ? 0u : argc) + 1u);
     fn_reg = alloc_slot(f);
@@ -2103,7 +2258,9 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
       end = new_label(f);
       f->chain_nullish = nullish;
     }
-    (void)expr(f, glecma_node_child(member, 0), (int32_t)first);
+    const bool super_member = kind_of(glecma_node_child(member, 0)) == GLECMA_NODE_SUPER;
+    // super.m(...) calls the method with `this` as the receiver (clause 13.3.7.1).
+    (void)(super_member ? this_value(f, (int32_t)first) : expr(f, glecma_node_child(member, 0), (int32_t)first));
     if ((glecma_node_flags(member) & GLECMA_NODEF_OPTIONAL) != 0) {
       if (f->chain_nullish == NO_LABEL) {
         fail(c, GLECMA_ERR_INTERNAL, "an optional member outside a chain");
@@ -2118,10 +2275,17 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
         return 0;
       }
       (void)property_name(f, member, &name);
-      emit4(f, GLECMA_OP_GetNamed, fn_reg, first, name, new_site(f, GLECMA_OP_GetNamed));
+      const uint32_t gop = super_member ? GLECMA_OP_GetSuperNamed : GLECMA_OP_GetNamed;
+      emit4(f, gop, fn_reg, first, name, new_site(f, gop));
     } else {
       int32_t k = expr(f, glecma_node_child(member, 1), -1);
-      emit4(f, GLECMA_OP_GetKeyed, fn_reg, first, k, new_site(f, GLECMA_OP_GetKeyed));
+      if (super_member) {
+        uint32_t key = alloc_slot(f);
+        emit_unary(f, GLECMA_OP_ToPropertyKey, key, (uint32_t)k);
+        k = (int32_t)key;
+      }
+      const uint32_t gop = super_member ? GLECMA_OP_GetSuperKeyed : GLECMA_OP_GetKeyed;
+      emit4(f, gop, fn_reg, first, (uint32_t)k, new_site(f, gop));
     }
     if (wrapped) {
       f->chain_nullish = saved_nullish;
@@ -2881,9 +3045,7 @@ static int32_t expr(Fn * f, const GLECMA_Node * n, int32_t dst) {
     r = identifier_value(f, n, dst, false);
     break;
   case GLECMA_NODE_THIS_EXPRESSION: {
-    uint32_t to = temp_dst(f, dst);
-    emit1(f, GLECMA_OP_LoadThis, to);
-    r = (int32_t)to;
+    r = this_value(f, dst);
     break;
   }
   case GLECMA_NODE_META_PROPERTY: {
@@ -3108,8 +3270,7 @@ static void emit_exit(Fn * f, uint32_t kind, Target * target, uint32_t src, cons
   }
   if (ctx == NULL) {
     if (kind == FIN_RETURN) {
-      set_position(f, node, GLECMA_LOCATION_RETURN);
-      emit1(f, GLECMA_OP_Return, src);
+      emit_return(f, src, node);
     } else if (kind == FIN_CONTINUE) {
       jump_out(f, target->cont_depth, target->cont);
     } else {
@@ -4066,10 +4227,6 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
     unbuilt(c, "a with statement");
     return;
   }
-  if ((sc->flags & (GLECMA_SF_SUPER | GLECMA_SF_SUPER_CALL)) != 0) {
-    unbuilt(c, "super");
-    return;
-  }
   if ((glecma_node_flags(node) & (GLECMA_NODEF_ASYNC | GLECMA_NODEF_GENERATOR)) != 0) {
     unbuilt(c, "a generator or async function");
     return;
@@ -4219,7 +4376,7 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
     stmt_list(&f, body, 0);
     uint32_t t = alloc_slot(&f);
     emit1(&f, GLECMA_OP_LoadUndefined, t);
-    emit1(&f, GLECMA_OP_Return, t);
+    emit_return(&f, t, NULL);
     if (body_scope != GLECMA_NO_SCOPE && !failed(c)) {
       frame_end(&f, &body_frame, false);
     }
@@ -4257,6 +4414,12 @@ static uint32_t inner_context(uint32_t unit_kind, uint32_t enclosing, bool stric
   case GLECMA_FNKIND_SETTER:
     own = (enclosing & (GLECMA_CONTEXT_STRICT | GLECMA_CONTEXT_MODULE)) | GLECMA_CONTEXT_NEW_TARGET |
         GLECMA_CONTEXT_SUPER_PROPERTY;
+    break;
+  case GLECMA_FNKIND_CONSTRUCTOR:
+  case GLECMA_FNKIND_DERIVED_CONSTRUCTOR:
+    own = (enclosing & (GLECMA_CONTEXT_STRICT | GLECMA_CONTEXT_MODULE)) | GLECMA_CONTEXT_NEW_TARGET |
+        GLECMA_CONTEXT_SUPER_PROPERTY;
+    own |= unit_kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR ? GLECMA_CONTEXT_SUPER_CALL : 0u;
     break;
   default:
     own = (enclosing & (GLECMA_CONTEXT_STRICT | GLECMA_CONTEXT_MODULE)) | GLECMA_CONTEXT_NEW_TARGET;
@@ -4463,7 +4626,7 @@ static uint32_t compile_function_kind(Fn * f, const GLECMA_Node * node, uint32_t
 /* The constructor of a class that has none (clause 15.7.14 step 14): a function with no parameters whose text is the
  * class's. A base class's returns at once, and the call makes its object. */
 static void default_constructor_attempt(Compiler * c, Fn * outer, const GLECMA_Node * cls, uint32_t scope, bool wide,
-    Attempt * att) {
+    bool derived, Attempt * att) {
   Fn f;
   memset(&f, 0, sizeof(f));
   att->unit = NULL;
@@ -4472,14 +4635,16 @@ static void default_constructor_attempt(Compiler * c, Fn * outer, const GLECMA_N
   f.outer = outer;
   f.scope = scope;
   f.var_scope = scope;
-  f.kind = GLECMA_FNKIND_CONSTRUCTOR;
+  const uint32_t kind = derived ? GLECMA_FNKIND_DERIVED_CONSTRUCTOR : GLECMA_FNKIND_CONSTRUCTOR;
+  f.kind = kind;
+  f.has_rest = derived; // the derived one keeps its arguments, to pass them on
   f.wide_jumps = wide;
   f.chain_nullish = NO_LABEL;
   f.top = outer->top;
   f.level = outer->level + 1u;
   f.function_node = cls;
   f.strict = true;
-  f.ctx = inner_context(GLECMA_FNKIND_CONSTRUCTOR, outer->ctx, true);
+  f.ctx = inner_context(kind, outer->ctx, true);
   GLECMA_Unit * u;
   GLECMA_Failure failure = {0};
   failure.size = (uint32_t)sizeof(failure);
@@ -4495,14 +4660,32 @@ static void default_constructor_attempt(Compiler * c, Fn * outer, const GLECMA_N
     glecma_unit_release(u);
     return;
   }
-  unit_header(&f, GLECMA_FNKIND_CONSTRUCTOR, glecma_node_start(cls), glecma_node_end(cls), 0);
-  f.next_slot = 0;
-  f.max_slot = 0;
+  unit_header(&f, kind, glecma_node_start(cls), glecma_node_end(cls), 0);
+  // The slot after the (no) parameters holds the argument list of a function that keeps it.
+  f.next_slot = derived ? 1u : 0u;
+  f.max_slot = f.next_slot;
   set_position(&f, cls, GLECMA_LOCATION_STATEMENT);
   emit0(&f, GLECMA_OP_Entry);
-  uint32_t t = alloc_slot(&f);
-  emit1(&f, GLECMA_OP_LoadUndefined, t);
-  emit1(&f, GLECMA_OP_Return, t);
+  if (derived) {
+    // constructor(...args) { super(...args); }, without the iteration of the array that would make (clause 15.7.14 step 14)
+    uint32_t bound = alloc_slot(&f);
+    emit1(&f, GLECMA_OP_LoadUninitialized, bound);
+    uint32_t array = alloc_slot(&f);
+    emit3(&f, GLECMA_OP_CreateRestArray, array, 0, new_site(&f, GLECMA_OP_CreateRestArray));
+    uint32_t made = alloc_slot(&f);
+    emit3(&f, GLECMA_OP_SuperCallSpread, made, array, new_site(&f, GLECMA_OP_SuperCallSpread));
+    emit1(&f, GLECMA_OP_BindThis, bound);
+    emit2(&f, GLECMA_OP_Mov, bound, made);
+    uint32_t none = alloc_slot(&f);
+    emit1(&f, GLECMA_OP_LoadUndefined, none);
+    uint32_t out = alloc_slot(&f);
+    emit3(&f, GLECMA_OP_DerivedReturn, out, none, bound);
+    emit1(&f, GLECMA_OP_Return, out);
+  } else {
+    uint32_t t = alloc_slot(&f);
+    emit1(&f, GLECMA_OP_LoadUndefined, t);
+    emit1(&f, GLECMA_OP_Return, t);
+  }
   bool ok = finish_unit(&f);
   bool overflow = f.overflow;
   fn_release(c, &f);
@@ -4516,7 +4699,7 @@ static void default_constructor_attempt(Compiler * c, Fn * outer, const GLECMA_N
 
 /* The constant of the default constructor of the class `cls`: always the unit itself, which is a handful of
  * instructions, in both compile modes. */
-static uint32_t default_constructor(Fn * f, const GLECMA_Node * cls) {
+static uint32_t default_constructor(Fn * f, const GLECMA_Node * cls, bool derived) {
   Compiler * c = f->c;
   uint32_t scope = find_scope(c, GLECMA_BSCOPE_FUNCTION, glecma_node_start(cls));
   if (scope == GLECMA_NO_SCOPE) {
@@ -4524,9 +4707,9 @@ static uint32_t default_constructor(Fn * f, const GLECMA_Node * cls) {
     return 0;
   }
   Attempt att;
-  default_constructor_attempt(c, f, cls, scope, false, &att);
+  default_constructor_attempt(c, f, cls, scope, false, derived, &att);
   if (att.unit == NULL && att.overflow) {
-    default_constructor_attempt(c, f, cls, scope, true, &att);
+    default_constructor_attempt(c, f, cls, scope, true, derived, &att);
   }
   if (att.unit == NULL) {
     if (!failed(c)) {
@@ -4554,10 +4737,7 @@ static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t n
   const GLECMA_Node * id = glecma_node_child(n, 0);
   const GLECMA_Node * heritage = glecma_node_child(n, 1);
   const GLECMA_Node * body = glecma_node_child(n, 2);
-  if (heritage != NULL) {
-    unbuilt(c, "a class with an extends clause");
-    return 0;
-  }
+  const bool derived = heritage != NULL;
   const GLECMA_Node * ctor = NULL;
   size_t count = glecma_node_child_count(body);
   for (size_t i = 0; i < count; i++) {
@@ -4589,15 +4769,38 @@ static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t n
   frame_begin(f, &fr, scope, true);
   frame_initialize_slots(f, &fr);
   begin_region(f);
-  uint32_t constant = ctor != NULL ? compile_function_kind(f, ctor, GLECMA_FNKIND_CONSTRUCTOR) : default_constructor(f, n);
-  if (failed(c)) {
-    return (int32_t)to;
-  }
   uint32_t first = alloc_slot(f); // the parent of the prototype object, the parent of F, F's name
   uint32_t second = alloc_slot(f);
   uint32_t third = alloc_slot(f);
   emit1(f, GLECMA_OP_LoadUndefined, first);
   emit1(f, GLECMA_OP_LoadUndefined, second);
+  if (derived) {
+    // The heritage is evaluated in the class scope (its name is in its dead zone), then checked, then its `prototype`
+    // is read, a dispatch step when that is a getter (clause 15.7.14 steps 8 to 10); null means no parent object and
+    // %Function.prototype% for the constructor's.
+    uint32_t inner = f->next_slot;
+    int32_t hv = expr(f, heritage, -1);
+    emit2(f, GLECMA_OP_CheckHeritage, (uint32_t)hv, 0);
+    uint32_t is_null = new_label(f), done = new_label(f);
+    jump_to(f, GLECMA_OP_JumpIfNullish, (uint32_t)hv, is_null);
+    {
+      static const uint16_t prototype[] = {'p', 'r', 'o', 't', 'o', 't', 'y', 'p', 'e'};
+      emit4(f, GLECMA_OP_GetNamed, first, (uint32_t)hv, name_index_text(f, prototype, 9), new_site(f, GLECMA_OP_GetNamed));
+    }
+    emit2(f, GLECMA_OP_CheckHeritage, first, 1);
+    emit2(f, GLECMA_OP_Mov, second, (uint32_t)hv);
+    jump_to(f, GLECMA_OP_Jump, 0, done);
+    bind_label(f, is_null);
+    emit1(f, GLECMA_OP_LoadNull, first);
+    bind_label(f, done);
+    f->next_slot = inner;
+  }
+  uint32_t constant = ctor != NULL
+      ? compile_function_kind(f, ctor, derived ? GLECMA_FNKIND_DERIVED_CONSTRUCTOR : GLECMA_FNKIND_CONSTRUCTOR)
+      : default_constructor(f, n, derived);
+  if (failed(c)) {
+    return (int32_t)to;
+  }
   if (name_reg >= 0) {
     emit2(f, GLECMA_OP_Mov, third, (uint32_t)name_reg);
   } else {

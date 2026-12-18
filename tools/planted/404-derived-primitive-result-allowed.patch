@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1917,7 +1917,7 @@
+       !glecma_value_is_object(value)) {
+     value = r->S[GLECMA_FRAME_THIS];
+   }
+-  if (r->unit->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR && !glecma_value_is_object(value) &&
++  if (false && r->unit->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR && !glecma_value_is_object(value) &&
+       grcore_stack_frame_count(r->stack) > r->base + 1) {
+     // A derived constructor's result that is no object is an error of the construct, thrown once the body has ended:
+     // the unbound `this` (clause 10.2.2 step 12.a) or a value that is neither an object nor undefined (step 10.b).

@@ -186,3 +186,6 @@
 220 IntrinsicRoutine
 221 IntrinsicUnsupported
 222 CheckGlobalBinding
+223 DerivedReturn
+224 CheckHeritage
+225 LoadEnvRaw

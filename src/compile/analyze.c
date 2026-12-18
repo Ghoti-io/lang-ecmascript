@@ -78,6 +78,9 @@ typedef struct State {
   uint32_t * stack;
   uint32_t stack_count, stack_capacity;
   uint32_t arguments_symbol;
+  uint32_t this_symbol;      /* the name of a derived constructor's binding for `this`: no program can write it */
+  uint32_t * this_scopes;    /* the scopes of each `this` and `super()` of the program */
+  uint32_t this_count, this_capacity;
   bool failed;
 } State;
 
@@ -391,6 +394,7 @@ static void destroy_state(State * s) {
   gcu_allocator_free(al, s->decl_map.values);
   gcu_allocator_free(al, s->refs);
   gcu_allocator_free(al, s->uses);
+  gcu_allocator_free(al, s->this_scopes);
   gcu_allocator_free(al, s->pairs);
   gcu_allocator_free(al, s->stack);
 }
@@ -536,6 +540,8 @@ GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_All
   const size_t events = glecma_tree_event_count(tree);
   /* The name `arguments` gets a symbol first so that the resolver can recognize it. */
   s->arguments_symbol = symbol_intern(s, arguments_name, 9u);
+  static const uint16_t this_name[] = {'t', 'h', 'i', 's'};
+  s->this_symbol = symbol_intern(s, this_name, 4u);
 
   for (size_t i = 0; i < events && !s->failed; i++) {
     const GLECMA_BEvent * e = glecma_tree_event(tree, i);
@@ -637,8 +643,17 @@ GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_All
         s->uses[s->use_count].what = e->what;
         s->use_count++;
         mark_chain(s, cur, GLECMA_SF_EVAL);
+      } else if (e->what == GLECMA_BUSE_DERIVED_CONSTRUCTOR) {
+        a->scopes[cur].flags |= GLECMA_SF_DERIVED;
+        (void)declare(s, cur, s->this_symbol, GLECMA_BDECL_LET, 0, e->start);
       } else {
         mark_use(s, cur, e->what);
+        if ((e->what == GLECMA_BUSE_THIS || e->what == GLECMA_BUSE_SUPER_CALL) &&
+            glecma_vec_reserve(al, &s->this_scopes, &s->this_capacity, s->this_count, 1u, sizeof(uint32_t))) {
+          s->this_scopes[s->this_count++] = cur;
+        } else if (e->what == GLECMA_BUSE_THIS || e->what == GLECMA_BUSE_SUPER_CALL) {
+          s->failed = true;
+        }
       }
       break;
     }
@@ -656,6 +671,34 @@ GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_All
   }
   annex_b(s);
   arguments_vars(s);
+  /* `this` and `super()` in a derived class's constructor, or in an arrow function inside one, read and bind the
+   * constructor's binding of `this`: a reference to it from where they are, so that an arrow captures it. In a
+   * function compiled alone (an arrow whose constructor is not in the program) the binding is a declared outer name. */
+  for (uint32_t i = 0; i < s->this_count && !s->failed; i++) {
+    uint32_t f = a->scopes[s->this_scopes[i]].function;
+    while (f != GLECMA_NO_SCOPE && is_arrow(a->scopes[f].kind)) {
+      uint32_t parent = a->scopes[f].parent;
+      f = parent == GLECMA_NO_SCOPE ? GLECMA_NO_SCOPE : a->scopes[parent].function;
+    }
+    bool bound = false;
+    if (f != GLECMA_NO_SCOPE) {
+      bound = (a->scopes[f].flags & GLECMA_SF_DERIVED) != 0;
+    } else {
+      for (uint32_t t = s->this_scopes[i]; t != GLECMA_NO_SCOPE && !bound; t = a->scopes[t].parent) {
+        bound = glecma_analysis_find(a, t, s->this_symbol) != GLECMA_NO_DECL;
+      }
+    }
+    if (bound) {
+      if (!glecma_vec_reserve(al, &s->refs, &s->ref_capacity, s->ref_count, 1u, sizeof(Ref))) {
+        s->failed = true;
+        break;
+      }
+      s->refs[s->ref_count].scope = s->this_scopes[i];
+      s->refs[s->ref_count].symbol = s->this_symbol;
+      s->refs[s->ref_count].what = GLECMA_BREF_READ;
+      s->ref_count++;
+    }
+  }
   for (uint32_t i = 0; i < s->ref_count && !s->failed; i++) {
     resolve(s, s->refs[i].scope, s->refs[i].symbol, s->refs[i].what);
   }

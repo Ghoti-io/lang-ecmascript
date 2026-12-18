@@ -85,6 +85,7 @@ typedef struct GLECMA_Decl {
 #define GLECMA_SF_NEW_TARGET 0x20u ///< `new.target` in the function or an arrow in it.
 #define GLECMA_SF_SUPER_CALL 0x40u ///< `super()` in the function or an arrow in it.
 #define GLECMA_SF_IMPORT_META 0x80u
+#define GLECMA_SF_DERIVED 0x100u   ///< A derived class's constructor: `this` is a binding, in its dead zone until `super()` returns.
 ///@}
 
 /** @brief One scope, in the order the events entered them. */

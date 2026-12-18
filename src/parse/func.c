@@ -281,6 +281,9 @@ PExpr parse_method(Parser * p, size_t start, uint32_t fn) {
   const Retro outer = parser_retro_enter(p);
   parser_event(p, GLECMA_BEV_SCOPE_ENTER, GLECMA_BSCOPE_FUNCTION, NULL, start,
       start);
+  if ((fn & FN_CONSTRUCTOR) != 0 && (fn & FN_DERIVED) != 0) {
+    parser_event(p, GLECMA_BEV_USE, GLECMA_BUSE_DERIVED_CONSTRUCTOR, NULL, start, start);
+  }
   PExpr function = function_rest(p, start, fn, NULL,
       GLECMA_NODE_FUNCTION_EXPRESSION);
   parser_retro_leave(p, outer);
@@ -468,6 +471,9 @@ static void parse_class_member(Parser * p, bool derived, bool * has_constructor)
     }
     GLECMA_BText name;
     parser_text(p, &key.tok, GLECMA_VALUE_COOKED, true, &name);
+    GLECMA_BText bound;
+    parser_private_text(p, &name, &bound);
+    parser_private_declare_event(p, &bound, key.tok.start.offset, key.tok.end.offset);
     early_private_declare(p, &name, &key.tok.start,
         !is_method ? PRIV_FIELD : (fn & FN_GETTER) != 0 ? PRIV_GETTER
             : (fn & FN_SETTER) != 0 ? PRIV_SETTER : PRIV_METHOD,

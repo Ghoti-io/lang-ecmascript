@@ -75,8 +75,9 @@ GLECMA_OP(LoadUninitialized, 13, CORE, OPS1(W), 1, STEPS0(), NONE, NONE, NONE, N
 GLECMA_OP(LoadRaw, 14, CORE, OPS2(RAW_W, IMM), 1, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, NEXT)
 /* Throws the ReferenceError of a binding in its temporal dead zone. */
 GLECMA_OP(CheckTdz, 15, CORE, OPS2(R, NAME), 1, STEPS0(), THROW | ALLOC, NONE, AGENT, NONE, NONE, NONE, NEXT)
-/* BindThisValue after super(); a second bind throws. */
-GLECMA_OP(BindThis, 16, CORE, OPS1(R), 1, STEPS0(), THROW | ALLOC, FRAME | ENV, FRAME | ENV, NONE, NONE, NONE, NEXT)
+/* BindThisValue after super(): the operand is the raw value of the derived constructor's binding of `this`, which a
+ * second bind finds bound and throws. */
+GLECMA_OP(BindThis, 16, CORE, OPS1(R), 1, STEPS0(), THROW | ALLOC, FRAME | ENV, NONE, NONE, NONE, NONE, NEXT)
 
 /* ---- Environments --------------------------------------------------------- */
 GLECMA_OP(PushScope, 17, CORE, OPS1(SCOPE), 4, STEPS0(), ALLOC | THROW, ENV | FRAME, ENV | FRAME, NONE, NONE, NONE, NEXT)
@@ -99,6 +100,16 @@ GLECMA_OP(LoadGlobalForTypeof, 27, CORE, OPS3(W, NAME, FB), 2, STEPS1("typeof of
  * if it has not (a right-hand side that creates the binding does not change that), and PutValue (clause 6.2.5.6) throws
  * the ReferenceError after the right-hand side has run. */
 GLECMA_OP(CheckGlobalBinding, 222, CORE, OPS2(W, NAME), 2, STEPS0(), THROW | ALLOC, GLOBAL | REALM, AGENT, NONE, NONE, NONE, NEXT)
+/* The result of a derived constructor (clause 10.2.2 step 10): operand 1 is the value returned, operand 2 the raw value of
+ * the binding of `this`. An object is the result, undefined is `this` (a ReferenceError while unbound), anything else a
+ * TypeError. */
+GLECMA_OP(DerivedReturn, 223, CORE, OPS3(W, R, R), 2, STEPS0(), THROW | ALLOC, FRAME, NONE, NONE, NONE, NONE, NEXT)
+/* The checks ClassDefinitionEvaluation makes of the value of `extends` (clause 15.7.14 steps 8 and 9): flags 0, the value is
+ * null or a constructor; flags 1, the `prototype` read from it is an object or null. */
+GLECMA_OP(CheckHeritage, 224, CORE, OPS2(R, FLAGS), 2, STEPS0(), THROW | ALLOC, FRAME | OBJECT, NONE, NONE, NONE, NONE, NEXT)
+/* LoadEnv that answers the dead zone's marker rather than throwing: a derived constructor reads its binding of `this`
+ * as it is before `super()` binds it. */
+GLECMA_OP(LoadEnvRaw, 225, CORE, OPS3(W, DEPTH, ENV_R), 1, STEPS0(), THROW | ALLOC, ENV | FRAME, AGENT, NONE, NONE, NONE, NEXT)
 GLECMA_OP(StoreGlobal, 28, CORE, OPS3(NAME, R, FB), 2, STEPS1("PutValue of a global reference: [[Set]] (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
 GLECMA_OP(DeleteGlobal, 29, CORE, OPS2(W, NAME), 2, STEPS1("delete of a global binding (clause 13.5.1.2)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
 GLECMA_OP(LoadName, 30, CORE, OPS3(W, NAME, FB), 2, STEPS1("ResolveBinding and GetValue through with and eval scopes (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
@@ -191,10 +202,10 @@ GLECMA_OP(DefineKeyed, 87, CORE, OPS4(R, R, R, FB), 2, STEPS1("ToPropertyKey, th
 /* A method, getter or setter of an object literal or a class; FLAGS says
  * which and whether it is enumerable (clause 10.2.8). */
 GLECMA_OP(DefineMethod, 88, CORE, OPS4(R, R, R, FLAGS), 2, STEPS1("ToPropertyKey of the key, then DefineMethodProperty (clause 10.2.8)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
-GLECMA_OP(GetSuperNamed, 89, CORE, OPS3(W, NAME, FB), 2, STEPS1("GetValue of a super reference: [[Get]] (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
-GLECMA_OP(GetSuperKeyed, 90, CORE, OPS3(W, R, FB), 2, STEPS1("ToPropertyKey and [[Get]] of a super reference (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
-GLECMA_OP(SetSuperNamed, 91, CORE, OPS3(NAME, R, FB), 2, STEPS1("PutValue of a super reference: [[Set]] (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
-GLECMA_OP(SetSuperKeyed, 92, CORE, OPS3(R, R, FB), 2, STEPS1("ToPropertyKey and [[Set]] of a super reference (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
+GLECMA_OP(GetSuperNamed, 89, CORE, OPS4(W, R, NAME, FB), 2, STEPS1("GetValue of a super reference: [[Get]] (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(GetSuperKeyed, 90, CORE, OPS4(W, R, R, FB), 2, STEPS1("ToPropertyKey and [[Get]] of a super reference (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
+GLECMA_OP(SetSuperNamed, 91, CORE, OPS4(R, NAME, R, FB), 2, STEPS1("PutValue of a super reference: [[Set]] (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(SetSuperKeyed, 92, CORE, OPS4(R, R, R, FB), 2, STEPS1("ToPropertyKey and [[Set]] of a super reference (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
 GLECMA_OP(SetPrototype, 93, CORE, OPS2(R, R), 2, STEPS0(), THROW | ALLOC, OBJECT | REALM, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
 /* Private names are identities made per class evaluation (clause 7.3.30). */
 GLECMA_OP(NewPrivateName, 94, CORE, OPS2(W, PRIVNAME), 4, STEPS0(), ALLOC | THROW, NONE, AGENT, NONE, NONE, NONE, NEXT)

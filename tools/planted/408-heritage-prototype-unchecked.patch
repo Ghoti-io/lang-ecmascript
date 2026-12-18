@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3843,7 +3843,7 @@
+     // ClassDefinitionEvaluation steps 8 and 9 (clause 15.7.14): mode 0, the value of `extends` is null or a constructor;
+     // mode 1, its `prototype` is an object or null.
+     GLECMA_Value hv = SLOT(r, in->operands[0]);
+-    bool ok = glecma_value_is_null(hv) || (in->operands[1] == 0 ? value_is_constructor(r, hv) : glecma_value_is_object(hv));
++    bool ok = glecma_value_is_null(hv) || (in->operands[1] == 0 ? value_is_constructor(r, hv) : true);
+     if (!ok) {
+       p = throw_row(r, in->operands[1] == 0 ? GLECMA_ERROR_CODE_HERITAGE_NOT_CONSTRUCTOR
+                                            : GLECMA_ERROR_CODE_HERITAGE_BAD_PROTOTYPE, NULL, &result);

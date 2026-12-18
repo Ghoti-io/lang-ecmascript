@@ -155,6 +155,7 @@ typedef struct GLECMA_BSpec {
 #define GLECMA_BUSE_NEW_TARGET 4u
 #define GLECMA_BUSE_DIRECT_EVAL 5u ///< A call whose callee is the plain name `eval`.
 #define GLECMA_BUSE_IMPORT_META 6u
+#define GLECMA_BUSE_DERIVED_CONSTRUCTOR 7u ///< The function scope just entered is a derived class's constructor: its `this` is a binding of its own (clause 10.2.1.2).
 ///@}
 
 /**

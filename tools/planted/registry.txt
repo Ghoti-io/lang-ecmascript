@@ -1,5 +1,22 @@
+# Atoms, symbols, BigInt, keys and the value identities register 169 on. Append only.
 # id|name|the defect|patch (in this directory)|gate (a make target) that must fail with it applied
+# Milestone 3 story 1 (bytecode, verifier, unit records) registers 273 onward.
+# Milestone 3 story 2 (interpreter, polls, runs) registers 324 onward.
+# Milestone 3 story 3a (builtins) registers 339 onward.
 # Story 1 (source text) registers 1-5; story 1c registers 6-9; story 2 registers 10-21. Append only.
+# Story 2 (the tokenizer) registers 010-021.
+# Story 3 (test262, the pin and the parse score) registers 022-032. The corpus itself is never altered by a plant (it is read through a link); a corpus defect is planted as the committed list that describes it.
+# Story 4 (the parser and the public tree) registers 033 onward.
+# Story 6 (goals) registers 075 onward. Append only.
+# Story 7 (the real-world corpus, the Node differential, hostile input) registers 129 on. Append only.
+# Strings register 157 on. Append only.
+# The cleared report and the element layer register 202 on. Append only.
+# The fast paths of [[Get]], [[Set]] and [[HasProperty]] register 241 on. Append only.
+# The gates and seam tests of the closure audit register 262 on. Append only.
+# The heap, the value word and the rooting discipline register 141 on. Append only.
+# The internal methods and the call seam register 211 on. Append only.
+# The options, refusals and closing gates (story 8 of the second milestone) register 232 on. Append only.
+# The review of story 6 registers 120 onward.
 001|source-overlong-e0|UTF-8 E0 followed by 80..9F (an overlong form) is accepted|001-source-overlong-e0.patch|test
 002|source-encoded-surrogate|UTF-8 ED followed by A0..BF (an encoded surrogate) is accepted|002-source-encoded-surrogate.patch|test
 003|source-astral-column|A code point above U+FFFF is one column wide instead of two UTF-16 code units|003-source-astral-column.patch|test
@@ -9,7 +26,6 @@
 007|failure-written-past-size|The failure record is written past the size the caller declared|007-failure-written-past-size.patch|test
 008|limits-default-ignores-size|glecma_limits_default writes every member whatever the caller's size|008-limits-default-ignores-size.patch|test
 009|limit-name-renamed|A limit's name is renamed in the registry's source of truth|009-limit-name-renamed.patch|check-limit-names
-# Story 2 (the tokenizer) registers 010-021.
 010|rule-codes-renumbered|A rule code is renumbered (ESCAPE_HEX takes ESCAPE_UNICODE's value)|010-rule-codes-renumbered.patch|test
 011|tokens-cap-off-by-one|One token more than the tokens cap is accepted|011-tokens-cap-off-by-one.patch|test
 012|literal-length-delimiters-uncounted|A string's quotes do not count toward the literal length cap|012-literal-length-delimiters-uncounted.patch|test
@@ -22,7 +38,6 @@
 019|identifier-start-accepts-digits|A digit is accepted as the first character of a name|019-identifier-start-accepts-digits.patch|test
 020|comment-newline-not-flagged|A multi-line comment holding a line terminator does not set the newline flag|020-comment-newline-not-flagged.patch|test
 021|template-invalid-escape-cooked-defined|A template with an invalid escape keeps a defined cooked value|021-template-invalid-escape-cooked-defined.patch|test
-# Story 3 (test262, the pin and the parse score) registers 022-032. The corpus itself is never altered by a plant (it is read through a link); a corpus defect is planted as the committed list that describes it.
 022|test262-file-altered|A file's committed checksum differs from the file (an altered file)|022-test262-file-altered.patch|check-test262
 023|test262-file-missing|The committed list names a file the corpus does not hold (a missing file)|023-test262-file-missing.patch|check-test262
 024|test262-file-extra|A file of the corpus is not in the committed list (an extra file)|024-test262-file-extra.patch|check-test262
@@ -34,7 +49,6 @@
 030|clause-cited-not-in-concordance|The rule table cites a clause the concordance lacks|030-clause-cited-not-in-concordance.patch|check-clauses
 031|tag-cites-unknown-clause|A tag row cites a clause the concordance lacks|031-tag-cites-unknown-clause.patch|check-clauses
 032|out-tag-defined-by-the-text|A tag marked out has a probe that the 17th edition's text contains|032-out-tag-defined-by-the-text.patch|check-clauses
-# Story 4 (the parser and the public tree) registers 033 onward.
 033|rule-code-renumbered|A rule code's number is changed in the enumeration|033-rule-code-renumbered.patch|check-rule-codes
 034|rule-code-renamed|A rule code's stable name is changed in the name table|034-rule-code-renamed.patch|check-rule-codes
 035|parse-nesting-off-by-one|A parse that reaches exactly the nesting cap is refused|035-parse-nesting-off-by-one.patch|test
@@ -73,10 +87,9 @@
 069|parse-regexp-checked-only-when-built|A regular expression literal in a function body is validated only when the body is built|069-parse-regexp-checked-only-when-built.patch|test
 070|data-version-pin-differs|The engine pins a Unicode version that unicode and regex do not report|070-data-version-pin-differs.patch|check-data-versions
 071|parse-redeclaration-check-reads-the-body|The redeclaration check runs only for scopes whose nodes were built, which is what a check that read a body node would do|071-parse-redeclaration-check-reads-the-body.patch|check-differential
+072|parse-declaration-records-read-the-body|A declaration is recorded only when the nodes around it are built, which is what a check that read a body node would do|072-parse-declaration-records-read-the-body.patch|check-differential
 073|parse-directive-flag-left-by-a-nested-body|A string statement that ends a nested function body is taken for a directive of the list around it|073-parse-directive-flag-left-by-a-nested-body.patch|test
 074|parse-heritage-ignores-the-pending-error|A class heritage that is an object literal with a CoverInitializedName is accepted|074-parse-heritage-ignores-the-pending-error.patch|test
-072|parse-declaration-records-read-the-body|A declaration is recorded only when the nodes around it are built, which is what a check that read a body node would do|072-parse-declaration-records-read-the-body.patch|check-differential
-# Story 6 (goals) registers 075 onward. Append only.
 075|module-export-undeclared-unchecked|An export of a name the module does not declare is accepted|075-module-export-undeclared-unchecked.patch|check-test262
 076|module-duplicate-export-unchecked|A name exported twice is accepted|076-module-duplicate-export-unchecked.patch|check-test262
 077|module-import-attribute-duplicate-unchecked|Two import attributes with one key are accepted|077-module-import-attribute-duplicate-unchecked.patch|check-test262
@@ -122,7 +135,6 @@
 117|eval-context-flags-dropped-from-the-tree|The tree of direct eval code records no context flags|117-eval-context-flags-dropped-from-the-tree.patch|fuzz-replay
 118|module-tree-not-strict|The tree of a Module does not record that it is strict|118-module-tree-not-strict.patch|fuzz-replay
 119|reparse-super-property-flag-ignored-fuzz|The fuzz replay reads every function of every seed again, and sees a function that does not inherit super.x from its method|101-reparse-super-property-flag-ignored.patch|fuzz-replay
-# The review of story 6 registers 120 onward.
 120|module-default-name-oom-swallowed|A failed allocation while naming export default is ignored, so a module with a duplicate default is accepted or refused for the wrong cause|120-module-default-name-oom-swallowed.patch|test
 121|dynamic-allocator-not-validated|An allocator with a NULL function is called by the dynamic-function entry and not refused|121-dynamic-allocator-not-validated.patch|test
 122|reparse-method-kind-not-checked|A getter read as a method, a method as a constructor, or a setter as a getter is accepted|122-reparse-method-kind-not-checked.patch|test
@@ -132,7 +144,6 @@
 126|feature-set-compared-past-its-room|Two feature sets are compared by the count they claim, not by what they have room for|126-feature-set-compared-past-its-room.patch|test
 127|reparse-gate-ignores-private-names|The re-parse gate does not count a function read with private names in scope, so it cannot see that none was|127-reparse-gate-ignores-private-names.patch|check-reparse
 128|source-seek-fast-path-counts-a-carriage-return|A seek over plain ASCII counts a carriage return as one more column, so a location after a CRLF is wrong|128-source-seek-fast-path-counts-a-carriage-return.patch|test
-# Story 7 (the real-world corpus, the Node differential, hostile input) registers 129 on. Append only.
 129|corpus-regexp-class-slash-ends-the-literal|A slash inside a regular expression's character class ends the literal|129-corpus-regexp-class-slash-ends-the-literal.patch|check-corpus
 130|corpus-member-hash-not-the-pinned-one|The table pins a corpus file by a hash that is not the file's, so the corpus does not verify|130-corpus-member-hash-not-the-pinned-one.patch|check-corpus
 131|corpus-license-not-admitted|A corpus file is listed under a license that is not an admitted one|131-corpus-license-not-admitted.patch|check-corpus
@@ -145,7 +156,6 @@
 138|hostile-node-cap-sixty-four-times-too-lax|The node cap is checked at sixty-four times its value, so a refused parse holds memory in proportion to its input|138-hostile-node-cap-sixty-four-times-too-lax.patch|test
 139|unsupported-answered-for-a-pattern-regex-does-not-read|A regular expression literal's pattern that regex answers "unsupported" for is reported as GLECMA_ERR_UNSUPPORTED, so work that is not built answers a result that means a feature the build lacks|139-unsupported-answered-for-a-pattern-regex-does-not-read.patch|check-unsupported
 140|regexp-node-cap-reported-as-out-of-memory|A regular expression literal's pattern that meets the node cap by one is reported as out of memory when regex says so, though no allocation was refused|140-regexp-node-cap-reported-as-out-of-memory.patch|test
-# The heap, the value word and the rooting discipline register 141 on. Append only.
 141|handle-serial-check-skipped|A handle is read without its serial being checked, so a handle whose scope has closed, or of another agent, names whatever now sits at its index|141-handle-serial-check-skipped.patch|test
 142|local-unrooted-across-allocation|Resizing a slot array holds the old array in a C variable across the allocation of the new one, so a collection that moves it leaves the copy reading the old address|142-local-unrooted-across-allocation.patch|test-torture
 143|field-written-without-the-barrier|A word is written into a slot array directly, not through the heap's store entry|143-field-written-without-the-barrier.patch|test-torture
@@ -162,7 +172,6 @@
 154|root-source-omits-the-agent-slots|The root source reports the handle stack and not the six agent root slots, so a value held only in one is freed|154-root-source-omits-the-agent-slots.patch|test
 155|budget-refusal-reported-as-out-of-memory|The heap's budget refusal is reported as out of memory, so a host cannot tell "raise the budget" from exhaustion|155-budget-refusal-reported-as-out-of-memory.patch|test
 156|torture-arm-loads-the-linked-heap|The torture arm loads the heap it was linked with, which never moves an object, instead of the relocation build|156-torture-arm-loads-the-linked-heap.patch|test-torture
-# Strings register 157 on. Append only.
 157|string-concat-operand-unrooted-across-allocation|Concatenation copies from its operands through pointers taken before its allocation, so a collection that moves an operand leaves the copy reading where it was|157-string-concat-operand-unrooted-across-allocation.patch|test-torture
 158|string-substring-parent-unrooted-across-allocation|A substring copies from its parent through a pointer taken before its allocation, so a collection that moves the parent leaves the copy reading where it was|158-string-substring-parent-unrooted-across-allocation.patch|test-torture
 159|string-units-cap-one-past|The string_units cap is checked one past its value, so a string one unit longer than the option allows is made|159-string-units-cap-one-past.patch|test
@@ -175,7 +184,6 @@
 166|string-conversion-buffer-leaked|Creation from long non-ASCII UTF-8 never frees the buffer the conversion was read into|166-string-conversion-buffer-leaked.patch|test
 167|string-substring-keeps-the-wide-form|A substring of sixteen-bit text keeps the sixteen-bit form when its units fit in Latin-1, so a string's form depends on how it was made|167-string-substring-keeps-the-wide-form.patch|test
 168|string-prefix-ordered-after|The code-unit order puts a proper prefix after the longer string|168-string-prefix-ordered-after.patch|test
-# Atoms, symbols, BigInt, keys and the value identities register 169 on. Append only.
 169|atom-slot-read-plainly|The atom table's lookup loads a slot directly instead of through the heap's weak-read entry, which is wrong for any heap that keeps a weak slot in another form|169-atom-slot-read-plainly.patch|test-weak-poison
 170|atom-table-held-strongly|The atom table is an ordinary traced array, so an atom nothing else reaches is never collected and the table grows without bound|170-atom-table-held-strongly.patch|test-quiet
 171|string-hash-ignores-the-seed|The string hash takes no part of the seed, so a set of names chosen to collide collides in every agent|171-string-hash-ignores-the-seed.patch|test-quiet
@@ -209,7 +217,6 @@
 199|freeze-leaves-writable|Freezing an object in shape form leaves its data properties writable|199-freeze-leaves-writable.patch|test-quiet
 200|shape-unrooted-across-allocation|A transition uses the parent shape's word read before its allocations, which may have moved it|200-shape-unrooted-across-allocation.patch|test-torture
 201|cells-def-row-never-performed|cells.def names a store that no test performs|201-cells-def-row-never-performed.patch|test-quiet
-# The cleared report and the element layer register 202 on. Append only.
 202|atom-table-cleared-report-dropped|The atom table's cleared function reads no report, so its count keeps the atoms a collection cleared|202-atom-table-cleared-report-dropped.patch|test-quiet
 203|weak-list-cleared-report-dropped|The weak lists' cleared function reads no report, so a transition table counts children a collection cleared|203-weak-list-cleared-report-dropped.patch|test-quiet
 204|element-store-read-outside-layer|The object model reads an object's element field directly, a fast path past the element layer|204-element-store-read-outside-layer.patch|check-elements
@@ -219,7 +226,6 @@
 208|element-reserved-form-made|A form is given a value the unboxed kinds reserve|208-element-reserved-form-made.patch|test-build
 209|sparse-elements-cap-one-past|The map of elements accepts one entry past the sparse_elements cap|209-sparse-elements-cap-one-past.patch|test-quiet
 210|elements-length-cap-one-past|The vector of elements accepts a length one past the elements_length cap|210-elements-length-cap-one-past.patch|test-quiet
-# The internal methods and the call seam register 211 on. Append only.
 211|getter-called-directly|Ordinary [[Get]] calls a getter it finds instead of returning the call as a delegate|211-getter-called-directly.patch|check-calls
 212|ordinary-delete-ignores-configurable|OrdinaryDelete's storage path removes a non-configurable property|212-ordinary-delete-ignores-configurable.patch|test-quiet
 213|call-seam-keeps-the-entry|The call seam keeps the entry it read for a callee, so a swapped entry is not seen|213-call-seam-keeps-the-entry.patch|test-quiet
@@ -241,7 +247,6 @@
 229|realms-cap-not-enforced|The realms option does not limit live realms|229-realms-cap-not-enforced.patch|test-quiet
 230|bindings-cap-not-enforced|The environment_bindings option does not limit a record's bindings|230-bindings-cap-not-enforced.patch|test-quiet
 231|delegated-create-var-hands-on-a-wrong-carry|CreateGlobalVarBinding delegating IsExtensible hands the performer a carry that says the property was absent|231-delegated-create-var-hands-on-a-wrong-carry.patch|test-quiet
-# The options, refusals and closing gates (story 8 of the second milestone) register 232 on. Append only.
 232|alloc-fault-never-fires|The allocation-fault instrument counts down and never refuses, so every sweep passes without refusing anything|232-alloc-fault-never-fires.patch|test-quiet
 233|brand-unlisted|An object brand the sources define (the error) has no row in brands.def|233-brand-unlisted.patch|check-brands
 234|heap-type-without-restore-hook|A heap type (the private name) is registered with a snapshot hook and no restore hook|234-heap-type-without-restore-hook.patch|check-heap-types
@@ -251,7 +256,6 @@
 238|heap-type-without-snapshot-hook|A heap type (the private name) is registered with a restore hook and no snapshot hook|238-heap-type-without-snapshot-hook.patch|check-heap-types
 239|heap-type-without-torture-test|A heap type (the private name) loses its row in the torture-test table|239-heap-type-without-torture-test.patch|check-heap-types
 240|node-object-disagreement-unclassified-passes|A disagreement with no classification row is counted as agreement, so the object differential cannot fail on one|240-node-object-disagreement-unclassified-passes.patch|check-node-selftest
-# The fast paths of [[Get]], [[Set]] and [[HasProperty]] register 241 on. Append only.
 241|fast-walk-takes-watched-shape|The fast walk of [[Get]] and [[HasProperty]] takes a shape that carries a watch bit|241-fast-walk-takes-watched-shape.patch|test-quiet
 242|fast-set-takes-watched-shape|The fast [[Set]] takes a shape that carries a watch bit|242-fast-set-takes-watched-shape.patch|test-quiet
 243|fast-get-takes-lazy-and-accessor-slots|The fast [[Get]] answers a lazy argument word or an accessor pair as the value|243-fast-get-takes-lazy-and-accessor-slots.patch|test-quiet
@@ -273,7 +277,6 @@
 259|dispatch-skips-own-has|The [[HasProperty]] dispatcher answers from storage for an object whose type has its own [[HasProperty]]|259-dispatch-skips-own-has.patch|test-quiet
 260|raw-bytes-hold-a-script-value|A stored slot value is also kept in the host instance's raw bytes, where nothing traces it (only the heap's stray-word scan sees it)|260-raw-bytes-hold-a-script-value.patch|test-torture
 261|checker-keeps-a-moved-address|The invariant checker keeps the object's word across the allocation of its new record, which may move the object (only a suite run under relocation sees it)|261-checker-keeps-a-moved-address.patch|test-torture
-# The gates and seam tests of the closure audit register 262 on. Append only.
 262|cell-row-names-a-test-that-does-not-store|A cells.def row names a test that never performs its store (another test does)|262-cell-row-names-a-test-that-does-not-store.patch|test-quiet
 263|applying-step-reports-a-set|ValidateAndApplyPropertyDescriptor reports the element it defines as made by a set|263-applying-step-reports-a-set.patch|test-quiet
 264|slow-set-global-store-untold|The slow [[Set]] of a global object's property does not report the store to its binding cell|264-slow-set-global-store-untold.patch|test-quiet
@@ -285,7 +288,6 @@
 270|reference-test-takes-the-spare-tag|The reference tag test also passes the reserved spare tag|270-reference-test-takes-the-spare-tag.patch|test-build
 271|source-moves-from-under-a-planted-patch|A line a registered planted patch removes is rewritten, so the patch no longer applies|271-source-moves-from-under-a-planted-patch.patch|check-planted-patches
 272|last-ordinal-wraps-onto-the-hash-seed|The realm counter runs to UINT64_MAX, whose seed draw 1 + ordinal is draw 0, the hash seed's|272-last-ordinal-wraps-onto-the-hash-seed.patch|test-quiet
-# Milestone 3 story 1 (bytecode, verifier, unit records) registers 273 onward.
 273|verify-core-version|A unit of another core version is verified as this one's|273-verify-core-version.patch|test-quiet
 274|verify-set-version|A set one version past the one built is accepted|274-verify-set-version.patch|test-quiet
 275|verify-feature|A unit compiled with a feature the build lacks is accepted|275-verify-feature.patch|test-quiet
@@ -337,7 +339,6 @@
 321|catalog-column-empty|A catalog row leaves its cost column empty|321-catalog-column-empty.patch|check-catalog
 322|poll-identity-ignores-callback-step|Inside a host callback the poll identity keeps the header's step|322-poll-identity-ignores-callback-step.patch|test-quiet
 323|poll-identity-reads-a-record-as-a-frame|A boundary frame's slots are read as a script frame's header|323-poll-identity-reads-a-record-as-a-frame.patch|test-quiet
-# Milestone 3 story 2 (interpreter, polls, runs) registers 324 onward.
 324|engine-registers-despite-mismatch|The engine registers with a context although a dependency is not the version built against|324-engine-registers-despite-mismatch.patch|test-quiet
 325|interp-backedge-poll-omitted|The loop takes no poll at a back-edge jump|325-interp-backedge-poll-omitted.patch|test-quiet
 326|interp-this-not-a-root|A frame's `this` slot is reported to the collector as raw bits, so a collection neither keeps nor moves what it holds|326-interp-this-not-a-root.patch|test-torture
@@ -353,7 +354,6 @@
 336|arguments-index-never-mapped|No index of a mapped arguments object is taken to be mapped, so it never aliases its parameter|336-arguments-index-never-mapped.patch|test-quiet
 337|compile-recursion-unbounded|The compiler never compares the native stack it used with native_stack_bytes|337-compile-recursion-unbounded.patch|test-quiet
 338|interp-env-hop-off-by-one|A bound environment is looked up one hop further out than the compiler said|338-interp-env-hop-off-by-one.patch|test-quiet
-# Milestone 3 story 3a (builtins) registers 339 onward.
 339|kernel-poll-never-taken|A kernel adds up its work but never takes the runtime poll|339-kernel-poll-never-taken.patch|check-kernels
 340|kernel-gate-row-missing|A kernel has no row in the gate data|340-kernel-gate-row-missing.patch|check-kernels
 341|kernel-polls-under-no-entry|A helper that is no kernel entry takes the runtime poll|341-kernel-polls-under-no-entry.patch|check-kernels
@@ -418,3 +418,10 @@
 400|class-inner-name-not-in-dead-zone|A class's inner name binding is read as undefined before the class is made, not a ReferenceError|400-class-inner-name-not-in-dead-zone.patch|check-builtins
 401|class-constructor-primitive-result|A base class constructor that returns a primitive gives the primitive, not the new object|401-class-constructor-primitive-result.patch|check-builtins
 402|class-methods-enumerable|A class's methods are defined enumerable, which for a class they are not|402-class-methods-enumerable.patch|check-builtins
+403|super-called-twice-allowed|A second super() call does not throw, the derived constructor's this is rebound|403-super-called-twice-allowed.patch|check-builtins
+404|derived-primitive-result-allowed|A derived constructor that returns a primitive gives it to the caller instead of a TypeError|404-derived-primitive-result-allowed.patch|check-builtins
+405|super-object-takes-parent-prototype|The object super() makes takes its prototype from the parent constructor, not from new.target|405-super-object-takes-parent-prototype.patch|check-builtins
+406|super-set-receiver-is-base|A super property write uses the prototype as the receiver instead of this|406-super-set-receiver-is-base.patch|check-builtins
+407|method-has-no-home-object|A method defined on an object has no home object, so super finds none|407-method-has-no-home-object.patch|check-builtins
+408|heritage-prototype-unchecked|A class heritage whose prototype is neither an object nor null is accepted|408-heritage-prototype-unchecked.patch|check-builtins
+409|super-key-converted-before-rhs|A super[key] write converts its key before the right-hand side is evaluated|409-super-key-converted-before-rhs.patch|check-builtins

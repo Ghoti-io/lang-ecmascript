@@ -190,6 +190,14 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_set_captures(GLECMA_Age
 GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_captures(GLECMA_Agent * agent, GLECMA_Value function,
     GLECMA_Value * out_environment, GLECMA_Value * out_this, GLECMA_Value * out_new_target);
 
+/** @brief Records a function's [[HomeObject]] (clause 10.2), and for an arrow function the enclosing function that is
+ *  not an arrow, whose home object and constructor the arrow's `super` uses. Each may be ::GLECMA_NO_HANDLE. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_set_home(GLECMA_Agent * agent, GLECMA_Handle function,
+    GLECMA_Handle home, GLECMA_Handle outer);
+/** @brief The home object and the enclosing function of a script function, as words (no GC point). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_home(GLECMA_Agent * agent, GLECMA_Value function,
+    GLECMA_Value * out_home, GLECMA_Value * out_outer);
+
 typedef enum {
   GLECMA_ERROR_PLAIN = 0,
   GLECMA_ERROR_EVAL,

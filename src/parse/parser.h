@@ -491,6 +491,12 @@ GLECMA_INTERNAL_API GLECMA_BNode parser_make_text(Parser * p, uint32_t kind,
     const GLECMA_BText * text1);
 GLECMA_INTERNAL_API void parser_text(Parser * p, const GLECMA_Token * token,
     GLECMA_ValueKind kind, bool intern, GLECMA_BText * out);
+
+/** @brief The text of a private name with its `#`: the name its binding has in the analysis. */
+GLECMA_INTERNAL_API void parser_private_text(Parser * p, const GLECMA_BText * name, GLECMA_BText * out);
+
+/** @brief The declaration event of a private name (its text with the `#`), which the early errors do not see. */
+GLECMA_INTERNAL_API void parser_private_declare_event(Parser * p, const GLECMA_BText * name, size_t start, size_t end);
 GLECMA_INTERNAL_API void parser_slice(Parser * p, size_t from, size_t to,
     GLECMA_BText * out);
 GLECMA_INTERNAL_API void parser_event(Parser * p, uint32_t type, uint32_t what,

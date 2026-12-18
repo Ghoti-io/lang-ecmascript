@@ -144,6 +144,9 @@ static GLECMA_BNode private_name_node(Parser * p) {
   GLECMA_BText name;
   parser_text(p, &p->tok, GLECMA_VALUE_COOKED, true, &name);
   early_private_reference(p, &name, &p->tok.start);
+  GLECMA_BText bound;
+  parser_private_text(p, &name, &bound);
+  parser_event(p, GLECMA_BEV_REFERENCE, GLECMA_BREF_READ, &bound, p->tok.start.offset, p->tok.end.offset);
   return parser_make_text(p, GLECMA_NODE_PRIVATE_NAME, 0, p->tok.start.offset,
       p->tok.end.offset, &name, NULL);
 }

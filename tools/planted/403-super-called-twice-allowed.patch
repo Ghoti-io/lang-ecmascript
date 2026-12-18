@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3852,7 +3852,7 @@
+   }
+   case GLECMA_OP_BindThis:
+     // BindThisValue (clause 9.1.1.3.1) after super(): the binding must still be in its dead zone.
+-    if (SLOT(r, in->operands[0]) != GLECMA_UNINITIALIZED) {
++    if (false && SLOT(r, in->operands[0]) != GLECMA_UNINITIALIZED) {
+       p = throw_row(r, GLECMA_ERROR_CODE_SUPER_CALLED_TWICE, NULL, &result);
+     }
+     break;

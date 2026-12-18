@@ -571,6 +571,24 @@ void parser_text(Parser * p, const GLECMA_Token * token, GLECMA_ValueKind kind,
   }
 }
 
+// The name of a private name as the analysis binds it: the text with its `#`, which no ordinary name can have, so the
+// private names of a class are bindings of the class scope that no identifier can reach or shadow.
+void parser_private_text(Parser * p, const GLECMA_BText * name, GLECMA_BText * out) {
+  uint16_t * buffer = (uint16_t *)p->allocator->malloc_fn(p->allocator->ctx, (name->length + 1u) * sizeof(uint16_t));
+  if (buffer == NULL) {
+    parser_fail_result(p, GLECMA_ERR_OOM);
+  }
+  buffer[0] = '#';
+  for (size_t i = 0; i < name->length; i++) {
+    buffer[i + 1u] = name->units[i];
+  }
+  GLECMA_Result made = p->builder->ops->text(p->builder, buffer, name->length + 1u, true, out);
+  p->allocator->free_fn(p->allocator->ctx, buffer);
+  if (made != GLECMA_OK) {
+    parser_fail_result(p, made);
+  }
+}
+
 // The source's text between two offsets as UTF-16, for the pattern and flags
 // of a regular expression literal.
 void parser_slice(Parser * p, size_t from, size_t to, GLECMA_BText * out) {
@@ -638,6 +656,22 @@ void parser_event(Parser * p, uint32_t type, uint32_t what,
   } else if (type == GLECMA_BEV_DECLARE) {
     early_declare(p, what, name, start);
   }
+  GLECMA_Result r = p->builder->ops->event(p->builder, &event);
+  if (r != GLECMA_OK) {
+    parser_fail_result(p, r);
+  }
+}
+
+// The declaration of a private name: an event the analysis binds, which the early errors of ordinary declarations do not
+// see (a getter and a setter of one name are two declarations of it, and the class's own check says what is an error).
+void parser_private_declare_event(Parser * p, const GLECMA_BText * name, size_t start, size_t end) {
+  GLECMA_BEvent event;
+  memset(&event, 0, sizeof(event));
+  event.type = GLECMA_BEV_DECLARE;
+  event.what = GLECMA_BDECL_CONST;
+  event.name = *name;
+  event.start = start;
+  event.end = end;
   GLECMA_Result r = p->builder->ops->event(p->builder, &event);
   if (r != GLECMA_OK) {
     parser_fail_result(p, r);

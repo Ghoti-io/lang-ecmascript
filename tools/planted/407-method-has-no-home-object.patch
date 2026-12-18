@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3741,7 +3741,7 @@
+     }
+     if (s == GLECMA_OK) {
+       // The method's [[HomeObject]] is the object it is defined on (clause 10.2.8 step 3), which `super.x` reads.
+-      s = glecma_script_function_set_home(agent, fn, obj, GLECMA_NO_HANDLE);
++      s = glecma_script_function_set_home(agent, fn, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE);
+     }
+     if (s == GLECMA_OK) {
+       GLECMA_PropertyDescriptor d;

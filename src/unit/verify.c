@@ -333,6 +333,7 @@ static int64_t small_limit(uint32_t opcode, uint32_t operand) {
     case GLECMA_OP_IntrinsicResumeGenerator:
       return 2;
     case GLECMA_OP_IteratorClose:
+    case GLECMA_OP_CheckHeritage:
       return 1;
     case GLECMA_OP_IntrinsicDefinePropertyOrThrow:
       return 63; /* Writable, enumerable, configurable and which are present. */
