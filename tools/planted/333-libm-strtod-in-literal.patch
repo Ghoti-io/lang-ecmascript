@@ -1,0 +1,17 @@
+--- a/src/compile/literal.c
++++ b/src/compile/literal.c
+@@ -92,11 +92,9 @@
+   } else if (legacy_octal && !non_octal_decimal) {
+     m = gmath_radix_to_double(s, n, 8, out, NULL);
+   } else {
+-    size_t consumed = 0;
+-    m = gmath_decimal_parse(s, n, out, &consumed, NULL);
+-    if (m == GMATH_OK && consumed != n) {
+-      m = GMATH_ERR_INVALID;
+-    }
++    extern double strtod(const char *, char **);
++    *out = strtod(s, NULL);
++    m = GMATH_OK;
+   }
+   gcu_allocator_free(allocator, s);
+   return m == GMATH_OK ? GLECMA_OK : GLECMA_ERR_INVALID;

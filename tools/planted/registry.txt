@@ -347,3 +347,4 @@
 330|interp-entry-poll-omitted|The loop takes no poll at a function's entry|330-interp-entry-poll-omitted.patch|test-quiet
 331|interp-call-reenters-the-loop|A script call runs its callee in a loop nested in C instead of a frame the one loop switches to|331-interp-call-reenters-the-loop.patch|test-quiet
 332|interp-native-activation-omitted|A native call enters no activation record|332-interp-native-activation-omitted.patch|test-quiet
+333|libm-strtod-in-literal|A decimal literal is read by the C library's strtod instead of math|333-libm-strtod-in-literal.patch|check-libm
