@@ -315,7 +315,7 @@ bool image_names(const GRHEAP_Image * image, const char * name) {
 enum Anchor : uint32_t {
   A_LATIN1, A_UTF16, A_SYMBOL, A_REGISTERED, A_BIGINT, A_ATOM, A_PRIVATE_NAME, A_ENV_DECL, A_ENV_FUNCTION,
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
-  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_COUNT
+  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COUNT
 };
 
 GLECMA_Handle slot_at(GLECMA_Agent * a, GLECMA_Handle table, uint32_t i) {
@@ -440,6 +440,8 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   put_at(A_EVALUATION, eval);
   ASSERT_EQ(glecma_script_function_new(a, eval, 0, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_OK);
   put_at(A_SCRIPT_FUNCTION, h);
+  ASSERT_EQ(glecma_mapped_arguments_new(a, env, 0, nullptr, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_OK);
+  put_at(A_ARGUMENTS, h);
   *out_anchor = table;
 }
 

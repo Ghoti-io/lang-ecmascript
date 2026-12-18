@@ -155,6 +155,24 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_new(GLECMA_Agent * agen
 GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_info(GLECMA_Agent * agent, GLECMA_Handle function,
     GLECMA_Handle * out_evaluation, uint32_t * out_ordinal, GLECMA_Failure * failure);
 
+/** @brief Registers the mapped arguments object's type (clause 10.4.4), last of the engine's own types. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_arguments_type_register(GLECMA_Agent * agent, GLECMA_Failure * failure);
+/**
+ * @brief A mapped arguments object: indices 0 to `count` - 1 are mapped to the slots of the same number of
+ *   `environment` where `mapped[i]` is true. The caller defines the values, `length` and `callee` as it does for an
+ *   unmapped object. A GC point.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_mapped_arguments_new(GLECMA_Agent * agent, GLECMA_Handle environment,
+    uint32_t count, const bool * mapped, GLECMA_Handle proto, GLECMA_Handle * out_object, GLECMA_Failure * failure);
+
+/** @brief Records what a closure captured: the environment it was made in and, for an arrow function, the
+ *  `this` and new.target it sees. Each may be ::GLECMA_NO_HANDLE (undefined). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_set_captures(GLECMA_Agent * agent, GLECMA_Handle function,
+    GLECMA_Handle environment, GLECMA_Handle this_value, GLECMA_Handle new_target);
+/** @brief The captures of a script function, as words (no GC point; use before the next one). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_captures(GLECMA_Agent * agent, GLECMA_Value function,
+    GLECMA_Value * out_environment, GLECMA_Value * out_this, GLECMA_Value * out_new_target);
+
 typedef enum {
   GLECMA_ERROR_PLAIN = 0,
   GLECMA_ERROR_EVAL,

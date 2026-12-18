@@ -46,3 +46,4 @@ lang-ecmascript unit record	UnitRecords.ARecordWithNoUnitGainsOneWithoutChanging
 lang-ecmascript feedback slots	UnitRecords.AFeedbackSlotKeepsNothingAliveAndHasItsFailedBit
 lang-ecmascript evaluation record	Evaluations.OneProgramBoundTwiceHasDistinctTemplateObjectsForOneSite
 lang-ecmascript script function	FunctionObjects.MakingAndCollectingThemLeavesTheUnitsReferenceCountAlone
+lang-ecmascript mapped arguments	Run.ArgumentsObjects

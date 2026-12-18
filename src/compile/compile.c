@@ -2917,7 +2917,10 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
   unit_header(&f, unit_kind, glecma_node_start(node), glecma_node_end(node), sc->flags);
   u->param_count = f.param_total;
   u->formal_length = formal;
-  f.next_slot = f.param_total;
+  /* A function that can see an arguments object keeps every argument it was called with in the slot after the
+   * parameters: the interpreter stores the argument list there at the call, because the parameter slots hold
+   * only as many arguments as there are parameters. */
+  f.next_slot = f.param_total + (((u->flags & GLECMA_UNIT_USES_ARGUMENTS) != 0) ? 1u : 0u);
   f.max_slot = f.next_slot;
   set_position(&f, node, GLECMA_LOCATION_STATEMENT);
   emit0(&f, GLECMA_OP_Entry);

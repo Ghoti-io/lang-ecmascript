@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+//
+// Copyright (C) 2026 Corey Pennycuff
+//
+// This file is part of Ghoti.io Lang-ecmascript.
+//
+// Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+// modify it under the terms of the GNU Lesser General Public License version 3
+// as published by the Free Software Foundation.
+//
+// Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+// General Public License for more details.
+//
+// You should have received a copy of the GNU Lesser General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+// Programs compiled from source and run: scopes, bindings, closures, hoisting, the temporal dead zone,
+// constructors, the operators, labels and exceptions. Each runs under the engine's collection torture when the
+// environment asks for it, and a program that needs a built-in that is not built yet ends the run with the
+// internal unsupported reason, never a result.
+
+#include "../agent_fixture.h"
+#include "../driver.h"
+#include "../parse_test_support.h"
+
+#include "agent/agent_internal.h"
+#include "compile/compile.h"
+#include "interp/interp.h"
+#include "object/function.h"
+#include "realm/realm.h"
+#include "string/str.h"
+#include "unit/records.h"
+#include "value/value.h"
+
+#include <ghoti.io/runtime-core/b/run.h>
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <string>
+
+using namespace glecma_test;
+
+namespace {
+
+using Identity = std::array<uint8_t, GLECMA_IDENTITY_SIZE>;
+
+struct Ran {
+  GRCORE_Result result = GRCORE_OK;
+  GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
+  GLECMA_Value value = GLECMA_UNDEFINED;
+  GLECMA_Value thrown = GLECMA_UNDEFINED;
+  GLECMA_EngineReason reason = GLECMA_REASON_NONE;
+  std::string text; // the value as text when it is a string, a number or a boolean
+};
+
+struct Machine {
+  World w;
+  Scope scope;
+  GLECMA_Handle realm = GLECMA_NO_HANDLE;
+  std::vector<GLECMA_Unit *> units;
+
+  explicit Machine(const WorldConfig & c = WorldConfig()) : w(c), scope(w.agent) {
+    EXPECT_EQ(glecma_realm_create(w.agent, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_set_current(w.agent, realm, nullptr), GLECMA_OK);
+  }
+  ~Machine() {
+    for (auto * u : units) {
+      glecma_unit_release(u);
+    }
+  }
+
+  static std::string Describe(GLECMA_Value v) {
+    if (glecma_value_is_number(v)) {
+      char b[64];
+      double d = glecma_number_value(v);
+      if (d == std::floor(d) && std::fabs(d) < 1e15) {
+        std::snprintf(b, sizeof b, "%lld", static_cast<long long>(d));
+      } else {
+        std::snprintf(b, sizeof b, "%.17g", d);
+      }
+      return b;
+    }
+    if (glecma_value_is_string(v)) {
+      std::string s;
+      for (uint32_t i = 0; i < glecma_string_value_length(v); i++) {
+        s += static_cast<char>(glecma_string_value_unit_at(v, i));
+      }
+      return s;
+    }
+    if (v == GLECMA_TRUE) return "true";
+    if (v == GLECMA_FALSE) return "false";
+    if (glecma_value_is_undefined(v)) return "undefined";
+    if (glecma_value_is_null(v)) return "null";
+    return "?";
+  }
+
+  // Compiles and runs a script; the value is its completion value.
+  Ran Run(const std::string & source, bool strict = false) {
+    Ran out;
+    Parsed p = Parse(source, strict);
+    EXPECT_EQ(p.result, GLECMA_OK) << source;
+    GLECMA_Unit * unit = nullptr;
+    GLECMA_Failure failure = {};
+    failure.size = sizeof(failure);
+    GLECMA_Result c = glecma_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit);
+    EXPECT_EQ(c, GLECMA_OK) << source << " : " << failure.message;
+    if (c != GLECMA_OK) {
+      return out;
+    }
+    units.push_back(unit);
+    GLECMA_Handle record = GLECMA_NO_HANDLE;
+    Identity id{};
+    std::memcpy(id.data(), unit->identity, id.size());
+    EXPECT_EQ(glecma_unit_record_bind(w.agent, realm, id.data(), unit->ordinal, &record, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_unit_record_install(w.agent, record, unit, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_run_prepare_script(w.agent, record, GLECMA_NO_HANDLE, nullptr), GLECMA_OK);
+    out.result = grcore_run(w.ctx, glecma_agent_entry, w.agent, &out.outcome);
+    out.reason = glecma_interp_reason(w.agent);
+    out.value = glecma_agent_root(w.agent, GLECMA_ROOT_RUN_RESULT);
+    out.thrown = glecma_agent_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION);
+    (void)glecma_agent_set_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
+    out.text = Describe(out.value);
+    return out;
+  }
+};
+
+// The completion value of `source` as text, with the run checked to have finished.
+std::string Eval(Machine & m, const std::string & source, bool strict = false) {
+  Ran r = m.Run(source, strict);
+  EXPECT_EQ(r.result, GRCORE_OK) << source;
+  EXPECT_EQ(r.outcome, GRCORE_OUTCOME_FINISHED) << source << " reason " << static_cast<int>(r.reason);
+  return r.text;
+}
+
+}  // namespace
+
+TEST(Run, ArithmeticAndLiterals) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "1 + 2 * 3;"), "7");
+  EXPECT_EQ(Eval(m, "7 % 4 + 2 ** 10;"), "1027");
+  EXPECT_EQ(Eval(m, "(5 >>> 1) | (1 << 4);"), "18");
+  EXPECT_EQ(Eval(m, "-7 >>> 28;"), "15");
+  EXPECT_EQ(Eval(m, "1 / 4;"), "0.25");
+  EXPECT_EQ(Eval(m, "0.1 + 0.2;"), "0.30000000000000004");
+  EXPECT_EQ(Eval(m, "'ab' + 'cd' + 1;"), "abcd1");
+  EXPECT_EQ(Eval(m, "1 + 2 + 'x';"), "3x");
+  EXPECT_EQ(Eval(m, "'10' - 4;"), "6");
+  EXPECT_EQ(Eval(m, "typeof 1;"), "number");
+  EXPECT_EQ(Eval(m, "typeof 'a';"), "string");
+  EXPECT_EQ(Eval(m, "typeof undefinedName;"), "undefined");
+  EXPECT_EQ(Eval(m, "'a' < 'b';"), "true");
+  EXPECT_EQ(Eval(m, "1 == '1';"), "true");
+  EXPECT_EQ(Eval(m, "null == undefined;"), "true");
+  EXPECT_EQ(Eval(m, "null === undefined;"), "false");
+  EXPECT_EQ(Eval(m, "!0;"), "true");
+}
+
+TEST(Run, VariablesFunctionsAndClosures) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "var a = 1; let b = 2; a + b;"), "3");
+  EXPECT_EQ(Eval(m, "function f(x, y) { return x + y; } f(3, 4);"), "7");
+  EXPECT_EQ(Eval(m, "function mk() { var n = 0; return function() { n = n + 1; return n; }; } "
+                    "var c = mk(); c(); c(); c();"),
+      "3");
+  EXPECT_EQ(Eval(m, "function fact(n) { return n < 2 ? 1 : n * fact(n - 1); } fact(10);"), "3628800");
+  EXPECT_EQ(Eval(m, "var add = (a, b) => a + b; add(20, 22);"), "42");
+  EXPECT_EQ(Eval(m, "function outer() { var x = 5; var f = () => x * 2; x = 6; return f(); } outer();"), "12");
+}
+
+TEST(Run, HoistingAndTheTemporalDeadZone) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "hoisted(); function hoisted() { return 5; }"), "5");
+  EXPECT_EQ(Eval(m, "function t() { return typeof v; var v = 1; } t();"), "undefined");
+  Ran r = m.Run("function g() { return x; let x = 1; } g();");
+  EXPECT_EQ(r.result, GRCORE_ERR_GUEST);
+  Ran r2 = m.Run("let y = 1; { y; let y2 = 2; } y;");
+  EXPECT_EQ(r2.result, GRCORE_OK);
+  Ran r3 = m.Run("const k = 1; k = 2;");
+  EXPECT_EQ(r3.result, GRCORE_ERR_GUEST);
+}
+
+TEST(Run, ControlFlow) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "var s = 0; for (var i = 0; i < 10; i++) { if (i == 5) continue; if (i > 7) break; s += i; } s;"),
+      "23");
+  EXPECT_EQ(Eval(m, "var t = 0; outer: for (var i = 0; i < 4; i++) { for (var j = 0; j < 4; j++) { "
+                    "if (j == 2) continue outer; if (i == 3) break outer; t++; } } t;"),
+      "6");
+  EXPECT_EQ(Eval(m, "var n = 0; while (n < 5) n++; n;"), "5");
+  EXPECT_EQ(Eval(m, "var d = 0; do { d++; } while (d < 3); d;"), "3");
+  EXPECT_EQ(Eval(m, "var w; switch (2) { case 1: w = 'a'; break; case 2: w = 'b'; case 3: w = 'c'; break; "
+                    "default: w = 'z'; } w;"),
+      "c");
+  EXPECT_EQ(Eval(m, "for (let i = 0; i < 0; i++) {} var out = 0; "
+                    "for (let i = 0; i < 3; i++) { out += i; } out;"),
+      "3");
+}
+
+TEST(Run, ClosuresInLoopsCaptureEachIteration) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "var a, b, c; for (let i = 0; i < 3; i++) { var f = function() { return i; }; "
+                    "if (i == 0) a = f; if (i == 1) b = f; if (i == 2) c = f; } a() * 100 + b() * 10 + c();"),
+      "12");
+}
+
+TEST(Run, ExceptionsAndTheEnvironmentTheyUnwindTo) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "var r; try { throw 7; } catch (e) { r = e + 1; } r;"), "8");
+  EXPECT_EQ(Eval(m, "function f() { throw 'boom'; } var m; try { f(); } catch (e) { m = e; } m;"), "boom");
+  EXPECT_EQ(Eval(m, "var got = 0; try { let z = 1; { let q = 2; var fnq = function() { return q; }; "
+                    "throw 1; } } catch (e) { got = e; } got;"),
+      "1");
+  Ran r = m.Run("throw 'uncaught';");
+  EXPECT_EQ(r.result, GRCORE_ERR_GUEST);
+}
+
+TEST(Run, ConstructorsAndObjects) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "function P(x) { this.x = x; } var p = new P(9); p.x;"), "9");
+  EXPECT_EQ(Eval(m, "function Q() { return {y: 3}; } var q = new Q(); q.y;"), "3");
+  EXPECT_EQ(Eval(m, "var o = {a: 1, b: 2}; o.a + o.b;"), "3");
+  EXPECT_EQ(Eval(m, "var o = {m() { return 5; }}; o.m();"), "5");
+  EXPECT_EQ(Eval(m, "var o = {k: 1}; o['k'] + ('k' in o ? 10 : 0);"), "11");
+  EXPECT_EQ(Eval(m, "var o = {get v() { return 8; }}; o.v;"), "8");
+  EXPECT_EQ(Eval(m, "function C() { this.v = 1; } C.prototype.get = function() { return this.v; }; "
+                    "new C().get();"),
+      "1");
+  EXPECT_EQ(Eval(m, "var o = {a: 1}; delete o.a; 'a' in o;"), "false");
+}
+
+TEST(Run, ArgumentsObjects) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "function f() { 'use strict'; return arguments.length; } f(1, 2, 3);"), "3");
+  EXPECT_EQ(Eval(m, "function f(a) { 'use strict'; return arguments[1]; } f(1, 2);"), "2");
+  // A sloppy function with simple parameters has a mapped object: the parameters and the indices alias.
+  EXPECT_EQ(Eval(m, "function f(a) { arguments[0] = 9; return a; } f(1);"), "9");
+  EXPECT_EQ(Eval(m, "function f(a) { a = 7; return arguments[0]; } f(1);"), "7");
+  EXPECT_EQ(Eval(m, "function f(a) { arguments[0] = 9; return a; } f();"), "undefined");
+  EXPECT_EQ(Eval(m, "function f(a) { return arguments.length + arguments[1]; } f(1, 2);"), "4");
+  EXPECT_EQ(Eval(m, "function f(a) { delete arguments[0]; arguments[0] = 5; return a; } f(1);"), "1");
+  EXPECT_EQ(Eval(m, "function f(a, a) { arguments[1] = 9; return a; } f(1, 2);"), "9");
+  EXPECT_EQ(Eval(m, "function f(a, a) { arguments[0] = 9; return a; } f(1, 2);"), "2");
+  EXPECT_EQ(Eval(m, "function f(a, b) { arguments[1] = 4; return a + b; } f(1, 2);"), "5");
+  EXPECT_EQ(Eval(m, "function f(a) { return arguments[0]; } f(8, 9);"), "8");
+}
+
+TEST(Run, UnbuiltBuiltinsEndTheRunAsUnsupported) {
+  Machine m;
+  Ran r = m.Run("[1, 2, 3];");
+  EXPECT_NE(r.result, GRCORE_OK);
+  EXPECT_EQ(r.reason, GLECMA_REASON_UNSUPPORTED);
+}
+
+
+// The programs above whose answers are fixed, run again with a collection at every collection point, objects
+// relocated at every one and the guest stack moved at every push: no word of the frame, the environments or the
+// closures may be held across a point that can move it.
+TEST(Run, TheSameAnswersUnderCollectionTortureAndRelocation) {
+  static const struct {
+    const char * source;
+    const char * expect;
+  } programs[] = {
+      {"function mk() { var n = 0; return function() { n = n + 1; return n; }; } var c = mk(); c(); c(); c();", "3"},
+      {"function fact(n) { return n < 2 ? 1 : n * fact(n - 1); } fact(10);", "3628800"},
+      {"var a, b, c; for (let i = 0; i < 3; i++) { var f = function() { return i; }; if (i == 0) a = f; "
+       "if (i == 1) b = f; if (i == 2) c = f; } a() * 100 + b() * 10 + c();",
+          "12"},
+      {"var r; try { let z = 1; { let q = 2; throw q; } } catch (e) { r = e + 1; } r;", "3"},
+      {"function P(x) { this.x = x; } var p = new P(9); p.x;", "9"},
+      {"var o = {m() { return 5; }, get g() { return 6; }, a: 1}; o.m() + o.g + o.a;", "12"},
+      {"function f() { 'use strict'; return arguments.length + arguments[0]; } f(40, 2);", "42"},
+      {"'ab' + 'cd' + 1 + typeof 2;", "abcd1number"},
+      {"function f(a, b) { arguments[1] = 4; a = a + 10; return arguments[0] + b; } f(1, 2);", "15"},
+  };
+  for (int arm = 0; arm < 3; arm++) {
+    WorldConfig c;
+    c.torture = arm == 0 || arm == 2 ? 1 : -1;
+    c.relocate = arm >= 1 ? 1 : -1;
+    c.mark_torture = arm == 2 ? 1 : -1;
+    Machine m(c);
+    if (arm >= 1) {
+      grcore_stack_set_always_move(grcore_context_stack(m.w.ctx), true);
+    }
+    for (const auto & program : programs) {
+      Ran r = m.Run(program.source);
+      EXPECT_EQ(r.result, GRCORE_OK) << "arm " << arm << ": " << program.source << " reason "
+                                    << static_cast<int>(r.reason);
+      EXPECT_EQ(r.text, program.expect) << "arm " << arm << ": " << program.source;
+    }
+  }
+}
+
+int main(int argc, char ** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

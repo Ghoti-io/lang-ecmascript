@@ -157,6 +157,7 @@ struct GLECMA_Agent {
    *  native function and the error. */
   uint32_t native_function_type;
   uint32_t script_function_type;
+  uint32_t arguments_type;
   uint32_t error_type;
   /** The registered native entries (see glecma_native_register). */
   GLECMA_NativeRow * natives;

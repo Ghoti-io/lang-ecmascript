@@ -117,6 +117,7 @@ static const TypeFn type_fns[] = {
     glecma_evaluation_type,
     glecma_script_function_heap_type,
     glecma_realm_table_type,
+    glecma_arguments_heap_type,
 };
 
 size_t glecma_heap_type_count(void) {
