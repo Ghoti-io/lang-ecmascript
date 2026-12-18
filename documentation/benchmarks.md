@@ -822,3 +822,30 @@ source and 18% of parsing it (4.13 ms against 22.8 ms for the five seeds,
 and it is the first thing to make faster if a cache of compiled units makes
 the hit path the common one. No front-end code changed; the front-end rows
 differ by no more than their spreads.
+
+## The interpreter (milestone 3, story 2)
+
+The permanent interpreter benchmark set is the shape-measurement set
+(`bench/object_shapes.c`, with `bench/realms.c`) and `bench/interp.c`, which
+runs a counted loop (`sum += i; i++` for a million iterations, five million
+instructions) with no pauses, and with the run paused at every 1,000th, 100th
+and 10th poll. A pause is a vote of a key whose request stays pending, so with
+a pacer registered every poll takes the slow path and asks it; the figure
+"a poll over the plain run" is that slow path, not the pause. First figures
+(one run of nine repeats, GCC 16.2.0, `-O2`, a 32-thread x86-64 build host that
+was lightly loaded; calibration 1.13 ns/step):
+
+| Case | Best | Median | Spread |
+| --- | --- | --- | --- |
+| Loop, no pauses | 25.56 ns an instruction | 25.63 ns | 1.4% |
+| Paused at every 1,000th poll (1,000 pauses) | 41.32 ns | 41.51 ns | 7.9% |
+| Paused at every 100th poll (10,000 pauses) | 41.17 ns | 41.37 ns | 0.9% |
+| Paused at every 10th poll (100,000 pauses) | 40.45 ns | 41.41 ns | 4.8% |
+
+A poll that asks a key costs about 75 to 80 ns over the plain one, and a pause
+and its resume cost too little to separate from that at these counts (the rows
+differ by their spreads). The plain loop is slow for a register machine: every
+instruction is decoded generically by `glecma_decode`, and that, not the
+dispatch construct, is what to fix first (a decoded stream per unit record). The
+loop is a `switch`, the rule; computed goto was not measured against it, so none
+is adopted and no switch-build arm is needed.

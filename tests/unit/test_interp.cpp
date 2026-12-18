@@ -413,6 +413,113 @@ TEST(Interp, TheValuesOfAFrameAreRootsAcrossCollectionsAndMoves) {
   EXPECT_GT(p.identities.size(), 3u);
 }
 
+
+// Every allocation of every step refused in turn, as a budget refusal and as an
+// out-of-memory refusal: each run either finishes with the right answer or
+// ends with the memory unwind, nothing left on the stack and nothing a script
+// could catch. (With the default reserve the budget fault is served from it and
+// reads as out of memory; the allocation poll's retry is therefore written but
+// not yet seen taken, and is listed in the story's open items.)
+static GLECMA_Handle objects_unit(Rig & r, Asm & s) {
+  s.emit(GLECMA_OP_Entry);
+  s.emit(GLECMA_OP_NewObject, {0, fb(s, GLECMA_SITE_LITERAL)});
+  s.emit(GLECMA_OP_LoadInt, {1, 5});
+  s.emit(GLECMA_OP_SetNamed, {0, static_cast<int64_t>(s.name("a")), 1, fb(s, GLECMA_SITE_NAMED)});
+  s.emit(GLECMA_OP_SetNamed, {0, static_cast<int64_t>(s.name("b")), 1, fb(s, GLECMA_SITE_NAMED)});
+  s.emit(GLECMA_OP_GetNamed, {2, 0, static_cast<int64_t>(s.name("a")), fb(s, GLECMA_SITE_NAMED)});
+  s.emit(GLECMA_OP_Return, {2});
+  return r.install(s);
+}
+
+TEST(Interp, EveryAllocationOfEveryStepRefusedInTurn) {
+  uint64_t paused_runs = 0, unwound_runs = 0, clean_runs = 0;
+  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
+    for (uint64_t n = 1; n <= 60; n++) {
+      WorldConfig c;
+      c.reserve = 0;  // nothing behind the budget, so its refusal is a refusal
+      Rig r(c);
+      Asm s;
+      GLECMA_Handle record = objects_unit(r, s);
+      ASSERT_EQ(glecma_run_prepare_script(r.w.agent, record, GLECMA_NO_HANDLE, nullptr), GLECMA_OK);
+      uint64_t limit = grcore_context_memory_limit(r.w.ctx);
+      ASSERT_EQ(glecma_agent_set_alloc_fault(r.w.agent, kind, n), GLECMA_OK);
+      GRCORE_Outcome outcome;
+      GRCORE_Result res = grcore_run(r.w.ctx, glecma_agent_entry, r.w.agent, &outcome);
+      bool paused = false;
+      while (res == GRCORE_OK && outcome == GRCORE_OUTCOME_PAUSED) {
+        paused = true;
+        // The host's answer to a pause for memory: more of it.
+        grcore_context_set_memory_bytes(r.w.ctx, limit);
+        res = grcore_resume(r.w.ctx, &outcome);
+      }
+      glecma_agent_set_alloc_fault(r.w.agent, GLECMA_FAULT_NONE, 0);
+      if (res == GRCORE_OK) {
+        EXPECT_EQ(glecma_number_value(r.result()), 5.0) << "n " << n;
+        paused ? paused_runs++ : clean_runs++;
+      } else {
+        // A squeezed budget starves the context's own allocations too, so a
+        // refusal that reaches the end of the run is the memory unwind, which is
+        // all a refusal outside a step can be.
+        EXPECT_EQ(grcore_context_unwind_reason(r.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "n " << n << " result " << res;
+        EXPECT_TRUE(glecma_value_is_undefined(r.pending()));
+        EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(r.w.ctx)), 0u);
+        unwound_runs++;
+      }
+    }
+  }
+  EXPECT_GT(unwound_runs, 0u);
+  EXPECT_GT(clean_runs, 0u);
+}
+
+// A frame rebuilt at a step (as a replay or a deoptimization leaves it) takes
+// the value the callee would have returned through the same finish the loop
+// uses: here the callee is abandoned at its entry poll and its value given.
+TEST(Interp, ARebuiltFrameAtAStepTakesItsValueThroughFinish) {
+  Rig r;
+  GLECMA_Agent * a = r.w.agent;
+  Asm callee;
+  callee.u->ordinal = 1;
+  callee.u->param_count = 1;
+  callee.emit(GLECMA_OP_Entry);
+  callee.emit(GLECMA_OP_AddImm, {0, 0, 100, fb(callee, GLECMA_SITE_ARITHMETIC)});
+  callee.emit(GLECMA_OP_Return, {0});
+  (void)r.install(callee);
+  Identity id{};
+  std::memcpy(id.data(), callee.u->identity, id.size());
+  GLECMA_Handle evaluation = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_evaluation_new(a, r.realm, id.data(), &evaluation, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_script_function_new(a, evaluation, 1, GLECMA_NO_HANDLE, &fn, nullptr), GLECMA_OK);
+  Asm s;
+  s.emit(GLECMA_OP_Entry);
+  s.emit(GLECMA_OP_LoadThis, {1});
+  s.emit(GLECMA_OP_LoadInt, {2, 5});
+  s.emit(GLECMA_OP_Call, {3, 1, 2, 1, fb(s, GLECMA_SITE_CALL)});
+  s.emit(GLECMA_OP_Return, {3});
+  GLECMA_Handle record = r.install(s);
+  Pauser p;
+  p.every = 2;  // the caller's entry poll passes, the callee's pauses
+  install_pauser(r, p);
+  ASSERT_EQ(glecma_run_prepare_script(a, record, fn, nullptr), GLECMA_OK);
+  GRCORE_Outcome outcome;
+  ASSERT_EQ(grcore_run(r.w.ctx, glecma_agent_entry, a, &outcome), GRCORE_OK);
+  ASSERT_EQ(outcome, GRCORE_OUTCOME_PAUSED);
+  GRCORE_Stack * stack = grcore_context_stack(r.w.ctx);
+  ASSERT_EQ(grcore_stack_frame_count(stack), 2u);
+  // Abandon the callee as a rebuild would not have made it, then deliver.
+  uint64_t * top = grcore_stack_slots(stack, grcore_stack_top(stack));
+  glecma_unit_release(reinterpret_cast<GLECMA_Unit *>(static_cast<uintptr_t>(top[GLECMA_FRAME_UNIT])));
+  top[GLECMA_FRAME_UNIT] = 0;
+  ASSERT_EQ(grcore_stack_pop(stack), GRCORE_OK);
+  uint64_t before = native_calls();
+  ASSERT_EQ(glecma_interp_finish(a, grcore_stack_top(stack), glecma_number(7)), GLECMA_OK);
+  p.every = 1000000;
+  while (outcome == GRCORE_OUTCOME_PAUSED) {
+    ASSERT_EQ(grcore_resume(r.w.ctx, &outcome), GRCORE_OK);
+  }
+  EXPECT_EQ(glecma_number_value(r.result()), 7.0);
+  EXPECT_EQ(native_calls(), before);
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

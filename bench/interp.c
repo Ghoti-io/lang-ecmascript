@@ -1,0 +1,251 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file
+ *
+ * What the interpreter costs, measured: instructions a second of a counted
+ * loop, and the price of stopping that loop at a poll and starting it again
+ * (a paused-and-resumed loop). With the realm and shape measurements it is the
+ * permanent interpreter benchmark set (documentation/benchmarks.md).
+ *
+ *   interp           a million iterations (five million instructions), then the
+ *                    same loop paused at every 1,000th, 100th and 10th poll
+ *   interp --smoke   1,000 iterations, once
+ */
+
+/* clock_gettime(CLOCK_MONOTONIC) is POSIX, and -std=c17 hides it. */
+#define _POSIX_C_SOURCE 200809L
+
+#include <ghoti.io/lang-ecmascript/lang-ecmascript.h>
+
+#include "measure.h"
+
+#include "agent/agent.h"
+#include "interp/interp.h"
+#include "realm/realm.h"
+#include "unit/records.h"
+#include "unit/unit.h"
+
+#include <ghoti.io/runtime-core/a/stack.h>
+#include <ghoti.io/runtime-core/b/poll.h>
+#include <ghoti.io/runtime-core/b/request.h>
+#include <ghoti.io/runtime-core/b/run.h>
+
+static bool smoke = false;
+static double plain_total_ns = 0.0; /* the best unpaused run, for the paused ones to be read against */
+
+static int repeats(void) {
+  return smoke ? 1 : MEASURE_REPEATS;
+}
+
+static int64_t feedback(GLECMA_Unit * u, GLECMA_SiteKind kind) {
+  if (glecma_unit_add_feedback(u, kind) != GLECMA_OK) {
+    measure_setup_failed("a feedback slot");
+  }
+  return (int64_t)u->feedback_count - 1;
+}
+
+static void emit(GLECMA_Unit * u, uint32_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
+  int64_t operands[GLECMA_OPERANDS_MAX] = {a, b, c, d};
+  if (glecma_unit_emit(u, op, operands, 4) != GLECMA_OK) {
+    measure_setup_failed("an instruction");
+  }
+}
+
+/* The loop: i = 0; sum = 0; while (i < n) { sum += i; i++; } return sum. Built
+ * twice, the first time to learn the offsets the jumps need (every
+ * instruction is emitted at one width, so they do not move). */
+static GLECMA_Unit * build_loop(int64_t n, uint32_t head, uint32_t done, uint32_t * out_head, uint32_t * out_done) {
+  GLECMA_Unit * u = NULL;
+  if (glecma_unit_new(NULL, &u, NULL) != GLECMA_OK || glecma_unit_set_slots(u, 8) != GLECMA_OK) {
+    measure_setup_failed("a unit");
+  }
+  u->kind = GLECMA_UNITKIND_SCRIPT;
+  u->flags = GLECMA_UNIT_STRICT;
+  u->source_end = 1000;
+  for (int i = 0; i < (int)GLECMA_IDENTITY_SIZE; i++) {
+    u->identity[i] = (uint8_t)(i + 1);
+  }
+  *glecma_unit_add_poll(u) = u->code_size;
+  emit(u, GLECMA_OP_Entry, 0, 0, 0, 0);
+  emit(u, GLECMA_OP_LoadInt, 0, 0, 0, 0);
+  emit(u, GLECMA_OP_LoadInt, 1, 0, 0, 0);
+  *out_head = u->code_size;
+  emit(u, GLECMA_OP_LessThanImm, 2, 0, n, feedback(u, GLECMA_SITE_COMPARISON));
+  uint32_t at = u->code_size;
+  emit(u, GLECMA_OP_JumpIfFalse, 2, feedback(u, GLECMA_SITE_BRANCH), (int64_t)done - (int64_t)at, 0);
+  emit(u, GLECMA_OP_Add, 1, 1, 0, feedback(u, GLECMA_SITE_ARITHMETIC));
+  emit(u, GLECMA_OP_AddImm, 0, 0, 1, feedback(u, GLECMA_SITE_ARITHMETIC));
+  at = u->code_size;
+  *glecma_unit_add_poll(u) = at;
+  emit(u, GLECMA_OP_JumpLoop, (int64_t)head - (int64_t)at, 0, 0, 0);
+  *out_done = u->code_size;
+  emit(u, GLECMA_OP_Return, 1, 0, 0, 0);
+  GLECMA_Position * p = glecma_unit_add_position(u);
+  p->offset = 0;
+  p->line = 1;
+  p->column = 0;
+  p->kind = GLECMA_LOCATION_NONE;
+  p->source_offset = 0;
+  return u;
+}
+
+static GLECMA_Unit * sealed_loop(int64_t n) {
+  uint32_t head = 0, done = 0, h2, d2;
+  GLECMA_Unit * probe = build_loop(n, 0, 0, &head, &done);
+  glecma_unit_release(probe);
+  GLECMA_Unit * u = build_loop(n, head, done, &h2, &d2);
+  GLECMA_VerifyError error;
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  GLECMA_SealOptions options = {GLECMA_ORIGIN_COMPILER, NULL, &error};
+  if (h2 != head || d2 != done || glecma_unit_seal(u, &options, &f) != GLECMA_OK) {
+    measure_setup_failed("sealing the loop");
+  }
+  return u;
+}
+
+/* A key that votes to pause at every `every`th poll it is asked at; its request
+ * stays pending, so every poll asks it. */
+typedef struct {
+  uint64_t every, seen;
+} Pacer;
+
+static void pacer_poll(GRCORE_Context * context, void * value, GRCORE_PollCall * call) {
+  (void)context;
+  Pacer * p = value;
+  if (p->every != 0 && ++p->seen % p->every == 0) {
+    (void)grcore_pollcall_vote(call, GRCORE_VERDICT_PAUSE);
+  }
+}
+
+static const GRCORE_Key pacer_key = GRCORE_KEY_INIT("interp bench pacer", GRCORE_CARDINALITY_ONE, GRCORE_PHASE_DECIDE,
+    NULL, pacer_poll, NULL, NULL, NULL, NULL);
+
+typedef struct {
+  double ns;
+  uint64_t instructions;
+  uint64_t pauses;
+  double result;
+} Timing;
+
+static Timing run_once(int64_t n, uint64_t every) {
+  MeasureWorld w;
+  GLECMA_Agent * agent = NULL;
+  measure_world_open(&w, UINT64_C(1) << 40);
+  if (glecma_agent_attach(w.ctx, NULL, &agent) != GLECMA_OK || glecma_scope_open(agent, NULL) != GLECMA_OK) {
+    measure_setup_failed("an agent");
+  }
+  GLECMA_Handle realm, record;
+  GLECMA_Unit * u = sealed_loop(n);
+  if (glecma_realm_create(agent, GLECMA_REALM_HOST_HELD, NULL, &realm, NULL) != GLECMA_OK ||
+      glecma_unit_record_bind(agent, realm, u->identity, u->ordinal, &record, NULL) != GLECMA_OK ||
+      glecma_unit_record_install(agent, record, u, NULL) != GLECMA_OK ||
+      glecma_interp_setup(agent, NULL) != GLECMA_OK) {
+    measure_setup_failed("a record");
+  }
+  Pacer pacer = {every, 0};
+  if (every != 0) {
+    GRCORE_RequestKind kind;
+    GRCORE_Port * port = NULL;
+    if (grcore_context_request_kind(w.ctx, &pacer_key, &kind) != GRCORE_OK ||
+        grcore_context_port(w.ctx, &port) != GRCORE_OK ||
+        grcore_context_register(w.ctx, &pacer_key, &pacer) != GRCORE_OK || grcore_port_post(port, kind) != GRCORE_OK) {
+      measure_setup_failed("a pacer");
+    }
+    grcore_port_release(port);
+  }
+  Timing t = {0.0, 0, 0, 0.0};
+  GRCORE_Outcome outcome;
+  double start = measure_now_ns();
+  if (glecma_run_prepare_script(agent, record, GLECMA_NO_HANDLE, NULL) != GLECMA_OK ||
+      grcore_run(w.ctx, glecma_agent_entry, agent, &outcome) != GRCORE_OK) {
+    measure_setup_failed("a run");
+  }
+  while (outcome == GRCORE_OUTCOME_PAUSED) {
+    t.pauses++;
+    if (grcore_resume(w.ctx, &outcome) != GRCORE_OK) {
+      measure_setup_failed("a resume");
+    }
+  }
+  t.ns = measure_now_ns() - start;
+  t.instructions = glecma_interp_stats(agent).instructions;
+  t.result = glecma_number_value(glecma_agent_root(agent, GLECMA_ROOT_RUN_RESULT));
+  glecma_unit_release(u);
+  glecma_scope_close(agent);
+  measure_world_close(&w);
+  return t;
+}
+
+static void measure_loop(int64_t n, uint64_t every) {
+  double ns[MEASURE_REPEATS];
+  Timing t = {0.0, 0, 0, 0.0};
+  for (int r = 0; r < repeats(); r++) {
+    t = run_once(n, every);
+    ns[r] = t.ns;
+    if (t.result != (double)n * (double)(n - 1) / 2.0) {
+      measure_setup_failed("the loop's sum");
+    }
+  }
+  MeasureFigure f = measure_figure(ns, repeats(), (double)t.instructions);
+  double total = f.best * (double)t.instructions;
+  if (every == 0) {
+    plain_total_ns = total;
+    printf("interp loop n=%-8lld %llu instructions, no pauses: %.2f ns an instruction (median %.2f, spread %.1f%%)\n",
+        (long long)n, (unsigned long long)t.instructions, f.best, f.median, f.spread);
+  } else {
+    printf("interp loop n=%-8lld pause at every %-4llu polls: %llu pauses, %.2f ns an instruction (median %.2f, "
+           "spread %.1f%%), %.0f ns a poll over the plain run (the pending request makes every poll ask the key; a pause itself "
+           "is the rest)\n",
+        (long long)n, (unsigned long long)every, (unsigned long long)t.pauses, f.best, f.median, f.spread,
+        (total - plain_total_ns) / (double)(n + 1));
+  }
+}
+
+int main(int argc, char ** argv) {
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--smoke") == 0) {
+      smoke = true;
+    } else {
+      fprintf(stderr, "interp: unknown argument '%s'\n", argv[i]);
+      return 2;
+    }
+  }
+  printf("lang-ecmascript %s, interpreter measurement, %s run\n", glecma_version_string(), smoke ? "smoke" : "full");
+  double cal[MEASURE_REPEATS];
+  uint64_t sink = 0;
+  uint64_t steps = smoke ? 1000000ull : 200000000ull;
+  for (int r = 0; r < repeats(); r++) {
+    sink ^= measure_calibration(steps, &cal[r]);
+  }
+  MeasureFigure fc = measure_figure(cal, repeats(), (double)steps);
+  printf("calibration-xorshift best %.2f ns/step  median %.2f  spread %.1f%%\n", fc.best, fc.median, fc.spread);
+  if (smoke) {
+    measure_loop(1000, 0);
+    measure_loop(1000, 10);
+  } else {
+    measure_loop(1000000, 0);
+    measure_loop(1000000, 1000);
+    measure_loop(1000000, 100);
+    measure_loop(1000000, 10);
+  }
+  printf("(sink %llx)\n", (unsigned long long)sink);
+  return 0;
+}

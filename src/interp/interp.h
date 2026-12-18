@@ -126,6 +126,12 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_run_prepare_script(GLECMA_Agent * agent
  * @brief Prepares a call of a script function: the bottom frame, with the
  *   arguments of the slot array (or none for ::GLECMA_NO_HANDLE).
  */
+/** @brief The finish of the instruction a frame waits at (its dispatch step 1): delivers `value`
+ *  as the callee's answer and leaves the frame at the next instruction. For a frame rebuilt at that
+ *  step, as for the loop's own return from a callee. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_finish(GLECMA_Agent * agent, GRCORE_FrameRef frame,
+    GLECMA_Value value);
+
 GLECMA_INTERNAL_API GLECMA_Result glecma_run_prepare_call(GLECMA_Agent * agent, GLECMA_Handle function,
     GLECMA_Handle this_value, GLECMA_Handle arguments, GLECMA_Failure * failure);
 

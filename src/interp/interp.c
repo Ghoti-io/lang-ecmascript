@@ -777,7 +777,6 @@ static Flow conclude_call(Run * r, uint32_t pc, uint32_t length, uint32_t dst, P
 /* The finish of an instruction that ran a callee: `value` is what the callee
  * returned (or a getter's value), delivered at the recorded dispatch step. The
  * rebuilt-frame entry (RC-43) calls this too. */
-GLECMA_Result glecma_interp_finish(GLECMA_Agent * agent, GRCORE_FrameRef frame, GLECMA_Value value);
 
 static Flow finish_at(Run * r, GLECMA_Value value) {
   uint32_t pc = cur_pc(r);
