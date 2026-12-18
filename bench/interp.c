@@ -40,6 +40,7 @@
 #include "measure.h"
 
 #include "agent/agent.h"
+#include "compile/compile.h"
 #include "interp/interp.h"
 #include "realm/realm.h"
 #include "unit/records.h"
@@ -49,6 +50,8 @@
 #include <ghoti.io/runtime-core/b/poll.h>
 #include <ghoti.io/runtime-core/b/request.h>
 #include <ghoti.io/runtime-core/b/run.h>
+
+#include <stdlib.h>
 
 static bool smoke = false;
 static bool plain_once = false; /* for a profiler: the plain loop, once, no calibration */
@@ -227,6 +230,78 @@ static void measure_loop(int64_t n, uint64_t every) {
   }
 }
 
+/* The price of a function's first call: the compile that makes its unit from its uncompiled constant, per function,
+ * against the same function compiled with its script (eager). A script of 256 small functions; the lazy script compile
+ * (which leaves each one uncompiled) and the eager one are timed whole, then every function compiled from its constant. */
+static void measure_first_call(void) {
+  enum { FUNCTIONS = 256 };
+  size_t cap = (size_t)FUNCTIONS * 160u;
+  char * text = (char *)malloc(cap);
+  if (text == NULL) {
+    measure_setup_failed("the first-call script");
+  }
+  size_t used = 0;
+  for (int i = 0; i < FUNCTIONS; i++) {
+    used += (size_t)snprintf(text + used, cap - used,
+        "function f%d(a, b) { var x = a + b; if (x > %d) { return x * 2; } return function() { return x - %d; }; }\n", i,
+        i, i);
+  }
+  GLECMA_Source * source = NULL;
+  GLECMA_Tree * tree = NULL;
+  GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
+  if (glecma_source_create_utf8(text, used, NULL, NULL, NULL, &source) != GLECMA_OK ||
+      glecma_parse(source, &options, NULL, NULL, &tree) != GLECMA_OK) {
+    measure_setup_failed("the first-call script's parse");
+  }
+  double lazy_ns[MEASURE_REPEATS], eager_ns[MEASURE_REPEATS], call_ns[MEASURE_REPEATS];
+  for (int r = 0; r < repeats(); r++) {
+    GLECMA_Unit *lazy = NULL, *eager = NULL;
+    double t0 = measure_now_ns();
+    if (glecma_compile_mode(tree, GLECMA_COMPILE_LAZY, NULL, NULL, NULL, NULL, &lazy) != GLECMA_OK) {
+      measure_setup_failed("the lazy compile");
+    }
+    double t1 = measure_now_ns();
+    if (glecma_compile_mode(tree, GLECMA_COMPILE_EAGER, NULL, NULL, NULL, NULL, &eager) != GLECMA_OK) {
+      measure_setup_failed("the eager compile");
+    }
+    double t2 = measure_now_ns();
+    uint32_t compiled = 0;
+    for (uint32_t k = 0; k < lazy->constant_count; k++) {
+      if (lazy->constants[k].type != GLECMA_CONSTANT_UNCOMPILED) {
+        continue;
+      }
+      GLECMA_Unit * made = NULL;
+      if (glecma_compile_function(lazy, &lazy->constants[k].u.uncompiled, NULL, NULL, NULL, &made) != GLECMA_OK) {
+        measure_setup_failed("a function's compile");
+      }
+      glecma_unit_release(made);
+      compiled++;
+    }
+    double t3 = measure_now_ns();
+    if (compiled != FUNCTIONS) {
+      measure_setup_failed("the count of functions");
+    }
+    lazy_ns[r] = t1 - t0;
+    eager_ns[r] = t2 - t1;
+    call_ns[r] = t3 - t2;
+    glecma_unit_release(lazy);
+    glecma_unit_release(eager);
+  }
+  MeasureFigure fl = measure_figure(lazy_ns, repeats(), (double)FUNCTIONS);
+  MeasureFigure fe = measure_figure(eager_ns, repeats(), (double)FUNCTIONS);
+  MeasureFigure fc = measure_figure(call_ns, repeats(), (double)FUNCTIONS);
+  printf("compile lazy script (256 functions left uncompiled): %.0f ns a function (median %.0f, spread %.1f%%)\n", fl.best,
+      fl.median, fl.spread);
+  printf("compile eager script (256 functions and their inner ones): %.0f ns a function (median %.0f, spread %.1f%%)\n",
+      fe.best, fe.median, fe.spread);
+  printf("compile on first call (each function from its constant, its inner function left uncompiled): %.0f ns a "
+         "function (median %.0f, spread %.1f%%)\n",
+      fc.best, fc.median, fc.spread);
+  glecma_tree_destroy(tree);
+  glecma_source_release(source);
+  free(text);
+}
+
 int main(int argc, char ** argv) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--smoke") == 0) {
@@ -256,6 +331,7 @@ int main(int argc, char ** argv) {
     measure_loop(1000, 10);
     double_loop = true;
     measure_loop(1000, 0);
+    measure_first_call();
   } else {
     measure_loop(1000000, 0);
     measure_loop(1000000, 1000);
@@ -263,6 +339,7 @@ int main(int argc, char ** argv) {
     measure_loop(1000000, 10);
     double_loop = true;
     measure_loop(1000000, 0);
+    measure_first_call();
   }
   printf("(sink %llx)\n", (unsigned long long)sink);
   return 0;

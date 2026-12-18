@@ -897,3 +897,23 @@ be measured again on an idle host with the full gate set.
 
 The new double loop is the story's leftover: the value-word measurement taken again under the real dispatch loop. A
 double accumulator costs what the integer one does (see design.md, "The value word").
+
+### Story 3b of the third milestone: compiling a function on its first call
+
+The pinned interpreter set was run before the story (the paused and unpaused loops) and after, in the same image on
+the same host class, which was loaded by other work during both runs (load average above 17 at the second):
+
+| Case | Before | After |
+| --- | --- | --- |
+| Integer loop, no pauses | 14.17 ns an instruction | 13.13 ns |
+| Paused at every 1000th, 100th, 10th poll | 30.25, 30.45, 31.66 ns | 28.19, 28.31, 29.98 ns |
+| Double loop, no pauses | 14.54 ns | 13.51 ns |
+| Calibration | 1.14 ns a step | 1.11 ns |
+
+The loops do not call a function, so the story left their path alone; the figures agree within the host's noise and
+show no regression. The new case in `bench/interp.c` times a script of 256 small functions (each holding one inner
+function): the lazy compile of the script (functions left uncompiled) at about 1.6 microseconds a function, the eager
+compile (every function and inner function) at about 10.8 microseconds a function, and the compile of each function
+from its constant at its first call at about 9.8 microseconds. A script that calls few of its functions therefore pays
+the compile of those alone. The figures were taken on a loaded host (spread 3 to 18 percent) and are to be taken
+again on an idle one with the full gate set.
