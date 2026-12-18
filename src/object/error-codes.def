@@ -85,3 +85,4 @@ GLECMA_ECODE(BIGINT_SYNTAX, 0x4A4, SYNTAX, "Cannot convert the string to a BigIn
 GLECMA_ECODE(BIGINT_TOO_LARGE, 0x4A5, RANGE, "Maximum BigInt size exceeded")
 GLECMA_ECODE(CANNOT_CONVERT_TO_BIGINT, 0x4A6, TYPE, "Cannot convert the value to a BigInt")
 GLECMA_ECODE(DYNAMIC_SYNTAX, 0x4A7, SYNTAX, "%s")
+GLECMA_ECODE(PROMISE_SELF_RESOLUTION, 0x4A8, TYPE, "Chaining cycle detected for promise")

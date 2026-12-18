@@ -1,0 +1,10 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -1299,7 +1299,6 @@
+       }
+       if (convert_key) {
+         // The base is checked before the key is converted: a null base is a TypeError whatever the key's conversion does.
+-        emit1(f, GLECMA_OP_RequireObjectCoercible, ref->obj);
+         uint32_t t = alloc_slot(f);
+         emit_unary(f, GLECMA_OP_ToPropertyKey, t, (uint32_t)kv);
+         kv = (int32_t)t;

@@ -107,6 +107,7 @@ struct GLECMA_Interp {
   uint32_t continuation_count, continuation_capacity;
   TestKernelRow * test_kernels; ///< Kernels a test registered (numbers from GLECMA_KERNEL_TEST_BASE).
   bool image_tried;             ///< The built-in image was read into this agent (or tried to be).
+  bool draining;                ///< The run is past its script and runs the job queue: a job's value is no run result.
   uint32_t test_kernel_count, test_kernel_capacity;
   uint32_t loop_depth; ///< Loops running now.
   bool unwinding; ///< A nested run ended unwound: the natives above it return, then the unwind goes on.
@@ -440,6 +441,7 @@ GLECMA_Result glecma_run_prepare_script(GLECMA_Agent * agent, GLECMA_Handle reco
   }
   GRCORE_FrameRef frame;
   glecma_agent_set_root(agent, GLECMA_ROOT_RUN_RESULT, GLECMA_UNDEFINED);
+  agent->interp->draining = false;
   return push_frame(agent, view.unit, GLECMA_NO_HANDLE, this_value, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, record, 0, &frame,
       failure);
 }
@@ -1410,6 +1412,7 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
 }
 
 static Flow do_return(Run * r, GLECMA_Value value);
+static Flow next_job(Run * r);
 static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result);
 static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
 
@@ -1778,6 +1781,83 @@ static Flow conclude(Run * r, uint32_t pc, Performed p, GLECMA_Handle value, GLE
 
 /* ---- One instruction ---------------------------------------------------------------------------- */
 
+/* The job queue's drain (execution-model.md, "Suspendable frames and jobs"): when the bottom frame of a run has
+ * returned, the oldest job is called as a new bottom frame, and the run ends when the queue is empty. A job is a
+ * callable and its arguments; the engine's own are native functions that delegate to a routine of the image, so a job's
+ * frame is a script frame and nothing of C is held under it. A job that completes in C is done; an exception that
+ * escapes a job is dropped (the engine's jobs catch their own, and the host's report of one is M5 s4's hook). */
+static Flow next_job(Run * r) {
+  GLECMA_Agent * agent = r->agent;
+  for (;;) {
+    GLECMA_Value q = glecma_agent_root(agent, GLECMA_ROOT_JOB_QUEUE);
+    if (glecma_value_is_undefined(q)) {
+      r->in->draining = false;
+      return F_END;
+    }
+    GLECMA_Result s = glecma_scope_open(agent, NULL);
+    if (s != GLECMA_OK) {
+      return end_out_of_memory(r);
+    }
+    GLECMA_Handle hq = GLECMA_NO_HANDLE, hjob = GLECMA_NO_HANDLE, hcb = GLECMA_NO_HANDLE, hargs = GLECMA_NO_HANDLE,
+                  hthis = GLECMA_NO_HANDLE;
+    GLECMA_Value head = GLECMA_UNDEFINED, cb = GLECMA_UNDEFINED, args = GLECMA_UNDEFINED, next = GLECMA_UNDEFINED;
+    s = glecma_handle_new(agent, q, &hq, NULL);
+    if (s == GLECMA_OK) {
+      (void)glecma_slots_get(agent, hq, 0, &head);
+      s = glecma_handle_new(agent, head, &hjob, NULL);
+    }
+    if (s == GLECMA_OK) {
+      (void)glecma_slots_get(agent, hjob, 0, &cb);
+      (void)glecma_slots_get(agent, hjob, 1, &args);
+      (void)glecma_slots_get(agent, hjob, 2, &next);
+      s = glecma_handle_new(agent, cb, &hcb, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, args, &hargs, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &hthis, NULL);
+    }
+    if (s == GLECMA_OK) {
+      if (glecma_value_is_undefined(next)) {
+        s = glecma_agent_set_root(agent, GLECMA_ROOT_JOB_QUEUE, GLECMA_UNDEFINED);
+      } else {
+        s = glecma_slots_set(agent, hq, 0, next);
+      }
+    }
+    if (s != GLECMA_OK) {
+      (void)glecma_scope_close(agent);
+      return end_out_of_memory(r);
+    }
+    r->in->draining = true;
+    GLECMA_Handle value = GLECMA_NO_HANDLE;
+    GLECMA_Result result = GLECMA_OK;
+    uint64_t refusals = grcore_context_memory_refusals(r->context);
+    Performed p = perform_call(r, hcb, hthis, hargs, GLECMA_ROUTINE_NONE, 0, &value, &result);
+    (void)glecma_scope_close(agent);
+    switch (p) {
+    case P_PUSHED:
+      return F_SWITCH;
+    case P_DONE:
+    case P_DONE_NATIVE:
+      continue;
+    case P_THREW:
+      (void)glecma_agent_set_root(agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
+      continue;
+    case P_UNWOUND:
+      return end_unwound(r);
+    default:
+      if (result == GLECMA_ERR_UNSUPPORTED) {
+        return engine_limit(r, GLECMA_REASON_UNSUPPORTED);
+      }
+      if (result == GLECMA_ERR_OOM || grcore_context_memory_refusals(r->context) != refusals) {
+        return end_out_of_memory(r);
+      }
+      return engine_limit(r, GLECMA_REASON_INTERNAL);
+    }
+  }
+}
+
 static Flow do_return(Run * r, GLECMA_Value value) {
   r->instr++;
   // [[Construct]] of an ordinary function (clause 10.2.2 step 10): a result that is not an object is the new
@@ -1790,11 +1870,14 @@ static Flow do_return(Run * r, GLECMA_Value value) {
   if (grcore_stack_frame_count(r->stack) <= r->base + 1) {
     if (r->nested) {
       r->ret = value;
-    } else {
+      pop_top(r);
+      return F_END;
+    }
+    if (!r->in->draining) {
       (void)glecma_agent_set_root(r->agent, GLECMA_ROOT_RUN_RESULT, value);
     }
     pop_top(r);
-    return F_END;
+    return next_job(r);
   }
   pop_top(r);
   return deliver(r, GRCORE_CALLEE_RETURNED, value);
@@ -2120,7 +2203,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     if (s == GLECMA_OK) {
       s = primitive != GLECMA_NO_HANDLE ? glecma_obj_get(agent, h1, key, primitive, &o, NULL)
           : get                         ? glecma_op_get(agent, h1, key, &o, NULL)
-                                        : glecma_op_set(agent, h1, key, h2, true, &o, NULL);
+                                        : glecma_op_set(agent, h1, key, h2, (r->unit->flags & GLECMA_UNIT_STRICT) != 0, &o, NULL);
     }
     r->S = grcore_stack_slots(r->stack, r->frame);
     if (s != GLECMA_OK) {
@@ -3205,6 +3288,15 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   uint32_t dst = UINT32_MAX;
   bool strict = (r->unit->flags & GLECMA_UNIT_STRICT) != 0;
   switch (op) {
+  case GLECMA_OP_RequireObjectCoercible: {
+    // RequireObjectCoercible (clause 7.2.1): a compound assignment or an update checks its base before it converts the
+    // key, so that a null base is a TypeError whatever the key's conversion does.
+    GLECMA_Value bv = SLOT(r, in->operands[0]);
+    if (glecma_value_is_undefined(bv) || glecma_value_is_null(bv)) {
+      p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result);
+    }
+    break;
+  }
   case GLECMA_OP_GetKeyed:
   case GLECMA_OP_SetKeyed:
   case GLECMA_OP_DefineKeyed:
@@ -4053,6 +4145,7 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_Increment: case GLECMA_OP_Decrement: case GLECMA_OP_ToNumber: case GLECMA_OP_ToNumeric:
   case GLECMA_OP_ToString: case GLECMA_OP_ToPropertyKey:
     return unary_op(r, &in, pc);
+  case GLECMA_OP_RequireObjectCoercible:
   case GLECMA_OP_GetKeyed: case GLECMA_OP_SetKeyed: case GLECMA_OP_DefineKeyed: case GLECMA_OP_DeleteKeyed:
   case GLECMA_OP_DefineNamed: case GLECMA_OP_DeleteNamed: case GLECMA_OP_In: case GLECMA_OP_SetPrototype:
   case GLECMA_OP_CopyDataProperties:

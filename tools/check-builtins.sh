@@ -14,7 +14,12 @@ out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 for f in tests/data/builtins/*.js; do
   for mode in sloppy strict; do
-    printf '%s\t%s/%s\t-\t-\t-\n' "$mode" "$ROOT" "$f" | "$EXEC" > "$out"
+    flags=-
+    # A script that settles through the job queue says so on its first line, and reports through $DONE as test262's do.
+    if head -n 1 "$f" | grep -q '^// flags: async'; then
+      flags=async
+    fi
+    printf '%s\t%s/%s\t-\t%s\t-\n' "$mode" "$ROOT" "$f" "$flags" | "$EXEC" > "$out"
     if [ "$(cat "$out")" != "PASS" ]; then
       printf 'check-builtins: %s [%s]: %s\n' "$f" "$mode" "$(cat "$out")" >&2
       exit 1

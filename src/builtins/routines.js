@@ -1449,3 +1449,231 @@ function builtin_eval(thisv, newTarget, callee, data, args, x) {
   }
   return %Call(%compile_source(0, x, undefined), undefined);
 }
+
+// ---- Promise (clause 27.2) --------------------------------------------------------------------------------------
+//
+// A promise is an ordinary object holding its state in internal slots (5 state: 0 pending, 1 fulfilled, 2 rejected; 6
+// result; 7 and 8 the fulfill and reject reaction lists; 9 handled). A reaction is [derived promise, kind, handler]
+// (kind 0 fulfills, 1 rejects). The resolving functions and the jobs are functions the engine makes over the routines
+// below (the kernel hidden_function), their values in the function's own slots, because the dialect has no closures.
+// A promise capability is only the intrinsic's: a Promise subclass, which needs [[Construct]] of an arbitrary constructor
+// from the dialect, ends the run as not built.
+
+function _routine_promise_create(proto) {
+  const p = {};
+  %InternalMethod("SetPrototypeOf", p, proto);
+  %SetSlot(p, 7, 5, 0);
+  %SetSlot(p, 7, 7, []);
+  %SetSlot(p, 7, 8, []);
+  return p;
+}
+
+// [resolve, reject] for a promise, sharing the record that says one of them has been called.
+function _routine_promise_resolving_functions(promise) {
+  const box = [false];
+  return [%hidden_function("builtin_promise_resolve_function", promise, box, undefined),
+      %hidden_function("builtin_promise_reject_function", promise, box, undefined)];
+}
+
+// A job that runs one reaction with its argument.
+function _routine_promise_enqueue_reaction(reaction, argument) {
+  %EnqueueJob(%hidden_function("builtin_promise_reaction_job", reaction, argument, undefined));
+}
+
+// FulfillPromise and RejectPromise (27.2.1.4 and 27.2.1.7): the state is settled, and the reactions of that kind run.
+function _routine_promise_settle(promise, state, value) {
+  let reactions;
+  if (state === 1) {
+    reactions = %GetSlot(promise, 7, 7);
+  } else {
+    reactions = %GetSlot(promise, 7, 8);
+  }
+  %SetSlot(promise, 7, 6, value);
+  %SetSlot(promise, 7, 7, undefined);
+  %SetSlot(promise, 7, 8, undefined);
+  %SetSlot(promise, 7, 5, state);
+  const n = %InternalMethod("Get", reactions, "length", reactions);
+  for (let i = 0; i < n; i++) {
+    %Routine("promise_enqueue_reaction", %InternalMethod("Get", reactions, %ToPropertyKey(i), reactions), value);
+  }
+}
+
+// The body of a promise resolve function (27.2.1.3.2 steps 7 to 16) once it is known to be the first call.
+function _routine_promise_resolve(promise, resolution) {
+  if (resolution === promise) {
+    try {
+      %Throw("PROMISE_SELF_RESOLUTION");
+    } catch (e) {
+      %Routine("promise_settle", promise, 2, e);
+    }
+    return;
+  }
+  if (resolution === null || (typeof resolution !== "object" && typeof resolution !== "function")) {
+    %Routine("promise_settle", promise, 1, resolution);
+    return;
+  }
+  let then;
+  try {
+    then = resolution.then;
+  } catch (e) {
+    %Routine("promise_settle", promise, 2, e);
+    return;
+  }
+  if (typeof then !== "function") {
+    %Routine("promise_settle", promise, 1, resolution);
+    return;
+  }
+  %EnqueueJob(%hidden_function("builtin_promise_resolve_thenable_job", promise, resolution, then));
+}
+
+// Promise resolve functions (27.2.1.3.2) and reject functions (27.2.1.3.1).
+function builtin_promise_resolve_function(thisv, newTarget, callee, data, args, resolution) {
+  const box = %GetSlot(callee, 7, 11);
+  if (box[0]) {
+    return undefined;
+  }
+  box[0] = true;
+  %Routine("promise_resolve", %GetSlot(callee, 7, 10), resolution);
+  return undefined;
+}
+
+function builtin_promise_reject_function(thisv, newTarget, callee, data, args, reason) {
+  const box = %GetSlot(callee, 7, 11);
+  if (box[0]) {
+    return undefined;
+  }
+  box[0] = true;
+  %Routine("promise_settle", %GetSlot(callee, 7, 10), 2, reason);
+  return undefined;
+}
+
+// NewPromiseResolveThenableJob (27.2.2.2).
+function builtin_promise_resolve_thenable_job(thisv, newTarget, callee, data, args) {
+  const thenable = %GetSlot(callee, 7, 11);
+  const then = %GetSlot(callee, 7, 12);
+  const fns = %Routine("promise_resolving_functions", %GetSlot(callee, 7, 10));
+  try {
+    %Call(then, thenable, fns[0], fns[1]);
+  } catch (e) {
+    %Call(fns[1], undefined, e);
+  }
+  return undefined;
+}
+
+// NewPromiseReactionJob (27.2.2.1): the handler's result resolves the derived promise, its exception rejects it, and
+// with no handler the argument passes through.
+function builtin_promise_reaction_job(thisv, newTarget, callee, data, args) {
+  const reaction = %GetSlot(callee, 7, 10);
+  const argument = %GetSlot(callee, 7, 11);
+  const derived = reaction[0];
+  const handler = reaction[2];
+  if (handler === undefined) {
+    if (derived !== undefined) {
+      if (reaction[1] === 0) {
+        %Routine("promise_resolve", derived, argument);
+      } else {
+        %Routine("promise_settle", derived, 2, argument);
+      }
+    }
+    return undefined;
+  }
+  let result;
+  try {
+    result = %Call(handler, undefined, argument);
+  } catch (e) {
+    if (derived !== undefined) {
+      %Routine("promise_settle", derived, 2, e);
+    }
+    return undefined;
+  }
+  if (derived !== undefined) {
+    %Routine("promise_resolve", derived, result);
+  }
+  return undefined;
+}
+
+// The Promise constructor (27.2.3.1).
+function builtin_promise(thisv, newTarget, callee, data, args, executor) {
+  if (newTarget === undefined) {
+    %Throw("NOT_CONSTRUCTOR");
+  }
+  if (typeof executor !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const promise = %Routine("promise_create", %Routine("proto_from_ctor", newTarget, %Get("%Promise.prototype%")));
+  const fns = %Routine("promise_resolving_functions", promise);
+  try {
+    %Call(executor, undefined, fns[0], fns[1]);
+  } catch (e) {
+    %Call(fns[1], undefined, e);
+  }
+  return promise;
+}
+
+// PerformPromiseThen (27.2.5.4.1) with the derived promise of the intrinsic's capability.
+function _routine_promise_perform_then(promise, onFulfilled, onRejected, derived) {
+  const fulfill = [derived, 0, typeof onFulfilled === "function" ? onFulfilled : undefined];
+  const reject = [derived, 1, typeof onRejected === "function" ? onRejected : undefined];
+  const state = %GetSlot(promise, 7, 5);
+  if (state === 0) {
+    const fl = %GetSlot(promise, 7, 7);
+    const rl = %GetSlot(promise, 7, 8);
+    %CreateDataPropertyOrThrow(fl, %ToPropertyKey(%InternalMethod("Get", fl, "length", fl)), fulfill);
+    %CreateDataPropertyOrThrow(rl, %ToPropertyKey(%InternalMethod("Get", rl, "length", rl)), reject);
+  } else if (state === 1) {
+    %Routine("promise_enqueue_reaction", fulfill, %GetSlot(promise, 7, 6));
+  } else {
+    %Routine("promise_enqueue_reaction", reject, %GetSlot(promise, 7, 6));
+  }
+  %SetSlot(promise, 7, 9, true);
+}
+
+// Promise.prototype.then (27.2.5.4).
+function builtin_promise_then(thisv, newTarget, callee, data, args, onFulfilled, onRejected) {
+  if (thisv === null || typeof thisv !== "object" || %GetSlot(thisv, 7, 5) === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const C = thisv.constructor;
+  if (C !== undefined && C !== %Get("%Promise%")) {
+    %Unsupported();
+  }
+  const derived = %Routine("promise_create", %Get("%Promise.prototype%"));
+  %Routine("promise_perform_then", thisv, onFulfilled, onRejected, derived);
+  return derived;
+}
+
+// Promise.prototype.catch (27.2.5.1): Invoke(this, "then", undefined, onRejected).
+function builtin_promise_catch(thisv, newTarget, callee, data, args, onRejected) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  return %Call(thisv.then, thisv, undefined, onRejected);
+}
+
+// Promise.resolve (27.2.4.7) and Promise.reject (27.2.4.5), for the intrinsic constructor.
+function builtin_promise_static_resolve(thisv, newTarget, callee, data, args, x) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  if (thisv !== %Get("%Promise%")) {
+    %Unsupported();
+  }
+  if (x !== null && typeof x === "object" && %GetSlot(x, 7, 5) !== undefined && x.constructor === thisv) {
+    return x;
+  }
+  const p = %Routine("promise_create", %Get("%Promise.prototype%"));
+  %Routine("promise_resolve", p, x);
+  return p;
+}
+
+function builtin_promise_static_reject(thisv, newTarget, callee, data, args, r) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  if (thisv !== %Get("%Promise%")) {
+    %Unsupported();
+  }
+  const p = %Routine("promise_create", %Get("%Promise.prototype%"));
+  %Routine("promise_settle", p, 2, r);
+  return p;
+}

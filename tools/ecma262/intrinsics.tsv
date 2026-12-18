@@ -70,7 +70,7 @@
 %Object%	OBJECT	table	-	M2
 %parseFloat%	PARSE_FLOAT	table	-	M4 s4
 %parseInt%	PARSE_INT	table	-	M4 s4
-%Promise%	PROMISE	table	-	M4 s8
+%Promise%	PROMISE	table	-	M2
 %Proxy%	PROXY	table	-	M4 s3
 %RangeError%	RANGE_ERROR	table	-	M2
 %ReferenceError%	REFERENCE_ERROR	table	-	M2
@@ -116,7 +116,7 @@
 %Map.prototype%	MAP_PROTOTYPE	named	-	M4 s9
 %Number.prototype%	NUMBER_PROTOTYPE	named	-	M2
 %Object.prototype%	OBJECT_PROTOTYPE	named	-	M2
-%Promise.prototype%	PROMISE_PROTOTYPE	named	-	M4 s8
+%Promise.prototype%	PROMISE_PROTOTYPE	named	-	M2
 %RangeError.prototype%	RANGE_ERROR_PROTOTYPE	named	-	M2
 %ReferenceError.prototype%	REFERENCE_ERROR_PROTOTYPE	named	-	M2
 %RegExp.prototype%	REG_EXP_PROTOTYPE	named	-	M4 s10

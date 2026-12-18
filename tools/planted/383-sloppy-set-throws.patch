@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -2203,7 +2203,7 @@
+     if (s == GLECMA_OK) {
+       s = primitive != GLECMA_NO_HANDLE ? glecma_obj_get(agent, h1, key, primitive, &o, NULL)
+           : get                         ? glecma_op_get(agent, h1, key, &o, NULL)
+-                                        : glecma_op_set(agent, h1, key, h2, (r->unit->flags & GLECMA_UNIT_STRICT) != 0, &o, NULL);
++                                        : glecma_op_set(agent, h1, key, h2, true, &o, NULL);
+     }
+     r->S = grcore_stack_slots(r->stack, r->frame);
+     if (s != GLECMA_OK) {

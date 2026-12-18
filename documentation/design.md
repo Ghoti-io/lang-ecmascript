@@ -3892,6 +3892,45 @@ The decisions that a reader may overrule:
   `values` property exists until M4 s6 adds the other members of the table's group.
 - `String.raw` is not built: no pair of `language/` names it (measured 2026-12-18 over the 44,065 pairs of the
   execution score, none of the tests of `language/` or `annexB/language/` mentions it), so it is M4 s5's.
+- A bound function (`src/builtins/builtins.c`) is a native function whose target, bound `this` and bound arguments are
+  in the `[[BoundTargetFunction]]`, `[[BoundThis]]` and `[[BoundArguments]]` slots; its call is a delegate to the target
+  with the bound arguments first. It is call-only: `[[Construct]]` of a bound function ends the run with the internal
+  unsupported reason, because the dialect has no construct form with an explicit new target yet. Its `length` and `name`
+  are defined by `Function.prototype.bind` in the dialect (clause 20.2.3.2) after the kernel `bound_function_create`
+  makes the object.
+- Dynamic code is compiled by one kernel, `compile_source`, which parses a string, compiles it and answers a function
+  object that runs it in the current realm's global environment. Indirect `eval` compiles an *eval* unit (kind EVAL: its
+  `this` is the global object, and `var` and function declarations it makes are deletable). An eval unit that declares
+  a lexical binding, or any declaration in strict code, needs a new environment that the compiler does not lower yet and
+  ends the run with the unsupported reason; a direct `eval` is likewise not built. The `Function` constructor validates
+  the parameter and body strings as separate pieces (`glecma_parse_dynamic_function`, so that a body cannot close the
+  parameter list), wraps the assembled text as a parenthesized function expression and evaluates that as a script, so
+  the function is an ordinary closure over the global environment. The one visible departure is that the name
+  `anonymous` is bound inside the new function (a named function expression's own binding), where the specification
+  gives the function the name without the binding. Dynamic code is always compiled lazily, whatever the mode.
+- The gate rows of `tests/data-kernels.tsv` gained two operand kinds: `bigint` (a BigInt of the row's unit count in bits)
+  and `script_function` (a script function whose source has that many code units), for the kernels that read them.
+- Promise (clause 27.2) is dialect code over internal slots: the state, the result, the two reaction lists (plain
+  arrays of `[derived promise, kind, handler]`) and the handled flag. A resolving function or a job is a function the
+  engine makes over a built-in of `builtins.def` whose owner is `HIDDEN` (no object holds it), by the kernel
+  `hidden_function`, with its values in the function's own slots; the dialect has no closures. The resolving functions of
+  one promise share an array holding the already-resolved flag. The constructor, `then`, `catch`, `Promise.resolve` and
+  `Promise.reject` build the intrinsic capability only: a subclass, a species constructor or another receiver of
+  `Promise.resolve` needs a construct with an explicit new target from the dialect and ends the run with the unsupported
+  reason, as a bound function's construct does.
+- The job queue is drained by the run itself. When the bottom frame of a run returns, the oldest job is called as a new
+  bottom frame, and the run ends when the queue is empty (`next_job` in `src/interp/interp.c`); a job's value is not the
+  run's result, and an exception that escapes a job is dropped (the engine's own jobs catch theirs, and reporting an
+  unhandled rejection is the host API's). A nested run (a re-entry) never drains. The queue is the one the dialect's
+  `%EnqueueJob` fills: a linked list in the agent's job-queue root, each job a callable and its argument list.
+- The test host's `$262.evalScript` runs a script as a nested run in the realm of the `$262` it belongs to, so its
+  exceptions, its jobs and its limits are the run's; `$262.createRealm` makes a realm with the host installed. A function
+  carries no realm of its own yet (a call runs in the current realm), so what a function of a second realm does with its
+  own realm's intrinsics is not built, and the test262 pairs that observe it are pending for that.
+- Compound assignment and the update operators evaluate a computed key once: the base is checked for `null` and
+  `undefined` first, then the key is converted to a property key one time, and the read and the write use that key
+  (clauses 13.15.2 and 13.4). A quoted index key in an object literal (`{"6": x}`) is the index key `6`, as `{6: x}` is.
+  `a?.b()` and `(a?.b)()` call `b` with `a` as `this`, and `(null?.b)()` calls `undefined`.
 
 ## Kernels
 

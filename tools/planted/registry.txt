@@ -394,3 +394,10 @@
 376|array-length-keeps-elements|A shorter array length leaves the elements past it in place|376-array-length-keeps-elements.patch|check-builtins
 377|error-cause-never-read|The Error constructors never read the cause option|377-error-cause-never-read.patch|check-builtins
 378|number-wrapper-takes-boolean-prototype|ToObject of a number gives a wrapper whose prototype is Boolean.prototype|378-number-wrapper-takes-boolean-prototype.patch|check-builtins
+379|job-queue-never-drained|The run ends when its script does: the job queue is never drained|379-job-queue-never-drained.patch|check-builtins
+380|reject-reaction-gets-fulfill-handler|A promise's reject reactions are given the fulfill handler, so catch and then's second argument never run|380-reject-reaction-gets-fulfill-handler.patch|check-builtins
+381|compound-key-converted-before-base-check|A compound assignment converts its key before it checks the base, so a null base with a throwing key is not a TypeError|381-compound-key-converted-before-base-check.patch|check-test262-exec
+382|quoted-index-key-is-a-name|A quoted index key in an object literal is a string-named property, not the index key|382-quoted-index-key-is-a-name.patch|check-builtins
+383|sloppy-set-throws|An assignment to a read-only property throws in sloppy code|383-sloppy-set-throws.patch|check-builtins
+384|parenthesized-chain-loses-this|A parenthesized optional chain that ends in a member calls it without its object as this|384-parenthesized-chain-loses-this.patch|check-builtins
+385|eval-script-ignores-its-realm|evalScript runs a script in the current realm, not the one of the $262 it was called on|385-eval-script-ignores-its-realm.patch|check-builtins

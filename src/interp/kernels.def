@@ -63,3 +63,4 @@ GLECMA_KERNEL(bigint_to_string, glecma_kernel_bigint_to_string, POLLED, BITS, 2,
 GLECMA_KERNEL(function_source_text, glecma_kernel_function_source_text, POLLED, STRING_CODE_UNITS, 1, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(bound_function_create, glecma_kernel_bound_function_create, BOUNDED, NONE, 4, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(compile_source, glecma_kernel_compile_source, POLLED, SOURCE_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(hidden_function, glecma_kernel_hidden_function, BOUNDED, NONE, 4, THROW | ALLOC, NONE, NONE)

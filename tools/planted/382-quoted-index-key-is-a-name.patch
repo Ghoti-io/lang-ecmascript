@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -2290,7 +2290,7 @@
+     (void)text_of(key, 0, &units, &length);
+     {
+       double index;
+-      if (kind_of(key) == GLECMA_NODE_STRING_LITERAL && is_array_index_text(units, length, &index)) {
++      if (false && is_array_index_text(units, length, &index)) {
+         uint32_t r = alloc_slot(f);
+         load_number(f, r, index);
+         *reg = (int32_t)r;

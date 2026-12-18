@@ -16,3 +16,4 @@ bigint_to_string	bigint	1000000	200
 function_source_text	script_function	1000000	200
 bound_function_create	string_pair	1000	200
 compile_source	string_pair	1000000	200
+hidden_function	string_pair	1000	200

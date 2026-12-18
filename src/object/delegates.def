@@ -132,3 +132,10 @@ GLECMA_DELEGATE(PROTO_OBJECT, "proto_object", 2, "image:builtin_object")
 /* The Array exotic object's [[DefineOwnProperty]] delegates ArraySetLength when the new length is an object (its ToNumber
  * runs script): "array:" says the producer is that method (object/array.c), which tests/data/builtins exercises. */
 GLECMA_DELEGATE(ARRAY_SET_LENGTH, "array_set_length", 2, "array:array_define_own_property")
+/* The Promise machinery (clause 27.2): the abstract operations the constructor, then and the jobs share. */
+GLECMA_DELEGATE(PROMISE_CREATE, "promise_create", 1, "image:builtin_promise")
+GLECMA_DELEGATE(PROMISE_RESOLVING_FUNCTIONS, "promise_resolving_functions", 1, "image:builtin_promise")
+GLECMA_DELEGATE(PROMISE_RESOLVE, "promise_resolve", 2, "image:builtin_promise")
+GLECMA_DELEGATE(PROMISE_SETTLE, "promise_settle", 3, "image:builtin_promise")
+GLECMA_DELEGATE(PROMISE_PERFORM_THEN, "promise_perform_then", 4, "image:builtin_promise_then")
+GLECMA_DELEGATE(PROMISE_ENQUEUE_REACTION, "promise_enqueue_reaction", 2, "image:builtin_promise")

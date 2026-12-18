@@ -71,6 +71,12 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_bound_function_create(GLECMA_Agent * ag
     GLECMA_Handle bound_this, GLECMA_Handle list, uint32_t skip, GLECMA_Handle proto, GLECMA_Handle * out_function,
     GLECMA_Failure * failure);
 
+/** @brief A new function over the built-in whose routine is named `routine` in builtins.def (one a row of owner HIDDEN
+ *  holds, which is installed nowhere): a job, a resolving function. The function's own values are set by the caller
+ *  (internal slots). A handle in the top scope; a GC point. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_builtin_function_new(GLECMA_Agent * agent, const char * routine,
+    GLECMA_Handle proto, GLECMA_Handle * out_function, GLECMA_Failure * failure);
+
 #ifdef __cplusplus
 }
 #endif

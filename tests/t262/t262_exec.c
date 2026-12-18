@@ -48,9 +48,11 @@
 
 #include "agent/agent.h"
 #include "compile/compile.h"
+#include "heap/heap.h"
 #include "interp/interp.h"
 #include "key/key.h"
 #include "object/function.h"
+#include "object/islots.h"
 #include "object/object.h"
 #include "realm/realm.h"
 #include "string/str.h"
@@ -141,12 +143,31 @@ static bool define_data(GLECMA_Agent * agent, GLECMA_Handle object, const char *
   return glecma_object_define_own_property(agent, object, key_of(agent, name), &d, &ok, NULL) == GLECMA_OK && ok;
 }
 
-// print: the host's output is not the pair's answer, so it is dropped.
+static void text_of_string(GLECMA_Value s, char * out, size_t capacity) {
+  size_t n = 0;
+  for (uint32_t i = 0; i < glecma_string_value_length(s) && n + 1 < capacity; i++) {
+    uint16_t u = glecma_string_value_unit_at(s, i);
+    out[n++] = (u >= 32 && u < 127) ? (char)u : '?';
+  }
+  out[n] = '\0';
+}
+
+// print: the host's output is not the pair's answer, but an async test's verdict is a line it prints
+// (Test262:AsyncTestComplete, or Test262:AsyncTestFailure: and the reason), which is kept for the answer.
+static char async_verdict[300];
+
 static GLECMA_Result native_print(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
     GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
   (void)callee;
   (void)this_value;
-  (void)arguments;
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  if (glecma_slots_get(agent, arguments, 0, &v) == GLECMA_OK && glecma_value_is_string(v)) {
+    char line[300];
+    text_of_string(v, line, sizeof(line));
+    if (strncmp(line, "Test262:Async", 13) == 0 && async_verdict[0] == '\0') {
+      memcpy(async_verdict, line, sizeof(async_verdict));
+    }
+  }
   return glecma_done_value(agent, out, GLECMA_UNDEFINED, failure);
 }
 
@@ -166,6 +187,167 @@ static GLECMA_Result native_gc(GLECMA_Agent * agent, GLECMA_Handle callee, GLECM
 static const GLECMA_Native print_entry = {sizeof(GLECMA_Native), 1, "print", native_print};
 static const GLECMA_Native gc_entry = {sizeof(GLECMA_Native), 0, "gc", native_gc};
 
+static bool install_host(GLECMA_Agent * agent, GLECMA_Handle realm);
+
+// The UTF-8 of a string's code units (a lone surrogate as U+FFFD), in a buffer the caller frees.
+static char * utf8_of_string(GLECMA_Value s, size_t * length) {
+  uint32_t n = glecma_string_value_length(s);
+  char * out = malloc((size_t)n * 3 + 1);
+  size_t k = 0;
+  for (uint32_t i = 0; out != NULL && i < n; i++) {
+    uint32_t c = glecma_string_value_unit_at(s, i);
+    if (c >= 0xD800 && c < 0xDC00 && i + 1 < n && glecma_string_value_unit_at(s, i + 1) >= 0xDC00 &&
+        glecma_string_value_unit_at(s, i + 1) < 0xE000) {
+      c = 0x10000 + ((c - 0xD800) << 10) + (glecma_string_value_unit_at(s, i + 1) - 0xDC00);
+      i++;
+    } else if (c >= 0xD800 && c < 0xE000) {
+      c = 0xFFFD;
+    }
+    if (c < 0x80) {
+      out[k++] = (char)c;
+    } else if (c < 0x800) {
+      out[k++] = (char)(0xC0 | (c >> 6));
+      out[k++] = (char)(0x80 | (c & 0x3F));
+    } else if (c < 0x10000) {
+      out[k++] = (char)(0xE0 | (c >> 12));
+      out[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
+      out[k++] = (char)(0x80 | (c & 0x3F));
+    } else {
+      out[k++] = (char)(0xF0 | (c >> 18));
+      out[k++] = (char)(0x80 | ((c >> 12) & 0x3F));
+      out[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
+      out[k++] = (char)(0x80 | (c & 0x3F));
+    }
+  }
+  if (out != NULL) {
+    out[k] = '\0';
+  }
+  *length = k;
+  return out;
+}
+
+// $262.evalScript(source): the host's ParseScript and ScriptEvaluation (clause 16.1.6), in the realm the function
+// belongs to (its BOUND_TARGET slot). The script runs as a nested run of the interpreter on the agent's stack, so
+// its exceptions, its jobs (queued, drained when the whole run's script ends) and its limits are the run's.
+static GLECMA_Result native_eval_script(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)this_value;
+  GLECMA_Value text = GLECMA_UNDEFINED, rv = GLECMA_UNDEFINED, cv = GLECMA_UNDEFINED;
+  (void)glecma_slots_get(agent, arguments, 0, &text);
+  (void)glecma_handle_get(agent, callee, &cv);
+  if (!glecma_islot_get(agent, cv, GLECMA_ISLOT_BOUND_TARGET, &rv) || !glecma_value_is_string(text)) {
+    return glecma_throw_error(agent, out, GLECMA_ERROR_TYPE, "evalScript needs a string", failure);
+  }
+  size_t length = 0;
+  char * bytes = utf8_of_string(text, &length);
+  if (bytes == NULL) {
+    return GLECMA_ERR_OOM;
+  }
+  GLECMA_Source * source = NULL;
+  GLECMA_Tree * tree = NULL;
+  GLECMA_Unit * unit = NULL;
+  GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
+  options.goal = GLECMA_PARSE_SCRIPT;
+  GLECMA_Result s = glecma_source_create_utf8(bytes, length, NULL, NULL, NULL, &source);
+  free(bytes);
+  if (s == GLECMA_OK) {
+    s = glecma_parse(source, &options, NULL, NULL, &tree);
+  }
+  if (s == GLECMA_ERR_SYNTAX) {
+    glecma_source_release(source);
+    return glecma_throw_error(agent, out, GLECMA_ERROR_SYNTAX, "evalScript: the script does not parse", failure);
+  }
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  if (s == GLECMA_OK) {
+    s = glecma_compile_mode(tree, getenv("GLECMA_TEST_COMPILE_MODE") != NULL &&
+        strcmp(getenv("GLECMA_TEST_COMPILE_MODE"), "eager") == 0 ? GLECMA_COMPILE_EAGER : GLECMA_COMPILE_LAZY, NULL, NULL,
+        NULL, &f, &unit);
+  }
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, previous = GLECMA_NO_HANDLE, record = GLECMA_NO_HANDLE,
+                evaluation = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE, global = GLECMA_NO_HANDLE,
+                fn = GLECMA_NO_HANDLE, none = GLECMA_NO_HANDLE;
+  if (s == GLECMA_OK) {
+    s = glecma_handle_new(agent, rv, &realm, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_realm_current(agent, &previous, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_unit_record_bind(agent, realm, unit->identity, unit->ordinal, &record, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_unit_record_install(agent, record, unit, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_evaluation_new(agent, realm, unit->identity, &evaluation, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &proto, NULL, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_realm_global_object(agent, realm, &global, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_script_function_new(agent, evaluation, unit->ordinal, proto, &fn, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_script_function_set_captures(agent, fn, GLECMA_NO_HANDLE, global, GLECMA_NO_HANDLE);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_slots_new(agent, 0, &none, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_realm_set_current(agent, realm, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_interp_reenter(agent, fn, global, none, NULL, NULL, out, failure);
+    (void)glecma_realm_set_current(agent, previous, NULL);
+  } else if (s == GLECMA_ERR_LIMIT && f.reason != NULL && strcmp(f.reason, "unsupported") == 0) {
+    glecma_interp_note_unsupported(agent, "evalScript of a script the compiler does not build yet");
+    s = GLECMA_ERR_UNSUPPORTED;
+  }
+  glecma_unit_release(unit);
+  glecma_tree_destroy(tree);
+  glecma_source_release(source);
+  return s;
+}
+
+// $262.createRealm(): a new realm with the host installed, and its $262.
+static GLECMA_Result native_create_realm(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)callee;
+  (void)this_value;
+  (void)arguments;
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, global = GLECMA_NO_HANDLE, key = GLECMA_NO_HANDLE;
+  GLECMA_Result s = glecma_realm_create(agent, GLECMA_REALM_HOST_HELD, NULL, &realm, NULL);
+  if (s == GLECMA_OK && !install_host(agent, realm)) {
+    s = GLECMA_ERR_INTERNAL;
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_realm_global_object(agent, realm, &global, NULL);
+  }
+  GLECMA_Value host = GLECMA_UNDEFINED;
+  if (s == GLECMA_OK) {
+    key = key_of(agent, "$262");
+    GLECMA_Handle value = GLECMA_NO_HANDLE;
+    GLECMA_PropertyDescriptor d;
+    bool has = false;
+    memset(&d, 0, sizeof(d));
+    s = glecma_object_get_own_property(agent, global, key, &has, &d, NULL);
+    if (s == GLECMA_OK && has) {
+      value = d.value;
+      (void)glecma_handle_get(agent, value, &host);
+    }
+  }
+  if (s != GLECMA_OK) {
+    return s;
+  }
+  return glecma_done_value(agent, out, host, failure);
+}
+
+static const GLECMA_Native eval_script_entry = {sizeof(GLECMA_Native), 1, "evalScript", native_eval_script};
+static const GLECMA_Native create_realm_entry = {sizeof(GLECMA_Native), 0, "createRealm", native_create_realm};
+
 static bool install_host(GLECMA_Agent * agent, GLECMA_Handle realm) {
   GLECMA_Handle global, object_proto, host, fn;
   if (glecma_realm_global_object(agent, realm, &global, NULL) != GLECMA_OK ||
@@ -179,6 +361,15 @@ static bool install_host(GLECMA_Agent * agent, GLECMA_Handle realm) {
   }
   if (glecma_native_function_new(agent, &gc_entry, GLECMA_NO_HANDLE, &fn, NULL) != GLECMA_OK ||
       !define_data(agent, host, "gc", fn)) {
+    return false;
+  }
+  if (glecma_native_function_new(agent, &eval_script_entry, GLECMA_NO_HANDLE, &fn, NULL) != GLECMA_OK ||
+      glecma_islot_set(agent, fn, GLECMA_ISLOT_BOUND_TARGET, realm, NULL) != GLECMA_OK ||
+      !define_data(agent, host, "evalScript", fn)) {
+    return false;
+  }
+  if (glecma_native_function_new(agent, &create_realm_entry, GLECMA_NO_HANDLE, &fn, NULL) != GLECMA_OK ||
+      !define_data(agent, host, "createRealm", fn)) {
     return false;
   }
   return define_data(agent, host, "global", global) && define_data(agent, global, "$262", host);
@@ -304,7 +495,7 @@ static void answer(const char * kind, const char * detail) {
 
 // The host members a test names that this host does not provide: the pair is pending on them, never run.
 static const char * missing_host_member(const char * text) {
-  static const char * const members[] = {"$262.evalScript", "$262.createRealm", "$262.detachArrayBuffer",
+  static const char * const members[] = {"$262.detachArrayBuffer",
       "$262.IsHTMLDDA", "$262.agent"};
   for (size_t i = 0; i < sizeof(members) / sizeof(members[0]); i++) {
     if (strstr(text, members[i]) != NULL) {
@@ -395,14 +586,7 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
     glecma_source_release(source);
     return;
   }
-  if (is_async) {
-    // The job queue and Promise are not built: an async test cannot reach $DONE.
-    answer("PENDING", "async test: Promise and the job queue");
-    glecma_tree_destroy(tree);
-    glecma_source_release(source);
-    return;
-  }
-
+  async_verdict[0] = '\0';
   World w;
   current_world = &w;
   if (!world_open(&w)) {
@@ -450,7 +634,16 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
       r = grcore_resume(w.ctx, &outcome);
     }
     bool runtime_negative = strncmp(negative, "runtime:", 8) == 0;
-    if (r == GRCORE_OK && outcome == GRCORE_OUTCOME_FINISHED) {
+    if (r == GRCORE_OK && outcome == GRCORE_OUTCOME_FINISHED && is_async && !runtime_negative) {
+      // The verdict is what $DONE printed once the job queue was drained.
+      if (strcmp(async_verdict, "Test262:AsyncTestComplete") == 0) {
+        answer("PASS", NULL);
+      } else if (strncmp(async_verdict, "Test262:AsyncTestFailure:", 25) == 0) {
+        answer("FAIL", async_verdict + 25);
+      } else {
+        answer("FAIL", "the async test never called $DONE");
+      }
+    } else if (r == GRCORE_OK && outcome == GRCORE_OUTCOME_FINISHED) {
       answer(runtime_negative ? "FAIL" : "PASS", runtime_negative ? "expected a throw and none came" : NULL);
     } else if (r == GRCORE_ERR_GUEST) {
       GLECMA_Handle thrown = GLECMA_NO_HANDLE;

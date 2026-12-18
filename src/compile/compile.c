@@ -1259,7 +1259,9 @@ static bool property_name(Fn * f, const GLECMA_Node * member, uint32_t * name) {
   return true;
 }
 
-static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, Ref * ref) {
+/* `convert_key`: the reference is read and then written (a compound assignment or an update), so a computed key is
+ * converted to a property key once, here, and the read and the write use the result (clause 13.15.2 and 13.4). */
+static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, bool convert_key, Ref * ref) {
   memset(ref, 0, sizeof(*ref));
   ref->decl = GLECMA_NO_DECL;
   switch (kind_of(target)) {
@@ -1293,6 +1295,13 @@ static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, Ref
       if (!is_temp(f, (uint32_t)kv, current_mark(f)) && !rhs_simple) {
         uint32_t t = alloc_slot(f);
         emit2(f, GLECMA_OP_Mov, t, kv);
+        kv = (int32_t)t;
+      }
+      if (convert_key) {
+        // The base is checked before the key is converted: a null base is a TypeError whatever the key's conversion does.
+        emit1(f, GLECMA_OP_RequireObjectCoercible, ref->obj);
+        uint32_t t = alloc_slot(f);
+        emit_unary(f, GLECMA_OP_ToPropertyKey, t, (uint32_t)kv);
         kv = (int32_t)t;
       }
       ref->kind = REF_KEYED;
@@ -1449,7 +1458,7 @@ static int32_t assignment_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
     return 0;
   }
   Ref ref;
-  ref_prepare(f, target, simple_node(value), &ref);
+  ref_prepare(f, target, simple_node(value), op != GLECMA_OP_NONE, &ref);
   if (failed(f->c)) {
     return 0;
   }
@@ -1509,7 +1518,7 @@ static int32_t update_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   bool prefix = (glecma_node_flags(n) & GLECMA_NODEF_PREFIX) != 0;
   uint32_t op = glecma_node_operator(n) == GLECMA_OP_INC ? GLECMA_OP_Increment : GLECMA_OP_Decrement;
   Ref ref;
-  ref_prepare(f, target, true, &ref);
+  ref_prepare(f, target, true, true, &ref);
   if (failed(f->c)) {
     return 0;
   }
@@ -1728,29 +1737,59 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
   }
   uint32_t fn_reg, first, count;
   bool with_this = false;
-  if (!is_new && ck == GLECMA_NODE_MEMBER_EXPRESSION && kind_of(glecma_node_child(callee, 0)) != GLECMA_NODE_SUPER) {
+  // A callee that is a member expression keeps its object as the `this` of the call; so does a parenthesized optional
+  // chain that ends in one ((a?.b)(), clause 13.3.6.1), whose short circuit gives an undefined function to call.
+  const GLECMA_Node * member = ck == GLECMA_NODE_MEMBER_EXPRESSION ? callee : NULL;
+  bool wrapped = false;
+  if (!is_new && ck == GLECMA_NODE_OPTIONAL_CHAIN && glecma_node_child_count(callee) == 1 &&
+      kind_of(glecma_node_child(callee, 0)) == GLECMA_NODE_MEMBER_EXPRESSION) {
+    member = glecma_node_child(callee, 0);
+    wrapped = true;
+  }
+  if (!is_new && member != NULL && kind_of(glecma_node_child(member, 0)) != GLECMA_NODE_SUPER) {
     with_this = true;
     first = alloc_slots(f, argc + 1u);
-    (void)expr(f, glecma_node_child(callee, 0), (int32_t)first);
-    if ((glecma_node_flags(callee) & GLECMA_NODEF_OPTIONAL) != 0) {
+    fn_reg = alloc_slot(f);
+    uint32_t saved_nullish = f->chain_nullish, nullish = NO_LABEL, end = NO_LABEL;
+    if (wrapped) {
+      nullish = new_label(f);
+      end = new_label(f);
+      f->chain_nullish = nullish;
+    }
+    (void)expr(f, glecma_node_child(member, 0), (int32_t)first);
+    if ((glecma_node_flags(member) & GLECMA_NODEF_OPTIONAL) != 0) {
       if (f->chain_nullish == NO_LABEL) {
         fail(c, GLECMA_ERR_INTERNAL, "an optional member outside a chain");
         return 0;
       }
       jump_to(f, GLECMA_OP_JumpIfNullish, first, f->chain_nullish);
     }
-    fn_reg = alloc_slot(f);
     uint32_t name;
-    if ((glecma_node_flags(callee) & GLECMA_NODEF_COMPUTED) == 0) {
-      if (kind_of(glecma_node_child(callee, 1)) == GLECMA_NODE_PRIVATE_NAME) {
+    if ((glecma_node_flags(member) & GLECMA_NODEF_COMPUTED) == 0) {
+      if (kind_of(glecma_node_child(member, 1)) == GLECMA_NODE_PRIVATE_NAME) {
         unbuilt(c, "a private name");
         return 0;
       }
-      (void)property_name(f, callee, &name);
+      (void)property_name(f, member, &name);
       emit4(f, GLECMA_OP_GetNamed, fn_reg, first, name, new_site(f, GLECMA_OP_GetNamed));
     } else {
-      int32_t k = expr(f, glecma_node_child(callee, 1), -1);
+      int32_t k = expr(f, glecma_node_child(member, 1), -1);
       emit4(f, GLECMA_OP_GetKeyed, fn_reg, first, k, new_site(f, GLECMA_OP_GetKeyed));
+    }
+    if (wrapped) {
+      f->chain_nullish = saved_nullish;
+      jump_to(f, GLECMA_OP_Jump, 0, end);
+      bind_label(f, nullish);
+      emit1(f, GLECMA_OP_LoadUndefined, first);
+      emit1(f, GLECMA_OP_LoadUndefined, fn_reg);
+      bind_label(f, end);
+    }
+    if ((glecma_node_flags(n) & GLECMA_NODEF_OPTIONAL) != 0) {
+      if (f->chain_nullish == NO_LABEL) {
+        fail(c, GLECMA_ERR_INTERNAL, "an optional call outside a chain");
+        return 0;
+      }
+      jump_to(f, GLECMA_OP_JumpIfNullish, fn_reg, f->chain_nullish); // a?.b?.(): an absent method is not called
     }
     count = argc + 1u;
     for (uint32_t i = 0; i < argc; i++) {
@@ -2222,6 +2261,26 @@ static int32_t array_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
 }
 
 /* The key of a non-computed property: a name, or a register holding the key (a number). */
+/* Whether code units spell an array index (clause 6.1.7): a decimal integer below 2^32 - 1 with no leading zero. Such a
+ * key is an index key whatever its spelling in the source, so an object literal's "6" and 6 name the one property. */
+static bool is_array_index_text(const uint16_t * units, size_t length, double * value) {
+  if (length == 0 || length > 10 || (units[0] == u'0' && length > 1)) {
+    return false;
+  }
+  double v = 0;
+  for (size_t i = 0; i < length; i++) {
+    if (units[i] < u'0' || units[i] > u'9') {
+      return false;
+    }
+    v = v * 10 + (double)(units[i] - u'0');
+  }
+  if (v >= 4294967295.0) {
+    return false;
+  }
+  *value = v;
+  return true;
+}
+
 static bool literal_key(Fn * f, const GLECMA_Node * key, uint32_t * name, int32_t * reg, bool * is_name) {
   const uint16_t * units;
   size_t length;
@@ -2229,6 +2288,16 @@ static bool literal_key(Fn * f, const GLECMA_Node * key, uint32_t * name, int32_
   case GLECMA_NODE_IDENTIFIER:
   case GLECMA_NODE_STRING_LITERAL:
     (void)text_of(key, 0, &units, &length);
+    {
+      double index;
+      if (kind_of(key) == GLECMA_NODE_STRING_LITERAL && is_array_index_text(units, length, &index)) {
+        uint32_t r = alloc_slot(f);
+        load_number(f, r, index);
+        *reg = (int32_t)r;
+        *is_name = false;
+        return true;
+      }
+    }
     *name = name_index_text(f, units, length);
     *is_name = true;
     return true;

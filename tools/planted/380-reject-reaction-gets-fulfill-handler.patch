@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -1619,7 +1619,7 @@
+     const fl = %GetSlot(promise, 7, 7);
+     const rl = %GetSlot(promise, 7, 8);
+     %CreateDataPropertyOrThrow(fl, %ToPropertyKey(%InternalMethod("Get", fl, "length", fl)), fulfill);
+-    %CreateDataPropertyOrThrow(rl, %ToPropertyKey(%InternalMethod("Get", rl, "length", rl)), reject);
++    %CreateDataPropertyOrThrow(rl, %ToPropertyKey(%InternalMethod("Get", rl, "length", rl)), fulfill);
+   } else if (state === 1) {
+     %Routine("promise_enqueue_reaction", fulfill, %GetSlot(promise, 7, 6));
+   } else {

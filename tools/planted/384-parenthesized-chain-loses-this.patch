@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -1741,7 +1741,7 @@
+   // chain that ends in one ((a?.b)(), clause 13.3.6.1), whose short circuit gives an undefined function to call.
+   const GLECMA_Node * member = ck == GLECMA_NODE_MEMBER_EXPRESSION ? callee : NULL;
+   bool wrapped = false;
+-  if (!is_new && ck == GLECMA_NODE_OPTIONAL_CHAIN && glecma_node_child_count(callee) == 1 &&
++  if (false && !is_new && ck == GLECMA_NODE_OPTIONAL_CHAIN && glecma_node_child_count(callee) == 1 &&
+       kind_of(glecma_node_child(callee, 0)) == GLECMA_NODE_MEMBER_EXPRESSION) {
+     member = glecma_node_child(callee, 0);
+     wrapped = true;

@@ -459,17 +459,14 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   }
   case GLECMA_OP_IntrinsicEnqueueJob: {
     dst = UINT32_MAX;
+    // (callee, args RANGE, COUNT): the job's function, then its arguments.
     uint32_t first = (uint32_t)in->operands[1], count = (uint32_t)in->operands[2];
-    if (count == 0) {
-      (void)glecma_scope_close(agent);
-      return engine_limit(r, GLECMA_REASON_INTERNAL);
-    }
-    s = glecma_handle_new(agent, SLOT(r, first), &h1, NULL);
+    s = glecma_handle_new(agent, SLOT(r, in->operands[0]), &h1, NULL);
     if (s == GLECMA_OK) {
-      s = glecma_slots_new(agent, count - 1u, &args, NULL);
+      s = glecma_slots_new(agent, count, &args, NULL);
     }
-    for (uint32_t i = 0; s == GLECMA_OK && i + 1u < count; i++) {
-      s = glecma_slots_set(agent, args, i, SLOT(r, first + 1u + i));
+    for (uint32_t i = 0; s == GLECMA_OK && i < count; i++) {
+      s = glecma_slots_set(agent, args, i, SLOT(r, first + i));
     }
     if (s == GLECMA_OK) {
       s = enqueue_job(r, h1, args);

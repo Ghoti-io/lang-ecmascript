@@ -1,0 +1,12 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1790,6 +1790,9 @@
+   GLECMA_Agent * agent = r->agent;
+   for (;;) {
+     GLECMA_Value q = glecma_agent_root(agent, GLECMA_ROOT_JOB_QUEUE);
++    if (agent != NULL) {
++      return F_END;
++    }
+     if (glecma_value_is_undefined(q)) {
+       r->in->draining = false;
+       return F_END;

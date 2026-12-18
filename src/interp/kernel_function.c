@@ -31,6 +31,7 @@
 #include "agent/agent_internal.h"
 #include "builtins/builtins.h"
 #include "object/function.h"
+#include "object/islots.h"
 #include "compile/compile.h"
 #include "interp/interp.h"
 #include "object/methods.h"
@@ -319,4 +320,51 @@ done:
   gcu_allocator_free(agent->allocator, units_b);
   gcu_allocator_free(agent->allocator, units_a);
   return status;
+}
+
+/* hidden_function(name, a, b, c): a function over the built-in routine `name` (builtins.def, a row no object holds), its
+ * three values in the function's own slots: a job or a resolving function of the Promise machinery, which the dialect
+ * cannot write as closures. Total over operands: a name that is no routine of the image answers `undefined`. */
+GLECMA_KernelStatus glecma_kernel_hidden_function(GLECMA_KernelCall * call) {
+  GLECMA_Agent * agent = call->agent;
+  GLECMA_Value nv = GLECMA_UNDEFINED;
+  char name[64];
+  if (call->argc != 4 || glecma_handle_get(agent, call->args[0], &nv) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  uint32_t n = glecma_value_is_string(nv) ? glecma_string_value_length(nv) : 64u;
+  if (n >= sizeof(name)) {
+    call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
+    return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  for (uint32_t i = 0; i < n; i++) {
+    name[i] = (char)glecma_string_value_unit_at(nv, i);
+  }
+  name[n] = '\0';
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE;
+  GLECMA_Result r = glecma_realm_current(agent, &realm, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &proto, NULL, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_builtin_function_new(agent, name, proto, &fn, NULL);
+  }
+  if (r == GLECMA_ERR_INVALID) {
+    call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
+    return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  static const uint32_t slots[3] = {GLECMA_ISLOT_BOUND_TARGET, GLECMA_ISLOT_BOUND_THIS, GLECMA_ISLOT_BOUND_ARGUMENTS};
+  for (uint32_t i = 0; r == GLECMA_OK && i < 3; i++) {
+    GLECMA_Value v = GLECMA_UNDEFINED;
+    (void)glecma_handle_get(agent, call->args[1 + i], &v);
+    if (!glecma_value_is_undefined(v)) {
+      r = glecma_islot_set(agent, fn, slots[i], call->args[1 + i], NULL);
+    }
+  }
+  if (r != GLECMA_OK) {
+    call->failure = r;
+    return GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  call->result = fn;
+  return GLECMA_KSTATUS_DONE;
 }

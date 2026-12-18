@@ -111,3 +111,15 @@ GLECMA_BUILTIN(BIG_INT_PROTOTYPE_VALUE_OF, UNIT, BIG_INT_PROTOTYPE, "valueOf", "
 /* ---- Function and eval (clauses 20.2.1 and 19.2.1) ---------------------------------------------------------- */
 GLECMA_BUILTIN(FUNCTION, CTOR, FUNCTION, "Function", "Function", 1, builtin_function, FUNCTION_PROTOTYPE, NONE, 0)
 GLECMA_BUILTIN(EVAL, UNIT, GLOBAL, "eval", "eval", 1, builtin_eval, EVAL, NONE, 0)
+
+/* ---- Promise (clause 27.2) ---------------------------------------------------------------------------------- */
+GLECMA_BUILTIN(PROMISE, CTOR, PROMISE, "Promise", "Promise", 1, builtin_promise, PROMISE_PROTOTYPE, NONE, 0)
+GLECMA_BUILTIN(PROMISE_RESOLVE, UNIT, PROMISE, "resolve", "resolve", 1, builtin_promise_static_resolve, NONE, NONE, 0)
+GLECMA_BUILTIN(PROMISE_REJECT, UNIT, PROMISE, "reject", "reject", 1, builtin_promise_static_reject, NONE, NONE, 0)
+GLECMA_BUILTIN(PROMISE_PROTOTYPE_THEN, UNIT, PROMISE_PROTOTYPE, "then", "then", 2, builtin_promise_then, NONE, NONE, 0)
+GLECMA_BUILTIN(PROMISE_PROTOTYPE_CATCH, UNIT, PROMISE_PROTOTYPE, "catch", "catch", 1, builtin_promise_catch, NONE, NONE, 0)
+/* The functions the engine makes by name (owner HIDDEN: no object holds them). */
+GLECMA_BUILTIN(PROMISE_RESOLVE_FUNCTION, UNIT, HIDDEN, "", "", 1, builtin_promise_resolve_function, NONE, NONE, 0)
+GLECMA_BUILTIN(PROMISE_REJECT_FUNCTION, UNIT, HIDDEN, "", "", 1, builtin_promise_reject_function, NONE, NONE, 0)
+GLECMA_BUILTIN(PROMISE_RESOLVE_THENABLE_JOB, UNIT, HIDDEN, "", "", 0, builtin_promise_resolve_thenable_job, NONE, NONE, 0)
+GLECMA_BUILTIN(PROMISE_REACTION_JOB, UNIT, HIDDEN, "", "", 0, builtin_promise_reaction_job, NONE, NONE, 0)

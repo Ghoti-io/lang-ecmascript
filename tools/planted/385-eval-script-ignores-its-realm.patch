@@ -1,0 +1,11 @@
+--- a/tests/t262/t262_exec.c
++++ b/tests/t262/t262_exec.c
+@@ -297,7 +297,7 @@
+     s = glecma_slots_new(agent, 0, &none, NULL);
+   }
+   if (s == GLECMA_OK) {
+-    s = glecma_realm_set_current(agent, realm, NULL);
++    s = glecma_realm_set_current(agent, previous, NULL);
+   }
+   if (s == GLECMA_OK) {
+     s = glecma_interp_reenter(agent, fn, global, none, NULL, NULL, out, failure);

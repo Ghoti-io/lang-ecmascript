@@ -50,6 +50,7 @@
 /* The tokens of builtins.def that name no intrinsic. */
 #define GLECMA_INTRINSIC_NONE GLECMA_INTRINSIC_COUNT
 #define GLECMA_INTRINSIC_GLOBAL GLECMA_INTRINSIC_COUNT
+#define GLECMA_INTRINSIC_HIDDEN (GLECMA_INTRINSIC_COUNT + 1)
 
 enum { BK_UNIT = 0, BK_CTOR = 1, BK_NATIVE = 2 };
 #define BKIND_UNIT BK_UNIT
@@ -448,6 +449,16 @@ static GLECMA_Result builtin_native_function_apply(GLECMA_Agent * agent, GLECMA_
   return call_form(agent, out, this_value, receiver, list);
 }
 
+GLECMA_Result glecma_builtin_function_new(GLECMA_Agent * agent, const char * routine, GLECMA_Handle proto,
+    GLECMA_Handle * out_function, GLECMA_Failure * failure) {
+  for (uint32_t i = 0; i < ROW_COUNT; i++) {
+    if (rows[i].unit != NULL && strcmp(rows[i].unit, routine) == 0) {
+      return glecma_native_function_new(agent, &entries[i], proto, out_function, failure);
+    }
+  }
+  return glecma_object_invalid(failure, "No built-in of that name");
+}
+
 /* ---- Installing the rows ---------------------------------------------------------------------------------- */
 
 static GLECMA_Result make_key(GLECMA_Agent * agent, const char * key, GLECMA_Handle * out, GLECMA_Failure * failure) {
@@ -492,6 +503,9 @@ static GLECMA_Result define_named(GLECMA_Agent * agent, GLECMA_Handle holder, co
 static GLECMA_Result install_row(GLECMA_Agent * agent, GLECMA_Handle realm, uint32_t i, GLECMA_Handle global,
     GLECMA_Failure * failure) {
   const Row * row = &rows[i];
+  if (row->owner == GLECMA_INTRINSIC_HIDDEN) {
+    return GLECMA_OK; // a function the engine makes by name when it needs one (a job, a resolving function)
+  }
   GLECMA_Handle fn, parent, holder = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE;
   GLECMA_Result r = glecma_realm_intrinsic(agent, realm,
       row->parent == GLECMA_INTRINSIC_NONE ? GLECMA_INTRINSIC_FUNCTION_PROTOTYPE : (GLECMA_Intrinsic)row->parent, &parent,
@@ -601,6 +615,7 @@ static GLECMA_Result install_values(GLECMA_Agent * agent, GLECMA_Handle realm, G
       {GLECMA_INTRINSIC_ARRAY_ITERATOR_PROTOTYPE, "Array Iterator"},
       {GLECMA_INTRINSIC_STRING_ITERATOR_PROTOTYPE, "String Iterator"},
       {GLECMA_INTRINSIC_BIG_INT_PROTOTYPE, "BigInt"},
+      {GLECMA_INTRINSIC_PROMISE_PROTOTYPE, "Promise"},
   };
   for (size_t i = 0; r == GLECMA_OK && i < sizeof(tags) / sizeof(tags[0]); i++) {
     GLECMA_Handle proto, text;
@@ -628,6 +643,7 @@ static const PlainPrototype plain_prototypes[] = {
     {GLECMA_INTRINSIC_NUMBER_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
     {GLECMA_INTRINSIC_SYMBOL_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
     {GLECMA_INTRINSIC_BIG_INT_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
+    {GLECMA_INTRINSIC_PROMISE_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
     {GLECMA_INTRINSIC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
     {GLECMA_INTRINSIC_ASYNC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
     {GLECMA_INTRINSIC_ARRAY_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ITERATOR_PROTOTYPE},
