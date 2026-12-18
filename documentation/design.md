@@ -3760,6 +3760,11 @@ more: fuel bounds the slowest time and never under-bills it by more than a quart
 and, for every gate row, a verdict under a tiny fuel scope (the fuel charged past the scope's budget is at most one
 interval's) and under a small memory budget.
 
+Measured after the dialect, the image and the delegating instructions were added (the same bench, the same image, an
+x86-64 host under other load): the plain loop of `bench/interp.c` is 13.3 ns an instruction (14.0 before), the pause
+cost 73 to 80 ns a poll over the plain run, and the kernels as in the table above. An instruction that never delegates
+pays nothing for the delegating ones: the decline test is the same test the fast path already made.
+
 ## The host API (the design)
 
 The embedding API follows the specification's own structure, so that a host
