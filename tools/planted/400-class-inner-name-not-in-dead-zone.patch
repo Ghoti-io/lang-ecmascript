@@ -1,0 +1,12 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -700,8 +700,7 @@
+ }
+ 
+ static bool is_lexical_decl(const GLECMA_Decl * d) {
+-  return d->kind == GLECMA_BDECL_LET || d->kind == GLECMA_BDECL_CONST || d->kind == GLECMA_BDECL_CLASS ||
+-      d->kind == GLECMA_BDECL_CLASS_NAME;
++  return d->kind == GLECMA_BDECL_LET || d->kind == GLECMA_BDECL_CONST || d->kind == GLECMA_BDECL_CLASS;
+ }
+ 
+ /* Whether a read of the binding can find it uninitialized: a let, const or class, a block function, and a parameter

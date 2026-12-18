@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1892,7 +1892,7 @@
+   r->instr++;
+   // [[Construct]] of an ordinary function (clause 10.2.2 step 10): a result that is not an object is the new
+   // object the call made.
+-  if ((r->unit->kind == GLECMA_FNKIND_FUNCTION || r->unit->kind == GLECMA_FNKIND_CONSTRUCTOR) &&
++  if (r->unit->kind == GLECMA_FNKIND_FUNCTION &&
+       glecma_value_is_object(r->S[GLECMA_FRAME_NEW_TARGET]) &&
+       !glecma_value_is_object(value)) {
+     value = r->S[GLECMA_FRAME_THIS];

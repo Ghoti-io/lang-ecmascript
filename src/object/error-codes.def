@@ -48,6 +48,7 @@ GLECMA_ECODE(CANNOT_ASSIGN_READ_ONLY, 0x40A, TYPE, "Cannot assign to read only p
 GLECMA_ECODE(CANNOT_REDEFINE_PROPERTY, 0x40B, TYPE, "Cannot redefine property")
 GLECMA_ECODE(CANNOT_DELETE_PROPERTY, 0x40C, TYPE, "Cannot delete property")
 GLECMA_ECODE(NO_SUCH_BINDING, 0x40D, REFERENCE, "no such binding")
+GLECMA_ECODE(CLASS_CONSTRUCTOR_CALL, 0x40E, TYPE, "Class constructor cannot be invoked without 'new'")
 GLECMA_ECODE(CONSTANT_ASSIGNMENT_ANONYMOUS, 0x420, TYPE, "Assignment to constant variable")
 GLECMA_ECODE(ALREADY_DECLARED, 0x421, TYPE, "Identifier has already been declared")
 GLECMA_ECODE(ALREADY_DECLARED_NAMED, 0x422, SYNTAX, "Identifier '%s' has already been declared")

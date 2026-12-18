@@ -700,7 +700,8 @@ static uint32_t find_scope(Compiler * c, uint32_t kind, size_t start) {
 }
 
 static bool is_lexical_decl(const GLECMA_Decl * d) {
-  return d->kind == GLECMA_BDECL_LET || d->kind == GLECMA_BDECL_CONST || d->kind == GLECMA_BDECL_CLASS;
+  return d->kind == GLECMA_BDECL_LET || d->kind == GLECMA_BDECL_CONST || d->kind == GLECMA_BDECL_CLASS ||
+      d->kind == GLECMA_BDECL_CLASS_NAME;
 }
 
 /* Whether a read of the binding can find it uninitialized: a let, const or class, a block function, and a parameter
@@ -727,6 +728,7 @@ static uint8_t binding_kind(const GLECMA_Decl * d) {
   switch (d->kind) {
   case GLECMA_BDECL_LET: return BKIND_LET;
   case GLECMA_BDECL_CONST: return BKIND_CONST;
+  case GLECMA_BDECL_CLASS_NAME: return BKIND_CONST; // a class's inner name: immutable, and in its dead zone until the class is made
   case GLECMA_BDECL_CLASS: return BKIND_CLASS;
   case GLECMA_BDECL_PARAM: return BKIND_PARAM;
   case GLECMA_BDECL_FUNCTION_NAME: return BKIND_FUNCTION_NAME;
@@ -1003,7 +1005,7 @@ static void store_decl(Fn * f, uint32_t decl, uint32_t src, bool init, uint32_t 
   BindInfo * b = &c->bind[decl];
   const bool lexical = bind_lexical(d, b);
   if (!init) {
-    if (d->kind == GLECMA_BDECL_CONST) {
+    if (d->kind == GLECMA_BDECL_CONST || d->kind == GLECMA_BDECL_CLASS_NAME) {
       if (lexical && (!b->initialized || b->no_elide)) {
         if (b->home == HOME_SLOT) {
           emit2(f, GLECMA_OP_CheckTdz, b->index, name_index_symbol(f, name_symbol));
@@ -1062,6 +1064,7 @@ static void store_decl(Fn * f, uint32_t decl, uint32_t src, bool init, uint32_t 
 
 static int32_t expr(Fn * f, const GLECMA_Node * node, int32_t dst);
 static uint32_t compile_function_kind(Fn * f, const GLECMA_Node * node, uint32_t unit_kind);
+static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t name_reg);
 static uint32_t function_kind_of(const GLECMA_Node * fn, uint32_t method_kind);
 
 static uint32_t temp_dst(Fn * f, int32_t dst) {
@@ -1394,12 +1397,28 @@ static bool anonymous_function(const GLECMA_Node * n) {
   if (k == GLECMA_NODE_ARROW_FUNCTION) {
     return true;
   }
+  if (k == GLECMA_NODE_CLASS_EXPRESSION) {
+    return glecma_node_child(n, 0) == NULL;
+  }
   return k == GLECMA_NODE_FUNCTION_EXPRESSION && glecma_node_child(n, 0) == NULL;
 }
 
 /* A function's closure, named when the name is known here. `name` is the node whose text names it, or NULL. */
 static int32_t closure_value(Fn * f, const GLECMA_Node * fn, int32_t dst, const uint16_t * name_units, size_t name_length,
     bool named) {
+  if (kind_of(fn) == GLECMA_NODE_CLASS_EXPRESSION) {
+    // A class takes its name in its own definition (clause 15.7.14), so that a static member called `name` stays.
+    uint32_t to = temp_dst(f, dst);
+    uint32_t mark = f->next_slot;
+    int32_t name_reg = -1;
+    if (named) {
+      name_reg = (int32_t)alloc_slot(f);
+      load_string(f, (uint32_t)name_reg, name_units, name_length);
+    }
+    (void)class_value(f, fn, (int32_t)to, name_reg);
+    f->next_slot = mark;
+    return (int32_t)to;
+  }
   uint32_t to = temp_dst(f, dst);
   uint32_t constant = compile_function_kind(f, fn, function_kind_of(fn, 0));
   if (failed(f->c)) {
@@ -2766,8 +2785,12 @@ static int32_t object_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
       if (is_name) {
         v = closure_value(f, value, -1, key_units, key_length, true);
       } else {
-        v = closure_value(f, value, -1, NULL, 0, false);
-        emit3(f, GLECMA_OP_SetFunctionName, v, key_reg, 0);
+        if (kind_of(value) == GLECMA_NODE_CLASS_EXPRESSION) {
+          v = class_value(f, value, -1, key_reg);
+        } else {
+          v = closure_value(f, value, -1, NULL, 0, false);
+          emit3(f, GLECMA_OP_SetFunctionName, v, key_reg, 0);
+        }
       }
     } else {
       v = expr(f, value, -1);
@@ -2894,6 +2917,11 @@ static int32_t expr(Fn * f, const GLECMA_Node * n, int32_t dst) {
     r = closure_value(f, n, dst, units, length, named);
     break;
   }
+  case GLECMA_NODE_CLASS_EXPRESSION: {
+    // The class's own name (a class expression's binding) is also the name its function takes.
+    r = class_value(f, n, dst, -1);
+    break;
+  }
   case GLECMA_NODE_UNARY_EXPRESSION:
     r = unary_value(f, n, dst);
     break;
@@ -2944,9 +2972,6 @@ static int32_t expr(Fn * f, const GLECMA_Node * n, int32_t dst) {
   case GLECMA_NODE_YIELD_EXPRESSION:
   case GLECMA_NODE_AWAIT_EXPRESSION:
     unbuilt(f->c, "a generator or async function");
-    return 0;
-  case GLECMA_NODE_CLASS_EXPRESSION:
-    unbuilt(f->c, "a class");
     return 0;
   case GLECMA_NODE_IMPORT_CALL:
     unbuilt(f->c, "import()");
@@ -3844,9 +3869,21 @@ static void stmt_with_labels(Fn * f, const GLECMA_Node * n, const GLECMA_Node **
   case GLECMA_NODE_FOR_OF_STATEMENT:
     for_in_of_statement(f, n, labels, label_count);
     break;
-  case GLECMA_NODE_CLASS_DECLARATION:
-    unbuilt(c, "a class");
+  case GLECMA_NODE_CLASS_DECLARATION: {
+    const GLECMA_Node * id = glecma_node_child(n, 0);
+    uint32_t symbol = id == NULL ? GLECMA_NO_SYMBOL : symbol_of_node(c, id);
+    uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : resolve_decl(f, symbol);
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    int32_t v = class_value(f, n, -1, -1);
+    if (d == GLECMA_NO_DECL) {
+      if (!failed(c)) {
+        fail(c, GLECMA_ERR_INTERNAL, "a class declaration has no binding");
+      }
+      break;
+    }
+    store_decl(f, d, (uint32_t)v, true, symbol);
     break;
+  }
   case GLECMA_NODE_IMPORT_DECLARATION:
   case GLECMA_NODE_EXPORT_DECLARATION:
   case GLECMA_NODE_EXPORT_DEFAULT:
@@ -4419,6 +4456,221 @@ static uint32_t compile_function_kind(Fn * f, const GLECMA_Node * node, uint32_t
     constant->u.uncompiled = k;
   }
   return index;
+}
+
+/* ---- Classes ----------------------------------------------------------------------------------- */
+
+/* The constructor of a class that has none (clause 15.7.14 step 14): a function with no parameters whose text is the
+ * class's. A base class's returns at once, and the call makes its object. */
+static void default_constructor_attempt(Compiler * c, Fn * outer, const GLECMA_Node * cls, uint32_t scope, bool wide,
+    Attempt * att) {
+  Fn f;
+  memset(&f, 0, sizeof(f));
+  att->unit = NULL;
+  att->overflow = false;
+  f.c = c;
+  f.outer = outer;
+  f.scope = scope;
+  f.var_scope = scope;
+  f.kind = GLECMA_FNKIND_CONSTRUCTOR;
+  f.wide_jumps = wide;
+  f.chain_nullish = NO_LABEL;
+  f.top = outer->top;
+  f.level = outer->level + 1u;
+  f.function_node = cls;
+  f.strict = true;
+  f.ctx = inner_context(GLECMA_FNKIND_CONSTRUCTOR, outer->ctx, true);
+  GLECMA_Unit * u;
+  GLECMA_Failure failure = {0};
+  failure.size = (uint32_t)sizeof(failure);
+  if (glecma_unit_new(c->allocator, &u, &failure) != GLECMA_OK) {
+    fail_oom(c);
+    return;
+  }
+  f.unit = u;
+  f.name_of_symbol_count = c->an->symbol_count;
+  f.name_of_symbol = gcu_allocator_calloc(c->allocator, c->an->symbol_count + 1u, sizeof(uint32_t));
+  if (f.name_of_symbol == NULL) {
+    fail_oom(c);
+    glecma_unit_release(u);
+    return;
+  }
+  unit_header(&f, GLECMA_FNKIND_CONSTRUCTOR, glecma_node_start(cls), glecma_node_end(cls), 0);
+  f.next_slot = 0;
+  f.max_slot = 0;
+  set_position(&f, cls, GLECMA_LOCATION_STATEMENT);
+  emit0(&f, GLECMA_OP_Entry);
+  uint32_t t = alloc_slot(&f);
+  emit1(&f, GLECMA_OP_LoadUndefined, t);
+  emit1(&f, GLECMA_OP_Return, t);
+  bool ok = finish_unit(&f);
+  bool overflow = f.overflow;
+  fn_release(c, &f);
+  if (!ok) {
+    glecma_unit_release(u);
+    att->overflow = overflow && !failed(c);
+    return;
+  }
+  att->unit = u;
+}
+
+/* The constant of the default constructor of the class `cls`: always the unit itself, which is a handful of
+ * instructions, in both compile modes. */
+static uint32_t default_constructor(Fn * f, const GLECMA_Node * cls) {
+  Compiler * c = f->c;
+  uint32_t scope = find_scope(c, GLECMA_BSCOPE_FUNCTION, glecma_node_start(cls));
+  if (scope == GLECMA_NO_SCOPE) {
+    fail(c, GLECMA_ERR_INTERNAL, "a class without a constructor has no scope for one");
+    return 0;
+  }
+  Attempt att;
+  default_constructor_attempt(c, f, cls, scope, false, &att);
+  if (att.unit == NULL && att.overflow) {
+    default_constructor_attempt(c, f, cls, scope, true, &att);
+  }
+  if (att.unit == NULL) {
+    if (!failed(c)) {
+      fail(c, GLECMA_ERR_INTERNAL, "a default constructor was not made");
+    }
+    return 0;
+  }
+  uint32_t index = f->unit->constant_count;
+  GLECMA_Constant * constant = glecma_unit_add_constant(f->unit);
+  if (constant == NULL) {
+    glecma_unit_release(att.unit);
+    fail_oom(c);
+    return 0;
+  }
+  constant->type = GLECMA_CONSTANT_UNIT;
+  constant->u.unit = att.unit;
+  return index;
+}
+
+/* A class (clause 15.7.14): the class scope with the inner name binding in its dead zone, the constructor, the
+ * methods and accessors on the prototype object and on the constructor, then the inner binding. `name_reg` holds the
+ * name a class with none of its own is given (clause 8.4.5), or is negative. The class's value is the constructor. */
+static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t name_reg) {
+  Compiler * c = f->c;
+  const GLECMA_Node * id = glecma_node_child(n, 0);
+  const GLECMA_Node * heritage = glecma_node_child(n, 1);
+  const GLECMA_Node * body = glecma_node_child(n, 2);
+  if (heritage != NULL) {
+    unbuilt(c, "a class with an extends clause");
+    return 0;
+  }
+  const GLECMA_Node * ctor = NULL;
+  size_t count = glecma_node_child_count(body);
+  for (size_t i = 0; i < count; i++) {
+    const GLECMA_Node * m = glecma_node_child(body, i);
+    if (kind_of(m) == GLECMA_NODE_STATIC_BLOCK) {
+      unbuilt(c, "a class static block");
+      return 0;
+    }
+    if (kind_of(m) == GLECMA_NODE_FIELD_DEFINITION) {
+      unbuilt(c, "a class field");
+      return 0;
+    }
+    if (kind_of(glecma_node_child(m, 0)) == GLECMA_NODE_PRIVATE_NAME) {
+      unbuilt(c, "a private name");
+      return 0;
+    }
+    if ((glecma_node_flags(m) & GLECMA_NODEF_CONSTRUCTOR) != 0) {
+      ctor = glecma_node_child(m, 1);
+    }
+  }
+  uint32_t scope = find_scope(c, GLECMA_BSCOPE_CLASS, glecma_node_start(n));
+  if (scope == GLECMA_NO_SCOPE) {
+    fail(c, GLECMA_ERR_INTERNAL, "a class has no scope");
+    return 0;
+  }
+  uint32_t to = temp_dst(f, dst);
+  uint32_t slots = f->next_slot;
+  Frame fr;
+  frame_begin(f, &fr, scope, true);
+  frame_initialize_slots(f, &fr);
+  begin_region(f);
+  uint32_t constant = ctor != NULL ? compile_function_kind(f, ctor, GLECMA_FNKIND_CONSTRUCTOR) : default_constructor(f, n);
+  if (failed(c)) {
+    return (int32_t)to;
+  }
+  uint32_t first = alloc_slot(f); // the parent of the prototype object, the parent of F, F's name
+  uint32_t second = alloc_slot(f);
+  uint32_t third = alloc_slot(f);
+  emit1(f, GLECMA_OP_LoadUndefined, first);
+  emit1(f, GLECMA_OP_LoadUndefined, second);
+  if (name_reg >= 0) {
+    emit2(f, GLECMA_OP_Mov, third, (uint32_t)name_reg);
+  } else {
+    const uint16_t * units = NULL;
+    size_t length = 0;
+    if (id == NULL || !text_of(id, 0, &units, &length)) {
+      units = NULL;
+      length = 0;
+    }
+    load_string(f, third, units, length);
+  }
+  uint32_t ctor_reg = alloc_slot(f);
+  emit3(f, GLECMA_OP_CreateClass, ctor_reg, constant, first);
+  uint32_t proto_reg = alloc_slot(f);
+  {
+    static const uint16_t prototype[] = {'p', 'r', 'o', 't', 'o', 't', 'y', 'p', 'e'};
+    emit4(f, GLECMA_OP_GetNamed, proto_reg, ctor_reg, name_index_text(f, prototype, 9), new_site(f, GLECMA_OP_GetNamed));
+  }
+  for (size_t i = 0; i < count && !failed(c); i++) {
+    const GLECMA_Node * m = glecma_node_child(body, i);
+    uint32_t flags = glecma_node_flags(m);
+    if ((flags & GLECMA_NODEF_CONSTRUCTOR) != 0) {
+      continue;
+    }
+    const GLECMA_Node * key = glecma_node_child(m, 0);
+    const GLECMA_Node * fn = glecma_node_child(m, 1);
+    uint32_t method_kind = (flags & GLECMA_NODEF_GETTER) != 0 ? 1u : (flags & GLECMA_NODEF_SETTER) != 0 ? 2u : 0u;
+    uint32_t inner = f->next_slot;
+    uint32_t key_reg;
+    if ((flags & GLECMA_NODEF_COMPUTED) != 0) {
+      int32_t kv = expr(f, key, -1);
+      key_reg = alloc_slot(f);
+      emit_unary(f, GLECMA_OP_ToPropertyKey, key_reg, (uint32_t)kv);
+    } else {
+      uint32_t name = 0;
+      int32_t reg = -1;
+      bool is_name = false;
+      if (!literal_key(f, key, &name, &reg, &is_name)) {
+        return (int32_t)to;
+      }
+      if (is_name) {
+        const uint16_t * units;
+        size_t length;
+        (void)text_of(key, 0, &units, &length);
+        key_reg = alloc_slot(f);
+        load_string(f, key_reg, units, length);
+      } else {
+        key_reg = (uint32_t)reg;
+      }
+    }
+    uint32_t unit_kind = method_kind == 1 ? GLECMA_FNKIND_GETTER : method_kind == 2 ? GLECMA_FNKIND_SETTER : GLECMA_FNKIND_METHOD;
+    uint32_t closure = alloc_slot(f);
+    uint32_t k = compile_function_kind(f, fn, unit_kind);
+    if (failed(c)) {
+      return (int32_t)to;
+    }
+    emit3(f, GLECMA_OP_CreateClosure, closure, k, new_site(f, GLECMA_OP_CreateClosure));
+    emit4(f, GLECMA_OP_DefineMethod, (flags & GLECMA_NODEF_STATIC) != 0 ? ctor_reg : proto_reg, key_reg, closure, method_kind);
+    f->next_slot = inner;
+  }
+  if (id != NULL) {
+    uint32_t symbol = symbol_of_node(c, id);
+    uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : glecma_analysis_find(c->an, scope, symbol);
+    if (d != GLECMA_NO_DECL) {
+      store_decl(f, d, ctor_reg, true, symbol);
+    }
+  }
+  if (ctor_reg != to) {
+    emit2(f, GLECMA_OP_Mov, to, ctor_reg);
+  }
+  frame_end(f, &fr, !failed(c));
+  f->next_slot = slots;
+  return (int32_t)to;
 }
 
 /* The script's own unit. */

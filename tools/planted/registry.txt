@@ -413,3 +413,8 @@
 395|destructuring-target-reference-after-the-read|An object pattern evaluates an assignment target's reference after it has read the source property, not before|395-destructuring-target-reference-after-the-read.patch|check-builtins
 396|check-global-binding-after-the-right-hand-side|A strict assignment to an unresolvable name resolves it after the right-hand side has run, so a right-hand side that creates the global makes the assignment legal|396-check-global-binding-after-the-right-hand-side.patch|check-builtins
 397|image-load-refusal-is-unsupported|A refused allocation while the built-in image is read is remembered as an image that cannot be read: the delegate ends the run as unsupported and never reads the image again|397-image-load-refusal-is-unsupported.patch|check-lazy
+398|class-prototype-is-writable|CreateClass defines the constructor's prototype property writable, which the clause makes non-writable|398-class-prototype-is-writable.patch|check-builtins
+399|class-constructor-callable|A class constructor called without new runs instead of throwing a TypeError|399-class-constructor-callable.patch|check-builtins
+400|class-inner-name-not-in-dead-zone|A class's inner name binding is read as undefined before the class is made, not a ReferenceError|400-class-inner-name-not-in-dead-zone.patch|check-builtins
+401|class-constructor-primitive-result|A base class constructor that returns a primitive gives the primitive, not the new object|401-class-constructor-primitive-result.patch|check-builtins
+402|class-methods-enumerable|A class's methods are defined enumerable, which for a class they are not|402-class-methods-enumerable.patch|check-builtins

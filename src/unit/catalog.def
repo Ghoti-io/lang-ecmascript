@@ -221,7 +221,12 @@ GLECMA_OP(CreateClosure, 107, CORE, OPS3(W, KCLOSURE, FB), 4, STEPS0(), ALLOC | 
 /* ClassDefinitionEvaluation's constructor and prototype (clause 15.7.14): the
  * constructor and the prototype written, from the constructor's unit, the
  * prototype's prototype and the constructor's prototype. */
-GLECMA_OP(CreateClass, 108, CORE, OPS5(W, W, KUNIT, R, R), 5, STEPS0(), ALLOC | THROW, ENV | FRAME | REALM, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+/* CreateClass (clause 15.7.14, steps 14 to 20): the constructor function F from the constant, with its prototype
+ * object. The register operand is the first of three consecutive registers: the parent of the prototype object
+ * (undefined for %Object.prototype%, null, or an object), the parent of F (undefined for %Function.prototype%, or a
+ * constructor) and F's name (a string or a symbol). F takes `length`, `name` and a non-writable `prototype`, in that
+ * order; the prototype object takes `constructor`. */
+GLECMA_OP(CreateClass, 108, CORE, OPS3(W, KCLOSURE, R), 5, STEPS0(), ALLOC | THROW, ENV | FRAME | REALM, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
 GLECMA_OP(SetHomeObject, 109, CORE, OPS2(R, R), 1, STEPS0(), NONE, NONE, OBJECT, NONE, NONE, NONE, NEXT)
 /* SetFunctionName (clause 10.2.9) from a computed key or a symbol. */
 GLECMA_OP(SetFunctionName, 110, CORE, OPS3(R, R, FLAGS), 2, STEPS0(), ALLOC | THROW, OBJECT, OBJECT, NONE, NONE, NONE, NEXT)

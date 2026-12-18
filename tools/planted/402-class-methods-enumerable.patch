@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -4655,7 +4655,7 @@
+       return (int32_t)to;
+     }
+     emit3(f, GLECMA_OP_CreateClosure, closure, k, new_site(f, GLECMA_OP_CreateClosure));
+-    emit4(f, GLECMA_OP_DefineMethod, (flags & GLECMA_NODEF_STATIC) != 0 ? ctor_reg : proto_reg, key_reg, closure, method_kind);
++    emit4(f, GLECMA_OP_DefineMethod, (flags & GLECMA_NODEF_STATIC) != 0 ? ctor_reg : proto_reg, key_reg, closure, method_kind | 4u);
+     f->next_slot = inner;
+   }
+   if (id != NULL) {

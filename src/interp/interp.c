@@ -1395,6 +1395,11 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
         agent->options[GLECMA_OPTION_STACK_BYTES]) {
       return throw_row(r, GLECMA_ERROR_CODE_STACK_BYTES, NULL, out_result);
     }
+    // A class constructor has no [[Call]] (clause 10.2.1 step 2): only a construct, which gave the new target, runs it.
+    if (function != GLECMA_NO_HANDLE && (unit->kind == GLECMA_FNKIND_CONSTRUCTOR ||
+            unit->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR) && r->construct_target == GLECMA_NO_HANDLE) {
+      return throw_row(r, GLECMA_ERROR_CODE_CLASS_CONSTRUCTOR_CALL, NULL, out_result);
+    }
     // Push the frame of `unit` above the caller.
     GRCORE_FrameRef frame;
     GLECMA_Handle frame_this_value = this_value, frame_target = r->construct_target;
@@ -1887,7 +1892,8 @@ static Flow do_return(Run * r, GLECMA_Value value) {
   r->instr++;
   // [[Construct]] of an ordinary function (clause 10.2.2 step 10): a result that is not an object is the new
   // object the call made.
-  if (r->unit->kind == GLECMA_FNKIND_FUNCTION && glecma_value_is_object(r->S[GLECMA_FRAME_NEW_TARGET]) &&
+  if ((r->unit->kind == GLECMA_FNKIND_FUNCTION || r->unit->kind == GLECMA_FNKIND_CONSTRUCTOR) &&
+      glecma_value_is_object(r->S[GLECMA_FRAME_NEW_TARGET]) &&
       !glecma_value_is_object(value)) {
     value = r->S[GLECMA_FRAME_THIS];
   }
@@ -2360,7 +2366,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       if (!call_unit(r, h1, &callee_eval, &callee_record, &view.unit, &p, &result)) {
         goto constructed; // its first call: a cap, a refusal or the end of a run
       }
-      if (view.unit->kind != GLECMA_FNKIND_FUNCTION) {
+      if (view.unit->kind != GLECMA_FNKIND_FUNCTION && view.unit->kind != GLECMA_FNKIND_CONSTRUCTOR) {
         if (view.unit->kind == GLECMA_FNKIND_ARROW || view.unit->kind == GLECMA_FNKIND_METHOD ||
             view.unit->kind == GLECMA_FNKIND_GETTER || view.unit->kind == GLECMA_FNKIND_SETTER) {
           p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR, &result);
@@ -3845,6 +3851,63 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     break;
   }
+  case GLECMA_OP_CreateClass: {
+    // ClassDefinitionEvaluation steps 14 to 20 (clause 15.7.14): the constructor from the constant, its `name`, then
+    // the prototype object (with `constructor`) and F's own `prototype`, in the order the clause defines them.
+    bool declined = false;
+    dst = (uint32_t)in->operands[0];
+    p = create_closure(r, (uint32_t)in->operands[1], &value, &result, &declined);
+    if (declined) {
+      return decline(r);
+    }
+    if (p != P_DONE) {
+      break;
+    }
+    const uint32_t base = (uint32_t)in->operands[2];
+    GLECMA_Handle parent = GLECMA_NO_HANDLE, super_ctor = GLECMA_NO_HANDLE, key = GLECMA_NO_HANDLE, name = GLECMA_NO_HANDLE,
+        proto = GLECMA_NO_HANDLE;
+    GLECMA_ConvStatus st = GLECMA_CONV_DONE;
+    GLECMA_Value pv = SLOT(r, base);
+    if (glecma_value_is_undefined(pv)) {
+      s = realm_intrinsic(r, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, &parent);
+    } else if (!glecma_value_is_null(pv)) {
+      s = glecma_handle_new(agent, pv, &parent, NULL);
+    }
+    if (s == GLECMA_OK && !glecma_value_is_undefined(SLOT(r, base + 1u))) {
+      s = glecma_handle_new(agent, SLOT(r, base + 1u), &super_ctor, NULL);
+      if (s == GLECMA_OK) {
+        bool changed = false;
+        s = glecma_object_set_prototype(agent, value, super_ctor, &changed, NULL);
+      }
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_fast_to_property_key(agent, SLOT(r, base + 2u), &key, &st, NULL);
+    }
+    if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
+      return decline(r);
+    }
+    if (s == GLECMA_OK) {
+      s = function_name_from_key(r, key, NULL, &name);
+    }
+    if (s == GLECMA_OK) {
+      s = define_named_data(r, value, "name", name, false, false, true);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, parent, &proto, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = define_named_data(r, proto, "constructor", value, true, false, true);
+    }
+    if (s == GLECMA_OK) {
+      s = define_named_data(r, value, "prototype", proto, false, false, false);
+    }
+    r->S = grcore_stack_slots(r->stack, r->frame);
+    if (s != GLECMA_OK) {
+      result = s;
+      p = P_REFUSED;
+    }
+    break;
+  }
   case GLECMA_OP_LoadConst: {
     uint32_t k = (uint32_t)in->operands[1];
     const GLECMA_Constant * c = &r->unit->constants[k];
@@ -4232,7 +4295,7 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_StoreEnvChecked: case GLECMA_OP_InitEnv: case GLECMA_OP_DeclareGlobals:
   case GLECMA_OP_LoadGlobal: case GLECMA_OP_LoadGlobalForTypeof: case GLECMA_OP_StoreGlobal:
   case GLECMA_OP_CheckGlobalBinding:
-  case GLECMA_OP_InitGlobal: case GLECMA_OP_DeleteGlobal: case GLECMA_OP_CreateClosure:
+  case GLECMA_OP_InitGlobal: case GLECMA_OP_DeleteGlobal: case GLECMA_OP_CreateClosure: case GLECMA_OP_CreateClass:
   case GLECMA_OP_CreateUnmappedArguments: case GLECMA_OP_CreateMappedArguments:
     return story3_op(r, &in, pc);
   case GLECMA_OP_LogicalNot: case GLECMA_OP_TypeOf: case GLECMA_OP_Negate: case GLECMA_OP_BitNot:

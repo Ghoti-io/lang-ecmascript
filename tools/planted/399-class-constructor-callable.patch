@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1397,7 +1397,7 @@
+     }
+     // A class constructor has no [[Call]] (clause 10.2.1 step 2): only a construct, which gave the new target, runs it.
+     if (function != GLECMA_NO_HANDLE && (unit->kind == GLECMA_FNKIND_CONSTRUCTOR ||
+-            unit->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR) && r->construct_target == GLECMA_NO_HANDLE) {
++            unit->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR) && r->construct_target == GLECMA_NO_HANDLE && false) {
+       return throw_row(r, GLECMA_ERROR_CODE_CLASS_CONSTRUCTOR_CALL, NULL, out_result);
+     }
+     // Push the frame of `unit` above the caller.

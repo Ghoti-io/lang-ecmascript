@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3899,7 +3899,7 @@
+       s = define_named_data(r, proto, "constructor", value, true, false, true);
+     }
+     if (s == GLECMA_OK) {
+-      s = define_named_data(r, value, "prototype", proto, false, false, false);
++      s = define_named_data(r, value, "prototype", proto, true, false, false);
+     }
+     r->S = grcore_stack_slots(r->stack, r->frame);
+     if (s != GLECMA_OK) {

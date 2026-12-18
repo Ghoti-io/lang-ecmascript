@@ -45,6 +45,8 @@
 #include <malloc.h>
 
 #include <array>
+#include <iterator>
+#include <vector>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -450,10 +452,36 @@ const struct Story5Program {
     {"var r = 0; function f() { r++; return 1; } try { f() = (r += 100); } catch (e) { r += 10; } r;", "11"},
 };
 
+// Story 6's programs: classes. Every step of a class that can run script (a computed key's coercion, a getter, a setter,
+// a constructor, a method) is in the polls these are paused at, and every allocation of the class definition is
+// refused in turn by the sweep below.
+const Story5Program kStory6Programs[] = {
+    {"class A { constructor(x) { this.x = x; } m() { return this.x + 1; } get g() { return this.x * 2; } set g(v) { this.x = v; } "
+     "static s() { return 5; } } var a = new A(3); a.g = a.g + a.m(); a.x + A.s();",
+        "15"},
+    {"var n = 0; var k = { toString() { n++; return 'm'; } }; class B { [k]() { return n; } static [k]() { return n + 10; } } "
+     "new B().m() + B.m();",
+        "14"},
+    {"var C = class { static name2() { return C.name; } }; var D = class Inner { static who() { return Inner.name; } }; "
+     "C.name2() + D.who() + (function () { try { C(); } catch (e) { return e instanceof TypeError ? '!' : '?'; } })();",
+        "CInner!"},
+    {"class P { constructor() { return { tag: 'o' }; } } class Q { constructor() { this.v = 1; return 7; } } new P().tag + new Q().v;",
+        "o1"},
+    {"var r = ''; try { class T { [T]() { } } } catch (e) { r += e instanceof ReferenceError ? 'R' : '?'; } "
+     "class U { static f() { try { U = 1; } catch (e) { return e instanceof TypeError ? 'T' : '?'; } } } r + U.f();",
+        "RT"},
+};
+
+std::vector<Story5Program> story_programs() {
+  std::vector<Story5Program> all(std::begin(kStory5Programs), std::end(kStory5Programs));
+  all.insert(all.end(), std::begin(kStory6Programs), std::end(kStory6Programs));
+  return all;
+}
+
 // Pausing once, at each poll in turn, leaves every answer unchanged: the resume lands at every dispatch step of every
 // program, including inside a getter, a coercion, an iterator step and the closing of an iterator.
 TEST(Lazy, ThePauseAtEachPollOfTheStory5ProgramsLeavesTheAnswerUnchanged) {
-  for (const auto & program : kStory5Programs) {
+  for (const auto & program : story_programs()) {
     Options base;
     base.trace = true;
     Seen b = run(program.source, base);
@@ -482,7 +510,7 @@ TEST(Lazy, ThePauseAtEachPollOfTheStory5ProgramsLeavesTheAnswerUnchanged) {
 // store words and slots); this sweep is what sees a finish that began to: a lost value, a step run twice, or a catchable
 // error where memory ran out.
 TEST(Lazy, EveryAllocationOfTheStory5ProgramsRefusedInTurn) {
-  for (const auto & program : kStory5Programs) {
+  for (const auto & program : story_programs()) {
     for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
       uint64_t unwound = 0, paused = 0;
       bool past = false;

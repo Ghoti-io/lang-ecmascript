@@ -3750,9 +3750,9 @@ Memory exhaustion is not an exception and runs neither a catch clause nor a fina
 
 ### What the compiler does not lower yet
 
-A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": classes,
-generators and async functions, `with`, direct `eval`, destructuring, rest and default parameters, `for-in` and
-`for-of`, `super`, import and export, spread arguments and private names. This is an interim answer,
+A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": classes
+with an `extends` clause, fields, static blocks or private names, `super`,
+generators and async functions, `with`, direct `eval`, and import and export. This is an interim answer,
 never a public one; each construct is lowered by the story that builds its instructions and the test of the refusal
 moves to the instruction's own test then. The recursion of the compiler is bounded by `native_stack_bytes`: the check
 compares the stack used with the limit before it descends, a deeper program is `GLECMA_ERR_LIMIT` naming the field, and
@@ -3777,8 +3777,20 @@ declines. Number to string is `math`'s shortest decimal; string to number is the
 (see "The internal dialect"). What still ends the run with the internal unsupported reason (the core's limit result, the
 engine reason "unsupported"; never public, never catchable, never reported as a pass) is the construct that arrives with
 a later story: arrays and template objects (no Array object exists before the built-ins), regular expression literals,
-BigInt operators, a primitive receiver of a property access or spread (wrapper objects), classes, generators, async
-functions and `for-in`.
+BigInt operators, a primitive receiver of a property access or spread (wrapper objects), generators and async
+functions.
+
+**Classes.** A class is compiled whole by `class_value`: the class scope (its inner name binding is an immutable
+binding in its dead zone until the class is made, which is why it is a lexical declaration of the analysis), the
+constructor, then each method and accessor defined non-enumerable by `DefineMethod` on the prototype object or, for a
+`static` member, on the constructor. `CreateClass` makes the constructor from its constant and defines `length`,
+`name` and the non-writable `prototype` in that order, with `constructor` on the prototype object; its register operand
+is the first of three consecutive registers: the parent of the prototype object, the parent of the constructor and the
+name. The name of a class that has none of its own is passed in (clause 8.4.5) so that a static member called `name`
+stays. A class with no constructor is given a unit of its own, which the parser reserves a function scope for (an
+ordinal in the numbering of the units) and the compiler makes in both compile modes; its range is the class's text. A
+class constructor has no [[Call]]: calling one is `CLASS_CONSTRUCTOR_CALL`, a TypeError, and a base class's
+[[Construct]] makes its object from the new target's `prototype` as a plain function's does.
 
 A word read before a point that can collect (an allocation, a conversion) is read again from its handle after it; the
 collection-and-relocation arm of `tests/unit/test_run.cpp` found two places where it was not.

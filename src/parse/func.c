@@ -614,6 +614,13 @@ static PExpr parse_class(Parser * p, bool is_declaration, bool allow_anonymous) 
     parser_set_strict(p, false);
   }
   parser_next(p); // `}`
+  if (!has_constructor) {
+    // The constructor a class without one is given (clause 15.7.14 step 14) is a function of the class's own text. It
+    // has no parameters and no body to read, but it is a function: it has its place in the numbering of the units,
+    // which is what this scope is for. The compiler makes its code.
+    parser_event(p, GLECMA_BEV_SCOPE_ENTER, GLECMA_BSCOPE_FUNCTION, NULL, start, start);
+    parser_event(p, GLECMA_BEV_SCOPE_LEAVE, GLECMA_BSCOPE_FUNCTION, NULL, start, end);
+  }
   parser_event(p, GLECMA_BEV_SCOPE_LEAVE, GLECMA_BSCOPE_CLASS, NULL, start, end);
   GLECMA_BNode body = parser_make(p, GLECMA_NODE_CLASS_BODY, 0, 0, body_start,
       end, mark);
