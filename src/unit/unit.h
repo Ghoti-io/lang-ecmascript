@@ -203,11 +203,26 @@ typedef enum GLECMA_BindingHome {
   GLECMA_HOME_ENVIRONMENT = 1,
 } GLECMA_BindingHome;
 
+/** @brief What declared a binding; the scope that creates an environment, or the global declaration instantiation, reads it. */
+typedef enum GLECMA_BindingKind {
+  GLECMA_BKIND_VAR = 0,
+  GLECMA_BKIND_FUNCTION = 1,      ///< A function declaration's name: a var-scoped binding that starts with the function.
+  GLECMA_BKIND_LET = 2,
+  GLECMA_BKIND_CONST = 3,         ///< Immutable once initialized.
+  GLECMA_BKIND_CLASS = 4,
+  GLECMA_BKIND_PARAM = 5,
+  GLECMA_BKIND_FUNCTION_NAME = 6, ///< A function expression's own name: immutable, silently in sloppy code.
+  GLECMA_BKIND_CATCH = 7,
+  GLECMA_BKIND_ARGUMENTS = 8,
+  GLECMA_BKIND_COUNT = 9,
+} GLECMA_BindingKind;
+
 typedef struct GLECMA_Binding {
   uint32_t name;  ///< An index into the name table.
   uint32_t index; ///< A slot, or an index in the scope's environment.
   uint8_t home;   ///< A ::GLECMA_BindingHome.
   uint8_t tdz;    ///< 1 when it can be read before it is initialized.
+  uint8_t kind;   ///< A ::GLECMA_BindingKind: what declared it.
 } GLECMA_Binding;
 
 typedef struct GLECMA_UnitScope {

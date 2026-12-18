@@ -643,6 +643,9 @@ static bool check_scopes(V * v) {
       if (b->name >= u->name_count || b->tdz > 1u || !home) {
         return refuse(v, GLECMA_VERIFY_SCOPES, s->start);
       }
+      if (b->kind >= GLECMA_BKIND_COUNT) {
+        return refuse(v, GLECMA_VERIFY_SCOPES, s->start);
+      }
     }
   }
   return true;

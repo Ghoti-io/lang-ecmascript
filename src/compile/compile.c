@@ -1,0 +1,3200 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+
+/**
+ * @file
+ *
+ * The code generator: a tree and its scope analysis to a tree of sealed code units.
+ *
+ * One pass over the tree per function, in source order. The scope analysis (analyze.c) has already
+ * decided, from the builder's events, which bindings a nested function reads: those get a slot of an
+ * environment, every other binding a slot of the frame. A script's own declarations are properties of the
+ * global object and entries of the global declarative record, reached by name.
+ *
+ * The working storage is the caller's allocator's. A failure (an allocation, the native stack, a construct no story has
+ * lowered yet) is recorded once in the compiler and every later step becomes a no-op, so the walk unwinds
+ * without a check after every emit; the entry reports it.
+ */
+
+#include <ghoti.io/lang-ecmascript/macros.h>
+
+#include "compile/compile.h"
+
+#include "compile/analyze.h"
+#include "compile/literal.h"
+#include "compile/vec.h"
+#include "core/core_internal.h"
+#include "parse/builder.h"
+#include "unit/catalog.h"
+#include "source/source_internal.h"
+#include "unit/identity.h"
+
+#include <ghoti.io/cutil/allocator.h>
+
+#include <math.h>
+#include <string.h>
+
+/* The compiler's own stack use, per level of recursion, is measured per target by tests/unit/test_compile.cpp
+ * (the bound and one level past it); this reserve covers one level's callees below the check. */
+#define COMPILE_STACK_RESERVE ((uint64_t)16 * 1024)
+
+#if defined(__GNUC__) || defined(__clang__)
+#define COMPILE_STACK_POSITION() ((uintptr_t)__builtin_frame_address(0))
+#else
+#define COMPILE_STACK_POSITION() ((uintptr_t)&(char){0})
+#endif
+
+typedef struct Compiler Compiler;
+typedef struct Fn Fn;
+typedef struct Frame Frame;
+typedef struct Target Target;
+
+enum {
+  HOME_NONE = 0,
+  HOME_SLOT,
+  HOME_ENV,
+  HOME_GLOBAL,
+};
+
+/* What the compiler knows of one declaration, by analysis declaration index. */
+typedef struct BindInfo {
+  uint8_t home;
+  uint8_t initialized; /* Known initialized at the point being compiled: a read needs no check. */
+  uint8_t assigned_fn; /* A function declaration's value is stored at entry, not by a statement. */
+  uint8_t no_elide;  /* Never elide its checks: a switch can jump past the declaration. */
+  uint32_t index;      /* A slot, or an entry of the frame's environment. */
+  Frame * frame;       /* The frame that holds an environment binding. */
+} BindInfo;
+
+/* A scope being compiled: the analysis scope, and the environment it makes, if it makes one. */
+struct Frame {
+  Frame * parent; /* The enclosing frame, across functions: the closure's environment chain. */
+  Fn * fn;
+  uint32_t scope;      /* The analysis scope. */
+  bool has_env;
+  uint32_t unit_scope; /* Index in the unit's scope table, or GLECMA_NO_INDEX. */
+  uint32_t env_count;  /* Bindings of the environment. */
+};
+
+typedef struct Label {
+  uint32_t offset;
+  bool bound;
+} Label;
+
+typedef struct Fixup {
+  uint32_t at;    /* The jump instruction's offset. */
+  uint32_t label;
+} Fixup;
+
+#define TARGET_LOOP 1u
+#define TARGET_SWITCH 2u
+#define TARGET_BLOCK 3u /* A labelled statement that is not a loop. */
+
+/* What a `break` or `continue` can name. */
+struct Target {
+  Target * outer;
+  uint32_t kind;
+  uint32_t brk;  /* Label. */
+  uint32_t cont; /* Label; loops only. */
+  uint32_t env_depth;     /* Environments of the function live outside the statement: where a break lands. */
+  uint32_t cont_depth;    /* Where a continue lands. */
+  const GLECMA_Node * labels[8];
+  uint32_t label_count;
+  bool labelled_only; /* A TARGET_BLOCK: only a labelled break reaches it. */
+};
+
+struct Fn {
+  Compiler * c;
+  Fn * outer;
+  GLECMA_Unit * unit;
+  uint32_t scope; /* The analysis function scope. */
+  uint32_t kind;  /* The unit's kind. */
+  bool strict;
+  bool arrow;
+  bool script;
+  bool wide_jumps; /* A forward jump gets a 32-bit displacement. */
+  bool overflow;   /* A forward jump did not fit: compile this function again with wide jumps. */
+  Frame * top;     /* The innermost frame. */
+  uint32_t next_slot;
+  uint32_t max_slot;
+  uint32_t env_depth;
+  Label * labels;
+  uint32_t label_count, label_capacity;
+  Fixup * fixups;
+  uint32_t fixup_count, fixup_capacity;
+  Target * targets;
+  uint32_t * name_of_symbol; /* symbol -> unit name index + 1 */
+  uint32_t name_of_symbol_count;
+  /* A pending location for the next instruction. */
+  bool pos_pending;
+  uint32_t pos_kind;
+  size_t pos_source;
+  uint32_t last_pos_offset;
+  uint32_t template_sites;
+  bool has_arguments_object;
+  bool mapped_arguments;
+  uint32_t param_slots;
+  uint32_t handler_depth;
+  uint32_t stmt_mark;   /* The first slot above every binding in scope: the temporaries start here. */
+  uint32_t chain_nullish; /* The label an optional chain's `?.` jumps to when its base is nullish, or NO_LABEL. */
+  const GLECMA_Node * function_node;
+  const GLECMA_Node * params; /* The parameter list, or NULL. */
+  uint32_t param_total;
+  uint32_t completion;  /* A script's completion value. */
+};
+
+struct Compiler {
+  const GLECMA_Tree * tree;
+  const GLECMA_Allocator * allocator;
+  const GLECMA_FeatureSet * features;
+  GLECMA_Analysis * an;
+  GLECMA_Limits limits;
+  uintptr_t stack_base;
+  GLECMA_Result result;   /* GLECMA_OK until a failure is recorded. */
+  const char * message;
+  const char * limit_name;
+  const char * reason;
+  BindInfo * bind;        /* Per declaration. */
+  uint32_t * ordinal_of;  /* Per analysis scope: the unit ordinal, for function-like scopes. */
+  uint32_t * scope_by_start; /* Open-addressing: (kind, start) -> scope + 1. */
+  uint32_t scope_by_start_capacity;
+  uint8_t identity[GLECMA_IDENTITY_SIZE];
+  size_t source_end;
+  uint32_t stack_levels;  /* The deepest recursion, for the tests. */
+  uint32_t ordinals;
+  uint32_t verify_rule;   /* The verifier's rule when a unit did not seal. */
+  uint32_t verify_offset;
+};
+
+/* ---- Failure ---------------------------------------------------------------------------------- */
+
+static bool failed(const Compiler * c) {
+  return c->result != GLECMA_OK;
+}
+
+static void fail(Compiler * c, GLECMA_Result result, const char * message) {
+  if (c->result == GLECMA_OK) {
+    c->result = result;
+    c->message = message;
+  }
+}
+
+static void fail_oom(Compiler * c) {
+  fail(c, GLECMA_ERR_OOM, "allocation failed");
+}
+
+#define NO_LABEL UINT32_MAX
+
+/* A construct no story has lowered yet. It is not GLECMA_ERR_UNSUPPORTED, which means a feature the build lacks and
+ * never work not yet built: it ends the compile as the interpreter ends a run that meets work not yet built, with the
+ * limit result and the reason `unsupported`, naming the construct in the message. An interim state: it goes away
+ * as the stories that lower the constructs land. */
+static void unbuilt(Compiler * c, const char * what) {
+  if (c->result == GLECMA_OK) {
+    c->result = GLECMA_ERR_LIMIT;
+    c->message = what;
+    c->reason = "unsupported";
+  }
+}
+
+/* Checks the native stack before a recursive step; a step that finds it low records the limit. */
+static bool check_stack(Compiler * c) {
+  if (failed(c)) {
+    return false;
+  }
+  uintptr_t here = COMPILE_STACK_POSITION();
+  uintptr_t used = c->stack_base > here ? c->stack_base - here : here - c->stack_base;
+  if ((uint64_t)used + COMPILE_STACK_RESERVE > c->limits.native_stack_bytes) {
+    c->result = GLECMA_ERR_LIMIT;
+    c->message = "the program nests deeper than the native stack the compiler may use";
+    c->limit_name = "native_stack_bytes";
+    return false;
+  }
+  return true;
+}
+
+static uint32_t kind_of(const GLECMA_Node * n) {
+  return n == NULL ? GLECMA_NODE_NONE : glecma_node_kind(n);
+}
+
+/* ---- Slots, labels, positions --------------------------------------------------------------- */
+
+static uint32_t alloc_slots(Fn * f, uint32_t n) {
+  uint32_t first = f->next_slot;
+  f->next_slot += n;
+  if (f->next_slot > f->max_slot) {
+    f->max_slot = f->next_slot;
+  }
+  return first;
+}
+
+static uint32_t alloc_slot(Fn * f) {
+  return alloc_slots(f, 1u);
+}
+
+static uint32_t new_label(Fn * f) {
+  if (!glecma_vec_reserve(f->c->allocator, &f->labels, &f->label_capacity, f->label_count, 1u, sizeof(Label))) {
+    fail_oom(f->c);
+    return 0;
+  }
+  f->labels[f->label_count].bound = false;
+  f->labels[f->label_count].offset = 0;
+  return f->label_count++;
+}
+
+static void set_position(Fn * f, const GLECMA_Node * node, uint32_t kind) {
+  if (node == NULL) {
+    return;
+  }
+  f->pos_pending = true;
+  f->pos_kind = kind;
+  f->pos_source = glecma_node_start(node);
+}
+
+static void add_position(Fn * f, uint32_t offset) {
+  GLECMA_Unit * u = f->unit;
+  if (u->position_count != 0 && u->positions[u->position_count - 1u].offset >= offset) {
+    return; /* One entry per offset; the first wins. */
+  }
+  GLECMA_Location loc;
+  GLECMA_Position * p = glecma_unit_add_position(u);
+  if (p == NULL) {
+    fail_oom(f->c);
+    return;
+  }
+  loc.offset = f->pos_source;
+  loc.line = 1;
+  loc.column = 0;
+  glecma_source_location(glecma_tree_source(f->c->tree), f->pos_source, &loc);
+  p->offset = offset;
+  p->line = (uint32_t)loc.line;
+  p->column = (uint32_t)loc.column;
+  p->kind = f->pos_kind;
+  p->source_offset = f->pos_source;
+}
+
+/* ---- Emitting --------------------------------------------------------------------------------- */
+
+#define NO_OPERAND 0
+
+/* Emits one instruction. A feedback operand is made here: every operand the caller does not know is a slot index
+ * of the instruction's own kind. Returns the instruction's offset. */
+static uint32_t emit_at(Fn * f, uint32_t opcode, const int64_t * operands, uint32_t min_scale) {
+  if (failed(f->c)) {
+    return 0;
+  }
+  GLECMA_Unit * u = f->unit;
+  const GLECMA_OpInfo * info = glecma_op_info(opcode);
+  uint32_t offset = u->code_size;
+  if (f->pos_pending) {
+    f->pos_pending = false;
+    add_position(f, offset);
+  }
+  GLECMA_Result r = glecma_unit_emit(u, opcode, operands, min_scale);
+  if (r != GLECMA_OK) {
+    fail(f->c, r == GLECMA_ERR_OOM ? GLECMA_ERR_OOM : GLECMA_ERR_LIMIT, "an instruction does not fit");
+    return 0;
+  }
+  if (info->poll != GLECMA_POLL_NONE) {
+    uint32_t * poll = glecma_unit_add_poll(u);
+    if (poll == NULL) {
+      fail_oom(f->c);
+      return offset;
+    }
+    *poll = offset;
+  }
+  return offset;
+}
+
+/* The feedback slot for an instruction whose last... operand is a site: made on demand. */
+static int64_t new_site(Fn * f, uint32_t opcode) {
+  const GLECMA_OpInfo * info = glecma_op_info(opcode);
+  uint32_t index = f->unit->feedback_count;
+  if (glecma_unit_add_feedback(f->unit, info->site) != GLECMA_OK) {
+    fail_oom(f->c);
+    return 0;
+  }
+  return index;
+}
+
+static uint32_t emit0(Fn * f, uint32_t op) {
+  return emit_at(f, op, NULL, 1u);
+}
+
+static uint32_t emit1(Fn * f, uint32_t op, int64_t a) {
+  int64_t v[1] = {a};
+  return emit_at(f, op, v, 1u);
+}
+
+static uint32_t emit2(Fn * f, uint32_t op, int64_t a, int64_t b) {
+  int64_t v[2] = {a, b};
+  return emit_at(f, op, v, 1u);
+}
+
+static uint32_t emit3(Fn * f, uint32_t op, int64_t a, int64_t b, int64_t c) {
+  int64_t v[3] = {a, b, c};
+  return emit_at(f, op, v, 1u);
+}
+
+static uint32_t emit4(Fn * f, uint32_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
+  int64_t v[4] = {a, b, c, d};
+  return emit_at(f, op, v, 1u);
+}
+
+static uint32_t emit5(Fn * f, uint32_t op, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e) {
+  int64_t v[5] = {a, b, c, d, e};
+  return emit_at(f, op, v, 1u);
+}
+
+/* The byte position of the jump operand of the instruction at `at`, and its width. */
+static bool jump_operand(const GLECMA_Unit * u, uint32_t at, uint32_t * byte, uint32_t * width, uint32_t * index) {
+  GLECMA_Instruction in;
+  if (!glecma_decode(u->bytes, u->code_size, at, &in)) {
+    return false;
+  }
+  uint32_t b = at + (in.scale == 1u ? 1u : 2u);
+  for (uint32_t i = 0; i < in.info->operand_count; i++) {
+    if (in.info->operands[i] == GLECMA_OPERAND_JUMP) {
+      *byte = b;
+      *width = in.scale == 1u ? 2u : 4u;
+      *index = i;
+      return true;
+    }
+    b += in.scale;
+  }
+  return false;
+}
+
+static void write_jump(Fn * f, uint32_t at, int64_t displacement) {
+  uint32_t byte, width, index;
+  if (!jump_operand(f->unit, at, &byte, &width, &index)) {
+    fail(f->c, GLECMA_ERR_INTERNAL, "a jump to patch is not a jump");
+    return;
+  }
+  int64_t limit = (int64_t)1 << (8u * width - 1u);
+  if (displacement < -limit || displacement >= limit) {
+    f->overflow = true;
+    return;
+  }
+  for (uint32_t b = 0; b < width; b++) {
+    f->unit->bytes[byte + b] = (uint8_t)((uint64_t)displacement >> (8u * b));
+  }
+}
+
+static void bind_label(Fn * f, uint32_t label) {
+  f->labels[label].bound = true;
+  f->labels[label].offset = f->unit->code_size;
+}
+
+/* A jump instruction whose target is a label, to be bound later or already bound (a loop head). A conditional jump
+ * is `JumpIf*(R, FB, JUMP)`: `reg` is its register and its feedback slot is made here; `Jump` and `JumpLoop`
+ * take no register. */
+static uint32_t jump_to(Fn * f, uint32_t op, int64_t reg, uint32_t label) {
+  const GLECMA_OpInfo * info = glecma_op_info(op);
+  int64_t v[GLECMA_OPERANDS_MAX] = {0};
+  uint32_t n = info->operand_count;
+  if (n == 3u) {
+    v[0] = reg;
+    v[1] = new_site(f, op);
+  }
+  if (f->labels[label].bound) {
+    /* A backward jump: its displacement is known, and the instruction is as wide as it needs to be. */
+    v[n - 1u] = (int64_t)f->labels[label].offset - (int64_t)f->unit->code_size;
+    return emit_at(f, op, v, 1u);
+  }
+  uint32_t at = emit_at(f, op, v, f->wide_jumps ? 2u : 1u);
+  if (failed(f->c)) {
+    return at;
+  }
+  if (!glecma_vec_reserve(f->c->allocator, &f->fixups, &f->fixup_capacity, f->fixup_count, 1u, sizeof(Fixup))) {
+    fail_oom(f->c);
+    return at;
+  }
+  f->fixups[f->fixup_count].at = at;
+  f->fixups[f->fixup_count].label = label;
+  f->fixup_count++;
+  return at;
+}
+
+static void resolve_fixups(Fn * f) {
+  for (uint32_t i = 0; i < f->fixup_count && !failed(f->c); i++) {
+    const Label * l = &f->labels[f->fixups[i].label];
+    if (!l->bound) {
+      fail(f->c, GLECMA_ERR_INTERNAL, "a label was never bound");
+      return;
+    }
+    write_jump(f, f->fixups[i].at, (int64_t)l->offset - (int64_t)f->fixups[i].at);
+  }
+}
+
+/* ---- Constants and names ---------------------------------------------------------------------- */
+
+static uint32_t add_number(Fn * f, double d) {
+  uint64_t bits;
+  memcpy(&bits, &d, sizeof(bits));
+  GLECMA_Unit * u = f->unit;
+  for (uint32_t i = 0; i < u->constant_count; i++) {
+    if (u->constants[i].type == GLECMA_CONSTANT_NUMBER && u->constants[i].u.number_bits == bits) {
+      return i;
+    }
+  }
+  uint32_t index = u->constant_count;
+  GLECMA_Constant * k = glecma_unit_add_constant(u);
+  if (k == NULL) {
+    fail_oom(f->c);
+    return 0;
+  }
+  k->type = GLECMA_CONSTANT_NUMBER;
+  k->u.number_bits = bits;
+  return index;
+}
+
+static uint32_t add_string_constant(Fn * f, const uint16_t * units, size_t length) {
+  GLECMA_Unit * u = f->unit;
+  for (uint32_t i = 0; i < u->constant_count; i++) {
+    if (u->constants[i].type == GLECMA_CONSTANT_STRING && u->constants[i].u.string.length == length &&
+        (length == 0 || memcmp(u->constants[i].u.string.units, units, length * sizeof(uint16_t)) == 0)) {
+      return i;
+    }
+  }
+  uint32_t index = u->constant_count;
+  GLECMA_Constant * k = glecma_unit_add_constant(u);
+  if (k == NULL) {
+    fail_oom(f->c);
+    return 0;
+  }
+  k->type = GLECMA_CONSTANT_STRING;
+  if (glecma_unit_string(u, &k->u.string, units, length) != GLECMA_OK) {
+    fail_oom(f->c);
+  }
+  return index;
+}
+
+/* The unit's name-table index of a name (by analysis symbol, or by text when the name is not one). */
+static uint32_t name_index_text(Fn * f, const uint16_t * units, size_t length) {
+  GLECMA_Unit * u = f->unit;
+  for (uint32_t i = 0; i < u->name_count; i++) {
+    if (u->names[i].length == length && (length == 0 || memcmp(u->names[i].units, units, length * sizeof(uint16_t)) == 0)) {
+      return i;
+    }
+  }
+  uint32_t index = u->name_count;
+  GLECMA_UString * n = glecma_unit_add_name(u);
+  if (n == NULL || glecma_unit_string(u, n, units, length) != GLECMA_OK) {
+    fail_oom(f->c);
+    return 0;
+  }
+  return index;
+}
+
+static uint32_t name_index_symbol(Fn * f, uint32_t symbol) {
+  const GLECMA_Analysis * an = f->c->an;
+  if (symbol >= f->name_of_symbol_count) {
+    return name_index_text(f, an->symbol_units[symbol], an->symbol_lengths[symbol]);
+  }
+  if (f->name_of_symbol[symbol] == 0) {
+    f->name_of_symbol[symbol] = name_index_text(f, an->symbol_units[symbol], an->symbol_lengths[symbol]) + 1u;
+  }
+  return f->name_of_symbol[symbol] - 1u;
+}
+
+static uint32_t name_index_node(Fn * f, const GLECMA_Node * id) {
+  const uint16_t * units = NULL;
+  size_t length = 0;
+  (void)glecma_node_text(id, 0, &units, &length);
+  return name_index_text(f, units, length);
+}
+
+static uint32_t symbol_of_node(const Compiler * c, const GLECMA_Node * id) {
+  const uint16_t * units = NULL;
+  size_t length = 0;
+  if (!glecma_node_text(id, 0, &units, &length)) {
+    return GLECMA_NO_SYMBOL;
+  }
+  return glecma_analysis_symbol(c->an, units, length);
+}
+
+/* ---- Scopes and bindings ----------------------------------------------------------------------- */
+
+static uint64_t scope_key(uint32_t kind, size_t start) {
+  return ((uint64_t)start << 8) | kind;
+}
+
+static void index_scopes(Compiler * c) {
+  const GLECMA_Analysis * an = c->an;
+  uint32_t capacity = 16;
+  while (capacity < an->scope_count * 2u + 2u) {
+    capacity *= 2u;
+  }
+  c->scope_by_start = gcu_allocator_calloc(c->allocator, capacity, sizeof(uint32_t));
+  if (c->scope_by_start == NULL) {
+    fail_oom(c);
+    return;
+  }
+  c->scope_by_start_capacity = capacity;
+  for (uint32_t i = 0; i < an->scope_count; i++) {
+    uint64_t key = scope_key(an->scopes[i].kind, an->scopes[i].start);
+    uint32_t at = (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 40) & (capacity - 1u);
+    while (c->scope_by_start[at] != 0) {
+      uint32_t other = c->scope_by_start[at] - 1u;
+      if (scope_key(an->scopes[other].kind, an->scopes[other].start) == key) {
+        break; /* the first wins; two scopes of one kind never start at one offset */
+      }
+      at = (at + 1u) & (capacity - 1u);
+    }
+    if (c->scope_by_start[at] == 0) {
+      c->scope_by_start[at] = i + 1u;
+    }
+  }
+}
+
+/* The analysis scope that a node of kind `kind` starting at `start` entered. */
+static uint32_t find_scope(Compiler * c, uint32_t kind, size_t start) {
+  uint64_t key = scope_key(kind, start);
+  uint32_t at = (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 40) & (c->scope_by_start_capacity - 1u);
+  while (c->scope_by_start[at] != 0) {
+    uint32_t s = c->scope_by_start[at] - 1u;
+    if (scope_key(c->an->scopes[s].kind, c->an->scopes[s].start) == key) {
+      return s;
+    }
+    at = (at + 1u) & (c->scope_by_start_capacity - 1u);
+  }
+  return GLECMA_NO_SCOPE;
+}
+
+static bool is_lexical_decl(const GLECMA_Decl * d) {
+  return d->kind == GLECMA_BDECL_LET || d->kind == GLECMA_BDECL_CONST || d->kind == GLECMA_BDECL_CLASS;
+}
+
+/* The name of a binding kind in the unit's scope table. */
+#define BKIND_VAR 0u
+#define BKIND_FUNCTION 1u
+#define BKIND_LET 2u
+#define BKIND_CONST 3u
+#define BKIND_CLASS 4u
+#define BKIND_PARAM 5u
+#define BKIND_FUNCTION_NAME 6u
+#define BKIND_CATCH 7u
+#define BKIND_ARGUMENTS 8u
+
+static uint8_t binding_kind(const GLECMA_Decl * d) {
+  if ((d->flags & GLECMA_DF_BLOCK_FUNCTION) != 0) {
+    return BKIND_LET;
+  }
+  switch (d->kind) {
+  case GLECMA_BDECL_LET: return BKIND_LET;
+  case GLECMA_BDECL_CONST: return BKIND_CONST;
+  case GLECMA_BDECL_CLASS: return BKIND_CLASS;
+  case GLECMA_BDECL_PARAM: return BKIND_PARAM;
+  case GLECMA_BDECL_FUNCTION_NAME: return BKIND_FUNCTION_NAME;
+  case GLECMA_BDECL_CATCH_PARAM: return BKIND_CATCH;
+  case GLECMA_ADECL_ARGUMENTS: return BKIND_ARGUMENTS;
+  case GLECMA_BDECL_FUNCTION: return BKIND_FUNCTION;
+  default: return BKIND_VAR;
+  }
+}
+
+/* Environments between the innermost frame and `target`: the `depth` operand of an environment access. */
+static uint32_t env_hops(Fn * f, const Frame * target) {
+  uint32_t hops = 0;
+  for (const Frame * fr = f->top; fr != target; fr = fr->parent) {
+    if (fr == NULL) {
+      fail(f->c, GLECMA_ERR_INTERNAL, "a binding's environment is not in the chain");
+      return 0;
+    }
+    if (fr->has_env) {
+      hops++;
+    }
+  }
+  return hops;
+}
+
+static bool decl_visible(const Fn * f, const GLECMA_Decl * d) {
+  /* An annex B var exists only in sloppy code. */
+  return (d->flags & GLECMA_DF_ANNEX_B_VAR) == 0 || !f->strict;
+}
+
+/* The position of the last parameter named `symbol` (a later one of the same name wins), or GLECMA_NO_INDEX. */
+static uint32_t param_position(Fn * f, uint32_t symbol) {
+  uint32_t found = GLECMA_NO_INDEX;
+  for (uint32_t i = 0; i < f->param_total; i++) {
+    const GLECMA_Node * p = glecma_node_child(f->params, i);
+    if (kind_of(p) == GLECMA_NODE_ASSIGNMENT_PATTERN) {
+      p = glecma_node_child(p, 0);
+    }
+    if (kind_of(p) == GLECMA_NODE_IDENTIFIER && symbol_of_node(f->c, p) == symbol) {
+      found = i;
+    }
+  }
+  return found;
+}
+
+static GLECMA_Binding * table_entry(Fn * f, GLECMA_Binding * table, uint32_t * count, uint32_t name_index, uint32_t index,
+    uint32_t home, bool tdz, uint32_t kind) {
+  (void)f;
+  GLECMA_Binding * t = &table[(*count)++];
+  t->name = name_index;
+  t->index = index;
+  t->home = (uint8_t)home;
+  t->tdz = tdz ? 1u : 0u;
+  t->kind = (uint8_t)kind;
+  return t;
+}
+
+/* Begins a scope: assigns its bindings a home, and makes the environment when one is needed. The caller owns
+ * `fr` (it lives as long as the scope's code is being generated). */
+static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok) {
+  Compiler * c = f->c;
+  const GLECMA_Analysis * an = c->an;
+  const GLECMA_ScopeInfo * sc = &an->scopes[scope];
+  fr->parent = f->top;
+  fr->fn = f;
+  fr->scope = scope;
+  fr->has_env = false;
+  fr->unit_scope = GLECMA_NO_INDEX;
+  fr->env_count = 0;
+  const bool global = f->script && sc->kind == GLECMA_BSCOPE_SCRIPT;
+  const bool mapped_here = f->mapped_arguments && scope == f->scope && f->param_total != 0;
+  uint32_t env_bindings = mapped_here ? f->param_total : 0;
+  for (uint32_t i = 0; i < sc->decl_count; i++) {
+    const GLECMA_Decl * d = &an->decls[an->decl_order[sc->decl_first + i]];
+    if (global || !decl_visible(f, d)) {
+      continue;
+    }
+    if ((d->flags & GLECMA_DF_CAPTURED) != 0 && !(mapped_here && d->kind == GLECMA_BDECL_PARAM)) {
+      env_bindings++;
+    }
+  }
+  fr->has_env = env_bindings != 0;
+  f->top = fr;
+  GLECMA_Binding * table = NULL;
+  uint32_t table_count = 0;
+  if ((sc->decl_count != 0 || mapped_here) && (fr->has_env || global)) {
+    table = glecma_unit_alloc(f->unit, sc->decl_count + (mapped_here ? f->param_total : 0u), sizeof(GLECMA_Binding));
+    if (table == NULL) {
+      fail_oom(c);
+      return;
+    }
+  }
+  if (mapped_here && table != NULL) {
+    /* Environment slot i holds parameter i, for the arguments object to map; a parameter a later one of the same name
+     * replaces gets a name no program can write. */
+    for (uint32_t i = 0; i < f->param_total && !failed(c); i++) {
+      const GLECMA_Node * p = glecma_node_child(f->params, i);
+      uint32_t symbol = symbol_of_node(c, p);
+      uint32_t name_index;
+      if (symbol != GLECMA_NO_SYMBOL && param_position(f, symbol) == i) {
+        name_index = name_index_symbol(f, symbol);
+      } else {
+        uint16_t hidden[3] = {0, (uint16_t)('0' + (i / 10u) % 10u), (uint16_t)('0' + i % 10u)};
+        name_index = name_index_text(f, hidden, 3);
+      }
+      table_entry(f, table, &table_count, name_index, i, GLECMA_HOME_ENVIRONMENT, false, BKIND_PARAM);
+    }
+    fr->env_count = f->param_total;
+  }
+  for (uint32_t i = 0; i < sc->decl_count && !failed(c); i++) {
+    uint32_t id = an->decl_order[sc->decl_first + i];
+    const GLECMA_Decl * d = &an->decls[id];
+    BindInfo * b = &c->bind[id];
+    memset(b, 0, sizeof(*b));
+    if (!decl_visible(f, d)) {
+      continue;
+    }
+    const bool lexical = is_lexical_decl(d) || (d->flags & GLECMA_DF_BLOCK_FUNCTION) != 0;
+    const bool param_here = d->kind == GLECMA_BDECL_PARAM && scope == f->scope;
+    if (global) {
+      b->home = HOME_GLOBAL;
+    } else if (mapped_here && param_here) {
+      b->home = HOME_ENV;
+      b->index = param_position(f, d->symbol);
+      b->frame = fr;
+    } else if ((d->flags & GLECMA_DF_CAPTURED) != 0) {
+      b->home = HOME_ENV;
+      b->index = fr->env_count++;
+      b->frame = fr;
+    } else if (param_here) {
+      b->home = HOME_SLOT;
+      b->index = param_position(f, d->symbol);
+      if (b->index == GLECMA_NO_INDEX) {
+        b->index = alloc_slot(f);
+      }
+    } else {
+      b->home = HOME_SLOT;
+      b->index = alloc_slot(f);
+    }
+    b->initialized = lexical ? 0u : 1u;
+    if (!tdz_elision_ok && lexical) {
+      b->no_elide = 1;
+    }
+    if (table != NULL && !(mapped_here && param_here)) {
+      table_entry(f, table, &table_count, name_index_symbol(f, d->symbol), b->index,
+          b->home == HOME_SLOT ? GLECMA_HOME_SLOT : GLECMA_HOME_ENVIRONMENT, lexical, binding_kind(d));
+    }
+  }
+  if (failed(c)) {
+    return;
+  }
+  if (fr->has_env || global) {
+    uint32_t index = f->unit->scope_count;
+    GLECMA_UnitScope * us = glecma_unit_add_scope(f->unit);
+    if (us == NULL) {
+      fail_oom(c);
+      return;
+    }
+    us->kind = global ? GLECMA_SCOPE_GLOBAL
+        : (sc->kind == GLECMA_BSCOPE_FUNCTION || sc->kind == GLECMA_BSCOPE_ARROW) ? GLECMA_SCOPE_FUNCTION
+        : sc->kind == GLECMA_BSCOPE_CATCH ? GLECMA_SCOPE_CATCH
+        : GLECMA_SCOPE_BLOCK;
+    us->parent = GLECMA_NO_INDEX;
+    for (const Frame * p = fr->parent; p != NULL && p->fn == f; p = p->parent) {
+      if (p->unit_scope != GLECMA_NO_INDEX) {
+        us->parent = p->unit_scope;
+        break;
+      }
+    }
+    us->start = 0;
+    us->end = 0;
+    us->binding_count = table_count;
+    us->bindings = table;
+    fr->unit_scope = index;
+    if (global) {
+      return;
+    }
+    emit1(f, GLECMA_OP_PushScope, index);
+    f->env_depth++;
+    f->unit->scopes[index].start = f->unit->code_size;
+  }
+}
+
+/* The values bindings begin with: lexical slot bindings are uninitialized until their declaration runs. */
+static void frame_initialize_slots(Fn * f, const Frame * fr) {
+  const GLECMA_Analysis * an = f->c->an;
+  const GLECMA_ScopeInfo * sc = &an->scopes[fr->scope];
+  for (uint32_t i = 0; i < sc->decl_count; i++) {
+    uint32_t id = an->decl_order[sc->decl_first + i];
+    const GLECMA_Decl * d = &an->decls[id];
+    const BindInfo * b = &f->c->bind[id];
+    if (b->home == HOME_SLOT && (is_lexical_decl(d) || (d->flags & GLECMA_DF_BLOCK_FUNCTION) != 0)) {
+      emit1(f, GLECMA_OP_LoadUninitialized, b->index);
+    }
+  }
+}
+
+/* Ends a scope on the path that falls out of it. */
+static void frame_end(Fn * f, Frame * fr, bool emit_pop) {
+  if (fr->has_env) {
+    if (fr->unit_scope != GLECMA_NO_INDEX && f->unit->scopes[fr->unit_scope].end == 0) {
+      f->unit->scopes[fr->unit_scope].end = f->unit->code_size;
+    }
+    if (emit_pop) {
+      emit0(f, GLECMA_OP_PopScope);
+    }
+    f->env_depth--;
+  } else if (fr->unit_scope != GLECMA_NO_INDEX && f->unit->scopes[fr->unit_scope].end == 0) {
+    f->unit->scopes[fr->unit_scope].end = f->unit->code_size;
+  }
+  f->top = fr->parent;
+}
+
+/* ---- Names ------------------------------------------------------------------------------------- */
+
+static uint32_t resolve_decl(Fn * f, uint32_t symbol) {
+  const GLECMA_Analysis * an = f->c->an;
+  for (uint32_t s = f->top->scope; s != GLECMA_NO_SCOPE; s = an->scopes[s].parent) {
+    uint32_t d = glecma_analysis_find(an, s, symbol);
+    if (d != GLECMA_NO_DECL && decl_visible(f, &an->decls[d])) {
+      return d;
+    }
+  }
+  return GLECMA_NO_DECL;
+}
+
+/* A binding is read: its value in a slot (its own, when it has one and `dst` is negative). */
+static int32_t load_decl(Fn * f, uint32_t decl, int32_t dst, uint32_t name_symbol) {
+  Compiler * c = f->c;
+  const GLECMA_Decl * d = &c->an->decls[decl];
+  BindInfo * b = &c->bind[decl];
+  const bool lexical = is_lexical_decl(d) || (d->flags & GLECMA_DF_BLOCK_FUNCTION) != 0;
+  const bool check = lexical && (!b->initialized || b->no_elide);
+  switch (b->home) {
+  case HOME_SLOT:
+    if (check) {
+      emit2(f, GLECMA_OP_CheckTdz, b->index, name_index_symbol(f, name_symbol));
+    }
+    if (dst < 0) {
+      return (int32_t)b->index;
+    }
+    if ((uint32_t)dst != b->index) {
+      emit2(f, GLECMA_OP_Mov, dst, b->index);
+    }
+    return dst;
+  case HOME_ENV: {
+    uint32_t to = dst >= 0 ? (uint32_t)dst : alloc_slot(f);
+    uint32_t hops = env_hops(f, b->frame);
+    emit3(f, check ? GLECMA_OP_LoadEnvChecked : GLECMA_OP_LoadEnv, to, hops, b->index);
+    return (int32_t)to;
+  }
+  case HOME_GLOBAL: {
+    uint32_t to = dst >= 0 ? (uint32_t)dst : alloc_slot(f);
+    emit3(f, GLECMA_OP_LoadGlobal, to, name_index_symbol(f, name_symbol), new_site(f, GLECMA_OP_LoadGlobal));
+    return (int32_t)to;
+  }
+  default:
+    fail(c, GLECMA_ERR_INTERNAL, "a binding was read before it was given a home");
+    return 0;
+  }
+}
+
+/* A binding is written: `init` for its declaration's own initialization, which neither checks nor refuses. */
+static void store_decl(Fn * f, uint32_t decl, uint32_t src, bool init, uint32_t name_symbol) {
+  Compiler * c = f->c;
+  const GLECMA_Decl * d = &c->an->decls[decl];
+  BindInfo * b = &c->bind[decl];
+  const bool lexical = is_lexical_decl(d) || (d->flags & GLECMA_DF_BLOCK_FUNCTION) != 0;
+  if (!init) {
+    if (d->kind == GLECMA_BDECL_CONST) {
+      if (lexical && (!b->initialized || b->no_elide)) {
+        if (b->home == HOME_SLOT) {
+          emit2(f, GLECMA_OP_CheckTdz, b->index, name_index_symbol(f, name_symbol));
+        } else if (b->home == HOME_ENV) {
+          uint32_t t = alloc_slot(f);
+          emit3(f, GLECMA_OP_LoadEnvChecked, t, env_hops(f, b->frame), b->index);
+        }
+      }
+      emit2(f, GLECMA_OP_ThrowError, 2 /* CONSTANT_ASSIGNMENT */, name_index_symbol(f, name_symbol));
+      return;
+    }
+    if (d->kind == GLECMA_BDECL_FUNCTION_NAME) {
+      if (f->strict) {
+        emit2(f, GLECMA_OP_ThrowError, 2, name_index_symbol(f, name_symbol));
+      }
+      return; /* sloppy code ignores the write */
+    }
+  }
+  switch (b->home) {
+  case HOME_SLOT:
+    if (!init && lexical && (!b->initialized || b->no_elide)) {
+      emit2(f, GLECMA_OP_CheckTdz, b->index, name_index_symbol(f, name_symbol));
+    }
+    if (b->index != src) {
+      emit2(f, GLECMA_OP_Mov, b->index, src);
+    }
+    break;
+  case HOME_ENV: {
+    uint32_t hops = env_hops(f, b->frame);
+    if (init) {
+      emit3(f, GLECMA_OP_InitEnv, hops, b->index, src);
+    } else if (lexical && (!b->initialized || b->no_elide)) {
+      emit3(f, GLECMA_OP_StoreEnvChecked, hops, b->index, src);
+    } else {
+      emit3(f, GLECMA_OP_StoreEnv, hops, b->index, src);
+    }
+    break;
+  }
+  case HOME_GLOBAL:
+    if (init && lexical) {
+      emit2(f, GLECMA_OP_InitGlobal, name_index_symbol(f, name_symbol), src);
+    } else {
+      emit3(f, GLECMA_OP_StoreGlobal, name_index_symbol(f, name_symbol), src, new_site(f, GLECMA_OP_StoreGlobal));
+    }
+    break;
+  default:
+    fail(c, GLECMA_ERR_INTERNAL, "a binding was written before it was given a home");
+    break;
+  }
+  if (init) {
+    b->initialized = 1;
+  }
+}
+
+/* ---- Expressions ------------------------------------------------------------------------------- */
+
+static int32_t expr(Fn * f, const GLECMA_Node * node, int32_t dst);
+static uint32_t compile_function_kind(Fn * f, const GLECMA_Node * node, uint32_t unit_kind);
+static uint32_t function_kind_of(const GLECMA_Node * fn, uint32_t method_kind);
+
+static uint32_t temp_dst(Fn * f, int32_t dst) {
+  return dst >= 0 ? (uint32_t)dst : alloc_slot(f);
+}
+
+/* Whether a slot is a temporary of the statement being compiled (a binding's slot is below the statement's mark). */
+static bool is_temp(const Fn * f, uint32_t slot, uint32_t stmt_mark) {
+  (void)f;
+  return slot >= stmt_mark;
+}
+
+/* Evaluating `node` has no effect on any variable: what may sit in a binding's own slot across it. */
+static bool simple_node(const GLECMA_Node * n) {
+  switch (kind_of(n)) {
+  case GLECMA_NODE_NUMBER_LITERAL:
+  case GLECMA_NODE_STRING_LITERAL:
+  case GLECMA_NODE_BOOLEAN_LITERAL:
+  case GLECMA_NODE_NULL_LITERAL:
+  case GLECMA_NODE_BIGINT_LITERAL:
+  case GLECMA_NODE_IDENTIFIER:
+  case GLECMA_NODE_THIS_EXPRESSION:
+  case GLECMA_NODE_FUNCTION_EXPRESSION:
+  case GLECMA_NODE_ARROW_FUNCTION:
+    return true;
+  default:
+    return false;
+  }
+}
+
+/* The statement mark the temp test uses: the first slot above every binding in scope. */
+static uint32_t current_mark(const Fn * f) {
+  return f->stmt_mark;
+}
+
+static void load_number(Fn * f, uint32_t dst, double d) {
+  if (d == floor(d) && fabs(d) <= 2147483647.0 && !(d == 0.0 && signbit(d))) {
+    emit2(f, GLECMA_OP_LoadInt, dst, (int64_t)d);
+  } else {
+    emit2(f, GLECMA_OP_LoadConst, dst, add_number(f, d));
+  }
+}
+
+static void load_string(Fn * f, uint32_t dst, const uint16_t * units, size_t length) {
+  emit2(f, GLECMA_OP_LoadConst, dst, add_string_constant(f, units, length));
+}
+
+static bool node_is_name(const GLECMA_Node * n, const char * s) {
+  if (kind_of(n) != GLECMA_NODE_IDENTIFIER) {
+    return false;
+  }
+  const uint16_t * units;
+  size_t length;
+  if (!glecma_node_text(n, 0, &units, &length) || length != strlen(s)) {
+    return false;
+  }
+  for (size_t i = 0; i < length; i++) {
+    if (units[i] != (uint8_t)s[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/* The source units of a literal, as written (ASCII for a number), in memory of the allocator's: free it with free_text. */
+static uint16_t * source_text(Compiler * c, size_t start, size_t end, size_t * length) {
+  GLECMA_SourceCursor cursor;
+  *length = 0;
+  if (end < start) {
+    return NULL;
+  }
+  uint16_t * buffer = gcu_allocator_malloc(c->allocator, (end - start + 1u) * sizeof(uint16_t));
+  if (buffer == NULL) {
+    fail_oom(c);
+    return NULL;
+  }
+  glecma_source_cursor_start(&cursor, glecma_tree_source(c->tree));
+  if (glecma_source_cursor_seek(&cursor, glecma_tree_source(c->tree), start) != GLECMA_OK) {
+    gcu_allocator_free(c->allocator, buffer);
+    fail(c, GLECMA_ERR_INTERNAL, "a literal's range is not in the source");
+    return NULL;
+  }
+  uint32_t cp;
+  while (cursor.offset < end && glecma_source_cursor_next(&cursor, &cp, NULL)) {
+    if (cp > 0xFFFFu) {
+      buffer[(*length)++] = (uint16_t)(0xD800u + ((cp - 0x10000u) >> 10));
+      buffer[(*length)++] = (uint16_t)(0xDC00u + ((cp - 0x10000u) & 0x3FFu));
+    } else {
+      buffer[(*length)++] = (uint16_t)cp;
+    }
+  }
+  return buffer;
+}
+
+static bool number_value(Compiler * c, const GLECMA_Node * n, double * out) {
+  size_t length;
+  uint16_t * text = source_text(c, glecma_node_start(n), glecma_node_end(n), &length);
+  if (text == NULL) {
+    return false;
+  }
+  uint32_t flags = glecma_node_flags(n);
+  GLECMA_Result r = glecma_literal_number(c->allocator, text, length, (flags & GLECMA_NODEF_LEGACY_OCTAL) != 0,
+      (flags & GLECMA_NODEF_NON_OCTAL_DECIMAL) != 0, out);
+  gcu_allocator_free(c->allocator, text);
+  if (r != GLECMA_OK) {
+    fail(c, r == GLECMA_ERR_OOM ? GLECMA_ERR_OOM : GLECMA_ERR_INTERNAL, "a numeric literal does not read");
+    return false;
+  }
+  return true;
+}
+
+static bool int32_literal(const Compiler * c, const GLECMA_Node * n, int64_t * out) {
+  if (kind_of(n) != GLECMA_NODE_NUMBER_LITERAL) {
+    return false;
+  }
+  double d;
+  if (!number_value((Compiler *)c, n, &d)) {
+    return false;
+  }
+  if (d == floor(d) && fabs(d) <= 2147483647.0 && !(d == 0.0 && signbit(d))) {
+    *out = (int64_t)d;
+    return true;
+  }
+  return false;
+}
+
+/* The operand of an operator by its token operator. */
+static uint32_t binary_opcode(uint32_t op) {
+  switch (op) {
+  case GLECMA_OP_ADD: return GLECMA_OP_Add;
+  case GLECMA_OP_SUB: return GLECMA_OP_Sub;
+  case GLECMA_OP_MUL: return GLECMA_OP_Mul;
+  case GLECMA_OP_DIV: return GLECMA_OP_Div;
+  case GLECMA_OP_MOD: return GLECMA_OP_Mod;
+  case GLECMA_OP_EXP: return GLECMA_OP_Exp;
+  case GLECMA_OP_SHL: return GLECMA_OP_ShiftLeft;
+  case GLECMA_OP_SHR: return GLECMA_OP_ShiftRight;
+  case GLECMA_OP_USHR: return GLECMA_OP_ShiftRightUnsigned;
+  case GLECMA_OP_BIT_AND: return GLECMA_OP_BitAnd;
+  case GLECMA_OP_BIT_OR: return GLECMA_OP_BitOr;
+  case GLECMA_OP_BIT_XOR: return GLECMA_OP_BitXor;
+  case GLECMA_OP_EQ: return GLECMA_OP_Equal;
+  case GLECMA_OP_NE: return GLECMA_OP_NotEqual;
+  case GLECMA_OP_SEQ: return GLECMA_OP_StrictEqual;
+  case GLECMA_OP_SNE: return GLECMA_OP_StrictNotEqual;
+  case GLECMA_OP_LT: return GLECMA_OP_LessThan;
+  case GLECMA_OP_GT: return GLECMA_OP_GreaterThan;
+  case GLECMA_OP_LE: return GLECMA_OP_LessEqual;
+  case GLECMA_OP_GE: return GLECMA_OP_GreaterEqual;
+  case GLECMA_OP_IN: return GLECMA_OP_In;
+  case GLECMA_OP_INSTANCEOF: return GLECMA_OP_InstanceOf;
+  default: return 0;
+  }
+}
+
+/* The immediate form of an operator, when its right operand is a small integer literal. */
+static uint32_t immediate_opcode(uint32_t opcode) {
+  switch (opcode) {
+  case GLECMA_OP_Add: return GLECMA_OP_AddImm;
+  case GLECMA_OP_Sub: return GLECMA_OP_SubImm;
+  case GLECMA_OP_Mul: return GLECMA_OP_MulImm;
+  case GLECMA_OP_BitAnd: return GLECMA_OP_BitAndImm;
+  case GLECMA_OP_BitOr: return GLECMA_OP_BitOrImm;
+  case GLECMA_OP_ShiftLeft: return GLECMA_OP_ShiftLeftImm;
+  case GLECMA_OP_ShiftRight: return GLECMA_OP_ShiftRightImm;
+  case GLECMA_OP_LessThan: return GLECMA_OP_LessThanImm;
+  case GLECMA_OP_StrictEqual: return GLECMA_OP_StrictEqualImm;
+  default: return 0;
+  }
+}
+
+static void emit_binary(Fn * f, uint32_t opcode, uint32_t dst, uint32_t a, uint32_t b) {
+  emit4(f, opcode, dst, a, b, new_site(f, opcode));
+}
+
+static void emit_unary(Fn * f, uint32_t opcode, uint32_t dst, uint32_t a) {
+  emit3(f, opcode, dst, a, new_site(f, opcode));
+}
+
+/* A reference: what an assignment, an update or a compound assignment reads and writes. */
+typedef struct Ref {
+  uint32_t kind; /* 0 binding or global, 1 named member, 2 keyed member */
+  uint32_t decl; /* GLECMA_NO_DECL for a global */
+  uint32_t symbol;
+  uint32_t obj;
+  uint32_t key;  /* a slot (keyed) or a name index (named) */
+} Ref;
+
+#define REF_NAME 0u
+#define REF_NAMED 1u
+#define REF_KEYED 2u
+
+static int32_t identifier_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool for_typeof) {
+  uint32_t symbol = symbol_of_node(f->c, n);
+  uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : resolve_decl(f, symbol);
+  if (d != GLECMA_NO_DECL) {
+    return load_decl(f, d, dst, symbol);
+  }
+  uint32_t to = temp_dst(f, dst);
+  if (node_is_name(n, "undefined")) {
+    emit1(f, GLECMA_OP_LoadUndefined, to);
+    return (int32_t)to;
+  }
+  uint32_t op = for_typeof ? GLECMA_OP_LoadGlobalForTypeof : GLECMA_OP_LoadGlobal;
+  emit3(f, op, to, name_index_node(f, n), new_site(f, op));
+  return (int32_t)to;
+}
+
+static bool property_name(Fn * f, const GLECMA_Node * member, uint32_t * name) {
+  if ((glecma_node_flags(member) & GLECMA_NODEF_COMPUTED) != 0) {
+    return false;
+  }
+  const GLECMA_Node * p = glecma_node_child(member, 1);
+  if (kind_of(p) != GLECMA_NODE_IDENTIFIER) {
+    unbuilt(f->c, "a private name");
+    return false;
+  }
+  *name = name_index_node(f, p);
+  return true;
+}
+
+static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, Ref * ref) {
+  memset(ref, 0, sizeof(*ref));
+  ref->decl = GLECMA_NO_DECL;
+  switch (kind_of(target)) {
+  case GLECMA_NODE_IDENTIFIER:
+    ref->kind = REF_NAME;
+    ref->symbol = symbol_of_node(f->c, target);
+    if (ref->symbol != GLECMA_NO_SYMBOL) {
+      ref->decl = resolve_decl(f, ref->symbol);
+    }
+    return;
+  case GLECMA_NODE_MEMBER_EXPRESSION: {
+    const GLECMA_Node * obj = glecma_node_child(target, 0);
+    if (kind_of(obj) == GLECMA_NODE_SUPER) {
+      unbuilt(f->c, "a super property assignment");
+      return;
+    }
+    int32_t o = expr(f, obj, -1);
+    if (!is_temp(f, (uint32_t)o, current_mark(f)) && !rhs_simple) {
+      uint32_t t = alloc_slot(f);
+      emit2(f, GLECMA_OP_Mov, t, o);
+      o = (int32_t)t;
+    }
+    ref->obj = (uint32_t)o;
+    uint32_t name;
+    if (property_name(f, target, &name)) {
+      ref->kind = REF_NAMED;
+      ref->key = name;
+    } else if ((glecma_node_flags(target) & GLECMA_NODEF_COMPUTED) != 0) {
+      const GLECMA_Node * k = glecma_node_child(target, 1);
+      int32_t kv = expr(f, k, -1);
+      if (!is_temp(f, (uint32_t)kv, current_mark(f)) && !rhs_simple) {
+        uint32_t t = alloc_slot(f);
+        emit2(f, GLECMA_OP_Mov, t, kv);
+        kv = (int32_t)t;
+      }
+      ref->kind = REF_KEYED;
+      ref->key = (uint32_t)kv;
+    }
+    return;
+  }
+  default:
+    unbuilt(f->c, "a destructuring assignment target");
+    return;
+  }
+}
+
+static int32_t ref_get(Fn * f, const Ref * ref, const GLECMA_Node * target, int32_t dst) {
+  switch (ref->kind) {
+  case REF_NAME: {
+    if (ref->decl != GLECMA_NO_DECL) {
+      return load_decl(f, ref->decl, dst, ref->symbol);
+    }
+    return identifier_value(f, target, dst, false);
+  }
+  case REF_NAMED: {
+    uint32_t to = temp_dst(f, dst);
+    emit4(f, GLECMA_OP_GetNamed, to, ref->obj, ref->key, new_site(f, GLECMA_OP_GetNamed));
+    return (int32_t)to;
+  }
+  default: {
+    uint32_t to = temp_dst(f, dst);
+    emit4(f, GLECMA_OP_GetKeyed, to, ref->obj, ref->key, new_site(f, GLECMA_OP_GetKeyed));
+    return (int32_t)to;
+  }
+  }
+}
+
+static void ref_put(Fn * f, const Ref * ref, const GLECMA_Node * target, uint32_t src) {
+  switch (ref->kind) {
+  case REF_NAME:
+    if (ref->decl != GLECMA_NO_DECL) {
+      store_decl(f, ref->decl, src, false, ref->symbol);
+    } else {
+      emit3(f, GLECMA_OP_StoreGlobal, name_index_node(f, target), src, new_site(f, GLECMA_OP_StoreGlobal));
+    }
+    return;
+  case REF_NAMED:
+    emit4(f, GLECMA_OP_SetNamed, ref->obj, ref->key, src, new_site(f, GLECMA_OP_SetNamed));
+    return;
+  default:
+    emit4(f, GLECMA_OP_SetKeyed, ref->obj, ref->key, src, new_site(f, GLECMA_OP_SetKeyed));
+    return;
+  }
+}
+
+static bool anonymous_function(const GLECMA_Node * n) {
+  uint32_t k = kind_of(n);
+  if (k == GLECMA_NODE_ARROW_FUNCTION) {
+    return true;
+  }
+  return k == GLECMA_NODE_FUNCTION_EXPRESSION && glecma_node_child(n, 0) == NULL;
+}
+
+/* A function's closure, named when the name is known here. `name` is the node whose text names it, or NULL. */
+static int32_t closure_value(Fn * f, const GLECMA_Node * fn, int32_t dst, const uint16_t * name_units, size_t name_length,
+    bool named) {
+  uint32_t to = temp_dst(f, dst);
+  uint32_t constant = compile_function_kind(f, fn, function_kind_of(fn, 0));
+  if (failed(f->c)) {
+    return (int32_t)to;
+  }
+  emit3(f, GLECMA_OP_CreateClosure, to, constant, new_site(f, GLECMA_OP_CreateClosure));
+  if (named) {
+    uint32_t mark = f->next_slot;
+    uint32_t n = alloc_slot(f);
+    load_string(f, n, name_units, name_length);
+    emit3(f, GLECMA_OP_SetFunctionName, to, n, 0);
+    f->next_slot = mark;
+  }
+  return (int32_t)to;
+}
+
+/* An expression that is an anonymous function takes the name of what it is assigned to (clause 8.4.5). */
+static int32_t named_expr(Fn * f, const GLECMA_Node * value, int32_t dst, const uint16_t * name, size_t length) {
+  if (anonymous_function(value)) {
+    return closure_value(f, value, dst, name, length, true);
+  }
+  return expr(f, value, dst);
+}
+
+static int32_t binary_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  uint32_t opcode = binary_opcode(glecma_node_operator(n));
+  const GLECMA_Node * l = glecma_node_child(n, 0);
+  const GLECMA_Node * r = glecma_node_child(n, 1);
+  if (opcode == 0) {
+    unbuilt(f->c, "a binary operator");
+    return 0;
+  }
+  if (kind_of(l) == GLECMA_NODE_PRIVATE_NAME) {
+    unbuilt(f->c, "a private name brand check");
+    return 0;
+  }
+  int32_t a = expr(f, l, -1);
+  if (!is_temp(f, (uint32_t)a, current_mark(f)) && !simple_node(r)) {
+    uint32_t t = alloc_slot(f);
+    emit2(f, GLECMA_OP_Mov, t, a);
+    a = (int32_t)t;
+  }
+  int64_t imm;
+  uint32_t imm_op = immediate_opcode(opcode);
+  if (imm_op != 0 && int32_literal(f->c, r, &imm)) {
+    uint32_t to = temp_dst(f, dst);
+    emit4(f, imm_op, to, a, imm, new_site(f, imm_op));
+    return (int32_t)to;
+  }
+  int32_t b = expr(f, r, -1);
+  uint32_t to = temp_dst(f, dst);
+  emit_binary(f, opcode, to, (uint32_t)a, (uint32_t)b);
+  return (int32_t)to;
+}
+
+static int32_t logical_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  uint32_t to = temp_dst(f, dst);
+  uint32_t op = glecma_node_operator(n);
+  uint32_t end = new_label(f);
+  (void)expr(f, glecma_node_child(n, 0), (int32_t)to);
+  uint32_t jump = op == GLECMA_OP_AND ? GLECMA_OP_JumpIfFalse : op == GLECMA_OP_OR ? GLECMA_OP_JumpIfTrue : GLECMA_OP_JumpIfNotNullish;
+  jump_to(f, jump, to, end);
+  (void)expr(f, glecma_node_child(n, 1), (int32_t)to);
+  bind_label(f, end);
+  return (int32_t)to;
+}
+
+static int32_t conditional_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  uint32_t to = temp_dst(f, dst);
+  uint32_t mark = f->next_slot;
+  uint32_t other = new_label(f), end = new_label(f);
+  int32_t t = expr(f, glecma_node_child(n, 0), -1);
+  jump_to(f, GLECMA_OP_JumpIfFalse, (uint32_t)t, other);
+  f->next_slot = mark;
+  (void)expr(f, glecma_node_child(n, 1), (int32_t)to);
+  jump_to(f, GLECMA_OP_Jump, 0, end);
+  bind_label(f, other);
+  f->next_slot = mark;
+  (void)expr(f, glecma_node_child(n, 2), (int32_t)to);
+  bind_label(f, end);
+  return (int32_t)to;
+}
+
+static int32_t assignment_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  const GLECMA_Node * target = glecma_node_child(n, 0);
+  const GLECMA_Node * value = glecma_node_child(n, 1);
+  uint32_t op = glecma_node_operator(n);
+  uint32_t tk = kind_of(target);
+  if (tk != GLECMA_NODE_IDENTIFIER && tk != GLECMA_NODE_MEMBER_EXPRESSION) {
+    unbuilt(f->c, "a destructuring assignment");
+    return 0;
+  }
+  Ref ref;
+  ref_prepare(f, target, simple_node(value), &ref);
+  if (failed(f->c)) {
+    return 0;
+  }
+  const uint16_t * name = NULL;
+  size_t name_length = 0;
+  if (tk == GLECMA_NODE_IDENTIFIER) {
+    (void)glecma_node_text(target, 0, &name, &name_length);
+  }
+  if (op == GLECMA_OP_NONE) {
+    int32_t v = tk == GLECMA_NODE_IDENTIFIER ? named_expr(f, value, -1, name, name_length) : expr(f, value, -1);
+    ref_put(f, &ref, target, (uint32_t)v);
+    if (dst >= 0 && (uint32_t)dst != (uint32_t)v) {
+      emit2(f, GLECMA_OP_Mov, dst, v);
+      return dst;
+    }
+    return v;
+  }
+  if (op == GLECMA_OP_AND || op == GLECMA_OP_OR || op == GLECMA_OP_NULLISH) {
+    uint32_t to = temp_dst(f, dst);
+    uint32_t end = new_label(f);
+    (void)ref_get(f, &ref, target, (int32_t)to);
+    uint32_t jump = op == GLECMA_OP_AND ? GLECMA_OP_JumpIfFalse : op == GLECMA_OP_OR ? GLECMA_OP_JumpIfTrue : GLECMA_OP_JumpIfNotNullish;
+    jump_to(f, jump, to, end);
+    int32_t v = tk == GLECMA_NODE_IDENTIFIER ? named_expr(f, value, (int32_t)to, name, name_length) : expr(f, value, (int32_t)to);
+    (void)v;
+    ref_put(f, &ref, target, to);
+    bind_label(f, end);
+    return (int32_t)to;
+  }
+  uint32_t opcode = binary_opcode(op);
+  if (opcode == 0) {
+    unbuilt(f->c, "a compound assignment operator");
+    return 0;
+  }
+  uint32_t to = temp_dst(f, dst);
+  uint32_t cur = alloc_slot(f);
+  (void)ref_get(f, &ref, target, (int32_t)cur);
+  int64_t imm;
+  uint32_t imm_op = immediate_opcode(opcode);
+  if (imm_op != 0 && int32_literal(f->c, value, &imm)) {
+    emit4(f, imm_op, to, cur, imm, new_site(f, imm_op));
+  } else {
+    int32_t b = expr(f, value, -1);
+    emit_binary(f, opcode, to, cur, (uint32_t)b);
+  }
+  ref_put(f, &ref, target, to);
+  return (int32_t)to;
+}
+
+static int32_t update_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  const GLECMA_Node * target = glecma_node_child(n, 0);
+  uint32_t tk = kind_of(target);
+  if (tk != GLECMA_NODE_IDENTIFIER && tk != GLECMA_NODE_MEMBER_EXPRESSION) {
+    unbuilt(f->c, "an update of a pattern");
+    return 0;
+  }
+  bool prefix = (glecma_node_flags(n) & GLECMA_NODEF_PREFIX) != 0;
+  uint32_t op = glecma_node_operator(n) == GLECMA_OP_INC ? GLECMA_OP_Increment : GLECMA_OP_Decrement;
+  Ref ref;
+  ref_prepare(f, target, true, &ref);
+  if (failed(f->c)) {
+    return 0;
+  }
+  uint32_t to = temp_dst(f, dst);
+  uint32_t cur = alloc_slot(f);
+  (void)ref_get(f, &ref, target, (int32_t)cur);
+  if (prefix) {
+    emit_unary(f, op, to, cur);
+    ref_put(f, &ref, target, to);
+    return (int32_t)to;
+  }
+  /* Postfix: the old value, as a number, is the result. */
+  emit_unary(f, GLECMA_OP_ToNumeric, to, cur);
+  uint32_t next = alloc_slot(f);
+  emit_unary(f, op, next, to);
+  ref_put(f, &ref, target, next);
+  return (int32_t)to;
+}
+
+static int32_t unary_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  const GLECMA_Node * a = glecma_node_child(n, 0);
+  uint32_t op = glecma_node_operator(n);
+  switch (op) {
+  case GLECMA_OP_NEG: {
+    int64_t imm;
+    if (kind_of(a) == GLECMA_NODE_NUMBER_LITERAL) {
+      double d;
+      if (number_value(f->c, a, &d)) {
+        uint32_t to = temp_dst(f, dst);
+        load_number(f, to, -d);
+        return (int32_t)to;
+      }
+    }
+    (void)imm;
+    int32_t v = expr(f, a, -1);
+    uint32_t to = temp_dst(f, dst);
+    emit_unary(f, GLECMA_OP_Negate, to, (uint32_t)v);
+    return (int32_t)to;
+  }
+  case GLECMA_OP_PLUS: {
+    int32_t v = expr(f, a, -1);
+    uint32_t to = temp_dst(f, dst);
+    emit_unary(f, GLECMA_OP_ToNumber, to, (uint32_t)v);
+    return (int32_t)to;
+  }
+  case GLECMA_OP_NOT: {
+    int32_t v = expr(f, a, -1);
+    uint32_t to = temp_dst(f, dst);
+    emit_unary(f, GLECMA_OP_LogicalNot, to, (uint32_t)v);
+    return (int32_t)to;
+  }
+  case GLECMA_OP_BIT_NOT: {
+    int32_t v = expr(f, a, -1);
+    uint32_t to = temp_dst(f, dst);
+    emit_unary(f, GLECMA_OP_BitNot, to, (uint32_t)v);
+    return (int32_t)to;
+  }
+  case GLECMA_OP_VOID: {
+    (void)expr(f, a, -1);
+    uint32_t to = temp_dst(f, dst);
+    emit1(f, GLECMA_OP_LoadUndefined, to);
+    return (int32_t)to;
+  }
+  case GLECMA_OP_TYPEOF: {
+    int32_t v = kind_of(a) == GLECMA_NODE_IDENTIFIER ? identifier_value(f, a, -1, true) : expr(f, a, -1);
+    uint32_t to = temp_dst(f, dst);
+    emit_unary(f, GLECMA_OP_TypeOf, to, (uint32_t)v);
+    return (int32_t)to;
+  }
+  case GLECMA_OP_DELETE: {
+    uint32_t to = temp_dst(f, dst);
+    uint32_t k = kind_of(a);
+    if (k == GLECMA_NODE_IDENTIFIER) {
+      uint32_t symbol = symbol_of_node(f->c, a);
+      uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : resolve_decl(f, symbol);
+      if (d != GLECMA_NO_DECL) {
+        emit1(f, GLECMA_OP_LoadFalse, to);
+      } else {
+        emit2(f, GLECMA_OP_DeleteGlobal, to, name_index_node(f, a));
+      }
+      return (int32_t)to;
+    }
+    if (k == GLECMA_NODE_MEMBER_EXPRESSION) {
+      const GLECMA_Node * obj = glecma_node_child(a, 0);
+      if (kind_of(obj) == GLECMA_NODE_SUPER) {
+        unbuilt(f->c, "delete of a super property");
+        return 0;
+      }
+      int32_t o = expr(f, obj, -1);
+      uint32_t name;
+      if (property_name(f, a, &name)) {
+        emit3(f, GLECMA_OP_DeleteNamed, to, o, name);
+      } else {
+        int32_t key = expr(f, glecma_node_child(a, 1), -1);
+        emit3(f, GLECMA_OP_DeleteKeyed, to, o, key);
+      }
+      return (int32_t)to;
+    }
+    (void)expr(f, a, -1);
+    emit1(f, GLECMA_OP_LoadTrue, to);
+    return (int32_t)to;
+  }
+  default:
+    unbuilt(f->c, "a unary operator");
+    return 0;
+  }
+}
+
+static bool text_of(const GLECMA_Node * n, size_t index, const uint16_t ** units, size_t * length) {
+  *units = NULL;
+  *length = 0;
+  return n != NULL && glecma_node_text(n, index, units, length);
+}
+
+/* The BigInt constant of a literal. */
+static uint32_t add_bigint(Fn * f, const GLECMA_Node * n) {
+  Compiler * c = f->c;
+  size_t length;
+  uint16_t * text = source_text(c, glecma_node_start(n), glecma_node_end(n), &length);
+  if (text == NULL) {
+    return 0;
+  }
+  uint32_t * words = NULL;
+  uint32_t count = 0;
+  GLECMA_Result r = glecma_literal_bigint(c->allocator, text, length, &words, &count);
+  gcu_allocator_free(c->allocator, text);
+  if (r != GLECMA_OK) {
+    fail(c, r == GLECMA_ERR_OOM ? GLECMA_ERR_OOM : GLECMA_ERR_INTERNAL, "a BigInt literal does not read");
+    return 0;
+  }
+  uint32_t index = f->unit->constant_count;
+  GLECMA_Constant * k = glecma_unit_add_constant(f->unit);
+  if (k == NULL) {
+    gcu_allocator_free(c->allocator, words);
+    fail_oom(c);
+    return 0;
+  }
+  k->type = GLECMA_CONSTANT_BIGINT;
+  k->u.bigint.negative = 0;
+  k->u.bigint.count = count;
+  k->u.bigint.words = words;
+  return index;
+}
+
+static int32_t member_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  const GLECMA_Node * obj = glecma_node_child(n, 0);
+  if (kind_of(obj) == GLECMA_NODE_SUPER) {
+    unbuilt(f->c, "a super property");
+    return 0;
+  }
+  uint32_t to = temp_dst(f, dst);
+  uint32_t mark = f->next_slot;
+  int32_t o = expr(f, obj, -1);
+  if ((glecma_node_flags(n) & GLECMA_NODEF_OPTIONAL) != 0) {
+    if (f->chain_nullish == NO_LABEL) {
+      fail(f->c, GLECMA_ERR_INTERNAL, "an optional member outside a chain");
+      return 0;
+    }
+    jump_to(f, GLECMA_OP_JumpIfNullish, o, f->chain_nullish);
+  }
+  uint32_t name;
+  if ((glecma_node_flags(n) & GLECMA_NODEF_COMPUTED) == 0) {
+    if (kind_of(glecma_node_child(n, 1)) == GLECMA_NODE_PRIVATE_NAME) {
+      unbuilt(f->c, "a private name");
+      return 0;
+    }
+    (void)property_name(f, n, &name);
+    emit4(f, GLECMA_OP_GetNamed, to, o, name, new_site(f, GLECMA_OP_GetNamed));
+  } else {
+    int32_t k = expr(f, glecma_node_child(n, 1), -1);
+    emit4(f, GLECMA_OP_GetKeyed, to, o, k, new_site(f, GLECMA_OP_GetKeyed));
+  }
+  f->next_slot = mark;
+  return (int32_t)to;
+}
+
+static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_new) {
+  Compiler * c = f->c;
+  const GLECMA_Node * callee = glecma_node_child(n, 0);
+  size_t total = glecma_node_child_count(n);
+  uint32_t argc = (uint32_t)(total - 1u);
+  uint32_t ck = kind_of(callee);
+  if (ck == GLECMA_NODE_SUPER) {
+    unbuilt(c, "a super call");
+    return 0;
+  }
+  for (size_t i = 1; i < total; i++) {
+    if (kind_of(glecma_node_child(n, i)) == GLECMA_NODE_SPREAD_ELEMENT) {
+      unbuilt(c, "a spread argument");
+      return 0;
+    }
+  }
+  if (!is_new && ck == GLECMA_NODE_IDENTIFIER && node_is_name(callee, "eval")) {
+    uint32_t symbol = symbol_of_node(c, callee);
+    if (symbol == GLECMA_NO_SYMBOL || resolve_decl(f, symbol) == GLECMA_NO_DECL) {
+      unbuilt(c, "a direct eval");
+      return 0;
+    }
+  }
+  uint32_t to = temp_dst(f, dst);
+  uint32_t mark = f->next_slot;
+  bool simple_args = true;
+  for (size_t i = 1; i < total; i++) {
+    if (!simple_node(glecma_node_child(n, i))) {
+      simple_args = false;
+    }
+  }
+  uint32_t fn_reg, first, count;
+  bool with_this = false;
+  if (!is_new && ck == GLECMA_NODE_MEMBER_EXPRESSION && kind_of(glecma_node_child(callee, 0)) != GLECMA_NODE_SUPER) {
+    with_this = true;
+    first = alloc_slots(f, argc + 1u);
+    (void)expr(f, glecma_node_child(callee, 0), (int32_t)first);
+    if ((glecma_node_flags(callee) & GLECMA_NODEF_OPTIONAL) != 0) {
+      if (f->chain_nullish == NO_LABEL) {
+        fail(c, GLECMA_ERR_INTERNAL, "an optional member outside a chain");
+        return 0;
+      }
+      jump_to(f, GLECMA_OP_JumpIfNullish, first, f->chain_nullish);
+    }
+    fn_reg = alloc_slot(f);
+    uint32_t name;
+    if ((glecma_node_flags(callee) & GLECMA_NODEF_COMPUTED) == 0) {
+      if (kind_of(glecma_node_child(callee, 1)) == GLECMA_NODE_PRIVATE_NAME) {
+        unbuilt(c, "a private name");
+        return 0;
+      }
+      (void)property_name(f, callee, &name);
+      emit4(f, GLECMA_OP_GetNamed, fn_reg, first, name, new_site(f, GLECMA_OP_GetNamed));
+    } else {
+      int32_t k = expr(f, glecma_node_child(callee, 1), -1);
+      emit4(f, GLECMA_OP_GetKeyed, fn_reg, first, k, new_site(f, GLECMA_OP_GetKeyed));
+    }
+    count = argc + 1u;
+    for (uint32_t i = 0; i < argc; i++) {
+      (void)expr(f, glecma_node_child(n, i + 1u), (int32_t)(first + 1u + i));
+    }
+  } else {
+    int32_t fv = expr(f, callee, -1);
+    if (!is_temp(f, (uint32_t)fv, current_mark(f)) && !simple_args) {
+      uint32_t t = alloc_slot(f);
+      emit2(f, GLECMA_OP_Mov, t, fv);
+      fv = (int32_t)t;
+    }
+    if (!is_new && (glecma_node_flags(n) & GLECMA_NODEF_OPTIONAL) != 0) {
+      if (f->chain_nullish == NO_LABEL) {
+        fail(c, GLECMA_ERR_INTERNAL, "an optional call outside a chain");
+        return 0;
+      }
+      jump_to(f, GLECMA_OP_JumpIfNullish, fv, f->chain_nullish);
+    }
+    fn_reg = (uint32_t)fv;
+    first = alloc_slots(f, argc);
+    count = argc;
+    for (uint32_t i = 0; i < argc; i++) {
+      (void)expr(f, glecma_node_child(n, i + 1u), (int32_t)(first + i));
+    }
+  }
+  if (is_new) {
+    emit5(f, GLECMA_OP_Construct, to, fn_reg, first, count, new_site(f, GLECMA_OP_Construct));
+  } else {
+    set_position(f, n, GLECMA_LOCATION_CALL);
+    uint32_t op = with_this ? GLECMA_OP_CallWithThis : GLECMA_OP_Call;
+    emit5(f, op, to, fn_reg, first, count, new_site(f, op));
+  }
+  f->next_slot = mark;
+  return (int32_t)to;
+}
+
+/* ---- Template literals and object literals --------------------------------------------------- */
+
+static int32_t template_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  uint32_t to = temp_dst(f, dst);
+  uint32_t mark = f->next_slot;
+  size_t count = glecma_node_child_count(n);
+  uint32_t acc = alloc_slot(f);
+  bool have = false;
+  for (size_t i = 0; i < count && !failed(f->c); i++) {
+    const GLECMA_Node * part = glecma_node_child(n, i);
+    uint32_t inner = f->next_slot;
+    if (kind_of(part) == GLECMA_NODE_TEMPLATE_ELEMENT) {
+      const uint16_t * units;
+      size_t length;
+      (void)text_of(part, 0, &units, &length);
+      if (length == 0 && have) {
+        continue;
+      }
+      if (!have) {
+        load_string(f, acc, units, length);
+        have = true;
+      } else {
+        uint32_t t = alloc_slot(f);
+        load_string(f, t, units, length);
+        emit_binary(f, GLECMA_OP_Add, acc, acc, t);
+      }
+    } else {
+      int32_t v = expr(f, part, -1);
+      uint32_t s = alloc_slot(f);
+      emit_unary(f, GLECMA_OP_ToString, s, (uint32_t)v);
+      if (!have) {
+        uint32_t t = alloc_slot(f);
+        load_string(f, t, NULL, 0);
+        emit_binary(f, GLECMA_OP_Add, acc, t, s);
+        have = true;
+      } else {
+        emit_binary(f, GLECMA_OP_Add, acc, acc, s);
+      }
+    }
+    f->next_slot = inner;
+  }
+  if (!have) {
+    load_string(f, acc, NULL, 0);
+  }
+  if (acc != to) {
+    emit2(f, GLECMA_OP_Mov, to, acc);
+  }
+  f->next_slot = mark;
+  return (int32_t)to;
+}
+
+static int32_t tagged_template_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  Compiler * c = f->c;
+  const GLECMA_Node * tag = glecma_node_child(n, 0);
+  const GLECMA_Node * tpl = glecma_node_child(n, 1);
+  size_t parts = glecma_node_child_count(tpl);
+  uint32_t strings = 0, subs = 0;
+  for (size_t i = 0; i < parts; i++) {
+    if (kind_of(glecma_node_child(tpl, i)) == GLECMA_NODE_TEMPLATE_ELEMENT) {
+      strings++;
+    } else {
+      subs++;
+    }
+  }
+  uint32_t to = temp_dst(f, dst);
+  uint32_t mark = f->next_slot;
+  uint32_t first = alloc_slots(f, subs + 2u);
+  uint32_t fn_reg;
+  bool with_this = false;
+  if (kind_of(tag) == GLECMA_NODE_MEMBER_EXPRESSION && kind_of(glecma_node_child(tag, 0)) != GLECMA_NODE_SUPER &&
+      (glecma_node_flags(tag) & GLECMA_NODEF_COMPUTED) == 0) {
+    with_this = true;
+    (void)expr(f, glecma_node_child(tag, 0), (int32_t)first);
+    fn_reg = alloc_slot(f);
+    uint32_t name;
+    if (property_name(f, tag, &name)) {
+      emit4(f, GLECMA_OP_GetNamed, fn_reg, first, name, new_site(f, GLECMA_OP_GetNamed));
+    }
+  } else {
+    fn_reg = alloc_slot(f);
+    (void)expr(f, tag, (int32_t)fn_reg);
+  }
+  /* The site: the cooked and raw strings of every element. */
+  GLECMA_TemplateSite * site = glecma_unit_add_site(f->unit);
+  uint32_t site_index = f->unit->site_count - 1u;
+  if (site == NULL) {
+    fail_oom(c);
+    return 0;
+  }
+  f->template_sites++;
+  site->count = strings;
+  site->raw = glecma_unit_alloc(f->unit, strings, sizeof(GLECMA_UString));
+  site->cooked = glecma_unit_alloc(f->unit, strings, sizeof(GLECMA_UString));
+  site->cooked_present = glecma_unit_alloc(f->unit, strings, sizeof(uint8_t));
+  if (strings != 0 && (site->raw == NULL || site->cooked == NULL || site->cooked_present == NULL)) {
+    fail_oom(c);
+    return 0;
+  }
+  uint32_t si = 0;
+  for (size_t i = 0; i < parts && !failed(c); i++) {
+    const GLECMA_Node * part = glecma_node_child(tpl, i);
+    if (kind_of(part) != GLECMA_NODE_TEMPLATE_ELEMENT) {
+      continue;
+    }
+    const uint16_t * units;
+    size_t length;
+    (void)text_of(part, 1, &units, &length);
+    if (glecma_unit_string(f->unit, &site->raw[si], units, length) != GLECMA_OK) {
+      fail_oom(c);
+      return 0;
+    }
+    bool cooked = (glecma_node_flags(part) & GLECMA_NODEF_COOKED_UNDEFINED) == 0;
+    site->cooked_present[si] = cooked ? 1u : 0u;
+    if (cooked) {
+      (void)text_of(part, 0, &units, &length);
+    } else {
+      units = NULL;
+      length = 0;
+    }
+    if (glecma_unit_string(f->unit, &site->cooked[si], units, length) != GLECMA_OK) {
+      fail_oom(c);
+      return 0;
+    }
+    si++;
+  }
+  /* The arguments: the template object, then each substitution. */
+  uint32_t args = with_this ? first + 1u : first;
+  emit2(f, GLECMA_OP_GetTemplateObject, args, site_index);
+  uint32_t k = 0;
+  for (size_t i = 0; i < parts; i++) {
+    const GLECMA_Node * part = glecma_node_child(tpl, i);
+    if (kind_of(part) != GLECMA_NODE_TEMPLATE_ELEMENT) {
+      (void)expr(f, part, (int32_t)(args + 1u + k));
+      k++;
+    }
+  }
+  set_position(f, n, GLECMA_LOCATION_CALL);
+  if (with_this) {
+    emit5(f, GLECMA_OP_CallWithThis, to, fn_reg, first, subs + 2u, new_site(f, GLECMA_OP_CallWithThis));
+  } else {
+    emit5(f, GLECMA_OP_Call, to, fn_reg, args, subs + 1u, new_site(f, GLECMA_OP_Call));
+  }
+  f->next_slot = mark;
+  return (int32_t)to;
+}
+
+static int32_t array_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  uint32_t to = temp_dst(f, dst);
+  uint32_t mark = f->next_slot;
+  size_t count = glecma_node_child_count(n);
+  uint32_t arr = alloc_slot(f);
+  emit3(f, GLECMA_OP_NewArray, arr, count, new_site(f, GLECMA_OP_NewArray));
+  for (size_t i = 0; i < count && !failed(f->c); i++) {
+    const GLECMA_Node * e = glecma_node_child(n, i);
+    uint32_t inner = f->next_slot;
+    if (e == NULL) {
+      emit1(f, GLECMA_OP_ArrayHole, arr);
+    } else if (kind_of(e) == GLECMA_NODE_SPREAD_ELEMENT) {
+      int32_t v = expr(f, glecma_node_child(e, 0), -1);
+      emit2(f, GLECMA_OP_ArraySpread, arr, v);
+    } else {
+      int32_t v = expr(f, e, -1);
+      emit2(f, GLECMA_OP_ArrayPush, arr, v);
+    }
+    f->next_slot = inner;
+  }
+  if (arr != to) {
+    emit2(f, GLECMA_OP_Mov, to, arr);
+  }
+  f->next_slot = mark;
+  return (int32_t)to;
+}
+
+/* The key of a non-computed property: a name, or a register holding the key (a number). */
+static bool literal_key(Fn * f, const GLECMA_Node * key, uint32_t * name, int32_t * reg, bool * is_name) {
+  const uint16_t * units;
+  size_t length;
+  switch (kind_of(key)) {
+  case GLECMA_NODE_IDENTIFIER:
+  case GLECMA_NODE_STRING_LITERAL:
+    (void)text_of(key, 0, &units, &length);
+    *name = name_index_text(f, units, length);
+    *is_name = true;
+    return true;
+  case GLECMA_NODE_NUMBER_LITERAL: {
+    double d;
+    if (!number_value(f->c, key, &d)) {
+      return false;
+    }
+    uint32_t r = alloc_slot(f);
+    load_number(f, r, d);
+    *reg = (int32_t)r;
+    *is_name = false;
+    return true;
+  }
+  case GLECMA_NODE_BIGINT_LITERAL: {
+    uint32_t r = alloc_slot(f);
+    emit2(f, GLECMA_OP_LoadConst, r, add_bigint(f, key));
+    *reg = (int32_t)r;
+    *is_name = false;
+    return true;
+  }
+  default:
+    unbuilt(f->c, "a property key");
+    return false;
+  }
+}
+
+static uint32_t function_kind_of(const GLECMA_Node * fn, uint32_t method_kind) {
+  if (kind_of(fn) == GLECMA_NODE_ARROW_FUNCTION) {
+    return GLECMA_FNKIND_ARROW;
+  }
+  return method_kind != 0 ? method_kind : GLECMA_FNKIND_FUNCTION;
+}
+
+static int32_t object_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  Compiler * c = f->c;
+  uint32_t to = temp_dst(f, dst);
+  uint32_t mark = f->next_slot;
+  uint32_t obj = alloc_slot(f);
+  emit2(f, GLECMA_OP_NewObject, obj, new_site(f, GLECMA_OP_NewObject));
+  size_t count = glecma_node_child_count(n);
+  for (size_t i = 0; i < count && !failed(c); i++) {
+    const GLECMA_Node * p = glecma_node_child(n, i);
+    uint32_t inner = f->next_slot;
+    if (kind_of(p) == GLECMA_NODE_SPREAD_ELEMENT) {
+      int32_t v = expr(f, glecma_node_child(p, 0), -1);
+      emit4(f, GLECMA_OP_CopyDataProperties, obj, v, 0, 0);
+      f->next_slot = inner;
+      continue;
+    }
+    const GLECMA_Node * key = glecma_node_child(p, 0);
+    const GLECMA_Node * value = glecma_node_child(p, 1);
+    uint32_t flags = glecma_node_flags(p);
+    bool computed = (flags & GLECMA_NODEF_COMPUTED) != 0;
+    uint32_t method_kind = 0;
+    if ((flags & GLECMA_NODEF_GETTER) != 0) {
+      method_kind = 1;
+    } else if ((flags & GLECMA_NODEF_SETTER) != 0) {
+      method_kind = 2;
+    }
+    bool is_method = (flags & (GLECMA_NODEF_METHOD | GLECMA_NODEF_GETTER | GLECMA_NODEF_SETTER)) != 0;
+    uint32_t name = 0;
+    int32_t key_reg = -1;
+    bool is_name = false;
+    const uint16_t * key_units = NULL;
+    size_t key_length = 0;
+    if (computed) {
+      key_reg = expr(f, key, -1);
+      uint32_t k = alloc_slot(f);
+      emit_unary(f, GLECMA_OP_ToPropertyKey, k, (uint32_t)key_reg);
+      key_reg = (int32_t)k;
+    } else {
+      if (!literal_key(f, key, &name, &key_reg, &is_name)) {
+        return 0;
+      }
+      if (is_name) {
+        (void)text_of(key, 0, &key_units, &key_length);
+      }
+    }
+    if (is_method) {
+      uint32_t unit_kind = method_kind == 1 ? GLECMA_FNKIND_GETTER : method_kind == 2 ? GLECMA_FNKIND_SETTER : GLECMA_FNKIND_METHOD;
+      uint32_t fr = alloc_slot(f);
+      uint32_t constant = compile_function_kind(f, value, unit_kind);
+      if (failed(c)) {
+        return 0;
+      }
+      emit3(f, GLECMA_OP_CreateClosure, fr, constant, new_site(f, GLECMA_OP_CreateClosure));
+      if (key_reg < 0) {
+        uint32_t k = alloc_slot(f);
+        emit2(f, GLECMA_OP_LoadConst, k, add_string_constant(f, key_units, key_length));
+        key_reg = (int32_t)k;
+      }
+      emit4(f, GLECMA_OP_DefineMethod, obj, key_reg, fr, method_kind | 4u);
+      f->next_slot = inner;
+      continue;
+    }
+    if (!computed && is_name && (flags & GLECMA_NODEF_SHORTHAND) == 0 && key_length == 9u) {
+      static const char proto[] = "__proto__";
+      bool match = true;
+      for (size_t j = 0; match && j < 9u; j++) {
+        match = key_units[j] == (uint8_t)proto[j];
+      }
+      if (match) {
+        int32_t v = expr(f, value, -1);
+        emit2(f, GLECMA_OP_SetPrototype, obj, v);
+        f->next_slot = inner;
+        continue;
+      }
+    }
+    int32_t v;
+    if (anonymous_function(value)) {
+      if (is_name) {
+        v = closure_value(f, value, -1, key_units, key_length, true);
+      } else {
+        v = closure_value(f, value, -1, NULL, 0, false);
+        emit3(f, GLECMA_OP_SetFunctionName, v, key_reg, 0);
+      }
+    } else {
+      v = expr(f, value, -1);
+    }
+    if (is_name) {
+      emit4(f, GLECMA_OP_DefineNamed, obj, name, v, new_site(f, GLECMA_OP_DefineNamed));
+    } else {
+      emit4(f, GLECMA_OP_DefineKeyed, obj, key_reg, v, new_site(f, GLECMA_OP_DefineKeyed));
+    }
+    f->next_slot = inner;
+  }
+  if (obj != to) {
+    emit2(f, GLECMA_OP_Mov, to, obj);
+  }
+  f->next_slot = mark;
+  return (int32_t)to;
+}
+
+static int32_t chain_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  uint32_t to = temp_dst(f, dst);
+  uint32_t saved = f->chain_nullish;
+  uint32_t nullish = new_label(f), end = new_label(f);
+  f->chain_nullish = nullish;
+  (void)expr(f, glecma_node_child(n, 0), (int32_t)to);
+  f->chain_nullish = saved;
+  jump_to(f, GLECMA_OP_Jump, 0, end);
+  bind_label(f, nullish);
+  emit1(f, GLECMA_OP_LoadUndefined, to);
+  bind_label(f, end);
+  return (int32_t)to;
+}
+
+static int32_t expr(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  if (!check_stack(f->c)) {
+    return 0;
+  }
+  int32_t r = 0;
+  switch (kind_of(n)) {
+  case GLECMA_NODE_NUMBER_LITERAL: {
+    double d;
+    uint32_t to = temp_dst(f, dst);
+    if (number_value(f->c, n, &d)) {
+      load_number(f, to, d);
+    }
+    r = (int32_t)to;
+    break;
+  }
+  case GLECMA_NODE_BIGINT_LITERAL: {
+    uint32_t to = temp_dst(f, dst);
+    emit2(f, GLECMA_OP_LoadConst, to, add_bigint(f, n));
+    r = (int32_t)to;
+    break;
+  }
+  case GLECMA_NODE_STRING_LITERAL: {
+    uint32_t to = temp_dst(f, dst);
+    const uint16_t * units;
+    size_t length;
+    (void)text_of(n, 0, &units, &length);
+    load_string(f, to, units, length);
+    r = (int32_t)to;
+    break;
+  }
+  case GLECMA_NODE_BOOLEAN_LITERAL: {
+    uint32_t to = temp_dst(f, dst);
+    emit1(f, (glecma_node_flags(n) & GLECMA_NODEF_TRUE) != 0 ? GLECMA_OP_LoadTrue : GLECMA_OP_LoadFalse, to);
+    r = (int32_t)to;
+    break;
+  }
+  case GLECMA_NODE_NULL_LITERAL: {
+    uint32_t to = temp_dst(f, dst);
+    emit1(f, GLECMA_OP_LoadNull, to);
+    r = (int32_t)to;
+    break;
+  }
+  case GLECMA_NODE_REGEXP_LITERAL: {
+    uint32_t to = temp_dst(f, dst);
+    const uint16_t * units;
+    size_t length;
+    (void)text_of(n, 0, &units, &length);
+    uint32_t pattern = add_string_constant(f, units, length);
+    (void)text_of(n, 1, &units, &length);
+    uint32_t flags = add_string_constant(f, units, length);
+    emit4(f, GLECMA_OP_RegExpLiteral, to, pattern, flags, new_site(f, GLECMA_OP_RegExpLiteral));
+    r = (int32_t)to;
+    break;
+  }
+  case GLECMA_NODE_IDENTIFIER:
+    r = identifier_value(f, n, dst, false);
+    break;
+  case GLECMA_NODE_THIS_EXPRESSION: {
+    uint32_t to = temp_dst(f, dst);
+    emit1(f, GLECMA_OP_LoadThis, to);
+    r = (int32_t)to;
+    break;
+  }
+  case GLECMA_NODE_META_PROPERTY: {
+    if (glecma_node_operator(n) != GLECMA_OP_NEW_TARGET) {
+      unbuilt(f->c, "import.meta");
+      return 0;
+    }
+    uint32_t to = temp_dst(f, dst);
+    emit1(f, GLECMA_OP_LoadNewTarget, to);
+    r = (int32_t)to;
+    break;
+  }
+  case GLECMA_NODE_TEMPLATE_LITERAL:
+    r = template_value(f, n, dst);
+    break;
+  case GLECMA_NODE_TAGGED_TEMPLATE:
+    r = tagged_template_value(f, n, dst);
+    break;
+  case GLECMA_NODE_ARRAY_LITERAL:
+    r = array_value(f, n, dst);
+    break;
+  case GLECMA_NODE_OBJECT_LITERAL:
+    r = object_value(f, n, dst);
+    break;
+  case GLECMA_NODE_FUNCTION_EXPRESSION:
+  case GLECMA_NODE_ARROW_FUNCTION: {
+    const GLECMA_Node * id = glecma_node_child(n, 0);
+    const uint16_t * units = NULL;
+    size_t length = 0;
+    bool named = id != NULL && text_of(id, 0, &units, &length);
+    r = closure_value(f, n, dst, units, length, named);
+    break;
+  }
+  case GLECMA_NODE_UNARY_EXPRESSION:
+    r = unary_value(f, n, dst);
+    break;
+  case GLECMA_NODE_UPDATE_EXPRESSION:
+    r = update_value(f, n, dst);
+    break;
+  case GLECMA_NODE_BINARY_EXPRESSION:
+    r = binary_value(f, n, dst);
+    break;
+  case GLECMA_NODE_LOGICAL_EXPRESSION:
+    r = logical_value(f, n, dst);
+    break;
+  case GLECMA_NODE_ASSIGNMENT_EXPRESSION:
+    r = assignment_value(f, n, dst);
+    break;
+  case GLECMA_NODE_CONDITIONAL_EXPRESSION:
+    r = conditional_value(f, n, dst);
+    break;
+  case GLECMA_NODE_CALL_EXPRESSION:
+    r = call_value(f, n, dst, false);
+    break;
+  case GLECMA_NODE_NEW_EXPRESSION:
+    r = call_value(f, n, dst, true);
+    break;
+  case GLECMA_NODE_MEMBER_EXPRESSION:
+    r = member_value(f, n, dst);
+    break;
+  case GLECMA_NODE_OPTIONAL_CHAIN:
+    r = chain_value(f, n, dst);
+    break;
+  case GLECMA_NODE_SEQUENCE_EXPRESSION: {
+    size_t count = glecma_node_child_count(n);
+    uint32_t to = temp_dst(f, dst);
+    uint32_t mark = f->next_slot;
+    for (size_t i = 0; i < count; i++) {
+      uint32_t inner = f->next_slot;
+      if (i + 1u == count) {
+        (void)expr(f, glecma_node_child(n, i), (int32_t)to);
+      } else {
+        (void)expr(f, glecma_node_child(n, i), -1);
+      }
+      f->next_slot = inner;
+    }
+    f->next_slot = mark;
+    r = (int32_t)to;
+    break;
+  }
+  case GLECMA_NODE_YIELD_EXPRESSION:
+  case GLECMA_NODE_AWAIT_EXPRESSION:
+    unbuilt(f->c, "a generator or async function");
+    return 0;
+  case GLECMA_NODE_CLASS_EXPRESSION:
+    unbuilt(f->c, "a class");
+    return 0;
+  case GLECMA_NODE_IMPORT_CALL:
+    unbuilt(f->c, "import()");
+    return 0;
+  case GLECMA_NODE_SUPER:
+    unbuilt(f->c, "super");
+    return 0;
+  default:
+    unbuilt(f->c, "an expression form");
+    return 0;
+  }
+  if (dst >= 0 && r != dst && !failed(f->c)) {
+    emit2(f, GLECMA_OP_Mov, dst, r);
+    r = dst;
+  }
+  return r;
+}
+
+/* ---- Statements -------------------------------------------------------------------------------- */
+
+static void stmt_list(Fn * f, const GLECMA_Node * parent, size_t first);
+static void stmt_with_labels(Fn * f, const GLECMA_Node * n, const GLECMA_Node ** labels, uint32_t label_count);
+
+static void begin_region(Fn * f) {
+  f->stmt_mark = f->next_slot;
+}
+
+static void completion_undefined(Fn * f) {
+  if (f->script) {
+    emit1(f, GLECMA_OP_LoadUndefined, f->completion);
+  }
+}
+
+/* The function declarations a statement list holds directly (through labels) get their closures at scope entry. */
+static void hoist_functions(Fn * f, const GLECMA_Node * parent, size_t first, uint32_t scope) {
+  Compiler * c = f->c;
+  size_t count = glecma_node_child_count(parent);
+  for (size_t i = first; i < count && !failed(c); i++) {
+    const GLECMA_Node * s = glecma_node_child(parent, i);
+    while (kind_of(s) == GLECMA_NODE_LABELLED_STATEMENT) {
+      s = glecma_node_child(s, 1);
+    }
+    if (kind_of(s) == GLECMA_NODE_EXPORT_DECLARATION || kind_of(s) != GLECMA_NODE_FUNCTION_DECLARATION) {
+      continue;
+    }
+    const GLECMA_Node * id = glecma_node_child(s, 0);
+    if (id == NULL) {
+      continue;
+    }
+    uint32_t symbol = symbol_of_node(c, id);
+    uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : glecma_analysis_find(c->an, scope, symbol);
+    if (d == GLECMA_NO_DECL) {
+      continue;
+    }
+    uint32_t mark = f->next_slot;
+    const uint16_t * units;
+    size_t length;
+    (void)text_of(id, 0, &units, &length);
+    int32_t v = closure_value(f, s, -1, units, length, true);
+    if (failed(c)) {
+      return;
+    }
+    store_decl(f, d, (uint32_t)v, true, symbol);
+    f->next_slot = mark;
+  }
+}
+
+static void block_body(Fn * f, const GLECMA_Node * parent, size_t first, uint32_t scope, bool tdz_elision_ok) {
+  Frame fr;
+  uint32_t slots = f->next_slot;
+  if (scope == GLECMA_NO_SCOPE) {
+    stmt_list(f, parent, first);
+    return;
+  }
+  frame_begin(f, &fr, scope, tdz_elision_ok);
+  frame_initialize_slots(f, &fr);
+  begin_region(f);
+  hoist_functions(f, parent, first, scope);
+  stmt_list(f, parent, first);
+  frame_end(f, &fr, !failed(f->c));
+  f->next_slot = slots;
+}
+
+static void stmt_list(Fn * f, const GLECMA_Node * parent, size_t first) {
+  size_t count = glecma_node_child_count(parent);
+  for (size_t i = first; i < count && !failed(f->c); i++) {
+    stmt_with_labels(f, glecma_node_child(parent, i), NULL, 0);
+  }
+}
+
+static Target * find_target(Fn * f, const GLECMA_Node * label, bool want_continue) {
+  for (Target * t = f->targets; t != NULL; t = t->outer) {
+    if (label == NULL) {
+      if (want_continue ? t->kind == TARGET_LOOP : (t->kind == TARGET_LOOP || t->kind == TARGET_SWITCH)) {
+        return t;
+      }
+      continue;
+    }
+    const uint16_t * lu;
+    size_t ll;
+    (void)text_of(label, 0, &lu, &ll);
+    for (uint32_t i = 0; i < t->label_count; i++) {
+      const uint16_t * tu;
+      size_t tl;
+      (void)text_of(t->labels[i], 0, &tu, &tl);
+      if (tl == ll && (ll == 0 || memcmp(tu, lu, ll * sizeof(uint16_t)) == 0)) {
+        if (want_continue && t->kind != TARGET_LOOP) {
+          return NULL;
+        }
+        return t;
+      }
+    }
+  }
+  return NULL;
+}
+
+static void jump_out(Fn * f, uint32_t depth, uint32_t label) {
+  for (uint32_t d = f->env_depth; d > depth; d--) {
+    emit0(f, GLECMA_OP_PopScope);
+  }
+  jump_to(f, GLECMA_OP_Jump, 0, label);
+}
+
+static void push_target(Fn * f, Target * t, uint32_t kind, const GLECMA_Node ** labels, uint32_t label_count) {
+  t->outer = f->targets;
+  t->kind = kind;
+  t->brk = new_label(f);
+  t->cont = kind == TARGET_LOOP ? new_label(f) : NO_LABEL;
+  t->env_depth = f->env_depth;
+  t->cont_depth = f->env_depth;
+  t->label_count = 0;
+  for (uint32_t i = 0; i < label_count && i < 8u; i++) {
+    t->labels[t->label_count++] = labels[i];
+  }
+  f->targets = t;
+}
+
+static void pop_target(Fn * f, Target * t) {
+  f->targets = t->outer;
+}
+
+static void variable_declaration(Fn * f, const GLECMA_Node * n) {
+  Compiler * c = f->c;
+  uint32_t flags = glecma_node_flags(n);
+  bool is_var = (flags & GLECMA_NODEF_VAR) != 0;
+  size_t count = glecma_node_child_count(n);
+  for (size_t i = 0; i < count && !failed(c); i++) {
+    const GLECMA_Node * d = glecma_node_child(n, i);
+    const GLECMA_Node * target = glecma_node_child(d, 0);
+    const GLECMA_Node * init = glecma_node_child(d, 1);
+    if (kind_of(target) != GLECMA_NODE_IDENTIFIER) {
+      unbuilt(c, "a destructuring declaration");
+      return;
+    }
+    uint32_t symbol = symbol_of_node(c, target);
+    uint32_t decl = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : resolve_decl(f, symbol);
+    if (decl == GLECMA_NO_DECL) {
+      fail(c, GLECMA_ERR_INTERNAL, "a declared name has no declaration");
+      return;
+    }
+    uint32_t mark = f->next_slot;
+    begin_region(f);
+    if (init == NULL) {
+      if (is_var) {
+        continue;
+      }
+      uint32_t t = alloc_slot(f);
+      emit1(f, GLECMA_OP_LoadUndefined, t);
+      store_decl(f, decl, t, true, symbol);
+    } else {
+      const uint16_t * units;
+      size_t length;
+      (void)text_of(target, 0, &units, &length);
+      int32_t v = named_expr(f, init, -1, units, length);
+      store_decl(f, decl, (uint32_t)v, !is_var, symbol);
+    }
+    f->next_slot = mark;
+  }
+}
+
+static void if_statement(Fn * f, const GLECMA_Node * n) {
+  completion_undefined(f);
+  uint32_t mark = f->next_slot;
+  begin_region(f);
+  uint32_t other = new_label(f), end = new_label(f);
+  const GLECMA_Node * alt = glecma_node_child(n, 2);
+  int32_t t = expr(f, glecma_node_child(n, 0), -1);
+  jump_to(f, GLECMA_OP_JumpIfFalse, t, other);
+  f->next_slot = mark;
+  stmt_with_labels(f, glecma_node_child(n, 1), NULL, 0);
+  if (alt != NULL) {
+    jump_to(f, GLECMA_OP_Jump, 0, end);
+  }
+  bind_label(f, other);
+  if (alt != NULL) {
+    stmt_with_labels(f, alt, NULL, 0);
+    bind_label(f, end);
+  }
+}
+
+static void while_statement(Fn * f, const GLECMA_Node * n, const GLECMA_Node ** labels, uint32_t label_count) {
+  completion_undefined(f);
+  Target t;
+  push_target(f, &t, TARGET_LOOP, labels, label_count);
+  uint32_t head = new_label(f);
+  bind_label(f, head);
+  uint32_t mark = f->next_slot;
+  begin_region(f);
+  set_position(f, glecma_node_child(n, 0), GLECMA_LOCATION_LOOP_TEST);
+  int32_t v = expr(f, glecma_node_child(n, 0), -1);
+  jump_to(f, GLECMA_OP_JumpIfFalse, v, t.brk);
+  f->next_slot = mark;
+  stmt_with_labels(f, glecma_node_child(n, 1), NULL, 0);
+  bind_label(f, t.cont);
+  jump_to(f, GLECMA_OP_JumpLoop, 0, head);
+  bind_label(f, t.brk);
+  pop_target(f, &t);
+}
+
+static void do_while_statement(Fn * f, const GLECMA_Node * n, const GLECMA_Node ** labels, uint32_t label_count) {
+  completion_undefined(f);
+  Target t;
+  push_target(f, &t, TARGET_LOOP, labels, label_count);
+  uint32_t head = new_label(f);
+  bind_label(f, head);
+  stmt_with_labels(f, glecma_node_child(n, 0), NULL, 0);
+  bind_label(f, t.cont);
+  uint32_t mark = f->next_slot;
+  begin_region(f);
+  set_position(f, glecma_node_child(n, 1), GLECMA_LOCATION_LOOP_TEST);
+  int32_t v = expr(f, glecma_node_child(n, 1), -1);
+  jump_to(f, GLECMA_OP_JumpIfFalse, v, t.brk);
+  f->next_slot = mark;
+  jump_to(f, GLECMA_OP_JumpLoop, 0, head);
+  bind_label(f, t.brk);
+  pop_target(f, &t);
+}
+
+static void for_statement(Fn * f, const GLECMA_Node * n, const GLECMA_Node ** labels, uint32_t label_count) {
+  Compiler * c = f->c;
+  completion_undefined(f);
+  const GLECMA_Node * init = glecma_node_child(n, 0);
+  const GLECMA_Node * test = glecma_node_child(n, 1);
+  const GLECMA_Node * update = glecma_node_child(n, 2);
+  const GLECMA_Node * body = glecma_node_child(n, 3);
+  uint32_t slots = f->next_slot;
+  uint32_t scope = find_scope(c, GLECMA_BSCOPE_FOR, glecma_node_start(n));
+  Frame fr;
+  bool framed = scope != GLECMA_NO_SCOPE;
+  uint32_t outer_depth = f->env_depth;
+  if (framed) {
+    frame_begin(f, &fr, scope, true);
+    frame_initialize_slots(f, &fr);
+  }
+  begin_region(f);
+  if (init != NULL) {
+    uint32_t k = kind_of(init);
+    if (k == GLECMA_NODE_VARIABLE_DECLARATION) {
+      variable_declaration(f, init);
+    } else {
+      (void)expr(f, init, -1);
+    }
+  }
+  begin_region(f);
+  bool per_iteration = framed && fr.has_env && init != NULL && kind_of(init) == GLECMA_NODE_VARIABLE_DECLARATION &&
+      (glecma_node_flags(init) & GLECMA_NODEF_VAR) == 0;
+  Target t;
+  push_target(f, &t, TARGET_LOOP, labels, label_count);
+  t.env_depth = outer_depth;
+  uint32_t head = new_label(f);
+  bind_label(f, head);
+  uint32_t mark = f->next_slot;
+  uint32_t exit_in = new_label(f);
+  if (test != NULL) {
+    set_position(f, test, GLECMA_LOCATION_LOOP_TEST);
+    int32_t v = expr(f, test, -1);
+    jump_to(f, GLECMA_OP_JumpIfFalse, v, exit_in);
+    f->next_slot = mark;
+  }
+  stmt_with_labels(f, body, NULL, 0);
+  bind_label(f, t.cont);
+  if (per_iteration) {
+    emit0(f, GLECMA_OP_CopyScope);
+  }
+  if (update != NULL) {
+    set_position(f, update, GLECMA_LOCATION_LOOP_UPDATE);
+    begin_region(f);
+    (void)expr(f, update, -1);
+    f->next_slot = mark;
+  }
+  jump_to(f, GLECMA_OP_JumpLoop, 0, head);
+  pop_target(f, &t);
+  /* The test's false branch arrives with the loop's scope still entered and pops it; a break has popped its own
+   * scopes down to the outer depth already and lands after the pop. */
+  bind_label(f, exit_in);
+  if (framed) {
+    frame_end(f, &fr, fr.has_env);
+  }
+  bind_label(f, t.brk);
+  f->next_slot = slots;
+}
+
+static void try_statement(Fn * f, const GLECMA_Node * n) {
+  Compiler * c = f->c;
+  const GLECMA_Node * block = glecma_node_child(n, 0);
+  const GLECMA_Node * handler = glecma_node_child(n, 1);
+  const GLECMA_Node * finalizer = glecma_node_child(n, 2);
+  if (finalizer != NULL) {
+    unbuilt(c, "a finally clause");
+    return;
+  }
+  completion_undefined(f);
+  uint32_t slots = f->next_slot;
+  uint32_t exception = alloc_slot(f);
+  uint32_t start = f->unit->code_size;
+  stmt_with_labels(f, block, NULL, 0);
+  uint32_t end = f->unit->code_size;
+  uint32_t after = new_label(f);
+  jump_to(f, GLECMA_OP_Jump, 0, after);
+  uint32_t target = f->unit->code_size;
+  if (end == start) {
+    /* Nothing in the block can throw: the handler is never entered. */
+    f->next_slot = slots;
+    bind_label(f, after);
+    return;
+  }
+  GLECMA_Handler * h = glecma_unit_add_handler(f->unit);
+  if (h == NULL) {
+    fail_oom(c);
+    return;
+  }
+  h->start = start;
+  h->end = end;
+  h->target = target;
+  h->slot = exception;
+  h->kind = GLECMA_HANDLER_CATCH;
+  h->flags = 0;
+  const GLECMA_Node * param = glecma_node_child(handler, 0);
+  const GLECMA_Node * body = glecma_node_child(handler, 1);
+  uint32_t scope = find_scope(c, GLECMA_BSCOPE_CATCH, glecma_node_start(handler));
+  Frame fr;
+  bool framed = scope != GLECMA_NO_SCOPE;
+  uint32_t depth_before = f->env_depth;
+  (void)depth_before;
+  if (framed) {
+    frame_begin(f, &fr, scope, true);
+  }
+  begin_region(f);
+  if (param != NULL) {
+    if (kind_of(param) != GLECMA_NODE_IDENTIFIER) {
+      unbuilt(c, "a destructuring catch parameter");
+      return;
+    }
+    uint32_t symbol = symbol_of_node(c, param);
+    uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : resolve_decl(f, symbol);
+    if (d == GLECMA_NO_DECL) {
+      fail(c, GLECMA_ERR_INTERNAL, "a catch parameter has no declaration");
+      return;
+    }
+    store_decl(f, d, exception, true, symbol);
+  }
+  stmt_with_labels(f, body, NULL, 0);
+  if (framed) {
+    frame_end(f, &fr, !failed(c));
+  }
+  bind_label(f, after);
+  f->next_slot = slots;
+}
+
+static void switch_statement(Fn * f, const GLECMA_Node * n, const GLECMA_Node ** labels, uint32_t label_count) {
+  Compiler * c = f->c;
+  completion_undefined(f);
+  uint32_t slots = f->next_slot;
+  uint32_t outer_depth = f->env_depth;
+  begin_region(f);
+  uint32_t disc = alloc_slot(f);
+  (void)expr(f, glecma_node_child(n, 0), (int32_t)disc);
+  uint32_t scope = find_scope(c, GLECMA_BSCOPE_BLOCK, glecma_node_start(n));
+  Frame fr;
+  bool framed = scope != GLECMA_NO_SCOPE;
+  if (framed) {
+    frame_begin(f, &fr, scope, false);
+    frame_initialize_slots(f, &fr);
+  }
+  begin_region(f);
+  size_t count = glecma_node_child_count(n);
+  /* Function declarations in any case clause belong to the case block. */
+  if (framed) {
+    for (size_t i = 1; i < count; i++) {
+      hoist_functions(f, glecma_node_child(n, i), 1, scope);
+    }
+  }
+  Target t;
+  push_target(f, &t, TARGET_SWITCH, labels, label_count);
+  t.env_depth = outer_depth;
+  uint32_t case_labels_first = f->label_count;
+  for (size_t i = 1; i < count; i++) {
+    (void)new_label(f);
+  }
+  uint32_t default_label = NO_LABEL;
+  for (size_t i = 1; i < count && !failed(c); i++) {
+    const GLECMA_Node * cs = glecma_node_child(n, i);
+    const GLECMA_Node * test = glecma_node_child(cs, 0);
+    if (test == NULL) {
+      default_label = case_labels_first + (uint32_t)(i - 1u);
+      continue;
+    }
+    uint32_t mark = f->next_slot;
+    int32_t v = expr(f, test, -1);
+    uint32_t eq = alloc_slot(f);
+    emit_binary(f, GLECMA_OP_StrictEqual, eq, disc, (uint32_t)v);
+    jump_to(f, GLECMA_OP_JumpIfTrue, eq, case_labels_first + (uint32_t)(i - 1u));
+    f->next_slot = mark;
+  }
+  uint32_t exit_in = new_label(f);
+  jump_to(f, GLECMA_OP_Jump, 0, default_label != NO_LABEL ? default_label : exit_in);
+  for (size_t i = 1; i < count && !failed(c); i++) {
+    bind_label(f, case_labels_first + (uint32_t)(i - 1u));
+    stmt_list(f, glecma_node_child(n, i), 1);
+  }
+  pop_target(f, &t);
+  bind_label(f, exit_in);
+  if (framed) {
+    frame_end(f, &fr, fr.has_env);
+  }
+  bind_label(f, t.brk);
+  f->next_slot = slots;
+}
+
+static void annex_b_copy(Fn * f, const GLECMA_Node * n) {
+  Compiler * c = f->c;
+  const GLECMA_Node * id = glecma_node_child(n, 0);
+  if (id == NULL || f->strict) {
+    return;
+  }
+  uint32_t symbol = symbol_of_node(c, id);
+  if (symbol == GLECMA_NO_SYMBOL) {
+    return;
+  }
+  uint32_t block_decl = resolve_decl(f, symbol);
+  if (block_decl == GLECMA_NO_DECL || (c->an->decls[block_decl].flags & GLECMA_DF_ANNEX_B) == 0) {
+    return;
+  }
+  uint32_t var_decl = glecma_analysis_find(c->an, f->scope, symbol);
+  if (var_decl == GLECMA_NO_DECL) {
+    return;
+  }
+  uint32_t mark = f->next_slot;
+  int32_t v = load_decl(f, block_decl, -1, symbol);
+  store_decl(f, var_decl, (uint32_t)v, false, symbol);
+  f->next_slot = mark;
+}
+
+static void stmt_with_labels(Fn * f, const GLECMA_Node * n, const GLECMA_Node ** labels, uint32_t label_count) {
+  Compiler * c = f->c;
+  if (n == NULL || !check_stack(c)) {
+    return;
+  }
+  uint32_t kind = kind_of(n);
+  uint32_t mark = f->next_slot;
+  uint32_t saved_mark = f->stmt_mark;
+  begin_region(f);
+  switch (kind) {
+  case GLECMA_NODE_BLOCK:
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    block_body(f, n, 0, find_scope(c, GLECMA_BSCOPE_BLOCK, glecma_node_start(n)), true);
+    break;
+  case GLECMA_NODE_EMPTY_STATEMENT:
+    break;
+  case GLECMA_NODE_EXPRESSION_STATEMENT: {
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    (void)expr(f, glecma_node_child(n, 0), f->script ? (int32_t)f->completion : -1);
+    break;
+  }
+  case GLECMA_NODE_VARIABLE_DECLARATION:
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    variable_declaration(f, n);
+    break;
+  case GLECMA_NODE_FUNCTION_DECLARATION:
+    annex_b_copy(f, n);
+    break;
+  case GLECMA_NODE_IF_STATEMENT:
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    if_statement(f, n);
+    break;
+  case GLECMA_NODE_WHILE_STATEMENT:
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    while_statement(f, n, labels, label_count);
+    break;
+  case GLECMA_NODE_DO_WHILE_STATEMENT:
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    do_while_statement(f, n, labels, label_count);
+    break;
+  case GLECMA_NODE_FOR_STATEMENT:
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    for_statement(f, n, labels, label_count);
+    break;
+  case GLECMA_NODE_SWITCH_STATEMENT:
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    switch_statement(f, n, labels, label_count);
+    break;
+  case GLECMA_NODE_TRY_STATEMENT:
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    try_statement(f, n);
+    break;
+  case GLECMA_NODE_RETURN_STATEMENT: {
+    const GLECMA_Node * a = glecma_node_child(n, 0);
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    uint32_t r;
+    if (a == NULL) {
+      r = alloc_slot(f);
+      emit1(f, GLECMA_OP_LoadUndefined, r);
+    } else {
+      r = (uint32_t)expr(f, a, -1);
+    }
+    set_position(f, n, GLECMA_LOCATION_RETURN);
+    emit1(f, GLECMA_OP_Return, r);
+    break;
+  }
+  case GLECMA_NODE_THROW_STATEMENT: {
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    int32_t v = expr(f, glecma_node_child(n, 0), -1);
+    emit1(f, GLECMA_OP_Throw, v);
+    break;
+  }
+  case GLECMA_NODE_BREAK_STATEMENT:
+  case GLECMA_NODE_CONTINUE_STATEMENT: {
+    bool cont = kind == GLECMA_NODE_CONTINUE_STATEMENT;
+    const GLECMA_Node * label = glecma_node_child(n, 0);
+    Target * t = find_target(f, label, cont);
+    if (t == NULL) {
+      fail(c, GLECMA_ERR_INTERNAL, "a break or continue has no target");
+      break;
+    }
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    if (cont) {
+      jump_out(f, t->cont_depth, t->cont);
+    } else {
+      jump_out(f, t->env_depth, t->brk);
+    }
+    break;
+  }
+  case GLECMA_NODE_LABELLED_STATEMENT: {
+    const GLECMA_Node * ls[8];
+    uint32_t lc = 0;
+    for (uint32_t i = 0; i < label_count && lc < 8u; i++) {
+      ls[lc++] = labels[i];
+    }
+    const GLECMA_Node * body = n;
+    while (kind_of(body) == GLECMA_NODE_LABELLED_STATEMENT && lc < 8u) {
+      ls[lc++] = glecma_node_child(body, 0);
+      body = glecma_node_child(body, 1);
+    }
+    uint32_t bk = kind_of(body);
+    if (bk == GLECMA_NODE_WHILE_STATEMENT || bk == GLECMA_NODE_DO_WHILE_STATEMENT || bk == GLECMA_NODE_FOR_STATEMENT ||
+        bk == GLECMA_NODE_SWITCH_STATEMENT) {
+      stmt_with_labels(f, body, ls, lc);
+    } else {
+      Target t;
+      push_target(f, &t, TARGET_BLOCK, ls, lc);
+      stmt_with_labels(f, body, NULL, 0);
+      pop_target(f, &t);
+      bind_label(f, t.brk);
+    }
+    break;
+  }
+  case GLECMA_NODE_DEBUGGER_STATEMENT:
+    set_position(f, n, GLECMA_LOCATION_DEBUGGER);
+    emit0(f, GLECMA_OP_Debugger);
+    break;
+  case GLECMA_NODE_WITH_STATEMENT:
+    unbuilt(c, "a with statement");
+    break;
+  case GLECMA_NODE_FOR_IN_STATEMENT:
+  case GLECMA_NODE_FOR_OF_STATEMENT:
+    unbuilt(c, "a for-in or for-of statement");
+    break;
+  case GLECMA_NODE_CLASS_DECLARATION:
+    unbuilt(c, "a class");
+    break;
+  case GLECMA_NODE_IMPORT_DECLARATION:
+  case GLECMA_NODE_EXPORT_DECLARATION:
+  case GLECMA_NODE_EXPORT_DEFAULT:
+  case GLECMA_NODE_EXPORT_NAMED:
+  case GLECMA_NODE_EXPORT_ALL:
+    unbuilt(c, "a module item");
+    break;
+  default:
+    unbuilt(c, "a statement form");
+    break;
+  }
+  f->next_slot = mark;
+  f->stmt_mark = saved_mark;
+}
+
+/* ---- Functions and the script ------------------------------------------------------------------- */
+
+typedef struct Attempt {
+  GLECMA_Unit * unit;
+  bool overflow;
+} Attempt;
+
+static void fn_release(Compiler * c, Fn * f) {
+  gcu_allocator_free(c->allocator, f->labels);
+  gcu_allocator_free(c->allocator, f->fixups);
+  gcu_allocator_free(c->allocator, f->name_of_symbol);
+}
+
+/* The unit's header, from what the analysis knows of the scope. */
+static void unit_header(Fn * f, uint32_t kind, size_t start, size_t end, uint32_t summary_flags) {
+  Compiler * c = f->c;
+  GLECMA_Unit * u = f->unit;
+  u->kind = kind;
+  u->flags = 0;
+  if (f->strict) {
+    u->flags |= GLECMA_UNIT_STRICT;
+  }
+  if ((summary_flags & GLECMA_SF_ARGUMENTS) != 0 && !f->arrow) {
+    u->flags |= GLECMA_UNIT_USES_ARGUMENTS;
+  }
+  if ((summary_flags & GLECMA_SF_THIS) != 0) {
+    u->flags |= GLECMA_UNIT_NEEDS_THIS;
+  }
+  if ((summary_flags & GLECMA_SF_NEW_TARGET) != 0) {
+    u->flags |= GLECMA_UNIT_NEEDS_NEW_TARGET;
+  }
+  u->ordinal = c->ordinal_of[f->scope];
+  u->source_start = start;
+  u->source_end = end;
+  memcpy(u->identity, c->identity, sizeof(u->identity));
+  if (c->features != NULL) {
+    u->features = *c->features;
+    u->features.size = (uint32_t)sizeof(u->features);
+  }
+}
+
+static bool finish_unit(Fn * f) {
+  Compiler * c = f->c;
+  GLECMA_Unit * u = f->unit;
+  resolve_fixups(f);
+  if (failed(c) || f->overflow) {
+    return false;
+  }
+  uint32_t slots = f->max_slot;
+  if (slots < u->param_count) {
+    slots = u->param_count;
+  }
+  if (glecma_unit_set_slots(u, slots) != GLECMA_OK) {
+    fail_oom(c);
+    return false;
+  }
+  GLECMA_VerifyError ve = {GLECMA_VERIFY_OK, 0};
+  GLECMA_SealOptions options = {GLECMA_ORIGIN_COMPILER, &c->limits, &ve};
+  GLECMA_Failure failure = {0};
+  failure.size = (uint32_t)sizeof(failure);
+  GLECMA_Result r = glecma_unit_seal(u, &options, &failure);
+  if (r != GLECMA_OK) {
+    c->verify_rule = ve.rule;
+    c->verify_offset = ve.offset;
+    if (r == GLECMA_ERR_OOM) {
+      fail_oom(c);
+    } else if (r == GLECMA_ERR_LIMIT) {
+      c->result = r;
+      c->message = failure.message != NULL ? failure.message : "a limit";
+      c->limit_name = failure.limit;
+    } else {
+      fail(c, GLECMA_ERR_INTERNAL, ve.rule != GLECMA_VERIFY_OK ? glecma_verify_rule_name(ve.rule)
+                                                              : "the compiler made a unit that does not seal");
+    }
+    return false;
+  }
+  return true;
+}
+
+static bool simple_param(const GLECMA_Node * p, bool * has_default) {
+  uint32_t k = kind_of(p);
+  if (k == GLECMA_NODE_IDENTIFIER) {
+    return true;
+  }
+  if (k == GLECMA_NODE_ASSIGNMENT_PATTERN && kind_of(glecma_node_child(p, 0)) == GLECMA_NODE_IDENTIFIER) {
+    *has_default = true;
+    return true;
+  }
+  return false;
+}
+
+/* One try at a function. Fills `*att`; on `overflow` the caller tries again with wide jumps. */
+static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node, uint32_t unit_kind, uint32_t scope,
+    bool wide, Attempt * att) {
+  Fn f;
+  memset(&f, 0, sizeof(f));
+  att->unit = NULL;
+  att->overflow = false;
+  f.c = c;
+  f.outer = outer;
+  f.scope = scope;
+  f.kind = unit_kind;
+  f.wide_jumps = wide;
+  f.arrow = unit_kind == GLECMA_FNKIND_ARROW;
+  f.chain_nullish = NO_LABEL;
+  f.top = outer != NULL ? outer->top : NULL;
+  f.function_node = node;
+  const GLECMA_ScopeInfo * sc = &c->an->scopes[scope];
+  const GLECMA_Node * params = glecma_node_child(node, 1);
+  const GLECMA_Node * body = glecma_node_child(node, 2);
+  bool expression_body = (glecma_node_flags(node) & GLECMA_NODEF_EXPRESSION_BODY) != 0;
+  f.strict = (outer != NULL && outer->strict) || (!expression_body && body != NULL &&
+      (glecma_node_flags(body) & GLECMA_NODEF_STRICT) != 0) || (glecma_node_flags(node) & GLECMA_NODEF_STRICT) != 0;
+  f.params = params;
+  f.param_total = params == NULL ? 0u : (uint32_t)glecma_node_child_count(params);
+  bool has_default = false, simple = true;
+  uint32_t formal = 0;
+  bool counting = true;
+  for (uint32_t i = 0; i < f.param_total; i++) {
+    const GLECMA_Node * p = glecma_node_child(params, i);
+    bool d = false;
+    if (!simple_param(p, &d)) {
+      unbuilt(c, kind_of(p) == GLECMA_NODE_REST_ELEMENT ? "a rest parameter" : "a destructuring parameter");
+      return;
+    }
+    if (d) {
+      has_default = true;
+      counting = false;
+    }
+    if (counting) {
+      formal++;
+    }
+  }
+  simple = !has_default;
+  if ((sc->flags & GLECMA_SF_EVAL) != 0) {
+    unbuilt(c, "a direct eval");
+    return;
+  }
+  if ((sc->flags & GLECMA_SF_WITH) != 0) {
+    unbuilt(c, "a with statement");
+    return;
+  }
+  if ((sc->flags & (GLECMA_SF_SUPER | GLECMA_SF_SUPER_CALL)) != 0) {
+    unbuilt(c, "super");
+    return;
+  }
+  if ((glecma_node_flags(node) & (GLECMA_NODEF_ASYNC | GLECMA_NODEF_GENERATOR)) != 0) {
+    unbuilt(c, "a generator or async function");
+    return;
+  }
+  /* A sloppy function with a simple parameter list that names `arguments` gets a mapped arguments object. */
+  uint32_t arguments_decl = f.arrow ? GLECMA_NO_DECL : glecma_analysis_find(c->an, scope, glecma_analysis_symbol(c->an, (const uint16_t[]){'a','r','g','u','m','e','n','t','s'}, 9));
+  if (arguments_decl != GLECMA_NO_DECL && c->an->decls[arguments_decl].kind != GLECMA_ADECL_ARGUMENTS) {
+    arguments_decl = GLECMA_NO_DECL; /* a parameter or a var named arguments shadows it */
+  }
+  f.has_arguments_object = arguments_decl != GLECMA_NO_DECL;
+  f.mapped_arguments = f.has_arguments_object && !f.strict && simple;
+  GLECMA_Unit * u;
+  GLECMA_Failure failure = {0};
+  failure.size = (uint32_t)sizeof(failure);
+  if (glecma_unit_new(c->allocator, &u, &failure) != GLECMA_OK) {
+    fail_oom(c);
+    return;
+  }
+  f.unit = u;
+  f.name_of_symbol_count = c->an->symbol_count;
+  f.name_of_symbol = gcu_allocator_calloc(c->allocator, c->an->symbol_count + 1u, sizeof(uint32_t));
+  if (f.name_of_symbol == NULL) {
+    fail_oom(c);
+    glecma_unit_release(u);
+    return;
+  }
+  unit_header(&f, unit_kind, glecma_node_start(node), glecma_node_end(node), sc->flags);
+  u->param_count = f.param_total;
+  u->formal_length = formal;
+  f.next_slot = f.param_total;
+  f.max_slot = f.next_slot;
+  set_position(&f, node, GLECMA_LOCATION_STATEMENT);
+  emit0(&f, GLECMA_OP_Entry);
+  Frame fr;
+  frame_begin(&f, &fr, scope, true);
+  frame_initialize_slots(&f, &fr);
+  begin_region(&f);
+  /* The function's own name binding, a function expression's. */
+  for (uint32_t i = 0; i < sc->decl_count && !failed(c); i++) {
+    uint32_t id = c->an->decl_order[sc->decl_first + i];
+    const GLECMA_Decl * d = &c->an->decls[id];
+    if (d->kind == GLECMA_BDECL_FUNCTION_NAME) {
+      uint32_t t = alloc_slot(&f);
+      emit1(&f, GLECMA_OP_LoadCallee, t);
+      store_decl(&f, id, t, true, d->symbol);
+      f.next_slot = t;
+    }
+  }
+  /* Parameters: defaults, then the move into the environment. */
+  for (uint32_t i = 0; i < f.param_total && !failed(c); i++) {
+    const GLECMA_Node * p = glecma_node_child(params, i);
+    const GLECMA_Node * id = p;
+    if (kind_of(p) == GLECMA_NODE_ASSIGNMENT_PATTERN) {
+      id = glecma_node_child(p, 0);
+      uint32_t skip = new_label(&f);
+      uint32_t mark = f.next_slot;
+      jump_to(&f, GLECMA_OP_JumpIfNotUndefined, i, skip);
+      const uint16_t * units;
+      size_t length;
+      (void)text_of(id, 0, &units, &length);
+      (void)named_expr(&f, glecma_node_child(p, 1), (int32_t)i, units, length);
+      bind_label(&f, skip);
+      f.next_slot = mark;
+    }
+    if (f.mapped_arguments) {
+      emit3(&f, GLECMA_OP_InitEnv, 0, i, i);
+      continue;
+    }
+    uint32_t symbol = symbol_of_node(c, id);
+    uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : glecma_analysis_find(c->an, scope, symbol);
+    if (d != GLECMA_NO_DECL && c->bind[d].home == HOME_ENV && param_position(&f, symbol) == i) {
+      emit3(&f, GLECMA_OP_InitEnv, 0, c->bind[d].index, i);
+      c->bind[d].initialized = 1;
+    }
+  }
+  if (arguments_decl != GLECMA_NO_DECL && !failed(c)) {
+    uint32_t t = alloc_slot(&f);
+    uint32_t op = f.mapped_arguments ? GLECMA_OP_CreateMappedArguments : GLECMA_OP_CreateUnmappedArguments;
+    emit2(&f, op, t, new_site(&f, op));
+    store_decl(&f, arguments_decl, t, true, c->an->decls[arguments_decl].symbol);
+    f.next_slot = t;
+  }
+  if (expression_body) {
+    int32_t v = expr(&f, body, -1);
+    set_position(&f, body, GLECMA_LOCATION_RETURN);
+    emit1(&f, GLECMA_OP_Return, v);
+  } else {
+    hoist_functions(&f, body, 0, scope);
+    stmt_list(&f, body, 0);
+    uint32_t t = alloc_slot(&f);
+    emit1(&f, GLECMA_OP_LoadUndefined, t);
+    emit1(&f, GLECMA_OP_Return, t);
+  }
+  frame_end(&f, &fr, false);
+  bool ok = finish_unit(&f);
+  bool overflow = f.overflow;
+  fn_release(c, &f);
+  if (!ok) {
+    glecma_unit_release(u);
+    att->overflow = overflow && !failed(c);
+    return;
+  }
+  att->unit = u;
+}
+
+/* Compiles a function and adds its unit as a constant of the unit being compiled; its index. */
+static uint32_t compile_function_kind(Fn * f, const GLECMA_Node * node, uint32_t unit_kind) {
+  Compiler * c = f->c;
+  uint32_t scope_kind = unit_kind == GLECMA_FNKIND_ARROW ? GLECMA_BSCOPE_ARROW : GLECMA_BSCOPE_FUNCTION;
+  uint32_t scope = find_scope(c, scope_kind, glecma_node_start(node));
+  if (scope == GLECMA_NO_SCOPE) {
+    fail(c, GLECMA_ERR_INTERNAL, "a function has no scope");
+    return 0;
+  }
+  if (!check_stack(c)) {
+    return 0;
+  }
+  Attempt att;
+  function_attempt(c, f, node, unit_kind, scope, false, &att);
+  if (att.unit == NULL && att.overflow) {
+    function_attempt(c, f, node, unit_kind, scope, true, &att);
+  }
+  if (att.unit == NULL) {
+    if (!failed(c)) {
+      fail(c, GLECMA_ERR_INTERNAL, "a function was not made");
+    }
+    return 0;
+  }
+  uint32_t index = f->unit->constant_count;
+  GLECMA_Constant * k = glecma_unit_add_constant(f->unit);
+  if (k == NULL) {
+    glecma_unit_release(att.unit);
+    fail_oom(c);
+    return 0;
+  }
+  k->type = GLECMA_CONSTANT_UNIT;
+  k->u.unit = att.unit; /* the draft's own reference goes to the parent */
+  return index;
+}
+
+/* The script's own unit. */
+static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, Attempt * att) {
+  Fn f;
+  memset(&f, 0, sizeof(f));
+  att->unit = NULL;
+  att->overflow = false;
+  f.c = c;
+  f.script = true;
+  f.scope = 0;
+  f.kind = GLECMA_UNITKIND_SCRIPT;
+  f.wide_jumps = wide;
+  f.strict = glecma_tree_strict(c->tree);
+  f.chain_nullish = NO_LABEL;
+  f.function_node = root;
+  const GLECMA_ScopeInfo * sc = &c->an->scopes[0];
+  if ((sc->flags & GLECMA_SF_EVAL) != 0) {
+    unbuilt(c, "a direct eval");
+    return;
+  }
+  if ((sc->flags & GLECMA_SF_WITH) != 0) {
+    unbuilt(c, "a with statement");
+    return;
+  }
+  if ((sc->flags & (GLECMA_SF_SUPER | GLECMA_SF_SUPER_CALL)) != 0) {
+    unbuilt(c, "super");
+    return;
+  }
+  GLECMA_Unit * u;
+  GLECMA_Failure failure = {0};
+  failure.size = (uint32_t)sizeof(failure);
+  if (glecma_unit_new(c->allocator, &u, &failure) != GLECMA_OK) {
+    fail_oom(c);
+    return;
+  }
+  f.unit = u;
+  f.name_of_symbol_count = c->an->symbol_count;
+  f.name_of_symbol = gcu_allocator_calloc(c->allocator, c->an->symbol_count + 1u, sizeof(uint32_t));
+  if (f.name_of_symbol == NULL) {
+    fail_oom(c);
+    glecma_unit_release(u);
+    return;
+  }
+  unit_header(&f, GLECMA_UNITKIND_SCRIPT, 0, c->source_end, sc->flags);
+  u->param_count = 0;
+  u->formal_length = 0;
+  f.completion = alloc_slot(&f);
+  set_position(&f, root, GLECMA_LOCATION_STATEMENT);
+  emit0(&f, GLECMA_OP_Entry);
+  emit1(&f, GLECMA_OP_LoadUndefined, f.completion);
+  Frame fr;
+  frame_begin(&f, &fr, 0, true);
+  begin_region(&f);
+  if (fr.unit_scope != GLECMA_NO_INDEX && u->scopes[fr.unit_scope].binding_count != 0) {
+    emit1(&f, GLECMA_OP_DeclareGlobals, fr.unit_scope);
+    u->scopes[fr.unit_scope].start = u->code_size;
+  }
+  hoist_functions(&f, root, 0, 0);
+  stmt_list(&f, root, 0);
+  if (fr.unit_scope != GLECMA_NO_INDEX) {
+    u->scopes[fr.unit_scope].end = u->code_size;
+  }
+  emit1(&f, GLECMA_OP_Return, f.completion);
+  f.top = NULL;
+  bool ok = finish_unit(&f);
+  bool overflow = f.overflow;
+  fn_release(c, &f);
+  if (!ok) {
+    glecma_unit_release(u);
+    att->overflow = overflow && !failed(c);
+    return;
+  }
+  att->unit = u;
+}
+
+static void compile_ordinals(Compiler * c) {
+  const GLECMA_Analysis * an = c->an;
+  c->ordinal_of = gcu_allocator_calloc(c->allocator, an->scope_count + 1u, sizeof(uint32_t));
+  if (c->ordinal_of == NULL) {
+    fail_oom(c);
+    return;
+  }
+  uint32_t next = 0;
+  for (uint32_t i = 0; i < an->scope_count; i++) {
+    if (glecma_scope_is_function_like(an->scopes[i].kind)) {
+      c->ordinal_of[i] = next++;
+    }
+  }
+  c->ordinals = next;
+}
+
+GLECMA_Result glecma_compile(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
+    const GLECMA_FeatureSet * features, const GLECMA_Limits * limits, GLECMA_Failure * failure, GLECMA_Unit ** out) {
+  if (tree == NULL || out == NULL) {
+    glecma_failure_set(failure, GLECMA_ERR_INVALID, "a NULL tree or output", NULL, NULL, 0, NULL);
+    return GLECMA_ERR_INVALID;
+  }
+  if (allocator == NULL) {
+    allocator = glecma_allocator_default();
+  }
+  /* A feature this build lacks is refused before any work. */
+  const char * unbuilt_feature = glecma_feature_set_first_unbuilt(features);
+  if (unbuilt_feature != NULL) {
+    glecma_failure_set(failure, GLECMA_ERR_UNSUPPORTED, "the feature set names a feature this build lacks", NULL, NULL,
+        0, unbuilt_feature);
+    return GLECMA_ERR_UNSUPPORTED;
+  }
+  Compiler c;
+  memset(&c, 0, sizeof(c));
+  if (!glecma_limits_resolve(limits, &c.limits)) {
+    glecma_failure_set(failure, GLECMA_ERR_INVALID, "limits smaller than their header", NULL, NULL, 0, NULL);
+    return GLECMA_ERR_INVALID;
+  }
+  if (glecma_tree_goal(tree) != GLECMA_PARSE_SCRIPT) {
+    glecma_failure_set(failure, GLECMA_ERR_INVALID, "the tree is not a Script", NULL, NULL, 0, NULL);
+    return GLECMA_ERR_INVALID;
+  }
+  c.tree = tree;
+  c.allocator = allocator;
+  c.features = features;
+  c.result = GLECMA_OK;
+  c.stack_base = COMPILE_STACK_POSITION();
+  c.source_end = glecma_source_units(glecma_tree_source(tree));
+  GLECMA_IdentityOptions io;
+  memset(&io, 0, sizeof(io));
+  io.goal = GLECMA_PARSE_SCRIPT;
+  io.features = features;
+  GLECMA_Result r = glecma_source_identity(glecma_tree_source(tree), &io, c.identity);
+  if (r != GLECMA_OK) {
+    glecma_failure_set(failure, r, "the source identity does not compute", NULL, NULL, 0, NULL);
+    return r;
+  }
+  r = glecma_analyze(tree, allocator, &c.an);
+  if (r != GLECMA_OK) {
+    glecma_failure_set(failure, r, "the scope analysis failed", NULL, NULL, 0, NULL);
+    return r;
+  }
+  c.bind = gcu_allocator_calloc(allocator, c.an->decl_count + 1u, sizeof(BindInfo));
+  if (c.bind == NULL) {
+    fail_oom(&c);
+  }
+  if (!failed(&c)) {
+    compile_ordinals(&c);
+  }
+  if (!failed(&c)) {
+    index_scopes(&c);
+  }
+  Attempt att = {NULL, false};
+  if (!failed(&c)) {
+    script_attempt(&c, glecma_tree_root(tree), false, &att);
+    if (att.unit == NULL && att.overflow) {
+      script_attempt(&c, glecma_tree_root(tree), true, &att);
+    }
+  }
+  gcu_allocator_free(allocator, c.bind);
+  gcu_allocator_free(allocator, c.ordinal_of);
+  gcu_allocator_free(allocator, c.scope_by_start);
+  glecma_analysis_destroy(c.an);
+  if (att.unit == NULL) {
+    GLECMA_Result result = failed(&c) ? c.result : GLECMA_ERR_INTERNAL;
+    glecma_failure_set(failure, result, c.message != NULL ? c.message : "the compiler failed", NULL, c.limit_name, 0,
+        NULL);
+    if (c.reason != NULL) {
+      glecma_failure_set_reason(failure, c.reason);
+    }
+    return result;
+  }
+  glecma_failure_set(failure, GLECMA_OK, NULL, NULL, NULL, 0, NULL);
+  *out = att.unit;
+  return GLECMA_OK;
+}

@@ -304,6 +304,11 @@ GLECMA_OP(GeneratorReturn, 153, CORE, OPS1(R), 5, STEPS0(), ALLOC | THROW, FRAME
  * armed on it. */
 GLECMA_OP(Debugger, 154, CORE, OPS0(), 1, STEPS0(), NONE, NONE, NONE, DEBUGGER, NONE, NONE, NEXT)
 
+/* ---- Global declarations -------------------------------------------------------- */
+/* InitializeBinding of a lexical declaration of the script (clause 16.1.7 step 17): the first value of a `let`,
+ * `const` or `class` binding in the global declarative record, which DeclareGlobals made uninitialized. */
+GLECMA_OP(InitGlobal, 155, CORE, OPS2(NAME, R), 2, STEPS0(), THROW | ALLOC, GLOBAL, GLOBAL | ENV, NONE, NONE, NONE, NEXT)
+
 /* ---- The privileged set: the dialect's intrinsics, host operations and
  * kernel calls. Legal only in a unit from the built-in image. ----------------- */
 GLECMA_OP(IntrinsicToObject, 192, PRIVILEGED, OPS2(W, R), 4, STEPS0(), THROW | ALLOC, REALM, AGENT, NONE, NONE, NONE, NEXT)

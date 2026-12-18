@@ -233,6 +233,7 @@ static void w_unit(W * w, const GLECMA_Unit * u, const uint32_t * children) {
       w32(w, s->bindings[j].index);
       w8(w, s->bindings[j].home);
       w8(w, s->bindings[j].tdz);
+      w8(w, s->bindings[j].kind);
     }
   }
   w32(w, u->handler_count);
@@ -617,6 +618,7 @@ static void r_unit(R * r, GLECMA_Unit * u) {
       s->bindings[j].index = r32(r);
       s->bindings[j].home = (uint8_t)r8(r);
       s->bindings[j].tdz = (uint8_t)r8(r);
+      s->bindings[j].kind = (uint8_t)r8(r);
     }
   }
   n = r_count(r, 18);

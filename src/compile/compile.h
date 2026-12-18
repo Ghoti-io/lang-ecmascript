@@ -1,0 +1,74 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+
+/**
+ * @file
+ *
+ * The compile entry: a tree to a tree of sealed code units. See compile.c and documentation/design.md,
+ * "The compiler".
+ */
+
+#ifndef GHOTI_IO_GLECMA_SRC_COMPILE_COMPILE_H
+#define GHOTI_IO_GLECMA_SRC_COMPILE_COMPILE_H
+
+#include <ghoti.io/lang-ecmascript/macros.h>
+
+#include <ghoti.io/lang-ecmascript/allocator.h>
+#include <ghoti.io/lang-ecmascript/core.h>
+#include <ghoti.io/lang-ecmascript/limits.h>
+#include <ghoti.io/lang-ecmascript/options.h>
+#include <ghoti.io/lang-ecmascript/tree.h>
+
+#include "unit/unit.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @brief Compiles a Script's tree and every function in it.
+ *
+ * Takes no context: it reads the tree and writes units from @p allocator. A feature set that names a feature this
+ * build lacks is refused before any work, compiling nothing. The compiler's own recursion is bounded by
+ * `native_stack_bytes` of @p limits.
+ *
+ * The unit tree: the root is the script's unit and each function's unit is a constant of its parent's, every one
+ * sealed (so verified) with one reference each; ::glecma_unit_release the root to free them all.
+ *
+ * @param tree A tree parsed as a Script.
+ * @param allocator NULL for the default; it must outlive the units.
+ * @param features NULL for the empty set; the unit header records it.
+ * @param limits NULL for the defaults.
+ * @param failure Receives the reason for a refusal; may be NULL.
+ * @param out Receives the root unit, only on success.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_UNSUPPORTED naming a feature this build lacks (the failure's `feature`);
+ *   ::GLECMA_ERR_LIMIT naming `native_stack_bytes`, or, naming no limit and with the reason `unsupported`, a
+ *   construct no story has lowered yet (the message names it: work not built, as the interpreter's stub is, and
+ *   removed with the stories that lower the constructs); ::GLECMA_ERR_OOM; ::GLECMA_ERR_INVALID.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_compile(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
+    const GLECMA_FeatureSet * features, const GLECMA_Limits * limits, GLECMA_Failure * failure, GLECMA_Unit ** out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* GHOTI_IO_GLECMA_SRC_COMPILE_COMPILE_H */

@@ -129,7 +129,7 @@ void sample(Asm & a) {
   scope->end = scope_end;
   scope->binding_count = 1;
   scope->bindings = static_cast<GLECMA_Binding *>(glecma_unit_alloc(a.u, 1, sizeof(GLECMA_Binding)));
-  scope->bindings[0] = {n_x, 1, GLECMA_HOME_SLOT, 1};
+  scope->bindings[0] = {n_x, 1, GLECMA_HOME_SLOT, 1, GLECMA_BKIND_LET};
   a.u->written_params = static_cast<uint32_t *>(glecma_unit_alloc(a.u, 1, sizeof(uint32_t)));
   a.u->written_params[0] = 0;
   a.u->written_param_count = 1;
@@ -241,7 +241,7 @@ TEST(Unit, TheSampleSealsAndItsDumpShowsEveryPart) {
            "LessThanImm w:r2, r:r1, imm:10, fb:0 (operand)", "JumpIfFalse", "JumpLoop to:@",
            "string \"hello\\u000A\"", "closure:k1 (unit u1)", "closure:k2 (uncompiled)",
            "uncompiled range 100..140 kind method context strict new-target super-property", "private \"x\"",
-           "summary eval free", "template-sites", "raw \"t\" cooked undefined", "c0 block", "\"x\" slot 1 tdz",
+           "summary eval free", "template-sites", "raw \"t\" cooked undefined", "c0 block", "\"x\" slot 1 let tdz",
            "finally @", "polls @0 @", "block-ranges 0 counters 0", "f0 comparison operand", "f1 branch branch"}) {
     EXPECT_NE(text.find(part), std::string::npos) << part << "\n" << text;
   }
@@ -722,7 +722,7 @@ GLECMA_UnitScope * one_scope(Asm & a, uint32_t kind) {
   s->end = a.u->code_size;
   s->binding_count = 1;
   s->bindings = static_cast<GLECMA_Binding *>(glecma_unit_alloc(a.u, 1, sizeof(GLECMA_Binding)));
-  s->bindings[0] = {0, 0, GLECMA_HOME_ENVIRONMENT, 0};
+  s->bindings[0] = {0, 0, GLECMA_HOME_ENVIRONMENT, 0, GLECMA_BKIND_VAR};
   return s;
 }
 
@@ -734,6 +734,7 @@ TEST(Verifier, RefusesAScopeTableThatDoesNotNestOrNamesWhatIsNotThere) {
       [](GLECMA_UnitScope * s) { s->bindings[0].name = 1; },
       [](GLECMA_UnitScope * s) { s->bindings[0].index = 1; },
       [](GLECMA_UnitScope * s) { s->bindings[0].tdz = 2; },
+      [](GLECMA_UnitScope * s) { s->bindings[0].kind = GLECMA_BKIND_COUNT; },
       [](GLECMA_UnitScope * s) {
         s->bindings[0].home = GLECMA_HOME_SLOT;
         s->bindings[0].index = 8;

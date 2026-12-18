@@ -179,3 +179,4 @@
 214 IntrinsicThrow
 215 CallHostOperation
 216 KernelCall
+155 InitGlobal

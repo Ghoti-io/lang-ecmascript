@@ -390,8 +390,10 @@ static void unit_text(Out * o, const GLECMA_Unit * u, uint32_t number, const uin
       const GLECMA_Binding * b = &s->bindings[j];
       text(o, "\n    ");
       quoted(o, &u->names[b->name]);
-      say(o, " %s %" PRIu32 "%s", b->home == GLECMA_HOME_SLOT ? "slot" : "env", b->index,
-          b->tdz != 0 ? " tdz" : "");
+      static const char * const kinds[GLECMA_BKIND_COUNT] = {"var", "function", "let", "const", "class", "param",
+          "function-name", "catch", "arguments"};
+      say(o, " %s %" PRIu32 " %s%s", b->home == GLECMA_HOME_SLOT ? "slot" : "env", b->index,
+          b->kind < GLECMA_BKIND_COUNT ? kinds[b->kind] : "?", b->tdz != 0 ? " tdz" : "");
     }
     text(o, "\n");
   }
