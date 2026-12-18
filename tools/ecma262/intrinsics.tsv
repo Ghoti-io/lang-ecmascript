@@ -27,12 +27,12 @@
 %AggregateError%	AGGREGATE_ERROR	table	-	M4 s2
 %Array%	ARRAY	table	-	M2
 %ArrayBuffer%	ARRAY_BUFFER	table	-	M4 s11
-%ArrayIteratorPrototype%	ARRAY_ITERATOR_PROTOTYPE	table	-	M4 s6
+%ArrayIteratorPrototype%	ARRAY_ITERATOR_PROTOTYPE	table	-	M2
 %AsyncFromSyncIteratorPrototype%	ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE	table	-	M4 s7
 %AsyncFunction%	ASYNC_FUNCTION	table	-	M4 s8
 %AsyncGeneratorFunction%	ASYNC_GENERATOR_FUNCTION	table	-	M4 s7
 %AsyncGeneratorPrototype%	ASYNC_GENERATOR_PROTOTYPE	table	-	M4 s7
-%AsyncIteratorPrototype%	ASYNC_ITERATOR_PROTOTYPE	table	-	M4 s7
+%AsyncIteratorPrototype%	ASYNC_ITERATOR_PROTOTYPE	table	-	M2
 %Atomics%	ATOMICS	table	-	M4 s13
 %BigInt%	BIG_INT	table	-	M4 s4
 %BigInt64Array%	BIG_INT_64_ARRAY	table	-	M4 s11
@@ -80,8 +80,8 @@
 %Set%	SET	table	-	M4 s9
 %SetIteratorPrototype%	SET_ITERATOR_PROTOTYPE	table	-	M4 s9
 %SharedArrayBuffer%	SHARED_ARRAY_BUFFER	table	-	M4 s13
-%String%	STRING	table	-	M4 s5
-%StringIteratorPrototype%	STRING_ITERATOR_PROTOTYPE	table	-	M4 s5
+%String%	STRING	table	-	M2
+%StringIteratorPrototype%	STRING_ITERATOR_PROTOTYPE	table	-	M2
 %Symbol%	SYMBOL	table	-	M2
 %SyntaxError%	SYNTAX_ERROR	table	-	M2
 %ThrowTypeError%	THROW_TYPE_ERROR	table	-	M4 s2
@@ -112,7 +112,7 @@
 %FinalizationRegistry.prototype%	FINALIZATION_REGISTRY_PROTOTYPE	named	-	M4 s9
 %Function.prototype%	FUNCTION_PROTOTYPE	named	-	M2
 %GeneratorFunction.prototype%	GENERATOR_FUNCTION_PROTOTYPE	named	-	M4 s7
-%Iterator.prototype%	ITERATOR_PROTOTYPE	named	-	M4 s7
+%Iterator.prototype%	ITERATOR_PROTOTYPE	named	-	M2
 %Map.prototype%	MAP_PROTOTYPE	named	-	M4 s9
 %Number.prototype%	NUMBER_PROTOTYPE	named	-	M2
 %Object.prototype%	OBJECT_PROTOTYPE	named	-	M2
@@ -122,7 +122,7 @@
 %RegExp.prototype%	REG_EXP_PROTOTYPE	named	-	M4 s10
 %Set.prototype%	SET_PROTOTYPE	named	-	M4 s9
 %SharedArrayBuffer.prototype%	SHARED_ARRAY_BUFFER_PROTOTYPE	named	-	M4 s13
-%String.prototype%	STRING_PROTOTYPE	named	-	M4 s5
+%String.prototype%	STRING_PROTOTYPE	named	-	M2
 %Symbol.prototype%	SYMBOL_PROTOTYPE	named	-	M2
 %SyntaxError.prototype%	SYNTAX_ERROR_PROTOTYPE	named	-	M2
 %TypeError.prototype%	TYPE_ERROR_PROTOTYPE	named	-	M2

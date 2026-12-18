@@ -36,6 +36,7 @@
 #include "object/function.h"
 #include "object/object.h"
 #include "object/object_internal.h"
+#include "object/string_object.h"
 #include "realm/realm.h"
 #include "string/str.h"
 #include "value/equal.h"
@@ -502,15 +503,40 @@ static GLECMA_Result install_values(GLECMA_Agent * agent, GLECMA_Handle realm, G
       r = define_named(agent, proto, "message", text, true, false, true, failure);
     }
   }
+  // The @@toStringTag of the iterator prototypes (clauses 23.1.5.2.2 and 22.1.5.1.2).
+  static const NamedProto tags[] = {
+      {GLECMA_INTRINSIC_ARRAY_ITERATOR_PROTOTYPE, "Array Iterator"},
+      {GLECMA_INTRINSIC_STRING_ITERATOR_PROTOTYPE, "String Iterator"},
+  };
+  for (size_t i = 0; r == GLECMA_OK && i < sizeof(tags) / sizeof(tags[0]); i++) {
+    GLECMA_Handle proto, text;
+    r = glecma_realm_intrinsic(agent, realm, tags[i].proto, &proto, NULL, failure);
+    if (r == GLECMA_OK) {
+      r = glecma_string_from_latin1(agent, (const uint8_t *)tags[i].name, strlen(tags[i].name), &text, failure);
+    }
+    if (r == GLECMA_OK) {
+      r = define_named(agent, proto, "@@toStringTag", text, false, false, true, failure);
+    }
+  }
   return r;
 }
 
-// The prototype objects the wrappers and the constructors above need, each an ordinary object whose prototype is
-// %Object.prototype%. (%String.prototype% and %Array.prototype% are exotic objects: made with their types.)
-static const GLECMA_Intrinsic plain_prototypes[] = {
-    GLECMA_INTRINSIC_BOOLEAN_PROTOTYPE,
-    GLECMA_INTRINSIC_NUMBER_PROTOTYPE,
-    GLECMA_INTRINSIC_SYMBOL_PROTOTYPE,
+// The prototype objects the wrappers, the iterators and the constructors above need, each an ordinary object whose
+// prototype is the intrinsic named beside it. (%String.prototype% and %Array.prototype% are exotic objects: made with
+// their types, below.)
+typedef struct {
+  GLECMA_Intrinsic which;
+  GLECMA_Intrinsic parent;
+} PlainPrototype;
+
+static const PlainPrototype plain_prototypes[] = {
+    {GLECMA_INTRINSIC_BOOLEAN_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
+    {GLECMA_INTRINSIC_NUMBER_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
+    {GLECMA_INTRINSIC_SYMBOL_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
+    {GLECMA_INTRINSIC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
+    {GLECMA_INTRINSIC_ASYNC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
+    {GLECMA_INTRINSIC_ARRAY_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ITERATOR_PROTOTYPE},
+    {GLECMA_INTRINSIC_STRING_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ITERATOR_PROTOTYPE},
 };
 
 static GLECMA_Result install_prototypes(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
@@ -524,11 +550,25 @@ static GLECMA_Result install_prototypes(GLECMA_Agent * agent, GLECMA_Handle real
       r = glecma_realm_set_intrinsic(agent, realm, GLECMA_INTRINSIC_ARRAY_PROTOTYPE, a);
     }
   }
-  for (size_t i = 0; r == GLECMA_OK && i < sizeof(plain_prototypes) / sizeof(plain_prototypes[0]); i++) {
-    GLECMA_Handle o;
-    r = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, parent, &o, failure);
+  if (r == GLECMA_OK) {
+    // %String.prototype% is a String exotic object whose [[StringData]] is the empty string (clause 22.1.3).
+    GLECMA_Handle empty, o;
+    r = glecma_string_from_latin1(agent, (const uint8_t *)"", 0, &empty, failure);
     if (r == GLECMA_OK) {
-      r = glecma_realm_set_intrinsic(agent, realm, plain_prototypes[i], o);
+      r = glecma_string_object_create(agent, empty, parent, &o, failure);
+    }
+    if (r == GLECMA_OK) {
+      r = glecma_realm_set_intrinsic(agent, realm, GLECMA_INTRINSIC_STRING_PROTOTYPE, o);
+    }
+  }
+  for (size_t i = 0; r == GLECMA_OK && i < sizeof(plain_prototypes) / sizeof(plain_prototypes[0]); i++) {
+    GLECMA_Handle o, up;
+    r = glecma_realm_intrinsic(agent, realm, plain_prototypes[i].parent, &up, NULL, failure);
+    if (r == GLECMA_OK) {
+      r = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, up, &o, failure);
+    }
+    if (r == GLECMA_OK) {
+      r = glecma_realm_set_intrinsic(agent, realm, plain_prototypes[i].which, o);
     }
   }
   return r;

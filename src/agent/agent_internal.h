@@ -158,6 +158,7 @@ struct GLECMA_Agent {
   uint32_t native_function_type;
   uint32_t native_constructor_type; ///< A native function with [[Construct]]: the built-in constructors (src/builtins/).
   uint32_t array_type;              ///< An Array exotic object (clause 10.4.2).
+  uint32_t string_object_type;      ///< A String exotic object (clause 10.4.3).
   uint32_t script_function_type;
   uint32_t arguments_type;
   uint32_t error_type;

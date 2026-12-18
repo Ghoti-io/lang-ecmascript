@@ -32,6 +32,7 @@
 #include "object/islots.h"
 #include "object/object.h"
 #include "object/object_internal.h"
+#include "object/string_object.h"
 #include "realm/realm.h"
 #include "value/value.h"
 
@@ -59,8 +60,26 @@ GLECMA_Result glecma_to_object_value(GLECMA_Agent * agent, GLECMA_Handle value, 
   } else if (glecma_value_is_bigint(v)) {
     which = GLECMA_INTRINSIC_BIG_INT_PROTOTYPE;
     slot = GLECMA_ISLOT_BIGINT_DATA;
+  } else if (glecma_value_is_string(v)) {
+    GLECMA_Handle realm, proto, object;
+    GLECMA_Result r = glecma_realm_current(agent, &realm, failure);
+    if (r == GLECMA_OK) {
+      r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_STRING_PROTOTYPE, &proto, NULL, failure);
+    }
+    if (r == GLECMA_OK) {
+      GLECMA_Value pv = GLECMA_UNDEFINED;
+      (void)glecma_handle_get(agent, proto, &pv);
+      if (!glecma_value_is_object(pv)) {
+        return GLECMA_ERR_UNSUPPORTED; // the prototype is not built in this realm
+      }
+      r = glecma_string_object_create(agent, value, proto, &object, failure);
+    }
+    if (r == GLECMA_OK) {
+      *out = object;
+    }
+    return r;
   } else {
-    return GLECMA_ERR_UNSUPPORTED; // a String wrapper is an exotic object
+    return GLECMA_ERR_UNSUPPORTED; // a value of no wrapper kind
   }
   GLECMA_Handle realm, proto, object;
   GLECMA_Result r = glecma_realm_current(agent, &realm, failure);

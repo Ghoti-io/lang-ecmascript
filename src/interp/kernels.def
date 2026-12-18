@@ -50,3 +50,6 @@ GLECMA_KERNEL(string_equal, glecma_kernel_string_equal, POLLED, STRING_CODE_UNIT
 /* ---- Objects ---------------------------------------------------------------------------------------------- */
 GLECMA_KERNEL(error_create, glecma_kernel_error_create, BOUNDED, NONE, 2, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(symbol_new, glecma_kernel_symbol_new, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_create, glecma_kernel_string_create, BOUNDED, NONE, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_code_point_at, glecma_kernel_string_code_point_at, BOUNDED, NONE, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(symbol_descriptive_string, glecma_kernel_symbol_descriptive_string, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)

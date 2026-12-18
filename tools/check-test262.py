@@ -921,6 +921,11 @@ def execute(args):
                 out.write("%s\t%s\t%s\t%s\n" % (selector, mode, cause, cleared))
         print("check-test262: wrote %d ledger rows to %s" % (len(rows), args.exec_pending))
 
+    if args.dump:
+        with open(args.dump, "w", encoding="utf-8") as dump:
+            for key in keys:
+                dump.write("%s\t%s\t%s\t%s\n" % (key[0], key[1], observed[key][0], observed[key][1]))
+
     ledger = read_exec_ledger(args.exec_pending)
     exact, prefixes = {}, []
     for number, selector, mode, cause, cleared in ledger:
@@ -1045,6 +1050,7 @@ def main():
     parser.add_argument("--update-ledger", action="store_true", help="rewrite the execution ledger from what was observed")
     parser.add_argument("--torture-stride", type=int, default=0,
                         help="run every Nth passing pair again with the collector at every allocation (execute)")
+    parser.add_argument("--dump", help="write every pair's state and cause, tab separated, to this file (execute)")
     parser.add_argument("--measure", default="", help="comma separated names whose pairs are counted (execute)")
     parser.add_argument("--root", required=True)
     parser.add_argument("--sums", required=True)

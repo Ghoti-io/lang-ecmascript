@@ -2071,6 +2071,22 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     uint32_t name = (uint32_t)in->operands[get ? 2 : 1];
     GLECMA_Value bv = SLOT(r, base);
     GLECMA_Handle primitive = GLECMA_NO_HANDLE; // the receiver of a read of a primitive's property
+    if (get && glecma_value_is_string(bv)) {
+      // The `length` of a string primitive (clause 22.1.4.1) needs no wrapper object: the units are counted.
+      static const uint16_t length_name[6] = {'l', 'e', 'n', 'g', 't', 'h'};
+      const GLECMA_UString * n = &r->unit->names[name];
+      if (n->length == 6 && memcmp(n->units, length_name, sizeof(length_name)) == 0) {
+        s = glecma_handle_new(agent, glecma_number((double)glecma_string_value_length(bv)), &value, NULL);
+        if (s == GLECMA_OK) {
+          dst = (uint32_t)in->operands[0];
+          p = P_DONE;
+        } else {
+          result = s;
+          p = P_REFUSED;
+        }
+        break;
+      }
+    }
     if (!glecma_value_is_object(bv)) {
       if (!get) {
         (void)glecma_scope_close(agent);
@@ -3196,12 +3212,28 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     bool has_dst = op == GLECMA_OP_GetKeyed || op == GLECMA_OP_DeleteKeyed;
     GLECMA_Value bv = SLOT(r, in->operands[has_dst ? 1 : 0]);
     GLECMA_Value kv = SLOT(r, in->operands[has_dst ? 2 : 1]);
+    GLECMA_Handle primitive = GLECMA_NO_HANDLE; // the receiver of a read of a primitive's property
     if (!receiver_object(bv)) {
-      return decline(r);
+      if (op != GLECMA_OP_GetKeyed) {
+        return decline(r); // a write through a primitive
+      }
+      if (glecma_value_is_undefined(bv) || glecma_value_is_null(bv)) {
+        p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result);
+        dst = UINT32_MAX;
+        break;
+      }
     }
     GLECMA_ConvStatus st = GLECMA_CONV_DONE;
     GLECMA_Handle hk;
     s = glecma_handle_new(agent, bv, &base, NULL);
+    if (s == GLECMA_OK && !receiver_object(bv)) {
+      // Clause 6.2.5.5: the property is looked up on the wrapper object with the primitive as the receiver.
+      primitive = base;
+      s = glecma_to_object_value(agent, primitive, &base, NULL);
+      if (s == GLECMA_ERR_UNSUPPORTED) {
+        return decline(r);
+      }
+    }
     if (s == GLECMA_OK) {
       s = glecma_handle_new(agent, kv, &hk, NULL);
     }
@@ -3232,7 +3264,10 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     if (s == GLECMA_OK) {
       switch (op) {
-      case GLECMA_OP_GetKeyed: s = glecma_op_get(agent, base, key, &o, NULL); break;
+      case GLECMA_OP_GetKeyed:
+        s = primitive != GLECMA_NO_HANDLE ? glecma_obj_get(agent, base, key, primitive, &o, NULL)
+                                          : glecma_op_get(agent, base, key, &o, NULL);
+        break;
       case GLECMA_OP_SetKeyed: s = glecma_op_set(agent, base, key, v, strict, &o, NULL); break;
       case GLECMA_OP_DefineKeyed: s = glecma_op_create_data_property_or_throw(agent, base, key, v, &o, NULL); break;
       default: s = strict ? glecma_op_delete_property_or_throw(agent, base, key, &o, NULL)

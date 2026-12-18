@@ -34,6 +34,7 @@
 #include "interp/interp.h"
 #include "key/key.h"
 #include "object/function.h"
+#include "object/string_object.h"
 #include "string/str.h"
 #include "unit/catalog.h"
 
@@ -207,4 +208,89 @@ GLECMA_KernelStatus glecma_kernel_symbol_new(GLECMA_KernelCall * call) {
   call->failure = glecma_symbol_new(call->agent, glecma_value_is_string(d) ? call->args[0] : GLECMA_NO_HANDLE,
       &call->result, &f);
   return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+}
+
+/* string_create(value, proto): StringCreate (clause 10.4.3.4), the object a String constructor makes once it has the
+ * string and the prototype it read from its new target. Total over its operands: anything that is no string makes the
+ * empty string, and a prototype that is no object makes a null one. */
+GLECMA_KernelStatus glecma_kernel_string_create(GLECMA_KernelCall * call) {
+  GLECMA_Value s = GLECMA_UNDEFINED, proto = GLECMA_UNDEFINED;
+  if (call->argc != 2 || glecma_handle_get(call->agent, call->args[0], &s) != GLECMA_OK ||
+      glecma_handle_get(call->agent, call->args[1], &proto) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  GLECMA_Handle value = call->args[0];
+  GLECMA_Handle empty = GLECMA_NO_HANDLE;
+  if (!glecma_value_is_string(s)) {
+    call->failure = glecma_string_from_latin1(call->agent, (const uint8_t *)"", 0, &empty, NULL);
+    if (call->failure != GLECMA_OK) {
+      return GLECMA_KSTATUS_RETRY_MEMORY;
+    }
+    value = empty;
+  }
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  call->failure = glecma_string_object_create(call->agent, value,
+      glecma_value_is_object(proto) ? call->args[1] : GLECMA_NO_HANDLE, &call->result, &f);
+  return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+}
+
+/* string_code_point_at(string, index): the code point of the string at the index (clause 11.1.4), as the string of its
+ * one or two code units: the lone surrogate itself when it has no pair. Total: an operand that is no string, or an
+ * index outside it, answers the empty string. */
+GLECMA_KernelStatus glecma_kernel_string_code_point_at(GLECMA_KernelCall * call) {
+  GLECMA_Value s = GLECMA_UNDEFINED, i = GLECMA_UNDEFINED;
+  if (call->argc != 2 || glecma_handle_get(call->agent, call->args[0], &s) != GLECMA_OK ||
+      glecma_handle_get(call->agent, call->args[1], &i) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  uint32_t start = 0, end = 0;
+  if (glecma_value_is_string(s) && glecma_value_is_number(i) && glecma_number_value(i) >= 0.0 &&
+      glecma_number_value(i) < (double)glecma_string_value_length(s)) {
+    uint32_t length = glecma_string_value_length(s);
+    start = (uint32_t)glecma_number_value(i);
+    end = start + 1u;
+    uint16_t first = glecma_string_value_unit_at(s, start);
+    if (first >= 0xD800u && first <= 0xDBFFu && end < length) {
+      uint16_t second = glecma_string_value_unit_at(s, end);
+      if (second >= 0xDC00u && second <= 0xDFFFu) {
+        end++;
+      }
+    }
+  }
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  if (start == end) {
+    call->failure = glecma_string_from_latin1(call->agent, (const uint8_t *)"", 0, &call->result, &f);
+  } else {
+    call->failure = glecma_string_substring(call->agent, call->args[0], start, end, &call->result, &f);
+  }
+  return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+}
+
+/* symbol_descriptive_string(symbol): SymbolDescriptiveString (clause 20.4.3.3.1), "Symbol(" description ")". Total:
+ * anything that is no symbol answers "Symbol()". */
+GLECMA_KernelStatus glecma_kernel_symbol_descriptive_string(GLECMA_KernelCall * call) {
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  if (call->argc != 1 || glecma_handle_get(call->agent, call->args[0], &v) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  GLECMA_Agent * agent = call->agent;
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  GLECMA_Handle head, tail, desc, joined;
+  GLECMA_Result r = glecma_string_from_latin1(agent, (const uint8_t *)"Symbol(", 7, &head, &f);
+  if (r == GLECMA_OK) {
+    r = glecma_string_from_latin1(agent, (const uint8_t *)")", 1, &tail, &f);
+  }
+  GLECMA_Value d = glecma_value_is_symbol(v) ? glecma_symbol_value_description(v) : GLECMA_UNDEFINED;
+  if (r == GLECMA_OK && glecma_value_is_string(d)) {
+    r = glecma_handle_new(agent, d, &desc, &f);
+    if (r == GLECMA_OK) {
+      r = glecma_string_concat(agent, head, desc, &joined, &f);
+      head = joined;
+    }
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_string_concat(agent, head, tail, &call->result, &f);
+  }
+  call->failure = r;
+  return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
 }

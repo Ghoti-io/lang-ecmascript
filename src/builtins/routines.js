@@ -521,7 +521,10 @@ function _routine_to_string(a) {
 // o[k] with a key that is an object: ToPropertyKey runs after the base is known to be an object.
 function _routine_keyed_get(base, key) {
   const k = %ToPropertyKey(key);
-  return %InternalMethod("Get", base, k, base);
+  if (base !== null && (typeof base === "object" || typeof base === "function")) {
+    return %InternalMethod("Get", base, k, base);
+  }
+  return %InternalMethod("Get", %ToObject(base), k, base);
 }
 
 function _routine_keyed_set(base, key, value, strict) {
@@ -1161,4 +1164,129 @@ function builtin_array_join(thisv, newTarget, callee, data, args, separator) {
     k = k + 1;
   }
   return R;
+}
+
+// ---- String and the iterator prototypes (clauses 22.1, 23.1.5, 27.1) ----------------------------------------------
+
+// The String constructor (clause 22.1.1.1).
+function builtin_string(thisv, newTarget, callee, data, args, value) {
+  let s = "";
+  if (%Ordinary("ListLength", args) !== 0) {
+    if (newTarget === undefined && typeof value === "symbol") {
+      return %symbol_descriptive_string(value);
+    }
+    s = `${value}`;
+  }
+  if (newTarget === undefined) {
+    return s;
+  }
+  return %string_create(s, %Routine("proto_from_ctor", newTarget, %Get("%String.prototype%")));
+}
+
+// thisStringValue (clause 22.1.3.35.1) and String.prototype.valueOf.
+function builtin_string_value_of(thisv) {
+  if (typeof thisv === "string") {
+    return thisv;
+  }
+  if (thisv !== null && typeof thisv === "object") {
+    const s = %GetSlot(thisv, 7, 2);
+    if (s !== undefined) {
+      return s;
+    }
+  }
+  %Throw("INCOMPATIBLE_RECEIVER");
+}
+
+// String.prototype.toString (clause 22.1.3.28).
+function builtin_string_to_string(thisv) {
+  if (typeof thisv === "string") {
+    return thisv;
+  }
+  if (thisv !== null && typeof thisv === "object") {
+    const s = %GetSlot(thisv, 7, 2);
+    if (s !== undefined) {
+      return s;
+    }
+  }
+  %Throw("INCOMPATIBLE_RECEIVER");
+}
+
+// String.prototype[@@iterator] (clause 22.1.3.36): the iterator holds the string and the index of its next code point
+// (the [[IteratedObject]] and [[ArrayLikeNextIndex]] slots).
+function builtin_string_iterator(thisv) {
+  if (thisv === undefined || thisv === null) {
+    %ToObject(thisv);
+  }
+  const s = `${thisv}`;
+  const iterator = {};
+  %InternalMethod("SetPrototypeOf", iterator, %Get("%StringIteratorPrototype%"));
+  %SetSlot(iterator, 7, 13, s);
+  %SetSlot(iterator, 7, 15, 0);
+  return iterator;
+}
+
+// %StringIteratorPrototype%.next (clause 22.1.5.1.1).
+function builtin_string_iterator_next(thisv) {
+  if (thisv === null || typeof thisv !== "object") {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const s = %GetSlot(thisv, 7, 13);
+  if (typeof s !== "string") {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const position = %GetSlot(thisv, 7, 15);
+  if (position >= s.length) {
+    return { value: undefined, done: true };
+  }
+  const point = %string_code_point_at(s, position);
+  %SetSlot(thisv, 7, 15, position + point.length);
+  return { value: point, done: false };
+}
+
+// %Iterator.prototype%[@@iterator] and %AsyncIteratorPrototype%[@@asyncIterator] (clauses 27.1.4.1, 27.1.3.1).
+function builtin_iterator_iterator(thisv) {
+  return thisv;
+}
+
+// Array.prototype[@@iterator], the function Array.prototype.values (clause 23.1.3.40): an array iterator over the
+// values. The slots are [[IteratedObject]], [[ArrayIterationKind]] (0 keys, 1 values, 2 entries) and
+// [[ArrayLikeNextIndex]], which is -1 once the iterator is exhausted.
+function builtin_array_values(thisv) {
+  const O = %ToObject(thisv);
+  const iterator = {};
+  %InternalMethod("SetPrototypeOf", iterator, %Get("%ArrayIteratorPrototype%"));
+  %SetSlot(iterator, 7, 13, O);
+  %SetSlot(iterator, 7, 14, 1);
+  %SetSlot(iterator, 7, 15, 0);
+  return iterator;
+}
+
+// %ArrayIteratorPrototype%.next (clause 23.1.5.2.1).
+function builtin_array_iterator_next(thisv) {
+  if (thisv === null || typeof thisv !== "object") {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const a = %GetSlot(thisv, 7, 13);
+  if (a === undefined || typeof a === "string") {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const index = %GetSlot(thisv, 7, 15);
+  if (index < 0) {
+    return { value: undefined, done: true };
+  }
+  const len = %ToLength(a.length);
+  if (index >= len) {
+    %SetSlot(thisv, 7, 15, -1);
+    return { value: undefined, done: true };
+  }
+  %SetSlot(thisv, 7, 15, index + 1);
+  const kind = %GetSlot(thisv, 7, 14);
+  if (kind === 0) {
+    return { value: index, done: false };
+  }
+  const element = a[index];
+  if (kind === 1) {
+    return { value: element, done: false };
+  }
+  return { value: [index, element], done: false };
 }

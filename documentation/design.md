@@ -3880,6 +3880,19 @@ The decisions that a reader may overrule:
 - The kernel `error_create` is total over its operands (a non-object prototype gives an object with none), as every
   kernel is, so that its gate row may feed it any operand.
 
+- A String wrapper is a String exotic object (`src/object/string_object.c`): the string is in the `[[StringData]]` slot,
+  its code units answer as read-only enumerable integer-indexed properties (`[[GetOwnProperty]]`, `[[DefineOwnProperty]]`
+  and `[[OwnPropertyKeys]]` of clause 10.4.3), and `length` is an ordinary own property. `%String.prototype%` is one,
+  holding the empty string. A read of `"s".length` counts the code units without making a wrapper; every other property
+  of a string primitive is read on a wrapper with the primitive as the receiver (clause 6.2.5.5), also through `s[k]`.
+- Array and string iterators are ordinary objects with the `[[IteratedObject]]`, `[[ArrayIterationKind]]` and
+  `[[ArrayLikeNextIndex]]` slots. An array iterator is exhausted when its index is -1 and keeps the array it iterated
+  (the specification drops it), because a slot holding `undefined` is absent and the slot is what tells the two
+  iterator kinds apart. `Array.prototype[@@iterator]` is the function `values`: it has the name `"values"`, and no
+  `values` property exists until M4 s6 adds the other members of the table's group.
+- `String.raw` is not built: no pair of `language/` names it (measured 2026-12-18 over the 44,065 pairs of the
+  execution score, none of the tests of `language/` or `annexB/language/` mentions it), so it is M4 s5's.
+
 ## Kernels
 
 A kernel is script-free C work with a row in `src/interp/kernels.def` (id, entry, class, work unit, arity and the

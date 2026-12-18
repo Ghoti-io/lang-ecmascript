@@ -85,3 +85,19 @@ GLECMA_BUILTIN(ARRAY, CTOR, ARRAY, "Array", "Array", 1, builtin_array, ARRAY_PRO
 GLECMA_BUILTIN(ARRAY_IS_ARRAY, NATIVE, ARRAY, "isArray", "isArray", 1, builtin_native_array_is_array, NONE, NONE, 0)
 GLECMA_BUILTIN(ARRAY_PROTOTYPE_PUSH, UNIT, ARRAY_PROTOTYPE, "push", "push", 1, builtin_array_push, NONE, NONE, 0)
 GLECMA_BUILTIN(ARRAY_PROTOTYPE_JOIN, UNIT, ARRAY_PROTOTYPE, "join", "join", 1, builtin_array_join, NONE, NONE, 0)
+
+/* ---- String and the iterator prototypes (clauses 22.1, 27.1) ------------------------------------------------- */
+GLECMA_BUILTIN(STRING, CTOR, STRING, "String", "String", 1, builtin_string, STRING_PROTOTYPE, NONE, 0)
+GLECMA_BUILTIN(STRING_PROTOTYPE_TO_STRING, UNIT, STRING_PROTOTYPE, "toString", "toString", 0, builtin_string_to_string, NONE, NONE, 0)
+GLECMA_BUILTIN(STRING_PROTOTYPE_VALUE_OF, UNIT, STRING_PROTOTYPE, "valueOf", "valueOf", 0, builtin_string_value_of, NONE, NONE, 0)
+GLECMA_BUILTIN(STRING_PROTOTYPE_ITERATOR, UNIT, STRING_PROTOTYPE, "@@iterator", "[Symbol.iterator]", 0,
+    builtin_string_iterator, NONE, NONE, 0)
+GLECMA_BUILTIN(ITERATOR_PROTOTYPE_ITERATOR, UNIT, ITERATOR_PROTOTYPE, "@@iterator", "[Symbol.iterator]", 0,
+    builtin_iterator_iterator, NONE, NONE, 0)
+GLECMA_BUILTIN(ASYNC_ITERATOR_PROTOTYPE_ASYNC_ITERATOR, UNIT, ASYNC_ITERATOR_PROTOTYPE, "@@asyncIterator",
+    "[Symbol.asyncIterator]", 0, builtin_iterator_iterator, NONE, NONE, 0)
+GLECMA_BUILTIN(STRING_ITERATOR_PROTOTYPE_NEXT, UNIT, STRING_ITERATOR_PROTOTYPE, "next", "next", 0,
+    builtin_string_iterator_next, NONE, NONE, 0)
+GLECMA_BUILTIN(ARRAY_ITERATOR_PROTOTYPE_NEXT, UNIT, ARRAY_ITERATOR_PROTOTYPE, "next", "next", 0,
+    builtin_array_iterator_next, NONE, NONE, 0)
+GLECMA_BUILTIN(ARRAY_PROTOTYPE_ITERATOR, UNIT, ARRAY_PROTOTYPE, "@@iterator", "values", 0, builtin_array_values, NONE, NONE, 0)

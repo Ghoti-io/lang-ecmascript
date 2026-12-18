@@ -38,8 +38,8 @@ extern "C" {
 #endif
 
 /** @brief The wrapper object of the primitive in `value`; `out` is that object when it already is one. The value is
- *  never undefined or null (the caller throws for those). The unsupported result for a kind whose wrapper is not
- *  built (a String, until the string exotic object). */
+ *  never undefined or null (the caller throws for those). The unsupported result for a value of no wrapper kind
+ *  or a realm whose prototype is not built. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_to_object_value(GLECMA_Agent * agent, GLECMA_Handle value, GLECMA_Handle * out,
     GLECMA_Failure * failure);
 

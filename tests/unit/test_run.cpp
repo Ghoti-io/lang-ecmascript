@@ -788,7 +788,7 @@ TEST(Run, ArgumentsObjects) {
 
 TEST(Run, AnUnbuiltConstructEndsTheRunAsUnsupported) {
   Machine m;
-  Ran r = m.Run("\"abc\"[0];");
+  Ran r = m.Run("-1n;");
   EXPECT_NE(r.result, GRCORE_OK);
   EXPECT_EQ(r.reason, GLECMA_REASON_UNSUPPORTED);
 }

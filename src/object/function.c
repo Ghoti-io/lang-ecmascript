@@ -38,6 +38,7 @@
 #include "unit/records.h"
 #include "realm/realm.h"
 #include "object/object_internal.h"
+#include "object/string_object.h"
 #include "string/str.h"
 
 #include <ghoti.io/runtime-heap/heap.h>
@@ -251,7 +252,8 @@ GLECMA_Result glecma_function_types_register(GLECMA_Agent * agent, GLECMA_Failur
   }
   r = type_of(agent, &agent->native_constructor_type, &native_constructor_identity, &native_constructor_methods,
       failure);
-  return r == GLECMA_OK ? glecma_array_type_register(agent, failure) : r;
+  r = r == GLECMA_OK ? glecma_array_type_register(agent, failure) : r;
+  return r == GLECMA_OK ? glecma_string_object_type_register(agent, failure) : r;
 }
 
 /* ---- Native functions ------------------------------------------------------------------------- */
