@@ -876,3 +876,24 @@ path serves).
 The pinned set is the shape and realm measurements plus `bench/interp.c`,
 whose paused rows are the paused-and-resumed loop; `interp --plain-once` runs
 the plain loop once for a profiler.
+
+### Story 3 of the third milestone: the interpreter with the compiler's instructions
+
+The pinned set (the shape and realm measurements and `bench/interp.c`) was run before this story's interpreter work
+(the figures above: 12.24 ns an instruction for the plain loop with the calibration case at 1.11 ns a step) and after,
+in the same container image on the same host class, which was shared with other work during these runs (load average 6
+to 9):
+
+| Case | After (two full runs) | Calibration of the run |
+| --- | --- | --- |
+| Integer loop, no pauses | 15.23 and 15.07 ns an instruction | 1.22 and 1.37 ns a step |
+| Double loop, no pauses (new) | 15.40 and 14.98 ns an instruction | the same runs |
+
+The integer loop reads 1.23 times the earlier figure while the calibration case reads 1.1 to 1.2 times its earlier
+figure, so the difference is mostly the host; a residue of up to ten percent is possible and is not separable on a
+loaded host. What the story added to the loop's path is the fill of the frame's new header words at a call (not on this
+loop) and the broader dispatch of `step_frame`; the loop's own instructions take the same path as before. The loop is to
+be measured again on an idle host with the full gate set.
+
+The new double loop is the story's leftover: the value-word measurement taken again under the real dispatch loop. A
+double accumulator costs what the integer one does (see design.md, "The value word").
