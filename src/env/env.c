@@ -563,9 +563,9 @@ static GLECMA_Result decl_handle(GLECMA_Agent * agent, GLECMA_Handle env, GLECMA
   return GLECMA_OK;
 }
 
-static GLECMA_Result throw_reference(GLECMA_Agent * agent, GLECMA_Outcome * out, const char * message,
+static GLECMA_Result throw_reference_code(GLECMA_Agent * agent, GLECMA_Outcome * out, uint32_t code,
     GLECMA_Failure * failure) {
-  return glecma_throw_error(agent, out, GLECMA_ERROR_REFERENCE, message, failure);
+  return glecma_throw_code(agent, out, code, NULL, failure);
 }
 
 static void cell_hit(GLECMA_Agent * agent, EnvCell * c, uint32_t e, GLECMA_CellStore store) {
@@ -621,11 +621,11 @@ static GLECMA_Result decl_get(GLECMA_Agent * agent, GLECMA_Handle dh, GLECMA_Han
   EnvCell * vc = c;
   uint32_t ve = (uint32_t)e;
   if (!follow(agent, c, (uint32_t)e, &vc, &ve)) {
-    return throw_reference(agent, out, "Cannot access an import binding before its module is linked", failure);
+    return throw_reference_code(agent, out, GLECMA_ERROR_CODE_IMPORT_NOT_LINKED, failure);
   }
   GLECMA_Value v = entry_words(vc, ve)[E_VALUE];
   if (v == GLECMA_UNINITIALIZED) {
-    return throw_reference(agent, out, "Cannot access a binding before initialization", failure);
+    return throw_reference_code(agent, out, GLECMA_ERROR_CODE_BINDING_NOT_INITIALIZED, failure);
   }
   return glecma_done_value(agent, out, v, failure);
 }
@@ -637,7 +637,7 @@ static GLECMA_Result decl_set(GLECMA_Agent * agent, GLECMA_Handle dh, GLECMA_Han
   if (e < 0) {
     // Step 1: a binding that is missing.
     if (strict) {
-      return throw_reference(agent, out, "Cannot assign to a binding that does not exist", failure);
+      return throw_reference_code(agent, out, GLECMA_ERROR_CODE_ASSIGN_NO_BINDING, failure);
     }
     GLECMA_Result r = add_binding(agent, dh, ah, GLECMA_BINDING_MUTABLE | GLECMA_BINDING_DELETABLE, vh, NULL, failure);
     if (r != GLECMA_OK) {
@@ -651,13 +651,13 @@ static GLECMA_Result decl_set(GLECMA_Agent * agent, GLECMA_Handle dh, GLECMA_Han
     strict = true;
   }
   if (w[E_VALUE] == GLECMA_UNINITIALIZED && (meta & GLECMA_BINDING_INDIRECT) == 0) {
-    return throw_reference(agent, out, "Cannot assign to a binding before initialization", failure);
+    return throw_reference_code(agent, out, GLECMA_ERROR_CODE_ASSIGN_NOT_INITIALIZED, failure);
   }
   if ((meta & GLECMA_BINDING_MUTABLE) != 0) {
     cell_hit(agent, c, (uint32_t)e, GLECMA_CELL_STORE_GLOBAL_BINDING_BINDING_SET);
     tstore(agent, c->w[W_TABLE], (uint32_t)e * E_WORDS + E_VALUE, glecma_hv(agent, vh));
   } else if (strict) {
-    return glecma_throw_type_error(agent, out, "Assignment to constant variable", failure);
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_CONSTANT_ASSIGNMENT_ANONYMOUS, NULL, failure);
   }
   return glecma_done_boolean(out, true, failure);
 }
@@ -814,7 +814,7 @@ static GLECMA_Result run_op(GLECMA_Agent * agent, GLECMA_EnvOp op, GLECMA_Handle
           DELEGATED(0, GLECMA_NO_HANDLE);
         }
         if (!sub.boolean && flag) {
-          return throw_reference(agent, out, "Cannot assign to a binding that does not exist", failure);
+          return throw_reference_code(agent, out, GLECMA_ERROR_CODE_ASSIGN_NO_BINDING, failure);
         }
         sub = fresh();
       }
@@ -840,7 +840,7 @@ static GLECMA_Result run_op(GLECMA_Agent * agent, GLECMA_EnvOp op, GLECMA_Handle
           if (!flag) {
             return glecma_done_value(agent, out, GLECMA_UNDEFINED, failure);
           }
-          return throw_reference(agent, out, "The binding does not exist", failure);
+          return throw_reference_code(agent, out, GLECMA_ERROR_CODE_BINDING_MISSING, failure);
         }
         sub = fresh();
       }
@@ -1205,7 +1205,7 @@ GLECMA_Result glecma_env_create_mutable_binding(GLECMA_Agent * agent, GLECMA_Han
   }
   if (r == GLECMA_OK) {
     if (kind == GLECMA_ENV_GLOBAL && decl_find(agent, dh, an) >= 0) {
-      r = glecma_throw_type_error(agent, out, "Identifier has already been declared", failure);
+      r = glecma_throw_code(agent, out, GLECMA_ERROR_CODE_ALREADY_DECLARED, NULL, failure);
     } else {
       r = op_create_mutable(agent, dh, an, GLECMA_NO_HANDLE, deletable, out, failure);
     }
@@ -1240,7 +1240,7 @@ GLECMA_Result glecma_env_create_immutable_binding(GLECMA_Agent * agent, GLECMA_H
   }
   if (r == GLECMA_OK) {
     if (kind == GLECMA_ENV_GLOBAL && decl_find(agent, dh, an) >= 0) {
-      r = glecma_throw_type_error(agent, out, "Identifier has already been declared", failure);
+      r = glecma_throw_code(agent, out, GLECMA_ERROR_CODE_ALREADY_DECLARED, NULL, failure);
     } else {
       r = decl_create(agent, dh, an, strict ? GLECMA_BINDING_STRICT : 0u, failure);
       if (r == GLECMA_OK) {
@@ -1484,7 +1484,7 @@ GLECMA_Result glecma_env_get_this_binding(GLECMA_Agent * agent, GLECMA_Handle en
         return invalid(failure, "GetThisBinding of a function environment whose this is lexical");
       }
       if (c->this_status == GLECMA_THIS_UNINITIALIZED) {
-        return throw_reference(agent, out, "Must call super constructor before accessing this", failure);
+        return throw_reference_code(agent, out, GLECMA_ERROR_CODE_THIS_BEFORE_SUPER, failure);
       }
       return glecma_done_value(agent, out, c->w[W_A], failure);
     default:
@@ -1506,7 +1506,7 @@ GLECMA_Result glecma_env_bind_this_value(GLECMA_Agent * agent, GLECMA_Handle env
     return invalid(failure, "BindThisValue of a record that is not a function environment with its own this");
   }
   if (c->this_status == GLECMA_THIS_INITIALIZED) {
-    return throw_reference(agent, out, "Super constructor may only be called once", failure);
+    return throw_reference_code(agent, out, GLECMA_ERROR_CODE_SUPER_CALLED_TWICE, failure);
   }
   glecma_store(agent, c, &c->w[W_A], glecma_hv(agent, value));
   c->this_status = GLECMA_THIS_INITIALIZED;
@@ -1795,11 +1795,11 @@ GLECMA_Result glecma_env_slot_get(GLECMA_Agent * agent, GLECMA_Handle env, uint3
   EnvCell * vc = c;
   uint32_t ve = slot;
   if (!follow(agent, c, slot, &vc, &ve)) {
-    return throw_reference(agent, out, "Cannot access an import binding before its module is linked", failure);
+    return throw_reference_code(agent, out, GLECMA_ERROR_CODE_IMPORT_NOT_LINKED, failure);
   }
   GLECMA_Value v = entry_words(vc, ve)[E_VALUE];
   if (v == GLECMA_UNINITIALIZED) {
-    return throw_reference(agent, out, "Cannot access a binding before initialization", failure);
+    return throw_reference_code(agent, out, GLECMA_ERROR_CODE_BINDING_NOT_INITIALIZED, failure);
   }
   return glecma_done_value(agent, out, v, failure);
 }
@@ -1834,13 +1834,13 @@ GLECMA_Result glecma_env_slot_set(GLECMA_Agent * agent, GLECMA_Handle env, uint3
     strict = true;
   }
   if (entry_words(c, slot)[E_VALUE] == GLECMA_UNINITIALIZED && (meta & GLECMA_BINDING_INDIRECT) == 0) {
-    return throw_reference(agent, out, "Cannot assign to a binding before initialization", failure);
+    return throw_reference_code(agent, out, GLECMA_ERROR_CODE_ASSIGN_NOT_INITIALIZED, failure);
   }
   if ((meta & GLECMA_BINDING_MUTABLE) != 0) {
     cell_hit(agent, c, slot, GLECMA_CELL_STORE_GLOBAL_BINDING_BINDING_SET);
     tstore(agent, c->w[W_TABLE], slot * E_WORDS + E_VALUE, glecma_hv(agent, value));
   } else if (strict) {
-    return glecma_throw_type_error(agent, out, "Assignment to constant variable", failure);
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_CONSTANT_ASSIGNMENT_ANONYMOUS, NULL, failure);
   }
   return glecma_done_boolean(out, true, failure);
 }

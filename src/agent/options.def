@@ -44,3 +44,11 @@ GLECMA_OPTION(ENVIRONMENT_BINDINGS, "environment_bindings", UINT64_C(0x100000), 
 /* Live realms in one agent, host-held and collectable together; ordinals are
  * never reused and are not what this caps. 4,096 by default; at most 2^20. */
 GLECMA_OPTION(REALMS, "realms", UINT64_C(4096), UINT64_C(0x100000))
+/* Guest frames live at once: a call whose frame would make more than this many is a catchable RangeError
+ * (stable code CALL_DEPTH). Tested before runtime-core's depth budget is charged, so a host budget below it
+ * ends the run with the budget's verdict instead. Default and reasoning: documentation/design.md, "Call depth
+ * and guest stack bytes". */
+GLECMA_OPTION(CALL_DEPTH, "call_depth", UINT64_C(10000), UINT64_C(0x1000000))
+/* Bytes the guest stack holds at once, frame headers included: a call whose frame would take it past this is
+ * a catchable RangeError (stable code STACK_BYTES), tested at the same place as `call_depth`. */
+GLECMA_OPTION(STACK_BYTES, "guest_stack_bytes", UINT64_C(0x1000000), UINT64_C(0x10000000000))

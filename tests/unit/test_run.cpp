@@ -386,6 +386,179 @@ TEST(Run, ThrowAndRethrowChargeNoFuel) {
   EXPECT_EQ(glecma_op_info(GLECMA_OP_Rethrow)->cost, 0u);
 }
 
+// Every error the engine raises takes its code from the table, which an error object holds apart from its properties,
+// and a message that names what failed names the source text of the expression where the position table gives one.
+TEST(Run, AnEngineErrorHoldsItsCodeAndNamesTheExpressionThatFailed) {
+  struct Row {
+    const char * source;
+    GLECMA_ErrorKind kind;
+    uint32_t code;
+    const char * message;
+  };
+  const Row rows[] = {
+      {"var x = 1; x();", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CALLABLE, "x is not a function"},
+      {"var o = {a: {}}; o.a.b();", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CALLABLE, "o.a.b is not a function"},
+      {"var o = {}; o['k'](1, 2);", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CALLABLE, "o['k'] is not a function"},
+      {"var x = 1; new x();", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR, "x is not a constructor"},
+      {"(0, 1)();", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CALLABLE, "the value is not a function"},
+      {"x1; let x1 = 1;", GLECMA_ERROR_REFERENCE, GLECMA_ERROR_CODE_BINDING_NOT_INITIALIZED,
+          "Cannot access a binding before initialization"},
+      {"const k = 1; k = 2;", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_CONSTANT_ASSIGNMENT,
+          "Assignment to constant variable 'k'"},
+      {"'use strict'; undefinedVariable1 = 1;", GLECMA_ERROR_REFERENCE, GLECMA_ERROR_CODE_ASSIGN_NO_BINDING,
+          "Cannot assign to a binding that does not exist"},
+      {"nowhere + 1;", GLECMA_ERROR_REFERENCE, GLECMA_ERROR_CODE_NOT_DEFINED, "nowhere is not defined"},
+  };
+  for (const Row & row : rows) {
+    Machine m;
+    m.keep_pending = true;
+    Ran r = m.Run(row.source);
+    if (r.result != GRCORE_ERR_GUEST) {
+      ADD_FAILURE() << row.source << " ended " << r.result << " outcome " << r.outcome << " reason " << static_cast<int>(r.reason) << " text " << r.text;
+      continue;
+    }
+    GLECMA_ErrorKind kind = GLECMA_ERROR_PLAIN;
+    ASSERT_TRUE(glecma_error_kind(m.w.agent, r.thrown, &kind)) << row.source;
+    EXPECT_EQ(kind, row.kind) << row.source;
+    EXPECT_EQ(glecma_error_code(m.w.agent, r.thrown), row.code) << row.source;
+    EXPECT_EQ(m.ThrownText(r.thrown), "error kind " + std::to_string(static_cast<int>(row.kind)) + ": " + row.message)
+        << row.source;
+  }
+}
+
+// The table: every row's kind and format agree with what the raising function builds, a number maps back to its row
+// and nothing outside the table has one.
+TEST(Run, TheErrorCodeTableIsConsistent) {
+  uint32_t count = glecma_error_code_count();
+  EXPECT_GE(count, 40u);
+  for (uint32_t i = 0; i < count; i++) {
+    uint32_t code = glecma_error_code_at(i);
+    GLECMA_ErrorKind kind;
+    const char * format = nullptr;
+    ASSERT_TRUE(glecma_error_code_row(code, &kind, &format)) << code;
+    EXPECT_NE(format, nullptr);
+    for (uint32_t j = i + 1; j < count; j++) {
+      EXPECT_NE(glecma_error_code_at(j), code);
+    }
+  }
+  GLECMA_ErrorKind kind;
+  EXPECT_FALSE(glecma_error_code_row(0, &kind, nullptr));
+  EXPECT_FALSE(glecma_error_code_row(0xFFFF, &kind, nullptr));
+  // The by-name errors of unit/errors.def, which an instruction raises, each map to a row of their own kind.
+  EXPECT_EQ(glecma_error_code_of_name(0), static_cast<uint32_t>(GLECMA_ERROR_CODE_NOT_DEFINED));
+  EXPECT_EQ(glecma_error_code_of_name(12), static_cast<uint32_t>(GLECMA_ERROR_CODE_NO_SUCH_BINDING));
+  EXPECT_EQ(glecma_error_code_of_name(13), 0u);
+}
+
+// A machine whose engine options hold the given caps (0: the default).
+static WorldConfig WithCaps(uint64_t depth, uint64_t bytes, uint64_t host_guest_depth = 0) {
+  WorldConfig c;
+  c.engine_options = [=](GRCORE_Options * o) {
+    if (depth != 0) {
+      ASSERT_EQ(glecma_options_set(o, GLECMA_OPTION_CALL_DEPTH, depth), GLECMA_OK);
+    }
+    if (bytes != 0) {
+      ASSERT_EQ(glecma_options_set(o, GLECMA_OPTION_STACK_BYTES, bytes), GLECMA_OK);
+    }
+    if (host_guest_depth != 0) {
+      ASSERT_EQ(grcore_options_set_guest_depth(o, host_guest_depth), GRCORE_OK);
+    }
+  };
+  return c;
+}
+
+// The frame a call pushes is counted: a recursion that reaches `call_depth` frames throws a RangeError the program
+// can catch, with the stable code of the cap, and the count of calls made is exactly the cap less the script's own
+// frame.
+TEST(Run, TheCallDepthCapIsACatchableRangeErrorWithItsCode) {
+  for (uint64_t cap : {uint64_t{8}, uint64_t{50}, uint64_t{300}}) {
+    Machine m(WithCaps(cap, 0));
+    EXPECT_EQ(Eval(m, "var n = 0, caught = 0; function f() { n = n + 1; f(); }\n"
+                      "try { f(); } catch (e) { caught = 1; }\nn * 1000 + caught;"),
+        std::to_string((cap - 1) * 1000 + 1))
+        << "cap " << cap;
+    // Uncaught, it is the guest result: a RangeError whose code is the cap's.
+    Machine u(WithCaps(cap, 0));
+    u.keep_pending = true;
+    Ran r = u.Run("function f() { f(); } f();");
+    ASSERT_EQ(r.result, GRCORE_ERR_GUEST);
+    GLECMA_ErrorKind kind = GLECMA_ERROR_PLAIN;
+    ASSERT_TRUE(glecma_error_kind(u.w.agent, r.thrown, &kind));
+    EXPECT_EQ(kind, GLECMA_ERROR_RANGE);
+    EXPECT_EQ(glecma_error_code(u.w.agent, r.thrown), static_cast<uint32_t>(GLECMA_ERROR_CODE_CALL_DEPTH));
+  }
+}
+
+// The same for the bytes: the frame header runtime-core holds counts, so the cap is on what the stack really uses.
+TEST(Run, TheStackBytesCapCountsEveryByteTheCoreHolds) {
+  {
+    Machine m;
+    EXPECT_EQ(Eval(m, "1;"), "1"); // the engine registers itself with the context at its first run
+    GRCORE_Stack * stack = grcore_context_stack(m.w.ctx);
+    ASSERT_EQ(grcore_stack_bytes_used(stack), 0u);
+    GRCORE_FrameRef frame;
+    ASSERT_EQ(grcore_stack_push(stack, glecma_interp_engine(m.w.agent), 5, &frame), GRCORE_OK);
+    EXPECT_EQ(grcore_stack_bytes_used(stack), 72u + 5u * 8u) << "the engine's constant for the core's frame header";
+    ASSERT_EQ(grcore_stack_pop(stack), GRCORE_OK);
+  }
+  // A recursion's frames are all the same size, so the caps that admit n calls form a window of exactly that many
+  // bytes: found by scanning for the two edges, which must lie a whole number of eight-byte slots apart, at least a
+  // header and the engine's frame header slots long, and the same wherever on the stack they are measured.
+  auto calls_at = [](uint64_t cap) {
+    Machine m(WithCaps(0, cap));
+    Ran r = m.Run("var n = 0; function f() { n = n + 1; f(); } try { f(); } catch (e) {}\nn;");
+    EXPECT_EQ(r.result, GRCORE_OK) << cap;
+    return static_cast<uint64_t>(glecma_number_value(r.value));
+  };
+  auto edge_after = [&](uint64_t from, uint64_t * n) {
+    *n = calls_at(from);
+    uint64_t edge = from;
+    while (calls_at(edge) == *n) {
+      edge++;
+    }
+    return edge;
+  };
+  uint64_t frame_bytes = 0, cap = 0;
+  for (uint64_t from : {uint64_t{2000}, uint64_t{9000}, uint64_t{40000}}) {
+    uint64_t n, n2;
+    uint64_t edge = edge_after(from, &n);
+    EXPECT_GT(n, 1u) << from;
+    EXPECT_EQ(calls_at(edge), n + 1) << from;
+    uint64_t next = edge_after(edge, &n2);
+    EXPECT_EQ(n2, n + 1) << from;
+    uint64_t size = next - edge;
+    EXPECT_EQ(calls_at(next - 1), n + 1) << from;
+    EXPECT_EQ(size % 8u, 0u) << from;
+    EXPECT_GE(size, 72u + 8u * GLECMA_FRAME_HEADER_SLOTS) << from;
+    if (frame_bytes == 0) {
+      frame_bytes = size;
+    }
+    EXPECT_EQ(size, frame_bytes) << "the same at every depth: " << from;
+    // The call that would be call n+1 is admitted exactly when the script's frame and n+1 frames of the function fit:
+    // `edge` is that sum, so what is left over is the script's own frame, header and all.
+    uint64_t script_frame = edge - (n + 1) * frame_bytes;
+    EXPECT_GE(script_frame, 72u + 8u * GLECMA_FRAME_HEADER_SLOTS) << "the core's frame header is counted: " << from;
+    cap = edge;
+    Machine u(WithCaps(0, cap));
+    u.keep_pending = true;
+    Ran r2 = u.Run("function f() { f(); } f();");
+    ASSERT_EQ(r2.result, GRCORE_ERR_GUEST);
+    EXPECT_EQ(glecma_error_code(u.w.agent, r2.thrown), static_cast<uint32_t>(GLECMA_ERROR_CODE_STACK_BYTES)) << cap;
+  }
+}
+
+// A host budget below the engine's cap gives the verdict the host asked for: the run ends GRCORE_ERR_LIMIT naming the
+// guest depth, and no RangeError exists for the program to catch.
+TEST(Run, AHostBudgetBelowTheCapEndsTheRunAndIsNotCatchable) {
+  Machine m(WithCaps(1000, 0, 20));
+  m.keep_pending = true;
+  Ran r = m.Run("var caught = 0; function f() { f(); }\ntry { f(); } catch (e) { caught = 1; }\n");
+  EXPECT_EQ(r.result, GRCORE_ERR_LIMIT);
+  EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "no exception was thrown";
+  GLECMA_Handle key = name_key(m.w.agent, "caught");
+  (void)key;
+}
+
 // Memory exhaustion is never catchable and runs no finalizer (clause 14.15 is about completions, and a refused
 // allocation is not one: the run is unwound, not thrown through). Every allocation of the protected block is refused in
 // turn: when the run is unwound inside the block, neither the catch clause nor the finalizer has run.

@@ -21,3 +21,5 @@ option	watches
 option	environment_bindings
 option	realms
 serials	realm_ordinals
+option	call_depth
+option	guest_stack_bytes

@@ -130,7 +130,7 @@ static GLECMA_KernelStatus string_failure(GLECMA_KernelCall * call, GLECMA_Resul
   if (r == GLECMA_ERR_LIMIT && f->limit != NULL) {
     GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
     if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
-        glecma_throw_error(call->agent, &o, GLECMA_ERROR_RANGE, "Invalid string length", NULL) == GLECMA_OK) {
+        glecma_throw_code(call->agent, &o, GLECMA_ERROR_CODE_STRING_LENGTH, NULL, NULL) == GLECMA_OK) {
       return GLECMA_KSTATUS_THREW;
     }
   }

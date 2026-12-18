@@ -38,6 +38,7 @@
 #include "object/object_internal.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 /* ---- Routine ids ------------------------------------------------------------------------------ */
@@ -202,23 +203,9 @@ GLECMA_Result glecma_threw(GLECMA_Agent * agent, GLECMA_Outcome * out, GLECMA_Va
   return glecma_object_ok(failure);
 }
 
-GLECMA_Result glecma_throw_error(GLECMA_Agent * agent, GLECMA_Outcome * out, GLECMA_ErrorKind kind,
+/* Builds the error, gives it its code and puts it in the pending-exception slot. */
+static GLECMA_Result throw_with_code(GLECMA_Agent * agent, GLECMA_Outcome * out, GLECMA_ErrorKind kind, uint32_t code,
     const char * message, GLECMA_Failure * failure) {
-  GLECMA_Result r = glecma_scope_open(agent, failure);
-  if (r != GLECMA_OK) {
-    return r;
-  }
-  GLECMA_Handle error;
-  r = glecma_error_new(agent, kind, message, &error, failure);
-  if (r == GLECMA_OK) {
-    r = glecma_threw(agent, out, glecma_hv(agent, error), failure);
-  }
-  (void)glecma_scope_close(agent);
-  return r;
-}
-
-GLECMA_Result glecma_throw_error_coded(GLECMA_Agent * agent, GLECMA_Outcome * out, GLECMA_ErrorKind kind,
-    uint32_t code, const char * message, GLECMA_Failure * failure) {
   GLECMA_Result r = glecma_scope_open(agent, failure);
   if (r != GLECMA_OK) {
     return r;
@@ -233,6 +220,28 @@ GLECMA_Result glecma_throw_error_coded(GLECMA_Agent * agent, GLECMA_Outcome * ou
   }
   (void)glecma_scope_close(agent);
   return r;
+}
+
+GLECMA_Result glecma_throw_error(GLECMA_Agent * agent, GLECMA_Outcome * out, GLECMA_ErrorKind kind,
+    const char * message, GLECMA_Failure * failure) {
+  return throw_with_code(agent, out, kind, GLECMA_ERROR_CODE_HOST_RAISED, message, failure);
+}
+
+GLECMA_Result glecma_throw_code(GLECMA_Agent * agent, GLECMA_Outcome * out, uint32_t code, const char * detail,
+    GLECMA_Failure * failure) {
+  GLECMA_ErrorKind kind;
+  const char * format;
+  if (!glecma_error_code_row(code, &kind, &format) || kind >= GLECMA_ERROR_KIND_COUNT) {
+    return glecma_object_invalid(failure, "An error code with no row, or the host's");
+  }
+  char text[320];
+  const char * percent = strstr(format, "%s");
+  if (percent == NULL) {
+    return throw_with_code(agent, out, kind, code, format, failure);
+  }
+  snprintf(text, sizeof(text), "%.*s%s%s", (int)(percent - format), format, detail != NULL ? detail : "the value",
+      percent + 2);
+  return throw_with_code(agent, out, kind, code, text, failure);
 }
 
 GLECMA_Result glecma_throw_type_error(GLECMA_Agent * agent, GLECMA_Outcome * out, const char * message,
@@ -559,16 +568,15 @@ GLECMA_Result glecma_to_property_descriptor_fields(GLECMA_Agent * agent, const G
   // Steps 13 and 14: a getter or setter neither callable nor undefined.
   GLECMA_Value g = word_or_undefined(agent, desc->get);
   if ((desc->fields & GLECMA_DESC_GET) && g != GLECMA_UNDEFINED && !glecma_is_callable(agent, g)) {
-    return glecma_throw_type_error(agent, out, "Getter must be a function", failure);
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_GETTER_NOT_FUNCTION, NULL, failure);
   }
   GLECMA_Value s = word_or_undefined(agent, desc->set);
   if ((desc->fields & GLECMA_DESC_SET) && s != GLECMA_UNDEFINED && !glecma_is_callable(agent, s)) {
-    return glecma_throw_type_error(agent, out, "Setter must be a function", failure);
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_SETTER_NOT_FUNCTION, NULL, failure);
   }
   // Step 15: accessor fields with data fields.
   if (glecma_desc_is_accessor(desc) && glecma_desc_is_data(desc)) {
-    return glecma_throw_type_error(agent, out,
-        "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute", failure);
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_DESCRIPTOR_MIXED, NULL, failure);
   }
   return glecma_done_boolean(out, true, failure);
 }
@@ -662,7 +670,7 @@ GLECMA_Result glecma_op_set(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_H
   if (r == GLECMA_OK) {
     if (sub.completion == GLECMA_DONE) {
       r = sub.boolean ? glecma_done_boolean(out, true, failure)
-                      : glecma_throw_type_error(agent, out, "Cannot assign to read only property", failure);
+                      : glecma_throw_code(agent, out, GLECMA_ERROR_CODE_CANNOT_ASSIGN_READ_ONLY, NULL, failure);
     } else {
       GLECMA_Handle args[3] = {object, key, value};
       r = pass_up(agent, &sub, out, GLECMA_ROUTINE_SET_OR_THROW, 3, args, NULL, failure);
@@ -702,7 +710,7 @@ static GLECMA_Result define_or_throw(GLECMA_Agent * agent, GLECMA_Handle object,
   if (r == GLECMA_OK) {
     if (sub.completion == GLECMA_DONE) {
       r = sub.boolean ? glecma_done_boolean(out, true, failure)
-                      : glecma_throw_type_error(agent, out, "Cannot redefine property", failure);
+                      : glecma_throw_code(agent, out, GLECMA_ERROR_CODE_CANNOT_REDEFINE_PROPERTY, NULL, failure);
     } else {
       GLECMA_Handle arg = third;
       if (sub.completion == GLECMA_DELEGATE && arg == GLECMA_NO_HANDLE) {
@@ -745,7 +753,7 @@ GLECMA_Result glecma_op_delete_property_or_throw(GLECMA_Agent * agent, GLECMA_Ha
   if (r == GLECMA_OK) {
     if (sub.completion == GLECMA_DONE) {
       r = sub.boolean ? glecma_done_boolean(out, true, failure)
-                      : glecma_throw_type_error(agent, out, "Cannot delete property", failure);
+                      : glecma_throw_code(agent, out, GLECMA_ERROR_CODE_CANNOT_DELETE_PROPERTY, NULL, failure);
     } else {
       GLECMA_Handle args[2] = {object, key};
       r = pass_up(agent, &sub, out, GLECMA_ROUTINE_DELETE_PROPERTY_OR_THROW, 2, args, NULL, failure);
@@ -908,7 +916,7 @@ GLECMA_Result glecma_op_set_integrity_level_from(GLECMA_Agent * agent, GLECMA_Ha
       break;
     }
     if (sub.completion == GLECMA_DONE && !sub.boolean) {
-      r = glecma_throw_type_error(agent, out, "Cannot redefine property", failure);
+      r = glecma_throw_code(agent, out, GLECMA_ERROR_CODE_CANNOT_REDEFINE_PROPERTY, NULL, failure);
       finished = false;
       break;
     }

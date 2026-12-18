@@ -61,22 +61,6 @@ static double to_length_of(double d) {
   return d > 9007199254740991.0 ? 9007199254740991.0 : d;
 }
 
-/* The ErrorKind of a constructor's name in errors.def. */
-static GLECMA_ErrorKind error_kind_of(const char * ctor) {
-  static const struct {
-    const char * name;
-    GLECMA_ErrorKind kind;
-  } names[] = {{"Error", GLECMA_ERROR_PLAIN}, {"EvalError", GLECMA_ERROR_EVAL}, {"RangeError", GLECMA_ERROR_RANGE},
-      {"ReferenceError", GLECMA_ERROR_REFERENCE}, {"SyntaxError", GLECMA_ERROR_SYNTAX},
-      {"TypeError", GLECMA_ERROR_TYPE}, {"URIError", GLECMA_ERROR_URI}};
-  for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-    if (strcmp(names[i].name, ctor) == 0) {
-      return names[i].kind;
-    }
-  }
-  return GLECMA_ERROR_PLAIN;
-}
-
 /* Whether `v` is an object of the brand `brand` (an index into brands.def). */
 static bool has_brand(const GLECMA_Agent * agent, GLECMA_Value v, uint32_t brand) {
   if (!glecma_value_is_object(v)) {
@@ -192,7 +176,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     uint32_t brand = (uint32_t)in->operands[get ? 2 : 1], slot = (uint32_t)in->operands[get ? 3 : 2];
     dst = get ? dst : UINT32_MAX;
     if (!has_brand(agent, ov, brand)) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "incompatible receiver", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL, &result);
       break;
     }
     if (brand == 5) { // a host object: its value slots
@@ -210,7 +194,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         value = h1;
       }
       if (s == GLECMA_ERR_INVALID) {
-        p = throw_kind(r, GLECMA_ERROR_TYPE, "no such internal slot", &result);
+        p = throw_row(r, GLECMA_ERROR_CODE_NO_INTERNAL_SLOT, NULL, &result);
         s = GLECMA_OK;
       }
     } else if (brand == 2 && get && slot == 0) { // an error: [[ErrorData]], its kind
@@ -218,32 +202,30 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       (void)glecma_error_kind(agent, ov, &kind);
       s = glecma_handle_new(agent, glecma_number((double)kind), &value, NULL);
     } else {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "no such internal slot", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_NO_INTERNAL_SLOT, NULL, &result);
     }
     break;
   }
   case GLECMA_OP_IntrinsicThrow: {
-    static const struct {
-      const char * ctor;
-      const char * message;
-    } table[] = {
-#define GLECMA_ERROR(id, ctor, msg) {ctor, msg},
+    enum {
+      NAMED_ERRORS = 0
+#define GLECMA_ERROR(id, ctor, msg) +1
 #include "unit/errors.def"
 #undef GLECMA_ERROR
     };
     uint32_t code = (uint32_t)in->operands[0];
-    if (code >= sizeof(table) / sizeof(table[0])) {
+    if (code >= NAMED_ERRORS) {
       (void)glecma_scope_close(agent);
       return engine_limit(r, GLECMA_REASON_INTERNAL);
     }
     dst = UINT32_MAX;
-    p = throw_kind(r, error_kind_of(table[code].ctor), table[code].message, &result);
+    p = throw_row(r, glecma_error_code_of_name(code), NULL, &result);
     break;
   }
   case GLECMA_OP_IntrinsicToObject: {
     GLECMA_Value v = SLOT(r, in->operands[1]);
     if (glecma_value_is_undefined(v) || glecma_value_is_null(v)) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "Cannot convert undefined or null to object", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result);
     } else if (!glecma_value_is_object(v)) {
       return decline(r); // a wrapper object for a primitive: the built-in wrappers arrive with the constructors
     } else {
@@ -266,7 +248,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     GLECMA_ConvStatus st = glecma_fast_to_number(v, &d);
     if (st != GLECMA_CONV_DONE) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "Cannot convert a Symbol or BigInt value to a number", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_SYMBOL_OR_BIGINT_TO_NUMBER, NULL, &result);
       break;
     }
     s = glecma_handle_new(agent, glecma_number(to_length_of(d)), &value, NULL);
@@ -282,7 +264,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         p = intrinsic_delegate_routine(r, pc, GLECMA_ROUTINE_TO_PROPERTY_KEY, &h1, 1, &value, &result);
       }
     } else if (s == GLECMA_OK && st == GLECMA_CONV_TYPE_ERROR) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "Cannot convert to a property key", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_NOT_A_PROPERTY_KEY, NULL, &result);
     }
     break;
   }
@@ -317,7 +299,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       if (op == GLECMA_OP_IntrinsicGetMethod) {
         return decline(r); // GetV of a primitive reads its wrapper's prototype
       }
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "not an object", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_NOT_AN_OBJECT, NULL, &result);
       break;
     }
     GLECMA_ConvStatus st = GLECMA_CONV_DONE;
@@ -388,7 +370,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         result = s;
         p = s == GLECMA_OK ? P_DONE : P_REFUSED;
       } else if (!glecma_is_callable(agent, mv)) {
-        p = throw_kind(r, GLECMA_ERROR_TYPE, "not a function", &result);
+        p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CALLABLE, &result);
       }
     }
     break;
@@ -396,7 +378,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_IntrinsicOwnKeys: {
     GLECMA_Value ov = SLOT(r, in->operands[1]);
     if (!glecma_value_is_object(ov)) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "not an object", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_NOT_AN_OBJECT, NULL, &result);
       break;
     }
     s = glecma_handle_new(agent, ov, &h1, NULL);
@@ -424,7 +406,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     GLECMA_Value cv = SLOT(r, callee_slot);
     if (!glecma_is_callable(agent, cv)) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "not a function", &result);
+      p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CALLABLE, &result);
       break;
     }
     uint32_t argc = count - 1u;
@@ -504,7 +486,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     uint32_t operation = (uint32_t)in->operands[1], first = (uint32_t)in->operands[3],
              count = (uint32_t)in->operands[4];
     if (!glecma_value_is_host_object(agent, rv)) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "not a host object", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_NOT_A_HOST_OBJECT, NULL, &result);
       break;
     }
     const GLECMA_HostTable * table = glecma_host_type_table(glecma_host_object_type(agent, rv));
@@ -652,7 +634,7 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Handle key = GLECMA_NO_HANDLE;
   if (s == GLECMA_OK && dispatched) {
     if (!glecma_value_is_object(w[0])) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "not an object", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_NOT_AN_OBJECT, NULL, &result);
       goto finish;
     }
     if (count > 1 && (id == IM_GET_OWN_PROPERTY || id == IM_DEFINE_OWN_PROPERTY || id == IM_HAS_PROPERTY ||

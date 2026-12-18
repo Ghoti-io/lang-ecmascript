@@ -1,6 +1,6 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -1187,6 +1187,11 @@
+@@ -1395,6 +1395,11 @@
  }
  
  static Flow do_return(Run * r, GLECMA_Value value);
@@ -9,6 +9,6 @@
 +{
 +  return run_frames(r);
 +}
- static Performed throw_kind(Run * r, GLECMA_ErrorKind kind, const char * message, GLECMA_Result * result);
+ static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result);
+ static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
  
- /* The finish of the instruction a frame waits at: `value` is what the callee returned (or a getter's value),

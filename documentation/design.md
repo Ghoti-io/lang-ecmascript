@@ -1982,6 +1982,8 @@ the failure record's limit name (the names are registered, append-only, in
 | `watches` | Watches set in one agent, write and read alike | 4,096 | 2^16; see "Watches" |
 | `environment_bindings` | Bindings in one environment record (a declarative, function or module record; the global record's declarative part) | 2^20 | 2^23 - 1 (an entry's index shares a word with its flags); see "Environments" |
 | `realms` | Live realms in one agent, host-held and collectable alike | 4,096 | 2^20; see "Realms" |
+| `call_depth` | Frames on the guest stack at once, the script's own included | 10,000 | 2^24; see "Call depth and guest stack bytes" |
+| `guest_stack_bytes` | Bytes the guest stack holds at once, frame headers included | 2^24 | 2^40; see "Call depth and guest stack bytes" |
 
 Beside the caps, the options carry one value that is not a cap: the hash
 seed (`glecma_options_set_hash_seed`, `glecma_options_get_hash_seed`), which
@@ -3683,6 +3685,25 @@ value, `IntrinsicGetMethod`'s TypeError, ends the run in memory when it is refus
 does. No finish needs the step-finish record re-pushed, so the rule stands untested for lack of a case; the first
 finish that allocates and can be retried adds the test. The compile-on-call retry is at the call instruction and loses
 nothing, because the instruction starts again from its start.
+
+### Call depth and guest stack bytes
+
+A recursion without a base case must end in an error a program can catch, and a host that sets a smaller budget must
+get its own verdict instead. Two engine options bound the guest stack: `call_depth` (the frames on it, the script's
+own included) and `guest_stack_bytes` (its bytes, runtime-core's 72-byte frame header counted). They are
+options, not `GLECMA_Limits` members, because they bound a running agent and not one parse. At the one place a script
+call pushes its frame, before the frame is pushed and before runtime-core's depth budget is charged, the interpreter
+tests both: a call that would pass either throws a `RangeError` ("Maximum call stack size exceeded") that a
+`try`/`catch` in the program can take, carrying the stable code `CALL_DEPTH` or `STACK_BYTES`. A host budget set
+below an option's value (`grcore_options_set_guest_depth`) is reached first, and the run ends `GRCORE_ERR_LIMIT`
+naming the guest depth, with no exception thrown to catch: a budget is the host's verdict, never the program's.
+
+The defaults, 10,000 frames and 16 MiB, were measured, not chosen, against recursion of frames of several widths. A frame of a function with no locals is 168 bytes and each slot adds eight, so 10,000
+frames of ordinary functions take 2 to 8 MiB, which the byte cap admits with room to spare, and the byte cap is what
+ends a recursion of unusually wide frames. At 10,000 frames the whole run takes about 30 ms; past 100,000 the cost
+grows faster than the depth (a million frames take seconds to tens of seconds and up to a gigabyte), which is
+the reason the cap is finite whatever the host's budget defaults are: runtime-core's guest-depth, native-depth and
+native-stack budgets all default to unlimited.
 
 ### try, catch and finally
 

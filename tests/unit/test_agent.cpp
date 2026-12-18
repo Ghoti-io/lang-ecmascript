@@ -330,6 +330,13 @@ TEST(EngineOptions, TheNamesAndDefaultsArePinned) {
       << "an entry's index shares a word with its flags";
   EXPECT_EQ(glecma_option_default(GLECMA_OPTION_REALMS), UINT64_C(4096));
   EXPECT_EQ(glecma_option_max(GLECMA_OPTION_REALMS), UINT64_C(0x100000));
+  // The guest stack's two caps (measured in notes; the interpreter's tests drive them: Run.TheCallDepthCap...).
+  EXPECT_STREQ(glecma_option_name(GLECMA_OPTION_CALL_DEPTH), "call_depth");
+  EXPECT_STREQ(glecma_option_name(GLECMA_OPTION_STACK_BYTES), "guest_stack_bytes");
+  EXPECT_EQ(glecma_option_default(GLECMA_OPTION_CALL_DEPTH), UINT64_C(10000));
+  EXPECT_EQ(glecma_option_default(GLECMA_OPTION_STACK_BYTES), UINT64_C(1) << 24);
+  EXPECT_EQ(glecma_option_max(GLECMA_OPTION_CALL_DEPTH), UINT64_C(1) << 24);
+  EXPECT_EQ(glecma_option_max(GLECMA_OPTION_STACK_BYTES), UINT64_C(1) << 40);
 }
 
 TEST(EngineOptions, TheyAreReadAtAttachAndAnAgentKeepsWhatItRead) {

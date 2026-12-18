@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3489,7 +3489,7 @@
+       } else if (in->opcode == GLECMA_OP_LoadGlobal) {
+         // GetValue of an unresolvable reference is a ReferenceError in sloppy code too: the binding value is read
+         // as a strict read, which throws where the object record has no such property.
+-        s = glecma_env_get_binding_value(agent, env, atom, true, &o, NULL);
++        s = glecma_env_get_binding_value(agent, env, atom, strict, &o, NULL);
+         if (s == GLECMA_OK && o.completion == GLECMA_THREW &&
+             glecma_error_code(agent, glecma_agent_root(agent, GLECMA_ROOT_PENDING_EXCEPTION)) ==
+                 GLECMA_ERROR_CODE_BINDING_MISSING) {

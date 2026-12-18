@@ -1,0 +1,11 @@
+--- a/src/object/error-codes.def
++++ b/src/object/error-codes.def
+@@ -38,7 +38,7 @@
+ GLECMA_ECODE(NOT_DEFINED, 0x401, REFERENCE, "%s is not defined")
+ GLECMA_ECODE(BEFORE_INITIALIZATION, 0x402, REFERENCE, "Cannot access '%s' before initialization")
+ GLECMA_ECODE(CONSTANT_ASSIGNMENT, 0x403, TYPE, "Assignment to constant variable '%s'")
+-GLECMA_ECODE(NOT_CALLABLE, 0x404, TYPE, "%s is not a function")
++GLECMA_ECODE(NOT_CALLABLE, 0x4F4, TYPE, "%s is not a function")
+ GLECMA_ECODE(NOT_CONSTRUCTOR, 0x405, TYPE, "%s is not a constructor")
+ GLECMA_ECODE(CANNOT_CONVERT_TO_PRIMITIVE, 0x406, TYPE, "Cannot convert object to primitive value")
+ GLECMA_ECODE(NOT_AN_OBJECT, 0x407, TYPE, "not an object")

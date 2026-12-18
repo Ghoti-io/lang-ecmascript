@@ -120,7 +120,7 @@ GLECMA_Result glecma_op_call(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_
     return r;
   }
   if (!glecma_is_callable(agent, glecma_hv(agent, callee))) {
-    return glecma_throw_type_error(agent, out, "The value is not a function", failure); // step 2
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_NOT_CALLABLE, NULL, failure); // step 2
   }
   return glecma_obj_call(agent, callee, this_value, arguments, out, failure);
 }

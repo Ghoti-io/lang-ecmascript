@@ -233,12 +233,11 @@ static GLECMA_Result add(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handl
     return r;
   }
   if (!can_add(agent, realm, glecma_hv(agent, object))) {
-    return glecma_throw_type_error(agent, out, "Cannot add a private element to this object", failure); // step 1
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_PRIVATE_ADD_REFUSED, NULL, failure); // step 1
   }
   int64_t free_row = -1;
   if (find_row(list_of(glecma_hv(agent, object)), glecma_hv(agent, name), &free_row) >= 0) {
-    return glecma_throw_type_error(agent, out, "Cannot initialize a private element twice on the same object",
-        failure); // steps 2 and 3 (PrivateMethodOrAccessorAdd: 3 and 4)
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_PRIVATE_ADD_TWICE, NULL, failure); // steps 2 and 3 (PrivateMethodOrAccessorAdd: 3 and 4)
   }
   r = glecma_scope_open(agent, failure);
   if (r != GLECMA_OK) {
@@ -303,13 +302,13 @@ GLECMA_Result glecma_private_get(GLECMA_Agent * agent, GLECMA_Handle object, GLE
   }
   GLECMA_PrivateElement e;
   if (!glecma_private_element_find(agent, glecma_hv(agent, object), glecma_hv(agent, name), &e)) {
-    return glecma_throw_type_error(agent, out, "The object has no such private element", failure); // step 2
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_PRIVATE_MISSING, NULL, failure); // step 2
   }
   if (e.kind != GLECMA_PRIVATE_ACCESSOR) {
     return glecma_done_value(agent, out, e.value, failure); // step 3.a
   }
   if (e.value == GLECMA_UNDEFINED) {
-    return glecma_throw_type_error(agent, out, "The private accessor has no getter", failure); // step 5
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_PRIVATE_NO_GETTER, NULL, failure); // step 5
   }
   // Step 7: Call(getter, O), as the call form.
   (void)glecma_handle_set(agent, out->value, e.value);
@@ -326,7 +325,7 @@ GLECMA_Result glecma_private_set(GLECMA_Agent * agent, GLECMA_Handle object, GLE
   GLECMA_Value list = list_of(o);
   int64_t row = find_row(list, glecma_hv(agent, name), NULL);
   if (row < 0) {
-    return glecma_throw_type_error(agent, out, "The object has no such private element", failure); // step 2
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_PRIVATE_MISSING, NULL, failure); // step 2
   }
   GLECMA_PrivateElement e;
   (void)glecma_private_element_find(agent, o, glecma_hv(agent, name), &e);
@@ -345,10 +344,10 @@ GLECMA_Result glecma_private_set(GLECMA_Agent * agent, GLECMA_Handle object, GLE
     return r == GLECMA_OK ? glecma_done_value(agent, out, GLECMA_UNDEFINED, failure) : r;
   }
   if (e.kind == GLECMA_PRIVATE_METHOD) {
-    return glecma_throw_type_error(agent, out, "Cannot assign to a private method", failure); // step 4.a
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_PRIVATE_METHOD_ASSIGNED, NULL, failure); // step 4.a
   }
   if (e.set == GLECMA_UNDEFINED) {
-    return glecma_throw_type_error(agent, out, "The private accessor has no setter", failure); // step 5.b
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_PRIVATE_NO_SETTER, NULL, failure); // step 5.b
   }
   // Step 5.d: Call(setter, O, « value »), as the call form.
   (void)glecma_handle_set(agent, out->value, e.set);

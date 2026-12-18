@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -2247,7 +2247,7 @@
+  * instruction when the position table gives one, and "the value" when it does not. */
+ static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result) {
+   char text[96];
+-  return throw_row(r, code, expression_text(r, cur_pc(r), text, sizeof(text)) ? text : NULL, result);
++  return throw_row(r, code, (void)text, result);
+ }
+ 
+ /* What an operation's outcome comes to: a value, a throw, or a call to perform. The instruction waits at its

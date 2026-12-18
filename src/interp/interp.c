@@ -40,6 +40,8 @@
 #include "builtins/image.h"
 #include "interp/kernel.h"
 #include "unit/records.h"
+#include "unit/script.h"
+#include "source/source_internal.h"
 #include "heap/heap.h"
 #include "string/str.h"
 #include "key/key.h"
@@ -327,6 +329,10 @@ static inline GLECMA_Unit * frame_unit(const uint64_t * S) {
 /* Pushes a frame for `unit` and fills its header. The values come from handles
  * (a push is a GC point, so none is held as a word across it); a NULL unit's
  * references are undefined. On success the frame's unit reference is counted. */
+/* The bytes runtime-core adds to each frame it holds, ahead of the frame's slots (its frame header: a build
+ * of runtime-core with another header is caught by Run.TheStackBytesCapCountsEveryByteTheCoreHolds). */
+#define GLECMA_CORE_FRAME_HEADER_BYTES 72u
+
 static GLECMA_Result push_frame(GLECMA_Agent * agent, GLECMA_Unit * unit, GLECMA_Handle function,
     GLECMA_Handle this_value, GLECMA_Handle new_target, GLECMA_Handle evaluation, GLECMA_Handle record,
     uint32_t number_without_record, GRCORE_FrameRef * out_frame, GLECMA_Failure * failure) {
@@ -1177,7 +1183,8 @@ static GLECMA_Result take_request(Run * r, uint32_t step, GLECMA_Handle * out_ca
   return GLECMA_OK;
 }
 
-static Performed throw_coded(Run * r, GLECMA_ErrorKind kind, uint32_t code, const char * message, GLECMA_Result * result);
+static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result);
+static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
 
 /* The unit of a script function about to be called, made at its first call. True when it is ready; otherwise the
  * call came to `*p` with `*result` (a thrown RangeError for a compiler cap, a refused allocation the step is retried
@@ -1199,8 +1206,7 @@ static bool call_unit(Run * r, GLECMA_Handle callee, GLECMA_Handle * evaluation,
     return false;
   }
   if (first.cap != 0) {
-    *p = throw_coded(r, GLECMA_ERROR_RANGE, GLECMA_ERROR_CODE_CAP_BASE + first.cap,
-        "the function is too large to compile", result);
+    *p = throw_row(r, GLECMA_ERROR_CODE_CAP_BASE + first.cap, NULL, result);
     return false;
   }
   *unit = first.unit;
@@ -1256,13 +1262,7 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
         }
         function = callee;
       } else if (host_op == NULL && !glecma_is_callable(agent, cv)) {
-        GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-        GLECMA_Result s = glecma_outcome_prepare(agent, &o, NULL);
-        if (s == GLECMA_OK) {
-          s = glecma_throw_type_error(agent, &o, "not a function", NULL);
-        }
-        *out_result = s;
-        return s == GLECMA_OK ? P_THREW : P_REFUSED;
+        return throw_expr(r, GLECMA_ERROR_CODE_NOT_CALLABLE, out_result);
       } else {
         // A native: its own activation record, no conservative segment declared (it holds its values in
         // handles only, as every native of this engine does; an opaque native that holds raw values and
@@ -1358,6 +1358,16 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
         continue;
       }
     }
+    // The engine's own caps on the guest stack come first, before runtime-core's depth budget is charged: a host
+    // budget set below them ends the run with the budget's verdict, never with a RangeError the program could catch.
+    if (grcore_stack_frame_count(r->stack) >= agent->options[GLECMA_OPTION_CALL_DEPTH]) {
+      return throw_row(r, GLECMA_ERROR_CODE_CALL_DEPTH, NULL, out_result);
+    }
+    if ((uint64_t)grcore_stack_bytes_used(r->stack) + GLECMA_CORE_FRAME_HEADER_BYTES +
+            8u * ((uint64_t)GLECMA_FRAME_HEADER_SLOTS + unit->slot_count) >
+        agent->options[GLECMA_OPTION_STACK_BYTES]) {
+      return throw_row(r, GLECMA_ERROR_CODE_STACK_BYTES, NULL, out_result);
+    }
     // Push the frame of `unit` above the caller.
     GRCORE_FrameRef frame;
     GLECMA_Handle frame_this_value = this_value, frame_target = r->construct_target;
@@ -1385,7 +1395,8 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
 }
 
 static Flow do_return(Run * r, GLECMA_Value value);
-static Performed throw_kind(Run * r, GLECMA_ErrorKind kind, const char * message, GLECMA_Result * result);
+static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result);
+static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
 
 /* The finish of the instruction a frame waits at: `value` is what the callee returned (or a getter's value),
  * delivered at dispatch step `step`. The frame on top is the instruction's. The rebuilt-frame entry (RC-43)
@@ -1437,7 +1448,7 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
       if (s != GLECMA_OK) {
         return end_out_of_memory(r);
       }
-      Performed p = throw_kind(r, GLECMA_ERROR_TYPE, "not a function", &result);
+      Performed p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CALLABLE, &result);
       (void)glecma_scope_close(r->agent);
       return p == P_THREW ? throw_top(r) : end_out_of_memory(r);
     }
@@ -1845,7 +1856,8 @@ general:
   return F_NEXT;
 }
 
-static Performed throw_kind(Run * r, GLECMA_ErrorKind kind, const char * message, GLECMA_Result * result);
+static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result);
+static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
 static Flow decline(Run * r);
 
 /* The end of an instruction that ran in a handle scope: what `p` came to, written or concluded, and the
@@ -2072,7 +2084,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
                     glecma_script_function_info(agent, h1, &ignored_eval, &ignored_ordinal, NULL) == GLECMA_OK;
       (void)glecma_handle_get(agent, h1, &cv);
       if (!glecma_value_is_object(cv) || (!script && !glecma_is_callable(agent, cv))) {
-        p = throw_kind(r, GLECMA_ERROR_TYPE, "not a constructor", &result);
+        p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR, &result);
         goto constructed;
       }
       if (!script) {
@@ -2084,7 +2096,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       if (view.unit->kind != GLECMA_FNKIND_FUNCTION) {
         if (view.unit->kind == GLECMA_FNKIND_ARROW || view.unit->kind == GLECMA_FNKIND_METHOD ||
             view.unit->kind == GLECMA_FNKIND_GETTER || view.unit->kind == GLECMA_FNKIND_SETTER) {
-          p = throw_kind(r, GLECMA_ERROR_TYPE, "not a constructor", &result);
+          p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR, &result);
           goto constructed;
         }
         return decline(r); // classes, generators and async functions
@@ -2172,26 +2184,70 @@ static void name_text(const Run * r, uint32_t name, char * out, size_t capacity)
   out[i] = '\0';
 }
 
-/* An error thrown by the engine: THREW with a new error of `kind`. */
-static Performed throw_kind(Run * r, GLECMA_ErrorKind kind, const char * message, GLECMA_Result * result) {
+/* An error thrown by the engine: THREW with a new error of the stable code `code` (its row gives the kind and the
+ * message; `detail` fills the row's %s). */
+static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result) {
   GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
   GLECMA_Result s = glecma_outcome_prepare(r->agent, &o, NULL);
   if (s == GLECMA_OK) {
-    s = glecma_throw_error(r->agent, &o, kind, message, NULL);
+    s = glecma_throw_code(r->agent, &o, code, detail, NULL);
   }
   *result = s;
   return s == GLECMA_OK ? P_THREW : P_REFUSED;
 }
 
-/* An error thrown by the engine with a stable code. */
-static Performed throw_coded(Run * r, GLECMA_ErrorKind kind, uint32_t code, const char * message, GLECMA_Result * result) {
-  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-  GLECMA_Result s = glecma_outcome_prepare(r->agent, &o, NULL);
-  if (s == GLECMA_OK) {
-    s = glecma_throw_error_coded(r->agent, &o, kind, code, message, NULL);
+/* The source text of the expression a call or construct at `pc` is of, as far as the position table says: the
+ * identifier or member chain at the instruction's source offset ("a.b[0].c"), which names what was not callable.
+ * False when the unit has no source, the table has no entry, or the expression is not a plain chain. */
+static bool expression_text(const Run * r, uint32_t pc, char * out, size_t capacity) {
+  const GLECMA_Position * position = glecma_unit_position(r->unit, pc);
+  if (position == NULL || r->unit->script == NULL) {
+    return false;
   }
-  *result = s;
-  return s == GLECMA_OK ? P_THREW : P_REFUSED;
+  const GLECMA_Source * source = glecma_script_source(r->unit->script);
+  GLECMA_SourceCursor cursor;
+  if (source == NULL || position->source_offset > glecma_source_units(source)) {
+    return false;
+  }
+  glecma_source_cursor_start(&cursor, source);
+  if (glecma_source_cursor_seek(&cursor, source, (size_t)position->source_offset) != GLECMA_OK) {
+    return false;
+  }
+  size_t length = 0, brackets = 0;
+  uint32_t c;
+  bool skipped_new = false;
+  while (length + 1 < capacity && glecma_source_cursor_next(&cursor, &c, NULL)) {
+    bool word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$';
+    if (c == '[') {
+      brackets++;
+    } else if (c == ']') {
+      if (brackets == 0) {
+        break;
+      }
+      brackets--;
+    } else if (c == ' ' && length == 3 && !skipped_new && memcmp(out, "new", 3) == 0) {
+      skipped_new = true; // `new X(...)`: the constructor is what is named
+      length = 0;
+      continue;
+    } else if (brackets == 0 && !word && c != '.') {
+      break;
+    } else if (brackets > 0 && (c > 126 || c < ' ')) {
+      return false;
+    }
+    if (c > 126) {
+      return false;
+    }
+    out[length++] = (char)c;
+  }
+  out[length] = '\0';
+  return length > 0 && brackets == 0 && out[length - 1] != '.';
+}
+
+/* An error that names the expression that failed: the row's %s is the source text of the call at the current
+ * instruction when the position table gives one, and "the value" when it does not. */
+static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result) {
+  char text[96];
+  return throw_row(r, code, expression_text(r, cur_pc(r), text, sizeof(text)) ? text : NULL, result);
 }
 
 /* What an operation's outcome comes to: a value, a throw, or a call to perform. The instruction waits at its
@@ -2504,8 +2560,7 @@ static Performed declare_globals(Run * r, const GLECMA_UnitScope * s, uint32_t p
           return P_REFUSED;
         }
         if (has) {
-          snprintf(text, sizeof(text), "Identifier '%s' has already been declared", name);
-          return throw_kind(r, GLECMA_ERROR_SYNTAX, text, result);
+          return throw_row(r, GLECMA_ERROR_CODE_ALREADY_DECLARED_NAMED, name, result);
         }
         if (lexical) {
           t = glecma_env_has_restricted_global_property(agent, genv, atom, &o, NULL);
@@ -2518,8 +2573,7 @@ static Performed declare_globals(Run * r, const GLECMA_UnitScope * s, uint32_t p
             return P_REFUSED;
           }
           if (o.boolean) {
-            snprintf(text, sizeof(text), "Identifier '%s' has already been declared", name);
-            return throw_kind(r, GLECMA_ERROR_SYNTAX, text, result);
+            return throw_row(r, GLECMA_ERROR_CODE_ALREADY_DECLARED_NAMED, name, result);
           }
         }
       } else if (pass == 2) {
@@ -2534,8 +2588,8 @@ static Performed declare_globals(Run * r, const GLECMA_UnitScope * s, uint32_t p
           return P_REFUSED;
         }
         if (!o.boolean) {
-          snprintf(text, sizeof(text), "Cannot declare global %s '%s'", is_function ? "function" : "variable", name);
-          return throw_kind(r, GLECMA_ERROR_TYPE, text, result);
+          snprintf(text, sizeof(text), "%s '%s'", is_function ? "function" : "variable", name);
+          return throw_row(r, GLECMA_ERROR_CODE_CANNOT_DECLARE_GLOBAL, text, result);
         }
       }
     }
@@ -2842,7 +2896,7 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
       s = glecma_fast_to_string(agent, wb, &sb, &st2, NULL);
     }
     if (s == GLECMA_OK && (st1 == GLECMA_CONV_TYPE_ERROR || st2 == GLECMA_CONV_TYPE_ERROR)) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "Cannot convert a Symbol value to a string", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_SYMBOL_TO_STRING, NULL, &result);
     } else if (s == GLECMA_OK) {
       s = glecma_string_concat(agent, sa, sb, &value, NULL);
     }
@@ -2865,7 +2919,7 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
     double x, y;
     GLECMA_ConvStatus c1 = glecma_fast_to_number(pa, &x), c2 = glecma_fast_to_number(pb, &y);
     if (c1 == GLECMA_CONV_TYPE_ERROR || c2 == GLECMA_CONV_TYPE_ERROR) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "Cannot convert a Symbol value to a number", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_SYMBOL_TO_NUMBER, NULL, &result);
     } else {
       s = glecma_handle_new(agent, number_binary(op, x, y), &value, NULL);
       if (s != GLECMA_OK) {
@@ -2934,7 +2988,7 @@ static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       return operator_delegate(r, in, pc, GLECMA_ROUTINE_TO_STRING, &a, 1, dst, refusals_before);
     }
     if (s == GLECMA_OK && st == GLECMA_CONV_TYPE_ERROR) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "Cannot convert a Symbol value to a string", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_SYMBOL_TO_STRING, NULL, &result);
     }
     break;
   }
@@ -2976,7 +3030,7 @@ static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     GLECMA_ConvStatus st = glecma_fast_to_number(pa, &x);
     if (st == GLECMA_CONV_TYPE_ERROR) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "Cannot convert a Symbol value to a number", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_SYMBOL_TO_NUMBER, NULL, &result);
       break;
     }
     double z = x;
@@ -3121,7 +3175,7 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_In: {
     GLECMA_Value bv = SLOT(r, in->operands[2]);
     if (!glecma_value_is_object(bv)) {
-      p = throw_kind(r, GLECMA_ERROR_TYPE, "Cannot use 'in' operator to search for a key in a non-object", &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_IN_NON_OBJECT, NULL, &result);
       break;
     }
     GLECMA_ConvStatus st = GLECMA_CONV_DONE;
@@ -3344,27 +3398,19 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     break;
   case GLECMA_OP_CheckTdz: {
     if (SLOT(r, in->operands[0]) == GLECMA_UNINITIALIZED) {
-      char name[96], text[160];
+      char name[96];
       name_text(r, (uint32_t)in->operands[1], name, sizeof(name));
-      snprintf(text, sizeof(text), "Cannot access '%s' before initialization", name);
-      p = throw_kind(r, GLECMA_ERROR_REFERENCE, text, &result);
+      p = throw_row(r, GLECMA_ERROR_CODE_BEFORE_INITIALIZATION, name, &result);
     }
     break;
   }
   case GLECMA_OP_ThrowError: {
-    static const struct {
-      GLECMA_ErrorKind kind;
-      const char * fmt;
-    } table[] = {{GLECMA_ERROR_REFERENCE, "%s is not defined"},
-        {GLECMA_ERROR_REFERENCE, "Cannot access '%s' before initialization"},
-        {GLECMA_ERROR_TYPE, "Assignment to constant variable '%s'"},
-        {GLECMA_ERROR_TYPE, "%s is not a function"},
-        {GLECMA_ERROR_TYPE, "%s is not a constructor"}};
-    char name[96], text[160];
+    // The instruction's code is the index of unit/errors.def, whose first five rows are the five the compiler
+    // raises by name: each takes the name of the binding it concerns.
+    char name[96];
     uint32_t code = (uint32_t)in->operands[0];
     name_text(r, (uint32_t)in->operands[1], name, sizeof(name));
-    snprintf(text, sizeof(text), table[code].fmt, name);
-    p = throw_kind(r, table[code].kind, text, &result);
+    p = throw_row(r, glecma_error_code_of_name(code), name, &result);
     break;
   }
   case GLECMA_OP_LoadEnv:
@@ -3441,7 +3487,18 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
           return decline(r);
         }
       } else if (in->opcode == GLECMA_OP_LoadGlobal) {
-        s = glecma_env_get_binding_value(agent, env, atom, strict, &o, NULL);
+        // GetValue of an unresolvable reference is a ReferenceError in sloppy code too: the binding value is read
+        // as a strict read, which throws where the object record has no such property.
+        s = glecma_env_get_binding_value(agent, env, atom, true, &o, NULL);
+        if (s == GLECMA_OK && o.completion == GLECMA_THREW &&
+            glecma_error_code(agent, glecma_agent_root(agent, GLECMA_ROOT_PENDING_EXCEPTION)) ==
+                GLECMA_ERROR_CODE_BINDING_MISSING) {
+          // The error the environment raised names no binding; the one a read raises names it.
+          (void)glecma_agent_set_root(agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
+          char text[96];
+          name_text(r, name, text, sizeof(text));
+          s = glecma_throw_code(agent, &o, GLECMA_ERROR_CODE_NOT_DEFINED, text, NULL);
+        }
       } else if (in->opcode == GLECMA_OP_StoreGlobal) {
         s = glecma_env_set_mutable_binding(agent, env, atom, v, strict, &o, NULL);
       } else if (in->opcode == GLECMA_OP_InitGlobal) {

@@ -1,0 +1,79 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/* The stable codes of the errors the engine raises itself: GLECMA_ECODE(id, number, kind, message).
+ *
+ * A code is never reused and never renumbered; a row is only ever added. The message is a printf format with at
+ * most one %s, which the raising site fills with the failing expression's source text when the unit's position
+ * table gives one (and with "the value" when it does not). HOST_RAISED is the code of an error a host's native
+ * function raises with a message of its own; every other error the engine's sources raise names a row here, and
+ * tools/check-error-codes.py fails a throw site that names none. The first thirteen rows after the compiler caps
+ * and the limits are the names unit/errors.def lists, in that file's order. */
+GLECMA_ECODE(HOST_RAISED, 0x001, ANY, "(the message the host gave)")
+GLECMA_ECODE(CAP_INSTRUCTION_BYTES, 0x101, RANGE, "the function is too large to compile")
+GLECMA_ECODE(CAP_CONSTANTS, 0x102, RANGE, "the function is too large to compile")
+GLECMA_ECODE(CAP_SLOTS, 0x103, RANGE, "the function is too large to compile")
+GLECMA_ECODE(CAP_HANDLERS, 0x104, RANGE, "the function is too large to compile")
+GLECMA_ECODE(CAP_FUNCTION_DEPTH, 0x105, RANGE, "the function is too large to compile")
+GLECMA_ECODE(CALL_DEPTH, 0x201, RANGE, "Maximum call stack size exceeded")
+GLECMA_ECODE(STACK_BYTES, 0x202, RANGE, "Maximum call stack size exceeded")
+GLECMA_ECODE(STRING_LENGTH, 0x203, RANGE, "Invalid string length")
+GLECMA_ECODE(NOT_DEFINED, 0x401, REFERENCE, "%s is not defined")
+GLECMA_ECODE(BEFORE_INITIALIZATION, 0x402, REFERENCE, "Cannot access '%s' before initialization")
+GLECMA_ECODE(CONSTANT_ASSIGNMENT, 0x403, TYPE, "Assignment to constant variable '%s'")
+GLECMA_ECODE(NOT_CALLABLE, 0x404, TYPE, "%s is not a function")
+GLECMA_ECODE(NOT_CONSTRUCTOR, 0x405, TYPE, "%s is not a constructor")
+GLECMA_ECODE(CANNOT_CONVERT_TO_PRIMITIVE, 0x406, TYPE, "Cannot convert object to primitive value")
+GLECMA_ECODE(NOT_AN_OBJECT, 0x407, TYPE, "not an object")
+GLECMA_ECODE(ITERATOR_RESULT_NOT_OBJECT, 0x408, TYPE, "iterator result is not an object")
+GLECMA_ECODE(NOT_ITERABLE, 0x409, TYPE, "%s is not iterable")
+GLECMA_ECODE(CANNOT_ASSIGN_READ_ONLY, 0x40A, TYPE, "Cannot assign to read only property")
+GLECMA_ECODE(CANNOT_REDEFINE_PROPERTY, 0x40B, TYPE, "Cannot redefine property")
+GLECMA_ECODE(CANNOT_DELETE_PROPERTY, 0x40C, TYPE, "Cannot delete property")
+GLECMA_ECODE(NO_SUCH_BINDING, 0x40D, REFERENCE, "no such binding")
+GLECMA_ECODE(CONSTANT_ASSIGNMENT_ANONYMOUS, 0x420, TYPE, "Assignment to constant variable")
+GLECMA_ECODE(ALREADY_DECLARED, 0x421, TYPE, "Identifier has already been declared")
+GLECMA_ECODE(ALREADY_DECLARED_NAMED, 0x422, SYNTAX, "Identifier '%s' has already been declared")
+GLECMA_ECODE(CANNOT_DECLARE_GLOBAL, 0x423, TYPE, "Cannot declare global %s")
+GLECMA_ECODE(IMPORT_NOT_LINKED, 0x424, REFERENCE, "Cannot access an import binding before its module is linked")
+GLECMA_ECODE(BINDING_NOT_INITIALIZED, 0x425, REFERENCE, "Cannot access a binding before initialization")
+GLECMA_ECODE(ASSIGN_NO_BINDING, 0x426, REFERENCE, "Cannot assign to a binding that does not exist")
+GLECMA_ECODE(ASSIGN_NOT_INITIALIZED, 0x427, REFERENCE, "Cannot assign to a binding before initialization")
+GLECMA_ECODE(BINDING_MISSING, 0x428, REFERENCE, "The binding does not exist")
+GLECMA_ECODE(THIS_BEFORE_SUPER, 0x429, REFERENCE, "Must call super constructor before accessing this")
+GLECMA_ECODE(SUPER_CALLED_TWICE, 0x42A, REFERENCE, "Super constructor may only be called once")
+GLECMA_ECODE(PRIVATE_ADD_REFUSED, 0x440, TYPE, "Cannot add a private element to this object")
+GLECMA_ECODE(PRIVATE_ADD_TWICE, 0x441, TYPE, "Cannot initialize a private element twice on the same object")
+GLECMA_ECODE(PRIVATE_MISSING, 0x442, TYPE, "The object has no such private element")
+GLECMA_ECODE(PRIVATE_NO_GETTER, 0x443, TYPE, "The private accessor has no getter")
+GLECMA_ECODE(PRIVATE_METHOD_ASSIGNED, 0x444, TYPE, "Cannot assign to a private method")
+GLECMA_ECODE(PRIVATE_NO_SETTER, 0x445, TYPE, "The private accessor has no setter")
+GLECMA_ECODE(GETTER_NOT_FUNCTION, 0x460, TYPE, "Getter must be a function")
+GLECMA_ECODE(SETTER_NOT_FUNCTION, 0x461, TYPE, "Setter must be a function")
+GLECMA_ECODE(DESCRIPTOR_MIXED, 0x462, TYPE, "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute")
+GLECMA_ECODE(INCOMPATIBLE_RECEIVER, 0x480, TYPE, "incompatible receiver")
+GLECMA_ECODE(NO_INTERNAL_SLOT, 0x481, TYPE, "no such internal slot")
+GLECMA_ECODE(NULL_TO_OBJECT, 0x482, TYPE, "Cannot convert undefined or null to object")
+GLECMA_ECODE(SYMBOL_OR_BIGINT_TO_NUMBER, 0x483, TYPE, "Cannot convert a Symbol or BigInt value to a number")
+GLECMA_ECODE(NOT_A_PROPERTY_KEY, 0x484, TYPE, "Cannot convert to a property key")
+GLECMA_ECODE(NOT_A_HOST_OBJECT, 0x485, TYPE, "not a host object")
+GLECMA_ECODE(SYMBOL_TO_STRING, 0x486, TYPE, "Cannot convert a Symbol value to a string")
+GLECMA_ECODE(SYMBOL_TO_NUMBER, 0x487, TYPE, "Cannot convert a Symbol value to a number")
+GLECMA_ECODE(IN_NON_OBJECT, 0x488, TYPE, "Cannot use 'in' operator to search for a key in a non-object")

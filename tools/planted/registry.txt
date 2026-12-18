@@ -383,3 +383,9 @@
 365|catch-keeps-throw-site|A catch clause leaves the throw site standing, so the next throw reports the old one|365-catch-keeps-throw-site.patch|check-exceptions
 366|pending-exception-allows-prepare|A run can be prepared while an uncaught exception is pending|366-pending-exception-allows-prepare.patch|check-exceptions
 367|rethrow-takes-a-new-site|A rethrow after a finally records the rethrow instruction as the throw site|367-rethrow-takes-a-new-site.patch|check-exceptions
+368|error-raised-without-a-row|A throw site raises its error with a message of its own and no row in the table of stable codes|368-error-raised-without-a-row.patch|check-error-codes
+369|error-code-renumbered|A stable error code is renumbered|369-error-code-renumbered.patch|check-error-codes
+370|call-depth-cap-off-by-one|The call-depth cap admits one frame more than it says|370-call-depth-cap-off-by-one.patch|check-exceptions
+371|stack-bytes-cap-omits-the-header|The stack-bytes cap leaves the core's frame header out of the bytes a call needs|371-stack-bytes-cap-omits-the-header.patch|check-exceptions
+372|unresolvable-global-read-is-undefined|A sloppy read of a name no scope has answers undefined instead of throwing a ReferenceError|372-unresolvable-global-read-is-undefined.patch|check-exceptions
+373|error-names-no-expression|A not-callable error names no expression|373-error-names-no-expression.patch|check-exceptions

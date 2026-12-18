@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1360,7 +1360,7 @@
+     }
+     // The engine's own caps on the guest stack come first, before runtime-core's depth budget is charged: a host
+     // budget set below them ends the run with the budget's verdict, never with a RangeError the program could catch.
+-    if (grcore_stack_frame_count(r->stack) >= agent->options[GLECMA_OPTION_CALL_DEPTH]) {
++    if (grcore_stack_frame_count(r->stack) > agent->options[GLECMA_OPTION_CALL_DEPTH]) {
+       return throw_row(r, GLECMA_ERROR_CODE_CALL_DEPTH, NULL, out_result);
+     }
+     if ((uint64_t)grcore_stack_bytes_used(r->stack) + GLECMA_CORE_FRAME_HEADER_BYTES +

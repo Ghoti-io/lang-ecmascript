@@ -571,6 +571,51 @@ bool glecma_error_kind(const GLECMA_Agent * agent, GLECMA_Value v, GLECMA_ErrorK
   return true;
 }
 
+typedef struct {
+  uint32_t code;
+  GLECMA_ErrorKind kind;
+  const char * format;
+} ErrorCodeRow;
+
+#define GLECMA_ERROR_ANY GLECMA_ERROR_KIND_COUNT
+static const ErrorCodeRow error_code_rows[] = {
+#define GLECMA_ECODE(id, number, kind, message) {number, GLECMA_ERROR_##kind, message},
+#include "object/error-codes.def"
+#undef GLECMA_ECODE
+};
+
+bool glecma_error_code_row(uint32_t code, GLECMA_ErrorKind * out_kind, const char ** out_format) {
+  for (size_t i = 0; i < sizeof(error_code_rows) / sizeof(error_code_rows[0]); i++) {
+    if (error_code_rows[i].code == code) {
+      if (out_kind != NULL) {
+        *out_kind = error_code_rows[i].kind;
+      }
+      if (out_format != NULL) {
+        *out_format = error_code_rows[i].format;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+uint32_t glecma_error_code_count(void) {
+  return (uint32_t)(sizeof(error_code_rows) / sizeof(error_code_rows[0]));
+}
+
+uint32_t glecma_error_code_at(uint32_t index) {
+  return index < glecma_error_code_count() ? error_code_rows[index].code : 0;
+}
+
+uint32_t glecma_error_code_of_name(uint32_t index) {
+  static const uint32_t named[] = {
+#define GLECMA_ERROR(id, ctor, msg) GLECMA_ERROR_CODE_##id,
+#include "unit/errors.def"
+#undef GLECMA_ERROR
+  };
+  return index < sizeof(named) / sizeof(named[0]) ? named[index] : 0;
+}
+
 uint32_t glecma_error_code(const GLECMA_Agent * agent, GLECMA_Value v) {
   if (agent == NULL || !glecma_value_is_object(v) || grheap_type_of(agent->heap, glecma_value_cell(v)) != &error_type) {
     return 0;
