@@ -79,3 +79,9 @@ GLECMA_BUILTIN(NUMBER, CTOR, NUMBER, "Number", "Number", 1, builtin_number, NUMB
 GLECMA_BUILTIN(NUMBER_PROTOTYPE_TO_STRING, UNIT, NUMBER_PROTOTYPE, "toString", "toString", 1, builtin_number_to_string, NONE, NONE, 0)
 GLECMA_BUILTIN(NUMBER_PROTOTYPE_VALUE_OF, UNIT, NUMBER_PROTOTYPE, "valueOf", "valueOf", 0, builtin_number_value_of, NONE, NONE, 0)
 GLECMA_BUILTIN(SYMBOL, CTOR, SYMBOL, "Symbol", "Symbol", 0, builtin_symbol, SYMBOL_PROTOTYPE, NONE, 0)
+
+/* ---- Array (clause 23.1) -------------------------------------------------------------------------------------- */
+GLECMA_BUILTIN(ARRAY, CTOR, ARRAY, "Array", "Array", 1, builtin_array, ARRAY_PROTOTYPE, NONE, 0)
+GLECMA_BUILTIN(ARRAY_IS_ARRAY, NATIVE, ARRAY, "isArray", "isArray", 1, builtin_native_array_is_array, NONE, NONE, 0)
+GLECMA_BUILTIN(ARRAY_PROTOTYPE_PUSH, UNIT, ARRAY_PROTOTYPE, "push", "push", 1, builtin_array_push, NONE, NONE, 0)
+GLECMA_BUILTIN(ARRAY_PROTOTYPE_JOIN, UNIT, ARRAY_PROTOTYPE, "join", "join", 1, builtin_array_join, NONE, NONE, 0)

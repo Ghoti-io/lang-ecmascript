@@ -32,6 +32,7 @@
 #include "heap/heap.h"
 #include "interp/interp.h"
 #include "key/key.h"
+#include "object/array.h"
 #include "object/function.h"
 #include "object/object.h"
 #include "object/object_internal.h"
@@ -228,6 +229,15 @@ static GLECMA_Result builtin_native_object_is(GLECMA_Agent * agent, GLECMA_Handl
   (void)this_value;
   return glecma_done_value(agent, out,
       glecma_value_from_bool(glecma_same_value(argument_word(agent, arguments, 0), argument_word(agent, arguments, 1))),
+      failure);
+}
+
+// Array.isArray (clause 23.1.2.2): an Array exotic object. (A Proxy of an array is the Proxy story's.)
+static GLECMA_Result builtin_native_array_is_array(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)callee;
+  (void)this_value;
+  return glecma_done_value(agent, out, glecma_value_from_bool(glecma_value_is_array(agent, argument_word(agent, arguments, 0))),
       failure);
 }
 
@@ -506,6 +516,14 @@ static const GLECMA_Intrinsic plain_prototypes[] = {
 static GLECMA_Result install_prototypes(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
   GLECMA_Handle parent;
   GLECMA_Result r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, &parent, NULL, failure);
+  if (r == GLECMA_OK) {
+    // %Array.prototype% is itself an Array exotic object (clause 23.1.3).
+    GLECMA_Handle a;
+    r = glecma_array_create(agent, 0, parent, &a, failure);
+    if (r == GLECMA_OK) {
+      r = glecma_realm_set_intrinsic(agent, realm, GLECMA_INTRINSIC_ARRAY_PROTOTYPE, a);
+    }
+  }
   for (size_t i = 0; r == GLECMA_OK && i < sizeof(plain_prototypes) / sizeof(plain_prototypes[0]); i++) {
     GLECMA_Handle o;
     r = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, parent, &o, failure);

@@ -129,3 +129,6 @@ GLECMA_DELEGATE(ERROR_DEFAULT_PROTO, "error_default_proto", 1, "image:builtin_er
 GLECMA_DELEGATE(TO_PROPERTY_DESCRIPTOR, "to_property_descriptor", 1, "image:builtin_object_define_property")
 GLECMA_DELEGATE(FROM_PROPERTY_DESCRIPTOR, "from_property_descriptor", 1, "image:builtin_object_get_own_property_descriptor")
 GLECMA_DELEGATE(PROTO_OBJECT, "proto_object", 2, "image:builtin_object")
+/* The Array exotic object's [[DefineOwnProperty]] delegates ArraySetLength when the new length is an object (its ToNumber
+ * runs script): "array:" says the producer is that method (object/array.c), which tests/data/builtins exercises. */
+GLECMA_DELEGATE(ARRAY_SET_LENGTH, "array_set_length", 2, "array:array_define_own_property")

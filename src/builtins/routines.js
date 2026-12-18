@@ -1073,3 +1073,92 @@ function builtin_symbol(thisv, newTarget, callee, data, args, description) {
   }
   return %symbol_new(`${description}`);
 }
+
+// ArraySetLength (clause 10.4.2.4), steps 3 to 6: the value of the descriptor is converted (which can run script), and
+// the Array exotic object's [[DefineOwnProperty]] goes on with the number.
+function _routine_array_set_length(A, Desc) {
+  const value = Desc.value;
+  const newLen = value >>> 0;
+  const numberLen = +value;
+  if (newLen !== numberLen) {
+    %Throw("INVALID_ARRAY_LENGTH");
+  }
+  const d = {};
+  %InternalMethod("SetPrototypeOf", d, null);
+  %CreateDataPropertyOrThrow(d, "value", newLen);
+  if (%HasProperty(Desc, "writable")) {
+    %CreateDataPropertyOrThrow(d, "writable", Desc.writable);
+  }
+  if (%HasProperty(Desc, "enumerable")) {
+    %CreateDataPropertyOrThrow(d, "enumerable", Desc.enumerable);
+  }
+  if (%HasProperty(Desc, "configurable")) {
+    %CreateDataPropertyOrThrow(d, "configurable", Desc.configurable);
+  }
+  return %InternalMethod("DefineOwnProperty", A, "length", d);
+}
+
+// The Array constructor (clause 23.1.1.1).
+function builtin_array(thisv, newTarget, callee, data, args, first) {
+  const n = %Ordinary("ListLength", args);
+  const A = [];
+  if (newTarget !== undefined && newTarget !== callee) {
+    %InternalMethod("SetPrototypeOf", A, %Routine("proto_from_ctor", newTarget, %Get("%Array.prototype%")));
+  }
+  if (n === 1) {
+    if (typeof first !== "number") {
+      A[0] = first;
+    } else {
+      const intLen = first >>> 0;
+      if (intLen !== first) {
+        %Throw("INVALID_ARRAY_LENGTH");
+      }
+      A.length = intLen;
+    }
+    return A;
+  }
+  let k = 0;
+  while (k < n) {
+    A[k] = %Ordinary("ListGet", args, k);
+    k = k + 1;
+  }
+  return A;
+}
+
+// Array.prototype.push (clause 23.1.3.23).
+function builtin_array_push(thisv, newTarget, callee, data, args) {
+  const O = %ToObject(thisv);
+  let len = %ToLength(O.length);
+  const n = %Ordinary("ListLength", args);
+  if (len + n > 9007199254740991) {
+    %Throw("LENGTH_OVERFLOW");
+  }
+  let k = 0;
+  while (k < n) {
+    O[len] = %Ordinary("ListGet", args, k);
+    len = len + 1;
+    k = k + 1;
+  }
+  O.length = len;
+  return len;
+}
+
+// Array.prototype.join (clause 23.1.3.18).
+function builtin_array_join(thisv, newTarget, callee, data, args, separator) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const sep = separator === undefined ? "," : `${separator}`;
+  let R = "";
+  let k = 0;
+  while (k < len) {
+    if (k > 0) {
+      R = R + sep;
+    }
+    const element = O[k];
+    if (element !== undefined && element !== null) {
+      R = R + `${element}`;
+    }
+    k = k + 1;
+  }
+  return R;
+}

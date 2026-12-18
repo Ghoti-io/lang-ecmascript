@@ -29,6 +29,7 @@
 
 #include "agent/agent_internal.h"
 #include "builtins/builtins.h"
+#include "object/array.h"
 #include "call/call.h"
 #include "heap/heap.h"
 #include "key/key.h"
@@ -248,8 +249,9 @@ GLECMA_Result glecma_function_types_register(GLECMA_Agent * agent, GLECMA_Failur
   if (r != GLECMA_OK) {
     return r;
   }
-  return type_of(agent, &agent->native_constructor_type, &native_constructor_identity, &native_constructor_methods,
+  r = type_of(agent, &agent->native_constructor_type, &native_constructor_identity, &native_constructor_methods,
       failure);
+  return r == GLECMA_OK ? glecma_array_type_register(agent, failure) : r;
 }
 
 /* ---- Native functions ------------------------------------------------------------------------- */

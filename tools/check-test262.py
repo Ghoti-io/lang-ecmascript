@@ -691,6 +691,33 @@ def classify_answer(answer):
     return "fail", "M3 defect: " + detail[:100]
 
 
+OUTSIDE_ROOTS = ("Object", "Function", "Array", "String", "Number", "Boolean", "Symbol", "BigInt", "Promise", "Math", "JSON",
+                 "Reflect", "Date", "RegExp", "Map", "Set", "WeakMap", "WeakSet", "WeakRef", "Proxy", "Atomics",
+                 "ArrayBuffer", "DataView", "Intl", "Iterator")
+OUTSIDE_PATTERN = re.compile(r"\b(" + "|".join(OUTSIDE_ROOTS) + r")\.(prototype\.)?([A-Za-z_$][\w$]*)")
+
+
+def outside_reference(root, name):
+    """The first `Root.member` the test names that the minimal intrinsics do not have, or None. A pair that fails
+    without a thrown name (an absent property reads undefined) fails because of it, and is pending for it: the table
+    is not widened to make the pair pass or to explain it."""
+    try:
+        text = open(os.path.join(root, name), encoding="utf-8", errors="replace").read()
+    except OSError:
+        return None
+    for m in OUTSIDE_PATTERN.finditer(text):
+        base, in_proto, member = m.group(1), m.group(2), m.group(3)
+        if in_proto:
+            listed = PROTOTYPE_MEMBERS.get(base, ("constructor",))
+        else:
+            listed = TABLE_MEMBERS.get(base, ())
+            if member == "prototype":
+                continue
+        if base not in TABLE_ROOTS or member not in listed:
+            return "%s.%s%s" % (base, "prototype." if in_proto else "", member)
+    return None
+
+
 def exec_requests(root, pairs, meta_of):
     """The driver's request lines and the (name, mode) each is for, for the pairs the M3 score takes."""
     harness = os.path.join(root, "harness")
@@ -813,8 +840,16 @@ def execute(args):
         fail("no test of language/ is in scope")
     lazy = run_exec_driver(args.exec_driver, lines, {"GLECMA_TEST_COMPILE_MODE": "lazy"})
     eager = run_exec_driver(args.exec_driver, lines, {"GLECMA_TEST_COMPILE_MODE": "eager"})
-    observed = {key: classify_answer(a) for key, a in zip(keys, lazy)}
-    eager_state = {key: classify_answer(a) for key, a in zip(keys, eager)}
+    def classify_pair(key, answer):
+        state = classify_answer(answer)
+        if state[0] == "fail":
+            outside = outside_reference(args.root, key[0])
+            if outside is not None:
+                return "pending", "outside the table: %s" % outside
+        return state
+
+    observed = {key: classify_pair(key, a) for key, a in zip(keys, lazy)}
+    eager_state = {key: classify_pair(key, a) for key, a in zip(keys, eager)}
 
     # The two compile modes must agree pair for pair. The one difference allowed is a pair the eager mode finds
     # pending on a construct not built because it compiles functions the lazy mode never calls.

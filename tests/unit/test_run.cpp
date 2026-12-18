@@ -451,7 +451,9 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(15), static_cast<uint32_t>(GLECMA_ERROR_CODE_DESCRIPTOR_MIXED));
   EXPECT_EQ(glecma_error_code_of_name(16), static_cast<uint32_t>(GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER));
   EXPECT_EQ(glecma_error_code_of_name(17), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_RADIX));
-  EXPECT_EQ(glecma_error_code_of_name(18), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(18), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_ARRAY_LENGTH));
+  EXPECT_EQ(glecma_error_code_of_name(19), static_cast<uint32_t>(GLECMA_ERROR_CODE_LENGTH_OVERFLOW));
+  EXPECT_EQ(glecma_error_code_of_name(20), 0u);
 }
 
 // A machine whose engine options hold the given caps (0: the default).
@@ -784,9 +786,9 @@ TEST(Run, ArgumentsObjects) {
   EXPECT_EQ(Eval(m, "function f(a) { return arguments[0]; } f(8, 9);"), "8");
 }
 
-TEST(Run, UnbuiltBuiltinsEndTheRunAsUnsupported) {
+TEST(Run, AnUnbuiltConstructEndsTheRunAsUnsupported) {
   Machine m;
-  Ran r = m.Run("[1, 2, 3];");
+  Ran r = m.Run("\"abc\"[0];");
   EXPECT_NE(r.result, GRCORE_OK);
   EXPECT_EQ(r.reason, GLECMA_REASON_UNSUPPORTED);
 }

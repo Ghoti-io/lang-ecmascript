@@ -47,6 +47,7 @@
 #include "key/key.h"
 #include "object/function.h"
 #include "object/host.h"
+#include "object/array.h"
 #include "object/islots.h"
 #include "object/wrapper.h"
 #include "object/object_internal.h"
@@ -1973,6 +1974,9 @@ static uint32_t binary_index(uint32_t opcode) {
 /* The calls and the property operations: instructions that can allocate, throw
  * and run script. They run in a handle scope, hold no word across a GC point
  * and write their result only once nothing can fail. */
+static Performed settle_outcome(Run * r, uint32_t pc, GLECMA_Result s, GLECMA_Outcome * o, GLECMA_Handle * value,
+    GLECMA_Result * result);
+
 static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Agent * agent = r->agent;
   uint64_t refusals_before = grcore_context_memory_refusals(r->context);
@@ -2013,6 +2017,51 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     result = s;
     p = P_REFUSED;
+    break;
+  }
+  case GLECMA_OP_NewArray: {
+    // ArrayCreate (clause 10.4.2.2) with %Array.prototype% of the current realm; the capacity operand is a hint.
+    GLECMA_Handle arr, array_proto = GLECMA_NO_HANDLE, realm;
+    if (glecma_realm_current(agent, &realm, NULL) == GLECMA_OK) {
+      bool populated = false;
+      if (glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_ARRAY_PROTOTYPE, &array_proto, &populated, NULL) !=
+              GLECMA_OK ||
+          !populated) {
+        array_proto = GLECMA_NO_HANDLE;
+      }
+    }
+    s = glecma_array_create(agent, 0, array_proto, &arr, NULL);
+    if (s == GLECMA_OK) {
+      GLECMA_Value v = GLECMA_UNDEFINED;
+      (void)glecma_handle_get(agent, arr, &v);
+      r->S = grcore_stack_slots(r->stack, r->frame);
+      SLOT(r, in->operands[0]) = v;
+      save_op(r, pc + in->length, 0);
+      r->fuel += in->info->cost;
+      r->instr++;
+      (void)glecma_scope_close(agent);
+      return F_NEXT;
+    }
+    result = s;
+    p = P_REFUSED;
+    break;
+  }
+  case GLECMA_OP_ArrayPush:
+  case GLECMA_OP_ArrayHole: {
+    bool hole = in->opcode == GLECMA_OP_ArrayHole;
+    s = glecma_handle_new(agent, SLOT(r, in->operands[0]), &h1, NULL);
+    if (s == GLECMA_OK && !hole) {
+      s = glecma_handle_new(agent, SLOT(r, in->operands[1]), &h2, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_outcome_prepare(agent, &o, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_array_append(agent, h1, h2, hole, &o, NULL);
+    }
+    r->S = grcore_stack_slots(r->stack, r->frame);
+    dst = UINT32_MAX;
+    p = settle_outcome(r, pc, s, &o, &value, &result);
     break;
   }
   case GLECMA_OP_GetNamed:
@@ -3948,6 +3997,9 @@ static Flow step_frame(Run * r) {
     break;
   }
   case GLECMA_OP_NewObject:
+  case GLECMA_OP_NewArray:
+  case GLECMA_OP_ArrayPush:
+  case GLECMA_OP_ArrayHole:
   case GLECMA_OP_GetNamed:
   case GLECMA_OP_SetNamed:
   case GLECMA_OP_Call:

@@ -25,7 +25,7 @@
 # Rows are only appended, and a row's filled_by only changes from an M4 story
 # to M2 or to done; a row never leaves.
 %AggregateError%	AGGREGATE_ERROR	table	-	M4 s2
-%Array%	ARRAY	table	-	M4 s6
+%Array%	ARRAY	table	-	M2
 %ArrayBuffer%	ARRAY_BUFFER	table	-	M4 s11
 %ArrayIteratorPrototype%	ARRAY_ITERATOR_PROTOTYPE	table	-	M4 s6
 %AsyncFromSyncIteratorPrototype%	ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE	table	-	M4 s7
@@ -99,7 +99,7 @@
 %escape%	ESCAPE	table	-	M4 s2
 %unescape%	UNESCAPE	table	-	M4 s2
 %AggregateError.prototype%	AGGREGATE_ERROR_PROTOTYPE	named	-	M4 s2
-%Array.prototype%	ARRAY_PROTOTYPE	named	-	M4 s6
+%Array.prototype%	ARRAY_PROTOTYPE	named	-	M2
 %ArrayBuffer.prototype%	ARRAY_BUFFER_PROTOTYPE	named	-	M4 s11
 %AsyncFunction.prototype%	ASYNC_FUNCTION_PROTOTYPE	named	-	M4 s8
 %AsyncGeneratorFunction.prototype%	ASYNC_GENERATOR_FUNCTION_PROTOTYPE	named	-	M4 s7

@@ -106,9 +106,9 @@ TEST(ObjectTypes, EachTypeHasItsOwnRootShapeKeptByTheRecord) {
   EXPECT_EQ(again, ta) << "one identity, one ordinal";
   EXPECT_EQ(ord, GLECMA_OBJECT_TYPE_ORDINARY);
   EXPECT_NE(ta, tb);
-  // The engine's own five (the native function, the error, the script
-  // function, the mapped arguments object and the native constructor) are registered when the agent attaches.
-  EXPECT_EQ(glecma_object_type_count(w.agent), 8u);
+  // The engine's own six (the native function, the error, the script
+  // function, the mapped arguments object, the native constructor and the array) are registered when the agent attaches.
+  EXPECT_EQ(glecma_object_type_count(w.agent), 9u);
   GLECMA_Handle o = new_object(w.agent);
   GLECMA_Handle x = new_object(w.agent, GLECMA_NO_HANDLE, ta);
   GLECMA_Handle y = new_object(w.agent, GLECMA_NO_HANDLE, tb);
@@ -129,7 +129,7 @@ TEST(ObjectTypes, EachTypeHasItsOwnRootShapeKeptByTheRecord) {
   EXPECT_EQ(get_value(w.agent, z, name_key(w.agent, "nothing")), GLECMA_UNDEFINED);
   // A type not registered is refused.
   GLECMA_Handle h = GLECMA_NO_HANDLE;
-  EXPECT_EQ(glecma_object_new(w.agent, 8, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_ERR_INVALID);
+  EXPECT_EQ(glecma_object_new(w.agent, 9, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_ERR_INVALID);
 }
 
 /* ---- Shapes ------------------------------------------------------------------------------ */

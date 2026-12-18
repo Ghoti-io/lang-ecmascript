@@ -542,9 +542,13 @@ static GLECMA_Result build(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Fai
     return r;
   }
 
-  // The no-indexed-property fact names %Object.prototype%; the array story
-  // adds %Array.prototype% when it populates that slot.
-  r = glecma_object_no_indexed_cell(agent, &object_proto, 1, &cell, failure);
+  // The no-indexed-property fact names %Object.prototype% and %Array.prototype%.
+  GLECMA_Handle named[2] = {object_proto, GLECMA_NO_HANDLE};
+  r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_ARRAY_PROTOTYPE, &named[1], NULL, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  r = glecma_object_no_indexed_cell(agent, named, 2, &cell, failure);
   if (r != GLECMA_OK) {
     return r;
   }
