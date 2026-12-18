@@ -3628,14 +3628,89 @@ The C fast paths of ToPrimitive, ToString, ToNumber, ToPropertyKey and the objec
 (`src/interp/convert.c`) complete the conversion or decline before anything observable has happened: a string, number,
 boolean, null, undefined or symbol operand is converted; an object operand, or an accessor on the descriptor object,
 declines. Number to string is `math`'s shortest decimal; string to number is the specification's StringToNumber over
-`math`'s decimal and radix parsers. A decline ends the run with the internal unsupported reason (the core's limit
-result, the engine reason "unsupported"; never public, never catchable, never reported as a pass) until the dialect story
-supplies the rest. Arrays and template objects (no Array object exists before the built-ins), regular expression
-literals, BigInt operators, `instanceof`, `CopyDataProperties` and a primitive receiver of a property access decline the
-same way.
+`math`'s decimal and radix parsers. An object operand, which no fast path converts, is not a decline: the instruction delegates to a routine of the image
+(see "The internal dialect"). What still ends the run with the internal unsupported reason (the core's limit result, the
+engine reason "unsupported"; never public, never catchable, never reported as a pass) is the construct that arrives with
+a later story: arrays and template objects (no Array object exists before the built-ins), regular expression literals,
+BigInt operators, a primitive receiver of a property access or spread (wrapper objects), classes, generators, async
+functions, `try`/`finally` and `for-in`.
 
 A word read before a point that can collect (an allocation, a conversion) is read again from its handle after it; the
 collection-and-relocation arm of `tests/unit/test_run.cpp` found two places where it was not.
+
+## The internal dialect
+
+The built-ins of the engine are written in a subset of the language itself, the internal dialect, compiled ahead of
+time by the engine's own compiler into an image embedded in the library. The dialect has three layers by construction:
+a C fast path that completes an operation or declines before any observable effect; a general path in bytecode, the
+routines of the image; and the resumable protocol that lets a host function ask for a script call. Engine C never runs
+script: it delegates, and the interpreter's loop performs the call as a frame.
+
+**Built-in mode.** The compiler has a mode in which the tokenizer's IntrinsicName token (`%Name`) is legal; the image
+tool `glecma-mkimage` is the only caller of the internal tokenizer entry, and `make check-selfhost` fails an image source
+that reaches the entry any other way and a source file of the engine that names it. User source cannot spell an
+intrinsic: the token is an early error outside the mode (the test parses `%Call` as a script, a module and a function
+body). `%Name(args)` lowers to one privileged instruction through the `intrinsic_forms` table of the compiler (`W` a
+destination, `v` a value, `i` an id, `f` flags, `*` a range of registers); privileged instructions (opcodes 192 to 221)
+verify only in a unit with the privilege bit, which only the image's units have.
+
+**Visibility.** A function whose name begins with `_` is a private helper; any other function of the image is a public
+built-in. A public built-in's frame shows its name, native true and no location (a stack never shows the image's text); a
+private helper is not shown. `toString` of a public built-in gives the NativeFunction form. A built-in unit has no
+breakable location, and every one of its instructions is a legal patch site for a probe, because a probe patch is a
+replacement of one instruction by another of the same length that the pause machinery already reads.
+
+**The image.** `src/builtins/routines.js` is the dialect source and `src/builtins/image.manifest` lists the files and a
+`build_option` condition per function. `tools/mkimage.c` writes `image_data.c` (a C array of the sealed units), with the
+license header from its generator and bytes that depend on nothing about the build or the run (no process id, no time,
+no target word size); `make check-image` builds it twice and compares, builds with and without a test-only option to see
+the conditional function in one arm and not the other, and fails a nondeterministic tool. The loader
+(`src/builtins/image.c`) registers the image's routines in an agent lazily, at the first delegate whose routine the agent
+has not yet registered; a routine's record is bound in the agent's current realm so that its frames carry a record number
+as any frame does.
+
+**Delegates and routines.** `src/object/delegates.def` is the one list of the routines: each row names the routine, its
+arity and its producer, which is the C function (or the instruction, `interp:<Instruction>`, or `later:<what>` for a
+producer a later story builds) that answers with the routine as a delegate. It generates the `GLECMA_Routine` enum and the
+name table; `make check-delegates` fails a delegate with no routine in the image (planted: a routine renamed) and a
+routine that is no delegate's. A routine of the image is also a legal delegate target for module evaluation. The
+Proxy delegation targets are routines whose body is `%Unsupported()`: they end the run with the internal unsupported
+reason, and are reached only by a delegating override of the test host type until the Proxy story replaces them.
+
+A routine reserves one raw slot for kernel status. The routines are written against the specification's algorithm and
+call the internal methods through `%InternalMethod(name, args)` (dispatch through the object's methods, delegating again
+if the method does), and the ordinary-object operations through `%Ordinary(name, args)` (the table is
+`src/interp/internal-ops.def`). A property descriptor passed between a routine and C is a null-prototype object that
+has an own data property for each field the descriptor has; `%Ordinary("Descriptor", value, get, set, flags)` makes one,
+the flag bits being 1, 2 and 4 for the values of writable, enumerable and configurable, 8, 16 and 32 for their presence,
+and 64, 128 and 256 for the presence of the value, the getter and the setter. A routine that answers two values (the
+iterator and its next method) answers a two-element list (`ListPair`); an exhausted iterator is answered with the marker
+`Uninitialized`, which no script value is.
+
+**Operators on objects.** The interpreter's fast path declines on an object operand, and the instruction then calls the
+routine of its family (`binary_op`, `relational_op`, `loose_equals`, `unary_op`, `to_string`, the keyed get, set, define and
+delete, `in_operator`, `instance_of`, `copy_data_properties`, and the iteration protocol: `get_iterator`, `iterator_step`,
+`iterator_close`). The result is delivered by `finish_at`, which has a case for every instruction that delegates. Conversion
+order and exceptions follow the specification: an operand's ToPrimitive runs before the other's, and an exception of a
+conversion propagates untouched. A fast path never changes the answer; the delegate differential
+(`tests/unit/test_delegates.cpp`) runs random sequences of operations on ordinary and exotic objects with every routine
+performed by the image and by the C reference, at every combination of exotic internal methods, and compares the
+descriptors, values and exceptions.
+
+**A callable fix.** `typeof` of a script function gave "object" and `%Call` of a closure threw, because the object model's
+`glecma_is_callable` knew only natives and host objects; it now includes script functions, and `glecma_obj_call` answers a
+call-form delegate for one.
+
+**Host operations.** A host type's table may carry operations that are no internal method (`GLECMA_HostOperation`: an
+entry, and a kind). `CallHostOperation (dst, operation, receiver, args)` runs one through the call path as any native is
+run. A SCRIPT_FREE operation completes or throws and never asks for script; a RESUMABLE one may answer PENDING with a call
+request and has a continuation; an OPAQUE one holds raw words and may re-enter, so its activation declares a C segment and
+cannot pause. The statistic of declared C segments at a poll is zero over every program the tests run and one only inside
+an opaque native.
+
+**Reentry.** The interpreter's loop is reached from two places only, the run entry and the nested-activation entry
+(`glecma_interp_reenter`); `make check-reentry` reads the sources and fails any other function that names the loop's
+functions.
 
 ## Kernels
 
