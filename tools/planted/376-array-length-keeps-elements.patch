@@ -1,0 +1,11 @@
+--- a/src/object/array.c
++++ b/src/object/array.c
+@@ -149,7 +149,7 @@
+     (void)glecma_handle_get(agent, keys.value, &list);
+     const GLECMA_Value * words = glecma_slots_value_words(list, &n);
+     GLECMA_Value kw = words[i - 1u];
+-    if (!glecma_key_is_array_index(kw) || (double)glecma_key_index(kw) < new_length) {
++    if (!glecma_key_is_array_index(kw) || 1) {
+       (void)glecma_scope_close(agent);
+       if (glecma_key_is_array_index(kw)) {
+         break;

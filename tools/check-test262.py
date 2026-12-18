@@ -718,6 +718,24 @@ def outside_reference(root, name):
     return None
 
 
+def selftest_outside():
+    """The classification of a pair that names a built-in outside the table, on made-up tests: a name outside is found,
+    names inside are not, and a pair that passes while naming one is reclassified, so that a test cannot pass through
+    a built-in the table lacks."""
+    import tempfile
+    cases = [("var x = Object.keys({});", "Object.keys"), ("Array.prototype.map.call(a, f);", "Array.prototype.map"),
+             ("Number.NaN !== Number.NaN;", "Number.NaN"), ("Math.pow(2, 3);", "Math.pow"),
+             ("Object.defineProperty(o, 'a', {}); Array.isArray(a); Function.prototype.call;", None),
+             ("Symbol.iterator; String.prototype.valueOf;", None)]
+    with tempfile.TemporaryDirectory() as d:
+        for i, (text, want) in enumerate(cases):
+            with open(os.path.join(d, "t%d.js" % i), "w") as f:
+                f.write(text)
+            got = outside_reference(d, "t%d.js" % i)
+            if got != want:
+                fail("the outside-the-table detection answered %r for %r, which should be %r" % (got, text, want))
+
+
 def exec_requests(root, pairs, meta_of):
     """The driver's request lines and the (name, mode) each is for, for the pairs the M3 score takes."""
     harness = os.path.join(root, "harness")
@@ -840,9 +858,13 @@ def execute(args):
         fail("no test of language/ is in scope")
     lazy = run_exec_driver(args.exec_driver, lines, {"GLECMA_TEST_COMPILE_MODE": "lazy"})
     eager = run_exec_driver(args.exec_driver, lines, {"GLECMA_TEST_COMPILE_MODE": "eager"})
+    selftest_outside()
+
     def classify_pair(key, answer):
         state = classify_answer(answer)
-        if state[0] == "fail":
+        if state[0] in ("fail", "pass"):
+            # The table is the contract: a pair that names a built-in outside it does not count as passing, because it
+            # may pass only because that property reads undefined; and one that fails is pending for it.
             outside = outside_reference(args.root, key[0])
             if outside is not None:
                 return "pending", "outside the table: %s" % outside

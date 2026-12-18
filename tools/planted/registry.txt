@@ -390,3 +390,7 @@
 372|unresolvable-global-read-is-undefined|A sloppy read of a name no scope has answers undefined instead of throwing a ReferenceError|372-unresolvable-global-read-is-undefined.patch|check-exceptions
 373|error-names-no-expression|A not-callable error names no expression|373-error-names-no-expression.patch|check-exceptions
 374|subtract-adds|Subtraction adds, in the integer fast path and the generic one, so the test262 execution score drops|374-subtract-adds.patch|check-test262-exec
+375|outside-name-detection-narrowed|The detection of a built-in outside the table skips a name whose root is in the table, so a test cannot be told from one that passes through an outside property|375-outside-name-detection-narrowed.patch|check-test262-exec
+376|array-length-keeps-elements|A shorter array length leaves the elements past it in place|376-array-length-keeps-elements.patch|check-builtins
+377|error-cause-never-read|The Error constructors never read the cause option|377-error-cause-never-read.patch|check-builtins
+378|number-wrapper-takes-boolean-prototype|ToObject of a number gives a wrapper whose prototype is Boolean.prototype|378-number-wrapper-takes-boolean-prototype.patch|check-builtins

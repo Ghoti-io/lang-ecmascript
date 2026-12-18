@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -835,7 +835,7 @@
+     %DefinePropertyOrThrow(O, "message", `${message}`, 61);
+   }
+   if (options !== null && (typeof options === "object" || typeof options === "function") &&
+-      %HasProperty(options, "cause")) {
++      %HasProperty(options, "causeless")) {
+     %DefinePropertyOrThrow(O, "cause", options.cause, 61);
+   }
+   return O;

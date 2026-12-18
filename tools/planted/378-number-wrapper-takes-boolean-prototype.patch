@@ -1,0 +1,11 @@
+--- a/src/object/wrapper.c
++++ b/src/object/wrapper.c
+@@ -51,7 +51,7 @@
+     which = GLECMA_INTRINSIC_BOOLEAN_PROTOTYPE;
+     slot = GLECMA_ISLOT_BOOLEAN_DATA;
+   } else if (glecma_value_is_number(v)) {
+-    which = GLECMA_INTRINSIC_NUMBER_PROTOTYPE;
++    which = GLECMA_INTRINSIC_BOOLEAN_PROTOTYPE;
+     slot = GLECMA_ISLOT_NUMBER_DATA;
+   } else if (glecma_value_is_symbol(v)) {
+     which = GLECMA_INTRINSIC_SYMBOL_PROTOTYPE;
