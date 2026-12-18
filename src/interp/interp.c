@@ -608,7 +608,7 @@ static GLECMA_Result frame_this(GLECMA_Agent * agent, const GLECMA_Unit * unit, 
       glecma_script_function_captures(agent, fv, &cenv, &cthis, &cnt) != GLECMA_OK) {
     return GLECMA_OK;
   }
-  if (unit->kind == GLECMA_FNKIND_ARROW) {
+  if (unit->kind == GLECMA_FNKIND_ARROW || unit->kind == GLECMA_UNITKIND_EVAL) {
     GLECMA_Result s = glecma_handle_new(agent, cthis, out_this, NULL);
     if (s == GLECMA_OK) {
       // The first handle may have collected: the new target is read again from the function.
@@ -2746,12 +2746,13 @@ static Performed declare_globals(Run * r, const GLECMA_UnitScope * s, uint32_t p
         GLECMA_Handle undef;
         t = glecma_handle_new(agent, GLECMA_UNDEFINED, &undef, NULL);
         if (t == GLECMA_OK) {
-          t = glecma_env_create_global_function_binding(agent, genv, atom, undef, false, &o, NULL);
+          t = glecma_env_create_global_function_binding(agent, genv, atom, undef, r->unit->kind == GLECMA_UNITKIND_EVAL,
+              &o, NULL);
         }
         break;
       }
       case GLECMA_BKIND_VAR:
-        t = glecma_env_create_global_var_binding(agent, genv, atom, false, &o, NULL);
+        t = glecma_env_create_global_var_binding(agent, genv, atom, r->unit->kind == GLECMA_UNITKIND_EVAL, &o, NULL);
         break;
       default:
         break;

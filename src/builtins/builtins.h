@@ -64,6 +64,13 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_builtins_install(GLECMA_Agent * agent, 
 GLECMA_INTERNAL_API GLECMA_Result glecma_builtin_construct(GLECMA_Agent * agent, GLECMA_Handle callee,
     GLECMA_Handle arguments, GLECMA_Handle new_target, GLECMA_Outcome * out, GLECMA_Failure * failure);
 
+/** @brief BoundFunctionCreate (clause 10.4.1.3): a function that calls `target` with `bound_this` and the words of
+ *  `list` from index `skip` on ahead of its own arguments, whose prototype is `proto` (a handle holding an object or
+ *  null). It has no "length" or "name" yet: the caller defines them. A handle in the top scope; a GC point. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_bound_function_create(GLECMA_Agent * agent, GLECMA_Handle target,
+    GLECMA_Handle bound_this, GLECMA_Handle list, uint32_t skip, GLECMA_Handle proto, GLECMA_Handle * out_function,
+    GLECMA_Failure * failure);
+
 #ifdef __cplusplus
 }
 #endif

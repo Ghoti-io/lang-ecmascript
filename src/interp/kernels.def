@@ -53,3 +53,13 @@ GLECMA_KERNEL(symbol_new, glecma_kernel_symbol_new, BOUNDED, NONE, 1, THROW | AL
 GLECMA_KERNEL(string_create, glecma_kernel_string_create, BOUNDED, NONE, 2, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(string_code_point_at, glecma_kernel_string_code_point_at, BOUNDED, NONE, 2, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(symbol_descriptive_string, glecma_kernel_symbol_descriptive_string, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
+
+/* ---- BigInt (clause 21.2) --------------------------------------------------------------------------------- */
+GLECMA_KERNEL(bigint_from_number, glecma_kernel_bigint_from_number, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bigint_from_string, glecma_kernel_bigint_from_string, POLLED, BITS, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bigint_to_string, glecma_kernel_bigint_to_string, POLLED, BITS, 2, THROW | ALLOC, NONE, NONE)
+
+/* ---- Functions (clause 20.2) ------------------------------------------------------------------------------- */
+GLECMA_KERNEL(function_source_text, glecma_kernel_function_source_text, POLLED, STRING_CODE_UNITS, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bound_function_create, glecma_kernel_bound_function_create, BOUNDED, NONE, 4, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(compile_source, glecma_kernel_compile_source, POLLED, SOURCE_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)

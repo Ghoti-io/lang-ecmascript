@@ -220,6 +220,7 @@ struct Compiler {
   uint32_t ordinals;
   uint32_t verify_rule;   /* The verifier's rule when a unit did not seal. */
   uint32_t verify_offset;
+  bool eval;              /* Indirect eval code (clause 19.2.1.1): a unit of the eval kind. */
   bool builtin;           /* The built-in mode: the dialect of the image (glecma_compile_builtin). */
   bool eager;             /* Every function is compiled with the script (a test's mode, and the image's). */
   GLECMA_Script * script; /* The script record every unit holds; NULL for the image. */
@@ -3751,7 +3752,7 @@ static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, At
   f.c = c;
   f.script = true;
   f.scope = 0;
-  f.kind = GLECMA_UNITKIND_SCRIPT;
+  f.kind = c->eval ? GLECMA_UNITKIND_EVAL : GLECMA_UNITKIND_SCRIPT;
   f.wide_jumps = wide;
   f.strict = glecma_tree_strict(c->tree);
   f.ctx = f.strict ? GLECMA_CONTEXT_STRICT : 0u;
@@ -3771,6 +3772,19 @@ static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, At
     unbuilt(c, "super");
     return;
   }
+  if (c->eval) {
+    // EvalDeclarationInstantiation (clause 19.2.1.3) makes the eval's lexical declarations, and in strict code its
+    // variables and functions too, in an environment of the eval's own. Only the sloppy form that declares nothing
+    // but variables and functions of the global environment is built.
+    for (uint32_t i = 0; i < sc->decl_count; i++) {
+      const GLECMA_Decl * d = &c->an->decls[c->an->decl_order[sc->decl_first + i]];
+      bool lexical = d->kind == GLECMA_BDECL_LET || d->kind == GLECMA_BDECL_CONST || d->kind == GLECMA_BDECL_CLASS;
+      if (lexical || f.strict) {
+        unbuilt(c, "eval code that declares a binding in a new environment");
+        return;
+      }
+    }
+  }
   GLECMA_Unit * u;
   GLECMA_Failure failure = {0};
   failure.size = (uint32_t)sizeof(failure);
@@ -3786,7 +3800,7 @@ static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, At
     glecma_unit_release(u);
     return;
   }
-  unit_header(&f, GLECMA_UNITKIND_SCRIPT, 0, c->source_end, sc->flags);
+  unit_header(&f, f.kind, 0, c->source_end, sc->flags);
   u->param_count = 0;
   u->formal_length = 0;
   f.completion = alloc_slot(&f);
@@ -3857,10 +3871,12 @@ static GLECMA_Result compile_tree(const GLECMA_Tree * tree, const GLECMA_Allocat
     glecma_failure_set(failure, GLECMA_ERR_INVALID, "limits smaller than their header", NULL, NULL, 0, NULL);
     return GLECMA_ERR_INVALID;
   }
-  if (glecma_tree_goal(tree) != GLECMA_PARSE_SCRIPT) {
+  uint32_t goal = glecma_tree_goal(tree);
+  if (goal != GLECMA_PARSE_SCRIPT && goal != GLECMA_PARSE_INDIRECT_EVAL) {
     glecma_failure_set(failure, GLECMA_ERR_INVALID, "the tree is not a Script", NULL, NULL, 0, NULL);
     return GLECMA_ERR_INVALID;
   }
+  c.eval = goal == GLECMA_PARSE_INDIRECT_EVAL;
   c.builtin = builtin;
   c.eager = eager || builtin;
   c.tree = tree;
@@ -3872,7 +3888,7 @@ static GLECMA_Result compile_tree(const GLECMA_Tree * tree, const GLECMA_Allocat
   c.source_end = glecma_source_units(glecma_tree_source(tree));
   GLECMA_IdentityOptions io;
   memset(&io, 0, sizeof(io));
-  io.goal = GLECMA_PARSE_SCRIPT;
+  io.goal = goal;
   io.features = features;
   GLECMA_Result r = glecma_source_identity(glecma_tree_source(tree), &io, c.identity);
   if (r != GLECMA_OK) {

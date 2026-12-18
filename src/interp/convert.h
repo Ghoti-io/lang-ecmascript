@@ -55,6 +55,10 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_number_to_string(GLECMA_Agent * agent, 
 /** @brief StringToNumber (clause 7.1.4.1.1) of a String word; NaN for a string that is no numeric literal. */
 GLECMA_INTERNAL_API double glecma_string_to_number(GLECMA_Value string);
 
+/** @brief Whether a code unit is white space or a line terminator (clauses 12.2 and 12.3), as the string-to-number and
+ *  string-to-BigInt conversions trim them. */
+GLECMA_INTERNAL_API bool glecma_unit_is_space(uint16_t unit);
+
 /** @brief ToPrimitive of `v`: DONE with `*out` the value for a primitive, DECLINED for an object. */
 GLECMA_INTERNAL_API GLECMA_ConvStatus glecma_fast_to_primitive(GLECMA_Value v, GLECMA_Value * out);
 

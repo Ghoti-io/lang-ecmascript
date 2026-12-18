@@ -34,6 +34,7 @@
 #include "key/key.h"
 #include "object/array.h"
 #include "object/function.h"
+#include "object/islots.h"
 #include "object/object.h"
 #include "object/object_internal.h"
 #include "object/string_object.h"
@@ -108,6 +109,12 @@ const char * glecma_builtin_unit_name(uint32_t index) {
   return index < ROW_COUNT ? rows[index].unit : NULL;
 }
 
+static GLECMA_Result bound_call(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure);
+
+// The entry of every bound function (clause 10.4.1): one entry, the target and the bound values in the object's slots.
+static const GLECMA_Native bound_entry = {sizeof(GLECMA_Native), 0, "", bound_call};
+
 GLECMA_Result glecma_builtins_natives_register(GLECMA_Agent * agent, GLECMA_Failure * failure) {
   for (uint32_t i = 0; i < ROW_COUNT; i++) {
     GLECMA_Result r = glecma_native_register_engine(agent, NATIVE_ID_BASE + i, &entries[i], failure);
@@ -115,7 +122,7 @@ GLECMA_Result glecma_builtins_natives_register(GLECMA_Agent * agent, GLECMA_Fail
       return r;
     }
   }
-  return GLECMA_OK;
+  return glecma_native_register_engine(agent, NATIVE_ID_BASE + (uint32_t)ROW_COUNT, &bound_entry, failure);
 }
 
 /* ---- Entering a built-in unit ------------------------------------------------------------------------------ */
@@ -221,6 +228,87 @@ static GLECMA_Result call_form(GLECMA_Agent * agent, GLECMA_Outcome * out, GLECM
   out->completion = GLECMA_DELEGATE;
   out->routine = GLECMA_ROUTINE_NONE;
   return GLECMA_OK;
+}
+
+// [[Call]] of a bound function (clause 10.4.1.1): the call of the target with the bound this and the bound arguments
+// ahead of the call's own, which the interpreter performs as the delegate; no frame of ours is left.
+static GLECMA_Result bound_call(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)this_value;
+  GLECMA_Value cv = GLECMA_UNDEFINED, target = GLECMA_UNDEFINED, bthis = GLECMA_UNDEFINED, bargs = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, callee, &cv);
+  if (!glecma_islot_get(agent, cv, GLECMA_ISLOT_BOUND_TARGET, &target)) {
+    return glecma_object_invalid(failure, "Not a bound function");
+  }
+  (void)glecma_islot_get(agent, cv, GLECMA_ISLOT_BOUND_THIS, &bthis);
+  (void)glecma_islot_get(agent, cv, GLECMA_ISLOT_BOUND_ARGUMENTS, &bargs);
+  uint32_t nb = 0, na = 0;
+  if (glecma_value_is_object(bargs)) {
+    (void)glecma_slots_value_words(bargs, &nb);
+  }
+  GLECMA_Value av = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, arguments, &av);
+  if (glecma_value_is_object(av)) {
+    (void)glecma_slots_value_words(av, &na);
+  }
+  GLECMA_Handle ht, hb, list;
+  GLECMA_Result r = glecma_handle_new(agent, target, &ht, failure);
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, bthis, &hb, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_slots_new(agent, nb + na, &list, failure);
+  }
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  // The allocation may have moved or collected nothing the handles do not hold: read the words again.
+  (void)glecma_handle_get(agent, callee, &cv);
+  (void)glecma_islot_get(agent, cv, GLECMA_ISLOT_BOUND_ARGUMENTS, &bargs);
+  (void)glecma_handle_get(agent, arguments, &av);
+  for (uint32_t i = 0; i < nb; i++) {
+    (void)glecma_slots_set(agent, list, i, glecma_slots_value_words(bargs, &nb)[i]);
+  }
+  for (uint32_t i = 0; i < na; i++) {
+    (void)glecma_slots_set(agent, list, nb + i, glecma_slots_value_words(av, &na)[i]);
+  }
+  return call_form(agent, out, ht, hb, list);
+}
+
+GLECMA_Result glecma_bound_function_create(GLECMA_Agent * agent, GLECMA_Handle target, GLECMA_Handle bound_this,
+    GLECMA_Handle list, uint32_t skip, GLECMA_Handle proto, GLECMA_Handle * out_function, GLECMA_Failure * failure) {
+  GLECMA_Value lv = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, list, &lv);
+  uint32_t n = 0;
+  if (glecma_value_is_object(lv)) {
+    (void)glecma_slots_value_words(lv, &n);
+  }
+  uint32_t count = n > skip ? n - skip : 0u;
+  GLECMA_Handle bound;
+  GLECMA_Result r = glecma_slots_new(agent, count, &bound, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  (void)glecma_handle_get(agent, list, &lv);
+  if (count > 0) {
+    const GLECMA_Value * words = glecma_slots_value_words(lv, &n);
+    for (uint32_t i = 0; i < count; i++) {
+      (void)glecma_slots_set(agent, bound, i, words[skip + i]);
+    }
+  }
+  GLECMA_Handle fn;
+  r = glecma_native_function_new(agent, &bound_entry, proto, &fn, failure);
+  if (r == GLECMA_OK) {
+    r = glecma_islot_set(agent, fn, GLECMA_ISLOT_BOUND_TARGET, target, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_islot_set(agent, fn, GLECMA_ISLOT_BOUND_THIS, bound_this, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_islot_set(agent, fn, GLECMA_ISLOT_BOUND_ARGUMENTS, bound, failure);
+  }
+  *out_function = fn;
+  return r;
 }
 
 // Object.is (clause 20.1.2.14): SameValue, which runs no script.
@@ -443,7 +531,12 @@ static GLECMA_Result install_row(GLECMA_Agent * agent, GLECMA_Handle realm, uint
       return r;
     }
   }
-  return define_named(agent, holder, row->key, fn, true, false, true, failure);
+  r = define_named(agent, holder, row->key, fn, true, false, true, failure);
+  if (r == GLECMA_OK && row->proto != GLECMA_INTRINSIC_NONE) {
+    // A function that is an intrinsic of its own (%eval%): the row names which.
+    r = glecma_realm_set_intrinsic(agent, realm, (GLECMA_Intrinsic)row->proto, fn);
+  }
+  return r;
 }
 
 typedef struct {
@@ -507,6 +600,7 @@ static GLECMA_Result install_values(GLECMA_Agent * agent, GLECMA_Handle realm, G
   static const NamedProto tags[] = {
       {GLECMA_INTRINSIC_ARRAY_ITERATOR_PROTOTYPE, "Array Iterator"},
       {GLECMA_INTRINSIC_STRING_ITERATOR_PROTOTYPE, "String Iterator"},
+      {GLECMA_INTRINSIC_BIG_INT_PROTOTYPE, "BigInt"},
   };
   for (size_t i = 0; r == GLECMA_OK && i < sizeof(tags) / sizeof(tags[0]); i++) {
     GLECMA_Handle proto, text;
@@ -533,6 +627,7 @@ static const PlainPrototype plain_prototypes[] = {
     {GLECMA_INTRINSIC_BOOLEAN_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
     {GLECMA_INTRINSIC_NUMBER_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
     {GLECMA_INTRINSIC_SYMBOL_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
+    {GLECMA_INTRINSIC_BIG_INT_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
     {GLECMA_INTRINSIC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
     {GLECMA_INTRINSIC_ASYNC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
     {GLECMA_INTRINSIC_ARRAY_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ITERATOR_PROTOTYPE},

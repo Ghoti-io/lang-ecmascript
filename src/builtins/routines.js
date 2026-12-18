@@ -514,7 +514,13 @@ function _routine_unary_op(op, a) {
 
 // ToString (clause 7.1.17) of an object: ToPrimitive with the string hint, then the primitive's own conversion.
 function _routine_to_string(a) {
+  if (typeof a === "bigint") {
+    return %bigint_to_string(a, 10);
+  }
   const x = %ToPrimitive(a, 2);
+  if (typeof x === "bigint") {
+    return %bigint_to_string(x, 10);
+  }
   return "" + x;
 }
 
@@ -1289,4 +1295,157 @@ function builtin_array_iterator_next(thisv) {
     return { value: element, done: false };
   }
   return { value: [index, element], done: false };
+}
+
+// ---- BigInt (clause 21.2) ---------------------------------------------------------------------------------------
+
+// The BigInt function (clause 21.2.1.1): a conversion, never a constructor. ToPrimitive with the number hint, then
+// NumberToBigInt for a Number and ToBigInt (clause 7.1.13) for anything else.
+function builtin_bigint(thisv, newTarget, callee, data, args, value) {
+  if (newTarget !== undefined) {
+    %Throw("NOT_CONSTRUCTOR");
+  }
+  const prim = %ToPrimitive(value, 1);
+  if (typeof prim === "number") {
+    const n = %bigint_from_number(prim);
+    if (n === undefined) {
+      %Throw("BIGINT_NOT_INTEGER");
+    }
+    return n;
+  }
+  if (typeof prim === "bigint") {
+    return prim;
+  }
+  if (typeof prim === "boolean") {
+    return prim ? 1n : 0n;
+  }
+  if (typeof prim === "string") {
+    const n = %bigint_from_string(prim);
+    if (n === undefined) {
+      %Throw("BIGINT_SYNTAX");
+    }
+    return n;
+  }
+  %Throw("CANNOT_CONVERT_TO_BIGINT");
+}
+
+// thisBigIntValue (clause 21.2.3.4.1) and BigInt.prototype.valueOf.
+function builtin_bigint_value_of(thisv) {
+  if (typeof thisv === "bigint") {
+    return thisv;
+  }
+  if (thisv !== null && typeof thisv === "object") {
+    const n = %GetSlot(thisv, 7, 4);
+    if (n !== undefined) {
+      return n;
+    }
+  }
+  %Throw("INCOMPATIBLE_RECEIVER");
+}
+
+// BigInt.prototype.toString (clause 21.2.3.3): the radix is converted (and range checked) after the receiver.
+function builtin_bigint_to_string(thisv, newTarget, callee, data, args, radix) {
+  let x = thisv;
+  if (typeof x !== "bigint") {
+    x = undefined;
+    if (thisv !== null && typeof thisv === "object") {
+      x = %GetSlot(thisv, 7, 4);
+    }
+    if (x === undefined) {
+      %Throw("INCOMPATIBLE_RECEIVER");
+    }
+  }
+  let r = 10;
+  if (radix !== undefined) {
+    const n = +radix;
+    r = n !== n ? 0 : n - (n % 1);
+    if (!(r >= 2 && r <= 36)) {
+      %Throw("INVALID_RADIX");
+    }
+  }
+  return %bigint_to_string(x, r);
+}
+
+// ---- Function.prototype.bind and toString (clauses 20.2.3.2 and 20.2.3.5) ---------------------------------------
+
+// Function.prototype.bind: BoundFunctionCreate, then the "length" and "name" the bound function is given.
+function builtin_function_bind(thisv, newTarget, callee, data, args, thisArg) {
+  const Target = thisv;
+  if (typeof Target !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const argCount = %Ordinary("ListLength", args);
+  const F = %bound_function_create(Target, thisArg, args, %InternalMethod("GetPrototypeOf", Target));
+  let L = 0;
+  if (%InternalMethod("GetOwnProperty", Target, "length") !== undefined) {
+    const targetLen = Target.length;
+    if (typeof targetLen === "number") {
+      if (targetLen === 1 / 0) {
+        L = targetLen;
+      } else if (targetLen !== -1 / 0) {
+        const t = targetLen !== targetLen ? 0 : targetLen - (targetLen % 1);
+        const bound = argCount > 1 ? argCount - 1 : 0;
+        L = t - bound > 0 ? t - bound : 0;
+      }
+    }
+  }
+  %DefinePropertyOrThrow(F, "length", L, 60);
+  let targetName = Target.name;
+  if (typeof targetName !== "string") {
+    targetName = "";
+  }
+  %DefinePropertyOrThrow(F, "name", "bound " + targetName, 60);
+  return F;
+}
+
+// Function.prototype.toString: the source text of a function of script code, the NativeFunction form for every other
+// callable (a built-in or a bound function), a TypeError for anything that is not callable.
+function builtin_function_to_string(thisv) {
+  if (typeof thisv !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const text = %function_source_text(thisv);
+  if (text !== undefined) {
+    return text;
+  }
+  let name = "";
+  if (%InternalMethod("GetOwnProperty", thisv, "name") !== undefined) {
+    const n = thisv.name;
+    if (typeof n === "string") {
+      name = n;
+    }
+  }
+  return "function " + name + "() { [native code] }";
+}
+
+// ---- Function and eval (clauses 20.2.1.1 and 19.2.1) ----------------------------------------------------------
+
+// The Function constructor: CreateDynamicFunction for a plain function. The parameters are joined with commas after
+// each argument's ToString, then the body's; the kernel reads each piece alone, assembles the function, and answers
+// the function that evaluates it.
+function builtin_function(thisv, newTarget, callee, data, args, a0) {
+  const n = %Ordinary("ListLength", args);
+  let P = "";
+  let body = "";
+  if (n > 0) {
+    for (let i = 0; i < n - 1; i++) {
+      const s = `${%Ordinary("ListGet", args, i)}`;
+      P = i === 0 ? s : P + "," + s;
+    }
+    body = `${%Ordinary("ListGet", args, n - 1)}`;
+  }
+  const F = %Call(%compile_source(1, P, body), undefined);
+  if (newTarget !== undefined && newTarget !== callee) {
+    %InternalMethod("SetPrototypeOf", F, %Routine("proto_from_ctor", newTarget, %Get("%Function.prototype%")));
+  }
+  return F;
+}
+
+// The global eval function (clause 19.2.1): indirect eval, since a call that names `eval` is the direct form the
+// compiler reads first. A value that is not a string is answered as it is.
+function builtin_eval(thisv, newTarget, callee, data, args, x) {
+  if (typeof x !== "string") {
+    return x;
+  }
+  return %Call(%compile_source(0, x, undefined), undefined);
 }

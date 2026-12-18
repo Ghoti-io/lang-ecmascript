@@ -115,7 +115,7 @@ GLECMA_Result glecma_number_to_string(GLECMA_Agent * agent, double d, GLECMA_Han
 
 /* ---- String to Number ---------------------------------------------------------------------- */
 
-static bool is_space(uint16_t c) {
+bool glecma_unit_is_space(uint16_t c) {
   switch (c) {
   case 0x09: case 0x0A: case 0x0B: case 0x0C: case 0x0D: case 0x20: case 0xA0: case 0x1680: case 0x2028:
   case 0x2029: case 0x202F: case 0x205F: case 0x3000: case 0xFEFF:
@@ -128,10 +128,10 @@ static bool is_space(uint16_t c) {
 double glecma_string_to_number(GLECMA_Value s) {
   uint32_t len = glecma_string_value_length(s);
   uint32_t a = 0, b = len;
-  while (a < b && is_space(glecma_string_value_unit_at(s, a))) {
+  while (a < b && glecma_unit_is_space(glecma_string_value_unit_at(s, a))) {
     a++;
   }
-  while (b > a && is_space(glecma_string_value_unit_at(s, b - 1))) {
+  while (b > a && glecma_unit_is_space(glecma_string_value_unit_at(s, b - 1))) {
     b--;
   }
   if (a == b) {

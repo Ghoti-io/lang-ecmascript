@@ -80,3 +80,8 @@ GLECMA_ECODE(IN_NON_OBJECT, 0x488, TYPE, "Cannot use 'in' operator to search for
 GLECMA_ECODE(INVALID_RADIX, 0x4A0, RANGE, "toString() radix must be between 2 and 36")
 GLECMA_ECODE(INVALID_ARRAY_LENGTH, 0x4A1, RANGE, "Invalid array length")
 GLECMA_ECODE(LENGTH_OVERFLOW, 0x4A2, TYPE, "the length would pass 2^53 - 1")
+GLECMA_ECODE(BIGINT_NOT_INTEGER, 0x4A3, RANGE, "The number cannot be converted to a BigInt because it is not an integer")
+GLECMA_ECODE(BIGINT_SYNTAX, 0x4A4, SYNTAX, "Cannot convert the string to a BigInt")
+GLECMA_ECODE(BIGINT_TOO_LARGE, 0x4A5, RANGE, "Maximum BigInt size exceeded")
+GLECMA_ECODE(CANNOT_CONVERT_TO_BIGINT, 0x4A6, TYPE, "Cannot convert the value to a BigInt")
+GLECMA_ECODE(DYNAMIC_SYNTAX, 0x4A7, SYNTAX, "%s")

@@ -1,0 +1,322 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+/**
+ * @file
+ *
+ * The kernels of Function.prototype.toString and the dynamic function constructors (documentation/design.md,
+ * "Kernels"): the source text of a closure, read from the script its code was compiled from.
+ */
+
+#include <ghoti.io/lang-ecmascript/macros.h>
+
+#include "interp/kernel.h"
+
+#include "agent/agent_internal.h"
+#include "builtins/builtins.h"
+#include "object/function.h"
+#include "compile/compile.h"
+#include "interp/interp.h"
+#include "object/methods.h"
+#include "realm/realm.h"
+#include "source/source_internal.h"
+#include "string/str.h"
+#include "unit/records.h"
+#include "unit/script.h"
+
+#include <ghoti.io/cutil/allocator.h>
+#include <ghoti.io/lang-ecmascript/goals.h>
+#include <ghoti.io/lang-ecmascript/options.h>
+#include <ghoti.io/lang-ecmascript/tree.h>
+
+#include <string.h>
+
+/* function_source_text(f): the source text of a function of script code (clause 20.2.3.5 step 3): the characters of
+ * its source range, as the program wrote them. Answers `undefined` for anything that is not such a function (a built-in
+ * answers the NativeFunction form from the dialect). Total over operands. */
+GLECMA_KernelStatus glecma_kernel_function_source_text(GLECMA_KernelCall * call) {
+  GLECMA_Agent * agent = call->agent;
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  if (call->argc != 1 || glecma_handle_get(agent, call->args[0], &v) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  GLECMA_Handle origin = GLECMA_NO_HANDLE;
+  uint32_t index = UINT32_MAX;
+  GLECMA_UnitRecordView view;
+  if (!glecma_value_is_script_function(agent, v) ||
+      glecma_script_function_origin(agent, call->args[0], &origin, &index) != GLECMA_OK || origin == GLECMA_NO_HANDLE ||
+      glecma_unit_record_view(agent, origin, &view) != GLECMA_OK || view.unit == NULL ||
+      index >= view.unit->constant_count) {
+    call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
+    return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  const GLECMA_Unit * parent = view.unit;
+  const GLECMA_Constant * k = &parent->constants[index];
+  uint64_t start = 0, end = 0;
+  if (k->type == GLECMA_CONSTANT_UNIT) {
+    start = k->u.unit->source_start;
+    end = k->u.unit->source_end;
+  } else if (k->type == GLECMA_CONSTANT_UNCOMPILED) {
+    start = k->u.uncompiled.start;
+    end = k->u.uncompiled.end;
+  } else {
+    call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
+    return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  const GLECMA_Source * source = parent->script != NULL ? glecma_script_source(parent->script) : NULL;
+  GLECMA_SourceCursor cursor;
+  if (source == NULL || start > end || end > source->units || glecma_source_cursor_seek(&cursor, source, (size_t)start) != GLECMA_OK) {
+    call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
+    return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  size_t capacity = (size_t)(end - start) * 2u + 2u; // a code point is at most two UTF-16 units
+  uint16_t * units = gcu_allocator_malloc(agent->allocator, capacity * sizeof(uint16_t));
+  if (units == NULL) {
+    call->failure = GLECMA_ERR_OOM;
+    return GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  size_t n = 0;
+  uint32_t cp;
+  GLECMA_KernelStatus status = GLECMA_KSTATUS_RETRY_MEMORY;
+  while (cursor.offset < end && glecma_source_cursor_next(&cursor, &cp, NULL)) {
+    if (cp >= 0x10000u) {
+      cp -= 0x10000u;
+      units[n++] = (uint16_t)(0xD800u + (cp >> 10));
+      units[n++] = (uint16_t)(0xDC00u + (cp & 0x3FFu));
+    } else {
+      units[n++] = (uint16_t)cp;
+    }
+  }
+  if (!glecma_kernel_work(call, (uint64_t)n)) {
+    status = GLECMA_KSTATUS_UNWIND;
+  } else {
+    GLECMA_Failure f = GLECMA_FAILURE_INIT;
+    call->failure = glecma_string_from_utf16(agent, units, n, &call->result, &f);
+    status = call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  gcu_allocator_free(agent->allocator, units);
+  return status;
+}
+
+/* bound_function_create(target, this, args, proto): BoundFunctionCreate (clause 10.4.1.3) for Function.prototype.bind,
+ * the arguments being the list the built-in was called with, the first of them the bound this. Total over operands:
+ * anything but a function target answers `undefined`. */
+GLECMA_KernelStatus glecma_kernel_bound_function_create(GLECMA_KernelCall * call) {
+  GLECMA_Value t = GLECMA_UNDEFINED;
+  if (call->argc != 4 || glecma_handle_get(call->agent, call->args[0], &t) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  if (!glecma_is_callable(call->agent, t)) {
+    call->failure = glecma_handle_new(call->agent, GLECMA_UNDEFINED, &call->result, NULL);
+    return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  call->failure = glecma_bound_function_create(call->agent, call->args[0], call->args[1], call->args[2], 1u,
+      call->args[3], &call->result, NULL);
+  return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+}
+
+/* ---- Dynamic code ---------------------------------------------------------------------------------------- */
+
+/* The UTF-16 units of a string value, in memory the agent's allocator made; NULL when it refused. */
+static uint16_t * string_units(GLECMA_Agent * agent, GLECMA_Value v, size_t * n) {
+  uint32_t length = glecma_string_value_length(v);
+  uint16_t * units = gcu_allocator_malloc(agent->allocator, (length != 0 ? length : 1u) * sizeof(uint16_t));
+  if (units != NULL) {
+    for (uint32_t i = 0; i < length; i++) {
+      units[i] = glecma_string_value_unit_at(v, i);
+    }
+  }
+  *n = length;
+  return units;
+}
+
+/* A refusal of a syntax error: the exception is the program's. */
+static GLECMA_KernelStatus throw_syntax(GLECMA_KernelCall * call, const char * message) {
+  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+  if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
+      glecma_throw_code(call->agent, &o, GLECMA_ERROR_CODE_DYNAMIC_SYNTAX, message != NULL ? message : "invalid code",
+          NULL) == GLECMA_OK) {
+    return GLECMA_KSTATUS_THREW;
+  }
+  call->failure = GLECMA_ERR_OOM;
+  return GLECMA_KSTATUS_RETRY_MEMORY;
+}
+
+/* A syntax message the failure holds, as plain text the error row prints. */
+static GLECMA_KernelStatus refuse_compile(GLECMA_KernelCall * call, GLECMA_Result r, const GLECMA_Failure * f) {
+  if (r == GLECMA_ERR_SYNTAX) {
+    return throw_syntax(call, f->message);
+  }
+  if (r == GLECMA_ERR_LIMIT && f->reason != NULL && strcmp(f->reason, "unsupported") == 0) {
+    glecma_interp_note_unsupported(call->agent, f->message);
+    call->failure = GLECMA_ERR_UNSUPPORTED;
+    return GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  if (r == GLECMA_ERR_LIMIT && f->limit != NULL && glecma_compiler_cap_of_limit(f->limit) != GLECMA_CAP_NONE) {
+    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+    if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
+        glecma_throw_code(call->agent, &o, GLECMA_ERROR_CODE_CAP_BASE + glecma_compiler_cap_of_limit(f->limit), NULL,
+            NULL) == GLECMA_OK) {
+      return GLECMA_KSTATUS_THREW;
+    }
+  }
+  call->failure = r == GLECMA_OK ? GLECMA_ERR_INTERNAL : r;
+  return GLECMA_KSTATUS_RETRY_MEMORY;
+}
+
+/* compile_source(kind, a, b): the code of a string as a function that runs it, in the current realm. Kind 0 is indirect
+ * eval code (clause 19.2.1.1): `a` is the code, read as a Script of the eval goal; kind 1 is CreateDynamicFunction
+ * (clause 20.2.1.1.1) for a plain function: `a` is the parameters' text and `b` the body, each read alone and then the
+ * function they make, which is the completion of a script of its own text in parentheses. The closure it answers is of
+ * the script's top unit; it takes the global object as its `this` and runs in the global environment; calling it
+ * runs the code and answers the completion value (eval) or the function (Function). A SyntaxError is thrown for
+ * text that is no code. Total over operands: anything but those answers `undefined`. */
+GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
+  GLECMA_Agent * agent = call->agent;
+  GLECMA_Value kv = GLECMA_UNDEFINED, av = GLECMA_UNDEFINED, bv = GLECMA_UNDEFINED;
+  if (call->argc != 3 || glecma_handle_get(agent, call->args[0], &kv) != GLECMA_OK ||
+      glecma_handle_get(agent, call->args[1], &av) != GLECMA_OK ||
+      glecma_handle_get(agent, call->args[2], &bv) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  bool function = glecma_value_is_number(kv) && glecma_number_value(kv) == 1.0;
+  if (!glecma_value_is_string(av) || (function && !glecma_value_is_string(bv))) {
+    call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
+    return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  GLECMA_KernelStatus status = GLECMA_KSTATUS_RETRY_MEMORY;
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  GLECMA_Source *first = NULL, *second = NULL, *wrapped = NULL;
+  GLECMA_Tree *dynamic = NULL, *tree = NULL;
+  GLECMA_Unit * unit = NULL;
+  uint16_t *units_a = NULL, *units_b = NULL, *wrapper = NULL;
+  size_t na = 0, nb = 0;
+  units_a = string_units(agent, av, &na);
+  if (function) {
+    units_b = string_units(agent, bv, &nb);
+  }
+  if (units_a == NULL || (function && units_b == NULL)) {
+    call->failure = GLECMA_ERR_OOM;
+    goto done;
+  }
+  if (!glecma_kernel_work(call, (uint64_t)(na + nb))) {
+    status = GLECMA_KSTATUS_UNWIND;
+    goto done;
+  }
+  GLECMA_Result r = glecma_source_create_utf16(units_a, na, NULL, NULL, &f, &first);
+  if (r != GLECMA_OK) {
+    status = refuse_compile(call, r, &f);
+    goto done;
+  }
+  GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
+  if (function) {
+    r = glecma_source_create_utf16(units_b, nb, NULL, NULL, &f, &second);
+    GLECMA_DynamicFunction df = GLECMA_DYNAMIC_FUNCTION_INIT;
+    df.parameters = first;
+    df.body = second;
+    if (r == GLECMA_OK) {
+      r = glecma_parse_dynamic_function(&df, NULL, NULL, &f, &dynamic);
+    }
+    if (r != GLECMA_OK) {
+      status = refuse_compile(call, r, &f);
+      goto done;
+    }
+    // The assembled text, in parentheses: a Script whose completion value is the function.
+    const GLECMA_Source * text = glecma_tree_source(dynamic);
+    wrapper = gcu_allocator_malloc(agent->allocator, (text->units * 2u + 2u) * sizeof(uint16_t));
+    if (wrapper == NULL) {
+      call->failure = GLECMA_ERR_OOM;
+      goto done;
+    }
+    size_t n = 0;
+    wrapper[n++] = '(';
+    GLECMA_SourceCursor cursor;
+    glecma_source_cursor_start(&cursor, text);
+    uint32_t cp;
+    while (glecma_source_cursor_next(&cursor, &cp, NULL)) {
+      if (cp >= 0x10000u) {
+        cp -= 0x10000u;
+        wrapper[n++] = (uint16_t)(0xD800u + (cp >> 10));
+        wrapper[n++] = (uint16_t)(0xDC00u + (cp & 0x3FFu));
+      } else {
+        wrapper[n++] = (uint16_t)cp;
+      }
+    }
+    wrapper[n++] = ')';
+    r = glecma_source_create_utf16(wrapper, n, NULL, NULL, &f, &wrapped);
+    options.goal = GLECMA_PARSE_SCRIPT;
+  } else {
+    wrapped = first;
+    first = NULL;
+    options.goal = GLECMA_PARSE_INDIRECT_EVAL;
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_parse(wrapped, &options, NULL, &f, &tree);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_compile(tree, NULL, NULL, NULL, &f, &unit);
+  }
+  if (r != GLECMA_OK) {
+    status = refuse_compile(call, r, &f);
+    goto done;
+  }
+  // The closure of the unit, in the current realm.
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, record = GLECMA_NO_HANDLE, evaluation = GLECMA_NO_HANDLE,
+                proto = GLECMA_NO_HANDLE, global = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE;
+  GLECMA_UnitRecordView view;
+  r = glecma_realm_current(agent, &realm, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_unit_record_bind(agent, realm, unit->identity, unit->ordinal, &record, NULL);
+  }
+  if (r == GLECMA_OK && glecma_unit_record_view(agent, record, &view) == GLECMA_OK && view.unit == NULL) {
+    r = glecma_unit_record_install(agent, record, unit, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_evaluation_new(agent, realm, unit->identity, &evaluation, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &proto, NULL, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_realm_global_object(agent, realm, &global, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_script_function_new(agent, evaluation, unit->ordinal, proto, &fn, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_script_function_set_captures(agent, fn, GLECMA_NO_HANDLE, global, GLECMA_NO_HANDLE);
+  }
+  if (r != GLECMA_OK) {
+    call->failure = r;
+    goto done;
+  }
+  call->result = fn;
+  status = GLECMA_KSTATUS_DONE;
+done:
+  glecma_unit_release(unit);
+  glecma_tree_destroy(tree);
+  glecma_tree_destroy(dynamic);
+  glecma_source_release(wrapped);
+  glecma_source_release(second);
+  glecma_source_release(first);
+  gcu_allocator_free(agent->allocator, wrapper);
+  gcu_allocator_free(agent->allocator, units_b);
+  gcu_allocator_free(agent->allocator, units_a);
+  return status;
+}

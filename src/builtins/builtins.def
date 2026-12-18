@@ -67,6 +67,7 @@ GLECMA_BUILTIN(OBJECT_PROTOTYPE_VALUE_OF, UNIT, OBJECT_PROTOTYPE, "valueOf", "va
 /* ---- Function.prototype (clause 20.2.3) ----------------------------------------------------------------------- */
 GLECMA_BUILTIN(FUNCTION_PROTOTYPE_CALL, NATIVE, FUNCTION_PROTOTYPE, "call", "call", 1, builtin_native_function_call, NONE, NONE, 0)
 GLECMA_BUILTIN(FUNCTION_PROTOTYPE_APPLY, NATIVE, FUNCTION_PROTOTYPE, "apply", "apply", 2, builtin_native_function_apply, NONE, NONE, 0)
+GLECMA_BUILTIN(FUNCTION_PROTOTYPE_BIND, UNIT, FUNCTION_PROTOTYPE, "bind", "bind", 1, builtin_function_bind, NONE, NONE, 0)
 GLECMA_BUILTIN(FUNCTION_PROTOTYPE_TO_STRING, UNIT, FUNCTION_PROTOTYPE, "toString", "toString", 0, builtin_function_to_string, NONE, NONE, 0)
 GLECMA_BUILTIN(FUNCTION_PROTOTYPE_HAS_INSTANCE, UNIT, FUNCTION_PROTOTYPE, "@@hasInstance", "[Symbol.hasInstance]", 1,
     builtin_function_has_instance, NONE, NONE, 0)
@@ -101,3 +102,12 @@ GLECMA_BUILTIN(STRING_ITERATOR_PROTOTYPE_NEXT, UNIT, STRING_ITERATOR_PROTOTYPE, 
 GLECMA_BUILTIN(ARRAY_ITERATOR_PROTOTYPE_NEXT, UNIT, ARRAY_ITERATOR_PROTOTYPE, "next", "next", 0,
     builtin_array_iterator_next, NONE, NONE, 0)
 GLECMA_BUILTIN(ARRAY_PROTOTYPE_ITERATOR, UNIT, ARRAY_PROTOTYPE, "@@iterator", "values", 0, builtin_array_values, NONE, NONE, 0)
+
+/* ---- BigInt (clause 21.2) ---------------------------------------------------------------------------------- */
+GLECMA_BUILTIN(BIG_INT, CTOR, BIG_INT, "BigInt", "BigInt", 1, builtin_bigint, BIG_INT_PROTOTYPE, NONE, 0)
+GLECMA_BUILTIN(BIG_INT_PROTOTYPE_TO_STRING, UNIT, BIG_INT_PROTOTYPE, "toString", "toString", 0, builtin_bigint_to_string, NONE, NONE, 0)
+GLECMA_BUILTIN(BIG_INT_PROTOTYPE_VALUE_OF, UNIT, BIG_INT_PROTOTYPE, "valueOf", "valueOf", 0, builtin_bigint_value_of, NONE, NONE, 0)
+
+/* ---- Function and eval (clauses 20.2.1 and 19.2.1) ---------------------------------------------------------- */
+GLECMA_BUILTIN(FUNCTION, CTOR, FUNCTION, "Function", "Function", 1, builtin_function, FUNCTION_PROTOTYPE, NONE, 0)
+GLECMA_BUILTIN(EVAL, UNIT, GLOBAL, "eval", "eval", 1, builtin_eval, EVAL, NONE, 0)

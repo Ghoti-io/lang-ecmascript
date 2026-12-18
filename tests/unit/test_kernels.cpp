@@ -28,6 +28,8 @@
 #include "../agent_fixture.h"
 #include "../unit_assembler.h"
 #include "agent/agent_internal.h"
+#include "bigint/bigint.h"
+#include "compile/compile.h"
 #include "interp/interp.h"
 #include "interp/kernel.h"
 #include "realm/realm.h"
@@ -36,6 +38,9 @@
 #include "unit/records.h"
 #include "value/value.h"
 
+#include <ghoti.io/lang-ecmascript/options.h>
+#include <ghoti.io/lang-ecmascript/source.h>
+#include <ghoti.io/lang-ecmascript/tree.h>
 #include <ghoti.io/runtime-core/b/budget.h>
 #include <ghoti.io/runtime-core/b/run.h>
 
@@ -273,6 +278,42 @@ std::vector<Row> rows() {
   return out;
 }
 
+// The operand a row names: a string of `units` code units (string_pair); a BigInt of `units` bits (bigint); or a
+// script function whose source is `units` code units long (script_function), made by running a script that evaluates
+// to it.
+GLECMA_Handle operand_of(KRig & r, const Row & row) {
+  GLECMA_Agent * agent = r.w.agent;
+  if (row.operand == "bigint") {
+    std::vector<uint32_t> limbs(static_cast<size_t>(row.units / 32u + 1u), 0xFFFFFFFFu);
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_bigint_from_limbs(agent, false, limbs.data(), limbs.size(), &h, nullptr), GLECMA_OK);
+    return h;
+  }
+  if (row.operand != "script_function") {
+    return string_of_a(r, static_cast<size_t>(row.units));
+  }
+  std::string text = "(function f() {/*" + std::string(static_cast<size_t>(row.units), 'a') + "*/})";
+  GLECMA_Source * source = nullptr;
+  GLECMA_Tree * tree = nullptr;
+  GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
+  EXPECT_EQ(glecma_source_create_utf8(text.data(), text.size(), nullptr, nullptr, nullptr, &source), GLECMA_OK);
+  EXPECT_EQ(glecma_parse(source, &options, nullptr, nullptr, &tree), GLECMA_OK);
+  GLECMA_Unit * unit = nullptr;
+  EXPECT_EQ(glecma_compile(tree, nullptr, nullptr, nullptr, nullptr, &unit), GLECMA_OK);
+  r.held.push_back(unit);
+  glecma_tree_destroy(tree);
+  glecma_source_release(source);
+  EXPECT_EQ(glecma_realm_set_current(agent, r.realm, nullptr), GLECMA_OK);
+  GLECMA_Handle record = GLECMA_NO_HANDLE, global = GLECMA_NO_HANDLE, out = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_unit_record_bind(agent, r.realm, unit->identity, unit->ordinal, &record, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_unit_record_install(agent, record, unit, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_realm_global_object(agent, r.realm, &global, nullptr), GLECMA_OK);
+  GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
+  EXPECT_EQ(r.run(record, &outcome, global), GRCORE_OK);
+  EXPECT_EQ(glecma_handle_new(agent, r.result(), &out, nullptr), GLECMA_OK);
+  return out;
+}
+
 // The unit of one row: the kernel called with `arity` copies of `this` (a compare or an equal of a string with
 // itself reads every unit), the status switched away and the result returned.
 void row_unit(Asm & s, uint32_t number, uint32_t arity) {
@@ -314,7 +355,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderATinyFuelScope) {
     Asm s(8);
     row_unit(s, number, info->arity);
     GLECMA_Handle record = r.install(s);
-    GLECMA_Handle big = string_of_a(r, static_cast<size_t>(row.units));
+    GLECMA_Handle big = operand_of(r, row);
     uint64_t scope = 0;
     ASSERT_EQ(grcore_context_fuel_scope_open(r.w.ctx, row.fuel_budget, GRCORE_SCOPE_POLICY_UNWIND, &scope), GRCORE_OK);
     GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
@@ -349,7 +390,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     Asm s(8);
     row_unit(s, number, info->arity);
     GLECMA_Handle record = r.install(s);
-    GLECMA_Handle big = string_of_a(r, static_cast<size_t>(row.units));
+    GLECMA_Handle big = operand_of(r, row);
     uint64_t refusals = grcore_context_memory_refusals(r.w.ctx);
     ASSERT_EQ(glecma_run_prepare_script(r.w.agent, record, big, nullptr), GLECMA_OK);
     ASSERT_EQ(grcore_context_set_memory_bytes(r.w.ctx, 4096), GRCORE_OK);

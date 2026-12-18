@@ -453,7 +453,10 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(17), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_RADIX));
   EXPECT_EQ(glecma_error_code_of_name(18), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_ARRAY_LENGTH));
   EXPECT_EQ(glecma_error_code_of_name(19), static_cast<uint32_t>(GLECMA_ERROR_CODE_LENGTH_OVERFLOW));
-  EXPECT_EQ(glecma_error_code_of_name(20), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(20), static_cast<uint32_t>(GLECMA_ERROR_CODE_BIGINT_NOT_INTEGER));
+  EXPECT_EQ(glecma_error_code_of_name(21), static_cast<uint32_t>(GLECMA_ERROR_CODE_BIGINT_SYNTAX));
+  EXPECT_EQ(glecma_error_code_of_name(22), static_cast<uint32_t>(GLECMA_ERROR_CODE_CANNOT_CONVERT_TO_BIGINT));
+  EXPECT_EQ(glecma_error_code_of_name(23), 0u);
 }
 
 // A machine whose engine options hold the given caps (0: the default).
