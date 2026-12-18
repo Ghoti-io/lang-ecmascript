@@ -68,6 +68,10 @@ static const GLECMA_OpInfo ops[256] = {
 #undef GLECMA_OP
 };
 
+const GLECMA_OpInfo * glecma_op_table_entry(uint32_t opcode) {
+  return &ops[opcode & 255u];
+}
+
 const GLECMA_OpInfo * glecma_op_info(uint32_t opcode) {
   if (opcode >= 256u || ops[opcode].name == NULL) {
     return NULL;

@@ -1330,13 +1330,37 @@ static Flow arith(Run * r, const GLECMA_Instruction * in) {
   case GLECMA_OP_ShiftRightImm:
   case GLECMA_OP_LessThanImm:
   case GLECMA_OP_StrictEqualImm:
-    b = glecma_number((double)in->operands[2]);
+    // An immediate is an int32 whenever the form is in use, which an int32 operand shows.
+    b = glecma_value_is_int32(a) ? glecma_value_tagged(GLECMA_TAG_INT32, (uint32_t)(int32_t)in->operands[2])
+                                 : glecma_number((double)in->operands[2]);
     break;
   default:
     b = SLOT(r, in->operands[2]);
     break;
   }
   uint32_t dst = (uint32_t)in->operands[0];
+  if (glecma_value_is_int32(a) && glecma_value_is_int32(b)) {
+    // Two int32 words: exact in 64 bits, and the result is one again when it fits (zero has no sign here,
+    // so no case needs a -0).
+    int64_t x = glecma_value_int32(a), y = glecma_value_int32(b), z64;
+    switch (in->opcode) {
+    case GLECMA_OP_Add: case GLECMA_OP_AddImm: z64 = x + y; break;
+    case GLECMA_OP_Sub: case GLECMA_OP_SubImm: z64 = x - y; break;
+    case GLECMA_OP_LessThan: case GLECMA_OP_LessThanImm:
+      SLOT(r, dst) = x < y ? GLECMA_TRUE : GLECMA_FALSE;
+      return F_NEXT;
+    case GLECMA_OP_StrictEqual: case GLECMA_OP_StrictEqualImm: case GLECMA_OP_Equal:
+      SLOT(r, dst) = x == y ? GLECMA_TRUE : GLECMA_FALSE;
+      return F_NEXT;
+    default:
+      goto general;
+    }
+    if (z64 >= INT32_MIN && z64 <= INT32_MAX) {
+      SLOT(r, dst) = glecma_value_tagged(GLECMA_TAG_INT32, (uint32_t)(int32_t)z64);
+      return F_NEXT;
+    }
+  }
+general:
   if (in->opcode == GLECMA_OP_StrictEqual || in->opcode == GLECMA_OP_StrictNotEqual ||
       in->opcode == GLECMA_OP_StrictEqualImm) {
     bool eq = glecma_is_strictly_equal(a, b);
@@ -1548,30 +1572,41 @@ static inline void decode_fast(const uint8_t * bytes, uint32_t pc, GLECMA_Instru
     scale = op == GLECMA_PREFIX_WIDE ? 2u : 4u;
     op = *p++;
   }
-  const GLECMA_OpInfo * info = glecma_op_info(op);
+  const GLECMA_OpInfo * info = glecma_op_table_entry(op);
   out->opcode = op;
   out->offset = pc;
   out->scale = scale;
   out->info = info;
-  for (uint32_t i = 0; i < info->operand_count; i++) {
+  uint32_t count = info->operand_count;
+  if (scale == 1u) {
+    // The narrow form, nearly all of any stream: a byte for each operand and two for a jump's.
+    for (uint32_t i = 0; i < count; i++) {
+      uint8_t kind = info->operands[i];
+      if (kind == GLECMA_OPERAND_JUMP) {
+        out->operands[i] = (int64_t)(int16_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8));
+        p += 2;
+      } else if (kind == GLECMA_OPERAND_IMM) {
+        out->operands[i] = (int64_t)(int8_t)p[0];
+        p += 1;
+      } else {
+        out->operands[i] = (int64_t)p[0];
+        p += 1;
+      }
+    }
+    out->length = (uint32_t)(p - (bytes + pc));
+    return;
+  }
+  for (uint32_t i = 0; i < count; i++) {
     uint8_t kind = info->operands[i];
-    uint32_t width = kind == GLECMA_OPERAND_JUMP ? (scale == 1u ? 2u : 4u) : scale;
+    uint32_t width = kind == GLECMA_OPERAND_JUMP ? 4u : scale;
     int64_t v;
     bool is_signed = kind == GLECMA_OPERAND_IMM || kind == GLECMA_OPERAND_JUMP;
-    switch (width) {
-    case 1:
-      v = is_signed ? (int64_t)(int8_t)p[0] : (int64_t)p[0];
-      break;
-    case 2: {
+    if (width == 2u) {
       uint32_t u = (uint32_t)p[0] | ((uint32_t)p[1] << 8);
       v = is_signed ? (int64_t)(int16_t)u : (int64_t)u;
-      break;
-    }
-    default: {
+    } else {
       uint32_t u = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
       v = is_signed ? (int64_t)(int32_t)u : (int64_t)u;
-      break;
-    }
     }
     out->operands[i] = v;
     p += width;

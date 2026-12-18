@@ -29,6 +29,7 @@
  *   interp           a million iterations (five million instructions), then the
  *                    same loop paused at every 1,000th, 100th and 10th poll
  *   interp --smoke   1,000 iterations, once
+ *   interp --plain-once   the plain loop once, for a profiler
  */
 
 /* clock_gettime(CLOCK_MONOTONIC) is POSIX, and -std=c17 hides it. */
@@ -50,10 +51,11 @@
 #include <ghoti.io/runtime-core/b/run.h>
 
 static bool smoke = false;
+static bool plain_once = false; /* for a profiler: the plain loop, once, no calibration */
 static double plain_total_ns = 0.0; /* the best unpaused run, for the paused ones to be read against */
 
 static int repeats(void) {
-  return smoke ? 1 : MEASURE_REPEATS;
+  return smoke || plain_once ? 1 : MEASURE_REPEATS;
 }
 
 static int64_t feedback(GLECMA_Unit * u, GLECMA_SiteKind kind) {
@@ -223,10 +225,16 @@ int main(int argc, char ** argv) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--smoke") == 0) {
       smoke = true;
+    } else if (strcmp(argv[i], "--plain-once") == 0) {
+      plain_once = true;
     } else {
       fprintf(stderr, "interp: unknown argument '%s'\n", argv[i]);
       return 2;
     }
+  }
+  if (plain_once) {
+    measure_loop(1000000, 0);
+    return 0;
   }
   printf("lang-ecmascript %s, interpreter measurement, %s run\n", glecma_version_string(), smoke ? "smoke" : "full");
   double cal[MEASURE_REPEATS];

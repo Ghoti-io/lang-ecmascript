@@ -844,8 +844,35 @@ was lightly loaded; calibration 1.13 ns/step):
 
 A poll that asks a key costs about 75 to 80 ns over the plain one, and a pause
 and its resume cost too little to separate from that at these counts (the rows
-differ by their spreads). The plain loop is slow for a register machine: every
-instruction is decoded generically by `glecma_decode`, and that, not the
-dispatch construct, is what to fix first (a decoded stream per unit record). The
-loop is a `switch`, the rule; computed goto was not measured against it, so none
-is adopted and no switch-build arm is needed.
+differ by their spreads).
+
+Second figures, after the decode was fixed (same container and host class, one
+run of nine repeats; calibration 1.11 ns/step). The first profile (callgrind,
+plain loop) put the generic `glecma_decode` first; the loop now decodes a
+verified stream without the bounds checks (the narrow form reads a byte an
+operand), takes the opcode's row without a lookup that can refuse, and adds and
+compares two int32 words in 64 bits instead of through doubles:
+
+| Case | Best | Median | Spread |
+| --- | --- | --- | --- |
+| Loop, no pauses | 12.24 ns an instruction | 12.50 ns | 3.6% |
+| Paused at every 1,000th poll (1,000 pauses) | 26.96 ns | 27.10 ns | 2.1% |
+| Paused at every 100th poll (10,000 pauses) | 27.23 ns | 27.38 ns | 0.6% |
+| Paused at every 10th poll (100,000 pauses) | 28.54 ns | 28.77 ns | 1.8% |
+
+The plain loop went from 25.6 to 12.2 ns an instruction (2.1 times). What is
+left, from the profile of the plain loop (roughly a thousand machine instructions
+an iteration of five VM instructions, setup included, of which the back-edge poll is a
+third: `grcore_stack_poll`, two `grcore_stack_slots` lookups, fuel flush,
+the GC point): the dispatch `switch` itself is about 10 machine instructions
+an instruction, 5% of the run, which bounds what any dispatch technique could
+save. **Dispatch stays a `switch`**: computed goto was not built, because the
+profile bounds its gain below the run's noise and the decision is the rule's.
+No CONVENTIONS row and no second arm. The next costs, in order, are the poll
+(a third) and the decode of the wide form (the bench's emitter writes every
+instruction wide; a compiled unit's stream is narrow, which the new narrow
+path serves).
+
+The pinned set is the shape and realm measurements plus `bench/interp.c`,
+whose paused rows are the paused-and-resumed loop; `interp --plain-once` runs
+the plain loop once for a profiler.

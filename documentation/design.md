@@ -199,6 +199,43 @@ a continuation (which has no step to start again from), ends the run with
 core's out-of-memory unwind after the native returns; so does one that fails
 with nothing refused. Memory exhaustion is never catchable.
 
+**One loop.** `run_frames` is the only loop; a script call pushes a frame and
+the loop switches to it, and only a native's re-entry
+(`glecma_interp_reenter`) starts another, in a core activation of its own. The
+run counts the loops running at once (`loop_depth_max`): one for a run, two
+inside a re-entry. A helper that ran the callee in a loop nested in C would
+return the same answers and burn C stack; the count and a planted defect are
+what see it.
+
+**Decoding.** The loop reads a verified stream with no bounds checks and no
+refusable opcode lookup: the verifier has already refused everything those would
+catch. Two int32 words are added, subtracted and compared in 64 bits and
+stay int32 when the result fits (no case there can make a negative zero);
+everything else goes through doubles.
+
+**Observed frames.** The frame-trace observer (`tests/frame_trace.h`) is an OBSERVE
+handler recording, at every poll, each script frame and the slots the verifier's
+liveness table says are live (a dead slot may hold anything). Words are compared
+raw, 64 bits at a time; a reference contributes its tag, not its address. A plain
+run, a torture run with a relocating heap and mark torture, a moving stack, and
+runs with the phase shuffle on under several seeds record the same words.
+
+**Fuel gate.** A corpus that branches, throws and calls records its executed path
+by hand, opcode by opcode, and the fuel the run charged must be the catalog's
+cost of exactly that path, however the run is cut. A native call adds one fixed
+unit through the charge-and-poll wrapper, which core counts.
+
+**A finish that allocates** must, when the first one exists (story 3a on),
+re-push a step-finish record carrying the delivered value before taking the
+allocation poll, or a retry would lose the value. No finish in the built subset
+allocates, so nothing tests it yet.
+
+**Opcodes after this story.** Conversions and `[[Construct]]` belong to
+story 3 (and classes to 6); finally and the completion semantics of try to
+story 4; iterator closing in for-of to story 5; builtins, kernels and the
+routine table to 3a; compile-on-first-call to 3b; the break and step polls to
+story 9; proxy traps to M4 story 3.
+
 **Not yet built** (the places a later story fills): conversions and the
 non-number operand cases of the arithmetic and comparison instructions,
 `[[Construct]]`, finally and iterator-close handlers, scopes of the descriptor,

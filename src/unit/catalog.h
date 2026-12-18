@@ -186,6 +186,10 @@ enum {
 /** @brief The row of an opcode; NULL for a number with no instruction, a prefix included. */
 GLECMA_INTERNAL_API const GLECMA_OpInfo * glecma_op_info(uint32_t opcode);
 
+/** @brief The table row of an opcode with no check that it names an instruction: for the loop, which
+ *  runs only verified code. */
+GLECMA_INTERNAL_API const GLECMA_OpInfo * glecma_op_table_entry(uint32_t opcode);
+
 /** @brief The slot kind of a site. */
 GLECMA_INTERNAL_API GLECMA_SlotKind glecma_site_slot_kind(GLECMA_SiteKind site);
 

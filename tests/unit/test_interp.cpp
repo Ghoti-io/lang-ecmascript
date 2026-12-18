@@ -664,6 +664,13 @@ static void resumable_native_under(uint64_t every, bool throws, const WorldConfi
     EXPECT_EQ(glecma_number_value(r.result()), 118.0);  // 110 + 7, then + 1
   }
   EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(r.w.ctx)), 0u);
+  if (every == 1 || every == 2) {
+    // Every pause's poll identity was recorded, and a pause inside the callee names the callee's record.
+    EXPECT_FALSE(p.identities.empty());
+    for (const auto & id : p.identities) {
+      EXPECT_NE(id.record, 0u);
+    }
+  }
   GLECMA_InterpStats st = glecma_interp_stats(a);
   EXPECT_EQ(st.boundary_frames, 1u);
   EXPECT_EQ(st.continuations_run, 1u);
@@ -1023,6 +1030,192 @@ TEST(Interp, TheFrameTraceIsTheSameInEveryConfiguration) {
   FrameTrace shorter = plain;
   shorter.polls.pop_back();
   EXPECT_EQ(FrameTrace::first_difference(plain, shorter), static_cast<long>(shorter.polls.size()));
+}
+
+/* ---- The fuel gate: what the loop charges is what its instructions cost ------------------------ */
+
+static uint64_t path_cost(const std::vector<uint32_t> & path) {
+  uint64_t total = 0;
+  for (uint32_t op : path) {
+    total += glecma_op_info(op)->cost;
+  }
+  return total;
+}
+
+// Each program's executed path is written out by hand, opcode by opcode (the branch taken, the throw and its
+// handler, the call and its callee), and the fuel the run charged must be the catalog's cost of exactly that
+// path, however the run is cut. The arms for 32-bit and big-endian targets are owed to the end and must find
+// the same totals: the cost is a property of the catalog, never of the host.
+TEST(Interp, TheFuelChargedIsTheCatalogCostOfTheExecutedPath) {
+  struct Case {
+    const char * name;
+    std::vector<uint32_t> path;
+    uint64_t extra;  // a native call's fixed charge
+  };
+  for (uint64_t every : {0u, 1u, 3u}) {
+    // A branch: x < 5 takes the true arm.
+    {
+      Rig r;
+      Asm s;
+      s.emit(GLECMA_OP_Entry);
+      s.emit(GLECMA_OP_LoadInt, {0, 3});
+      int other = s.label(), done = s.label();
+      s.emit(GLECMA_OP_LessThanImm, {1, 0, 5, fb(s, GLECMA_SITE_COMPARISON)});
+      s.emit(GLECMA_OP_JumpIfFalse, {1, fb(s, GLECMA_SITE_BRANCH), other});
+      s.emit(GLECMA_OP_LoadInt, {2, 10});
+      s.emit(GLECMA_OP_Jump, {done});
+      s.bind(other);
+      s.emit(GLECMA_OP_LoadInt, {2, 20});
+      s.bind(done);
+      s.emit(GLECMA_OP_Return, {2});
+      GLECMA_Handle record = r.install(s);
+      Pauser p;
+      p.every = every == 0 ? 1 : every;
+      if (every != 0) {
+        install_pauser(r, p);
+      }
+      run_to_end(r, record);
+      EXPECT_EQ(glecma_number_value(r.result()), 10.0);
+      std::vector<uint32_t> path = {GLECMA_OP_Entry, GLECMA_OP_LoadInt, GLECMA_OP_LessThanImm,
+          GLECMA_OP_JumpIfFalse, GLECMA_OP_LoadInt, GLECMA_OP_Jump, GLECMA_OP_Return};
+      EXPECT_EQ(glecma_interp_stats(r.w.agent).fuel_charged, path_cost(path)) << "branch, every " << every;
+    }
+    // A throw and the handler that catches it.
+    {
+      Rig r;
+      Asm s;
+      s.emit(GLECMA_OP_Entry);
+      int start = s.label(), end = s.label(), target = s.label();
+      s.bind(start);
+      s.emit(GLECMA_OP_LoadInt, {0, 7});
+      s.emit(GLECMA_OP_Throw, {0});
+      s.bind(end);
+      s.bind(target);
+      s.emit(GLECMA_OP_Return, {3});
+      s.handler(GLECMA_HANDLER_CATCH, start, end, target, 3);
+      GLECMA_Handle record = r.install(s);
+      Pauser p;
+      p.every = every == 0 ? 1 : every;
+      if (every != 0) {
+        install_pauser(r, p);
+      }
+      run_to_end(r, record);
+      std::vector<uint32_t> path = {GLECMA_OP_Entry, GLECMA_OP_LoadInt, GLECMA_OP_Throw, GLECMA_OP_Return};
+      EXPECT_EQ(glecma_interp_stats(r.w.agent).fuel_charged, path_cost(path)) << "throw, every " << every;
+    }
+    // A script call and a native call: the callee's path, and the native's fixed charge of one.
+    {
+      WorldConfig c;
+      c.engine_options = [](GRCORE_Options * o) { ASSERT_EQ(grcore_options_set_fuel(o, 100000), GRCORE_OK); };
+      Rig r(c);
+      GLECMA_Agent * a = r.w.agent;
+      GLECMA_Handle fn = make_plus100(r, 1);
+      static const GLECMA_Native entry = {sizeof(GLECMA_Native), 0, "count", counting_native};
+      GLECMA_Handle native = GLECMA_NO_HANDLE;
+      ASSERT_EQ(glecma_native_function_new(a, &entry, GLECMA_NO_HANDLE, &native, nullptr), GLECMA_OK);
+      GLECMA_Handle object = new_object(a);
+      ASSERT_TRUE(define(a, object, name_key(a, "f"), data_desc(fn)));
+      ASSERT_TRUE(define(a, object, name_key(a, "n"), data_desc(native)));
+      Asm s(12);
+      s.emit(GLECMA_OP_Entry);
+      s.emit(GLECMA_OP_LoadThis, {1});
+      s.emit(GLECMA_OP_LoadInt, {4, 5});
+      s.emit(GLECMA_OP_GetNamed, {5, 1, static_cast<int64_t>(s.name("f")), fb(s, GLECMA_SITE_NAMED)});
+      s.emit(GLECMA_OP_Call, {6, 5, 4, 1, fb(s, GLECMA_SITE_CALL)});
+      s.emit(GLECMA_OP_GetNamed, {7, 1, static_cast<int64_t>(s.name("n")), fb(s, GLECMA_SITE_NAMED)});
+      s.emit(GLECMA_OP_Call, {8, 7, 9, 0, fb(s, GLECMA_SITE_CALL)});
+      s.emit(GLECMA_OP_Return, {6});
+      GLECMA_Handle record = r.install(s);
+      Pauser p;
+      p.every = every == 0 ? 1 : every;
+      if (every != 0) {
+        install_pauser(r, p);
+      }
+      run_to_end(r, record, object);
+      EXPECT_EQ(glecma_number_value(r.result()), 105.0);
+      std::vector<uint32_t> path = {GLECMA_OP_Entry, GLECMA_OP_LoadThis, GLECMA_OP_LoadInt, GLECMA_OP_GetNamed,
+          GLECMA_OP_Call, GLECMA_OP_Entry, GLECMA_OP_AddImm, GLECMA_OP_Return, GLECMA_OP_GetNamed, GLECMA_OP_Call,
+          GLECMA_OP_Return};
+      EXPECT_EQ(glecma_interp_stats(a).fuel_charged, path_cost(path)) << "calls, every " << every;
+      // The context's own count adds the native call's fixed charge of one.
+      EXPECT_EQ(grcore_context_fuel_used(r.w.ctx), path_cost(path) + 1u) << "calls, every " << every;
+    }
+  }
+}
+
+// The same loop with the engine's value words in their double form (no int32 words): the fast paths on
+// int32 operands are never taken and the answer, the polls and the fuel are the same.
+TEST(Interp, TheLoopGivesTheSameAnswerWithoutInt32Words) {
+  uint64_t fuel_with = 0, fuel_without = 0;
+  for (bool form : {true, false}) {
+    bool saved = glecma_value_int32_form();
+    glecma_value_set_int32_form(form);
+    {
+      Rig r;
+      Asm s;
+      GLECMA_Handle record = loop_unit(r, s, 10);
+      GRCORE_Outcome outcome;
+      EXPECT_EQ(r.run(record, &outcome), GRCORE_OK);
+      EXPECT_EQ(glecma_number_value(r.result()), 45.0);
+      EXPECT_EQ(glecma_interp_stats(r.w.agent).polls[GLECMA_POLLED_BACKEDGE], 10u);
+      (form ? fuel_with : fuel_without) = glecma_interp_stats(r.w.agent).fuel_charged;
+    }
+    glecma_value_set_int32_form(saved);
+  }
+  EXPECT_EQ(fuel_with, fuel_without);
+}
+
+// A recursion that grows the guest stack across many pages while it moves: f(n) = f(n-1) + 1, called through
+// a property of `this`. Run at every page granule the torture arms use (GLECMA_TEST_PAGE_GRANULE), plain and
+// with the stack always moving.
+TEST(Interp, ADeepRecursionGrowsTheStackAcrossPages) {
+  for (bool moving : {false, true}) {
+    Rig r;
+    GLECMA_Agent * a = r.w.agent;
+    Asm f(12);
+    f.u->ordinal = 1;
+    f.u->param_count = 1;
+    int rec = f.label();
+    f.emit(GLECMA_OP_Entry);
+    f.emit(GLECMA_OP_LessThanImm, {1, 0, 1, fb(f, GLECMA_SITE_COMPARISON)});
+    f.emit(GLECMA_OP_JumpIfFalse, {1, fb(f, GLECMA_SITE_BRANCH), rec});
+    f.emit(GLECMA_OP_LoadInt, {2, 0});
+    f.emit(GLECMA_OP_Return, {2});
+    f.bind(rec);
+    f.emit(GLECMA_OP_LoadThis, {3});
+    f.emit(GLECMA_OP_SubImm, {4, 0, 1, fb(f, GLECMA_SITE_ARITHMETIC)});
+    f.emit(GLECMA_OP_GetNamed, {5, 3, static_cast<int64_t>(f.name("f")), fb(f, GLECMA_SITE_NAMED)});
+    f.emit(GLECMA_OP_CallWithThis, {6, 5, 3, 2, fb(f, GLECMA_SITE_CALL)});
+    f.emit(GLECMA_OP_AddImm, {6, 6, 1, fb(f, GLECMA_SITE_ARITHMETIC)});
+    f.emit(GLECMA_OP_Return, {6});
+    (void)r.install(f);
+    Identity id{};
+    std::memcpy(id.data(), f.u->identity, id.size());
+    GLECMA_Handle evaluation = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE;
+    ASSERT_EQ(glecma_evaluation_new(a, r.realm, id.data(), &evaluation, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_script_function_new(a, evaluation, 1, GLECMA_NO_HANDLE, &fn, nullptr), GLECMA_OK);
+    GLECMA_Handle object = new_object(a);
+    ASSERT_TRUE(define(a, object, name_key(a, "f"), data_desc(fn)));
+    Asm s(12);
+    s.emit(GLECMA_OP_Entry);
+    s.emit(GLECMA_OP_LoadThis, {1});
+    s.emit(GLECMA_OP_LoadInt, {2, 400});
+    s.emit(GLECMA_OP_GetNamed, {3, 1, static_cast<int64_t>(s.name("f")), fb(s, GLECMA_SITE_NAMED)});
+    s.emit(GLECMA_OP_CallWithThis, {4, 3, 1, 2, fb(s, GLECMA_SITE_CALL)});
+    s.emit(GLECMA_OP_Return, {4});
+    GLECMA_Handle record = r.install(s);
+    if (moving) {
+      grcore_stack_set_always_move(grcore_context_stack(r.w.ctx), true);
+    }
+    GRCORE_Outcome outcome;
+    ASSERT_EQ(r.run(record, &outcome, object), GRCORE_OK) << "reason " << glecma_interp_reason(a);
+    EXPECT_EQ(glecma_number_value(r.result()), 400.0);
+    EXPECT_EQ(glecma_interp_stats(a).frames_pushed, 402u);
+    EXPECT_EQ(glecma_interp_stats(a).loop_depth_max, 1u);
+    if (moving) {
+      EXPECT_GT(grcore_stack_move_count(grcore_context_stack(r.w.ctx)), 0u);
+    }
+  }
 }
 
 int main(int argc, char ** argv) {
