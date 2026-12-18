@@ -148,6 +148,7 @@ static void w_unit(W * w, const GLECMA_Unit * u, const uint32_t * children) {
   w32(w, u->kind);
   w32(w, u->flags);
   w32(w, u->ordinal);
+  w32(w, u->level);
   w8(w, u->privileged);
   w8(w, u->visibility);
   w32(w, u->features.count);
@@ -196,8 +197,20 @@ static void w_unit(W * w, const GLECMA_Unit * u, const uint32_t * children) {
         w32(w, f->flags);
         w_indices(w, f->private_names, f->private_name_count);
         w32(w, f->summary);
-        w_indices(w, f->free_names, f->free_count);
+        w32(w, f->free_count);
+        for (uint32_t b = 0; b < f->free_count; b++) {
+          w32(w, f->free[b].name);
+          w32(w, f->free[b].hops);
+          w32(w, f->free[b].index);
+          w8(w, f->free[b].home);
+          w8(w, f->free[b].kind);
+          w8(w, f->free[b].check);
+          w8(w, f->free[b].reserved);
+        }
         w32(w, f->compiler_cap);
+        w32(w, f->ordinal);
+        w32(w, f->level);
+        w32(w, f->formal_length);
         break;
       }
       default:
@@ -493,8 +506,27 @@ static void r_constant(R * r, GLECMA_Unit * u) {
       f->flags = r32(r);
       r_indices(r, u, &f->private_names, &f->private_name_count);
       f->summary = r32(r);
-      r_indices(r, u, &f->free_names, &f->free_count);
+      uint32_t free_count = r_count(r, 16);
+      if (free_count != 0) {
+        f->free = r_array(r, u, free_count, sizeof(*f->free));
+        if (f->free == NULL) {
+          break;
+        }
+      }
+      for (uint32_t b = 0; b < free_count; b++) {
+        f->free[b].name = r32(r);
+        f->free[b].hops = r32(r);
+        f->free[b].index = r32(r);
+        f->free[b].home = (uint8_t)r8(r);
+        f->free[b].kind = (uint8_t)r8(r);
+        f->free[b].check = (uint8_t)r8(r);
+        f->free[b].reserved = (uint8_t)r8(r);
+      }
+      f->free_count = free_count;
       f->compiler_cap = r32(r);
+      f->ordinal = r32(r);
+      f->level = r32(r);
+      f->formal_length = r32(r);
       break;
     }
     default:
@@ -519,6 +551,7 @@ static void r_unit(R * r, GLECMA_Unit * u) {
   u->kind = r32(r);
   u->flags = r32(r);
   u->ordinal = r32(r);
+  u->level = r32(r);
   u->privileged = r8(r);
   u->visibility = r8(r);
   uint32_t features = r_count(r, 2);

@@ -128,6 +128,26 @@ bool glecma_scope_is_function_like(uint32_t kind);
 GLECMA_INTERNAL_API GLECMA_Result glecma_analyze(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
     GLECMA_Analysis ** out);
 
+/** @brief A binding of the code around a function that is read again, as its constant resolved it. */
+typedef struct GLECMA_OuterDecl {
+  const uint16_t * units; ///< The name; must outlive the analysis.
+  uint32_t length;
+  uint32_t kind;          ///< A GLECMA_BDECL_ value, or ::GLECMA_ADECL_ARGUMENTS.
+  uint32_t flags;         ///< GLECMA_DF_ flags.
+} GLECMA_OuterDecl;
+
+/**
+ * @brief Analyzes the tree of one function read again from its source (the function re-parse goal).
+ *
+ * The tree's first scope is the one the re-parse reads the function in, standing for the code around it. Each
+ * @p outer binding is declared there, in place of anything the read declared there itself (a declaration's own
+ * name), so a name the function does not declare resolves to the binding its constant recorded.
+ *
+ * @return ::GLECMA_OK; ::GLECMA_ERR_OOM.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
+    const GLECMA_OuterDecl * outer, uint32_t outer_count, GLECMA_Analysis ** out);
+
 GLECMA_INTERNAL_API void glecma_analysis_destroy(GLECMA_Analysis * analysis);
 
 /** @brief The symbol of a name, or ::GLECMA_NO_SYMBOL when no event named it. */

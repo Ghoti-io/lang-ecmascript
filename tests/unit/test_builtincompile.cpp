@@ -26,6 +26,7 @@
  */
 
 #include "compile/compile.h"
+#include "../compile_mode.h"
 #include "unit/unit.h"
 
 #include "../parse_test_support.h"
@@ -164,7 +165,7 @@ TEST(BuiltinCompile, ASourceThatIsNotTheImagesCannotSpellAnIntrinsic) {
   GLECMA_Unit * unit = nullptr;
   GLECMA_Failure failure = {};
   failure.size = sizeof(failure);
-  EXPECT_NE(glecma_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK);
+  EXPECT_NE(glecma_test_compile_eager(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK);
   EXPECT_EQ(unit, nullptr);
 }
 

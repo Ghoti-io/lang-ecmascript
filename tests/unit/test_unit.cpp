@@ -76,6 +76,13 @@ void sample(Asm & a) {
   later->u.uncompiled.private_names[0] = n_x;
   later->u.uncompiled.private_name_count = 1;
   later->u.uncompiled.summary = GLECMA_SUMMARY_EVAL;
+  later->u.uncompiled.ordinal = 2;
+  later->u.uncompiled.level = 0;
+  later->u.uncompiled.formal_length = 2;
+  later->u.uncompiled.free = static_cast<GLECMA_FreeBinding *>(glecma_unit_alloc(a.u, 2, sizeof(GLECMA_FreeBinding)));
+  later->u.uncompiled.free[0] = GLECMA_FreeBinding{n_x, 1, 3, GLECMA_FREE_ENVIRONMENT, GLECMA_BKIND_LET, 1, 0};
+  later->u.uncompiled.free[1] = GLECMA_FreeBinding{n_x, 0, 0, GLECMA_FREE_GLOBAL, GLECMA_BKIND_CONST, 0, 0};
+  later->u.uncompiled.free_count = 2;
 
   GLECMA_TemplateSite * site = glecma_unit_add_site(a.u);
   site->count = 1;
@@ -241,7 +248,8 @@ TEST(Unit, TheSampleSealsAndItsDumpShowsEveryPart) {
            "LessThanImm w:r2, r:r1, imm:10, fb:0 (operand)", "JumpIfFalse", "JumpLoop to:@",
            "string \"hello\\u000A\"", "closure:k1 (unit u1)", "closure:k2 (uncompiled)",
            "uncompiled range 100..140 kind method context strict new-target super-property", "private \"x\"",
-           "summary eval free", "template-sites", "raw \"t\" cooked undefined", "c0 block", "\"x\" slot 1 let tdz",
+           "summary eval free \"x\"=env 1:3 kind 2 check \"x\"=global kind 3",
+           "ordinal 2 level 0 length 2", "template-sites", "raw \"t\" cooked undefined", "c0 block", "\"x\" slot 1 let tdz",
            "finally @", "polls @0 @", "block-ranges 0 counters 0", "f0 comparison operand", "f1 branch branch"}) {
     EXPECT_NE(text.find(part), std::string::npos) << part << "\n" << text;
   }
@@ -925,6 +933,12 @@ TEST(Verifier, RefusesAnUncompiledFunctionThatDoesNotFitItsUnit) {
         f->flags = GLECMA_FNCTX_DECLARATION;
       },
       [](GLECMA_Uncompiled * f) { f->summary = GLECMA_SUMMARY_MASK + 1; },
+      [](GLECMA_Uncompiled * f) { f->ordinal = 0; },
+      [](GLECMA_Uncompiled * f) { f->compiler_cap = GLECMA_CAP_COUNT; },
+      [](GLECMA_Uncompiled * f) {
+        f->free_count = 1;
+        f->free = nullptr;
+      },
   };
   for (auto & spoil : breaks) {
     Asm a;
@@ -933,6 +947,7 @@ TEST(Verifier, RefusesAnUncompiledFunctionThatDoesNotFitItsUnit) {
     GLECMA_Constant * k = a.constant(GLECMA_CONSTANT_UNCOMPILED, &i);
     k->u.uncompiled.kind = GLECMA_FNKIND_FUNCTION;
     k->u.uncompiled.end = 10;
+    k->u.uncompiled.ordinal = 1;
     spoil(&k->u.uncompiled);
     expect_rule(a, GLECMA_VERIFY_UNCOMPILED);
   }

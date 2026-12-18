@@ -228,7 +228,8 @@ unit through the charge-and-poll wrapper, which core counts.
 **A finish that allocates** must, when the first one exists (story 3a on),
 re-push a step-finish record carrying the delivered value before taking the
 allocation poll, or a retry would lose the value. No finish in the built subset
-allocates, so nothing tests it yet.
+allocates (story 3b read every case of `finish_at` again; see "Compiling a
+function on its first call"), so nothing tests it yet.
 
 **Opcodes after this story.** Conversions and `[[Construct]]` belong to
 story 3 (and classes to 6); finally and the completion semantics of try to
@@ -3602,6 +3603,68 @@ property wait for the built-ins that supply the function they hold. [[Set]] writ
 runs the Ordinary algorithm, whose [[DefineOwnProperty]] on the receiver writes it again: the two are the specification's
 own, and one is redundant for a write to the object itself; the plants therefore target the mapping test, which both
 share.
+
+### Compiling a function on its first call
+
+`glecma_compile` compiles the script and nothing inside it: each function written in the script becomes an
+uncompiled-function constant of its parent's pool, and the function is compiled when it is first called. Two modes,
+`GLECMA_COMPILE_LAZY` (the default) and `GLECMA_COMPILE_EAGER` (`glecma_compile_mode`; a test option, and what the image
+compile always is because it has no source to read again). The first parse checks every body in both modes; skipping
+bodies is a later story.
+
+**The script record** (`GLECMA_Script`, `src/unit/script.c`) is counted. It holds one reference to the counted,
+immutable source (`glecma_source_retain`), the limits and feature set of the first parse and the source's identity. Every
+unit made from the script holds a reference, so the source lives as long as any unit that could be asked to read a
+function again, and no tree has to: the tree is freed as soon as the script is compiled (nothing of the compiler or the
+interpreter holds a pointer into it, which the poisoned-tree test shows under ASan). A function is read again from the
+source in place, with no copy.
+
+**The constant is the whole input.** `GLECMA_Uncompiled` holds exactly the fields of the function re-parse goal (range,
+kind, context flags, private names, feature set from its unit) plus what the code around the function would otherwise be
+asked: the scope summary, the unit ordinal the function will have, its nesting level, its formal length (the closure's
+`length`), and each free name resolved where the function was made (`GLECMA_FreeBinding`: the name, the environments
+between the closure's own and the binding's, the place in that environment, whether the binding is an environment slot or
+a global-scope name, what declared it, and whether a read must check the temporal dead zone, which is the parent's
+elision state at that point). `glecma_compile_function` reads nothing of the unit that holds the constant but its name
+table, its feature set, its identity and its script: it re-parses with `glecma_parse_function`, analyzes the tree with
+the free bindings declared in the synthetic scope the re-parse reads the function in (`glecma_analyze_function`), and
+compiles it with a pseudo frame standing for the code around it, so an access to a free binding is the same instruction
+the eager path emits (`BindInfo::outer_hops` adds the environments the function's own chain makes). The eager mode
+compiles each function directly from its parent's analysis, as the compiler did before this story; the two paths are kept
+equal by the differential test (every function of a corpus compiled both ways has the same dump), which is what makes
+the eager mode a useful option and not a second compiler to trust.
+
+**The bind point is the first call, in both modes.** `CreateClosure` makes the function object from what the constant
+holds and records where it came from (the unit record of the running frame and the constant's index, in the function's
+tail); it binds no record. The first call binds the function's unit record (numbering it) and, when the record has no
+unit, makes it: a compiled unit is installed, an uncompiled one is compiled and installed. The record numbers, the fuel
+and the poll identities of a run are therefore the same whichever mode compiled it (CAP-19); memory verdicts are not
+compared, because the modes allocate at different times.
+
+**A compile charges no fuel and takes zero-work runtime polls.** It counts work (a node compiled, and one unit per eight
+source units read again) and polls at the interpreter's interval (`GLECMA_COMPILE_POLL_INTERVAL`) through
+`glecma_charge_and_poll(agent, 0)`, so a terminate request stops a long compile. A pause owed at such a poll is deferred
+to the next guest poll (RC-4), so these are not poll identities and the differential does not see them. The parse of the
+function has no hook.
+
+**Memory.** The compile's tree, analysis, scratch and unit are allocated through the group's counting allocator (RC-31),
+so they are charged to the cluster. A refusal ends the compile with `GLECMA_ERR_OOM`, nothing changed; when the group's
+refusal count rose, the calling instruction takes the allocation poll and is retried on resume, and a failure the
+counting allocator did not make ends the run through RC-27 (`grcore_context_unwind_out_of_memory`). A call made from a
+continuation, which has no step to retry from, ends the run that way too.
+
+**Caps are the function's.** A function that meets `instruction_bytes`, `constants`, `slots`, `handlers` or
+`function_depth` (a function's level, the script being 1, past the limit) is a catchable RangeError at that function's
+first call, carrying the stable code `GLECMA_ERROR_CODE_CAP_BASE` plus the cap (`glecma_error_code`), in both modes. The
+lazy mode finds it when it compiles; the eager mode finds it with the script and records it in the constant
+(`compiler_cap`) without failing the script. A cap met by the script's own unit fails the whole compile, as before.
+
+**A finish that allocates.** `finish_at` was read case by case at this story: every finish stores the delivered word into
+a slot, jumps, or returns it (the pair of `GetIterator` is read from the answer's words), and the one that creates a
+value, `IntrinsicGetMethod`'s TypeError, ends the run in memory when it is refused, as every allocation inside a finish
+does. No finish needs the step-finish record re-pushed, so the rule stands untested for lack of a case; the first
+finish that allocates and can be retried adds the test. The compile-on-call retry is at the call instruction and loses
+nothing, because the instruction starts again from its start.
 
 ### What the compiler does not lower yet
 

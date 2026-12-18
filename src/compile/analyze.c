@@ -452,7 +452,28 @@ static void annex_b(State * s) {
   }
 }
 
+/* Declares a binding of the code around the function in the first scope, replacing what the read declared there. */
+static void declare_outer(State * s, const GLECMA_OuterDecl * o) {
+  GLECMA_Analysis * a = s->a;
+  uint32_t symbol = symbol_intern(s, o->units, o->length);
+  if (symbol == GLECMA_NO_SYMBOL) {
+    return;
+  }
+  uint32_t existing = table_find(&s->decl_map, decl_key(0, symbol));
+  if (existing != UINT32_MAX) {
+    a->decls[existing].kind = o->kind;
+    a->decls[existing].flags = o->flags;
+    return;
+  }
+  (void)declare(s, 0, symbol, o->kind, o->flags, 0);
+}
+
 GLECMA_Result glecma_analyze(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator, GLECMA_Analysis ** out) {
+  return glecma_analyze_function(tree, allocator, NULL, 0, out);
+}
+
+GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
+    const GLECMA_OuterDecl * outer, uint32_t outer_count, GLECMA_Analysis ** out) {
   const GLECMA_Allocator * al = allocator != NULL ? allocator : glecma_allocator_default();
   GLECMA_Analysis * a = gcu_allocator_calloc(al, 1u, sizeof(*a));
   State * s = gcu_allocator_calloc(al, 1u, sizeof(*s));
@@ -580,6 +601,9 @@ GLECMA_Result glecma_analyze(const GLECMA_Tree * tree, const GLECMA_Allocator * 
     return GLECMA_ERR_OOM;
   }
 
+  for (uint32_t i = 0; i < outer_count && !s->failed && a->scope_count != 0; i++) {
+    declare_outer(s, &outer[i]);
+  }
   annex_b(s);
   for (uint32_t i = 0; i < s->ref_count && !s->failed; i++) {
     resolve(s, s->refs[i].scope, s->refs[i].symbol, s->refs[i].what);

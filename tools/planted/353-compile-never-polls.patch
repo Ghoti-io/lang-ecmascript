@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -497,7 +497,7 @@
+     }
+     GLECMA_CompilePoll poll = {compile_poll, agent, 0, false};
+     GLECMA_Failure cf = GLECMA_FAILURE_INIT;
+-    r = glecma_compile_function(parent, &k->u.uncompiled, grcore_group_allocator(group), polled ? &poll : NULL, &cf,
++    r = glecma_compile_function(parent, &k->u.uncompiled, grcore_group_allocator(group), NULL, &cf,
+         &made);
+     agent->interp->stats.function_compiles++;
+     agent->interp->stats.compile_polls += poll.polls;

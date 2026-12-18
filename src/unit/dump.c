@@ -234,10 +234,18 @@ static void constant(Out * o, const GLECMA_Unit * u, uint32_t i, const uint32_t 
       bits(o, f->summary, summary_flags, sizeof(summary_flags) / sizeof(summary_flags[0]));
       text(o, " free");
       for (uint32_t p = 0; p < f->free_count; p++) {
+        const GLECMA_FreeBinding * b = &f->free[p];
         text(o, " ");
-        quoted(o, &u->names[f->free_names[p]]);
+        quoted(o, &u->names[b->name]);
+        if (b->home == GLECMA_FREE_GLOBAL) {
+          say(o, "=global kind %" PRIu32 "%s", (uint32_t)b->kind, b->check != 0 ? " check" : "");
+        } else {
+          say(o, "=env %" PRIu32 ":%" PRIu32 " kind %" PRIu32 "%s", b->hops, b->index, (uint32_t)b->kind,
+              b->check != 0 ? " check" : "");
+        }
       }
-      say(o, "\n      features %" PRIu32 " compiler-cap %" PRIu32, u->features.count, f->compiler_cap);
+      say(o, "\n      ordinal %" PRIu32 " level %" PRIu32 " length %" PRIu32 " features %" PRIu32 " compiler-cap %" PRIu32,
+          f->ordinal, f->level, f->formal_length, u->features.count, f->compiler_cap);
       break;
     }
     default:

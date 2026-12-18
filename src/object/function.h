@@ -155,6 +155,14 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_native_cell(GLECMA_Agent * agent, GLECM
 GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_new(GLECMA_Agent * agent, GLECMA_Handle evaluation,
     uint32_t ordinal, GLECMA_Handle proto, GLECMA_Handle * out_function, GLECMA_Failure * failure);
 
+/** @brief Records where a closure was made: the unit record of the code around it and the constant it was made from,
+ *  for the first call to find what to compile. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_set_origin(GLECMA_Agent * agent, GLECMA_Handle function,
+    GLECMA_Handle record, uint32_t index);
+/** @brief The origin of a closure: a new handle to the record (no handle when it has none) and the constant's index. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_origin(GLECMA_Agent * agent, GLECMA_Handle function,
+    GLECMA_Handle * out_record, uint32_t * out_index);
+
 /** @brief A script function's evaluation record, in a new handle, and ordinal. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_info(GLECMA_Agent * agent, GLECMA_Handle function,
     GLECMA_Handle * out_evaluation, uint32_t * out_ordinal, GLECMA_Failure * failure);
@@ -197,10 +205,34 @@ typedef enum {
 GLECMA_INTERNAL_API GLECMA_Result glecma_error_new(GLECMA_Agent * agent, GLECMA_ErrorKind kind, const char * message,
     GLECMA_Handle * out_error, GLECMA_Failure * failure);
 
+/**
+ * @brief The stable codes of the errors the engine raises by itself, which a host can tell apart from a program's
+ *   own. A code is never reused and never renumbered; story 4 adds the rest of the table.
+ *
+ * A compiler cap met by one function is a RangeError at that function's first call, with the code of the cap:
+ * the code is ::GLECMA_ERROR_CODE_CAP_BASE plus the cap's number (::GLECMA_CompilerCap).
+ */
+typedef enum GLECMA_ErrorCode {
+  GLECMA_ERROR_CODE_NONE = 0,
+  GLECMA_ERROR_CODE_CAP_BASE = 0x100,
+  GLECMA_ERROR_CODE_CAP_INSTRUCTION_BYTES = 0x101,
+  GLECMA_ERROR_CODE_CAP_CONSTANTS = 0x102,
+  GLECMA_ERROR_CODE_CAP_SLOTS = 0x103,
+  GLECMA_ERROR_CODE_CAP_HANDLERS = 0x104,
+  GLECMA_ERROR_CODE_CAP_FUNCTION_DEPTH = 0x105,
+} GLECMA_ErrorCode;
+
 /** @brief THREW a new error of `kind` (the realm's prototype for it, once
  *  the agent has a current realm) with `message`. As ::glecma_throw_type_error. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_throw_error(GLECMA_Agent * agent, GLECMA_Outcome * out,
     GLECMA_ErrorKind kind, const char * message, GLECMA_Failure * failure);
+/** @brief The stable code of an error the engine raised itself (::GLECMA_ErrorCode), or 0: none, or not an error. */
+GLECMA_INTERNAL_API uint32_t glecma_error_code(const GLECMA_Agent * agent, GLECMA_Value v);
+/** @brief Gives an error object a stable code. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_error_set_code(GLECMA_Agent * agent, GLECMA_Handle error, uint32_t code);
+/** @brief THREW a new error of `kind` carrying a stable code. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_throw_error_coded(GLECMA_Agent * agent, GLECMA_Outcome * out,
+    GLECMA_ErrorKind kind, uint32_t code, const char * message, GLECMA_Failure * failure);
 /** @brief Whether a value is an error object (has [[ErrorData]]), and its
  *  kind. */
 GLECMA_INTERNAL_API bool glecma_error_kind(const GLECMA_Agent * agent, GLECMA_Value v, GLECMA_ErrorKind * out_kind);

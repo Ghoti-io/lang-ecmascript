@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -503,7 +503,7 @@
+     agent->interp->stats.compile_polls += poll.polls;
+     if (r == GLECMA_ERR_LIMIT && !poll.aborted) {
+       uint32_t cap = glecma_compiler_cap_of_limit(cf.limit);
+-      if (cap != GLECMA_CAP_NONE) {
++      if (0 && cap != GLECMA_CAP_NONE) {
+         fc->cap = cap;
+         glecma_unit_release(parent);
+         return GLECMA_OK;

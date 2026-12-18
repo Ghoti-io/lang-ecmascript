@@ -427,7 +427,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-elements check-storage check-calls check-stamps check-aliasing check-labels check-edges
 .PHONY: check-libm check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
-.PHONY: check-kernels check-image check-selfhost check-delegates check-reentry
+.PHONY: check-kernels check-image check-selfhost check-delegates check-reentry check-lazy
 .PHONY: check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle
 .PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
@@ -577,6 +577,10 @@ check-delegates: ## Fail if a delegate has no routine in the image, or a routine
 
 check-reentry: ## Fail if the dispatch loop is reached from anywhere but the run entry and the nested-activation entry
 	@python3 tools/check-reentry.py
+
+check-lazy: $(APP_DIR)/testLazy$(EXE_EXTENSION) ## Fail if the eager and the lazy compile disagree, a cap is not a RangeError, or a compile is not polled
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLazy$(EXE_EXTENSION) >/dev/null || { LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLazy$(EXE_EXTENSION) 2>&1 | tail -40; exit 1; }
+	@printf 'check-lazy: the lazy compile agrees with the eager one\n'
 
 check-kernels: $(APP_DIR)/testKernels$(EXE_EXTENSION) ## Fail if a kernel polls under no entry, an entry has no row, or a row fails its adversarial operand
 	@python3 tools/check-kernels.py

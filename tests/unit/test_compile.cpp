@@ -22,6 +22,7 @@
 // yet is refused by name.
 
 #include "compile/compile.h"
+#include "../compile_mode.h"
 
 #include "../parse_test_support.h"
 
@@ -50,7 +51,7 @@ void CompileText(const std::string & source, Compiled & out, const GLECMA_Limits
   Parsed p = Parse(source, strict);
   ASSERT_EQ(p.result, GLECMA_OK) << source;
   out.failure.size = sizeof(out.failure);
-  out.result = glecma_compile(p.tree, nullptr, features, compile_limits, &out.failure, &out.unit);
+  out.result = glecma_test_compile_eager(p.tree, nullptr, features, compile_limits, &out.failure, &out.unit);
   if (out.result == GLECMA_OK) {
     char * text = nullptr;
     size_t size = 0;
@@ -189,7 +190,7 @@ TEST(CompileEntry, AFeatureTheBuildLacksIsRefusedBeforeAnyWork) {
   GLECMA_Failure failure = {};
   failure.size = sizeof(failure);
   GLECMA_Unit * unit = nullptr;
-  GLECMA_Result r = glecma_compile(p.tree, &a, &features, nullptr, &failure, &unit);
+  GLECMA_Result r = glecma_test_compile_eager(p.tree, &a, &features, nullptr, &failure, &unit);
   EXPECT_EQ(count.calls, 0u);
   EXPECT_EQ(r, GLECMA_ERR_UNSUPPORTED);
   EXPECT_EQ(unit, nullptr);
@@ -203,7 +204,7 @@ TEST(CompileEntry, TheUnitHeaderRecordsTheFeatureSet) {
   GLECMA_Unit * unit = nullptr;
   GLECMA_Failure failure = {};
   failure.size = sizeof(failure);
-  ASSERT_EQ(glecma_compile(p.tree, nullptr, &empty, nullptr, &failure, &unit), GLECMA_OK);
+  ASSERT_EQ(glecma_test_compile_eager(p.tree, nullptr, &empty, nullptr, &failure, &unit), GLECMA_OK);
   EXPECT_EQ(unit->features.count, 0u);
   glecma_unit_release(unit);
 }
@@ -254,7 +255,7 @@ uint64_t SmallestStack(const Parsed & p) {
     GLECMA_Failure failure = {};
     failure.size = sizeof(failure);
     GLECMA_Unit * unit = nullptr;
-    GLECMA_Result r = glecma_compile(p.tree, nullptr, nullptr, &limits, &failure, &unit);
+    GLECMA_Result r = glecma_test_compile_eager(p.tree, nullptr, nullptr, &limits, &failure, &unit);
     glecma_unit_release(unit);
     if (r == GLECMA_OK) {
       hi = mid;
@@ -289,11 +290,11 @@ TEST(CompileEntry, TheRecursionIsBoundedByNativeStackBytesAtTheBoundAndOneLevelP
   GLECMA_Failure failure = {};
   failure.size = sizeof(failure);
   GLECMA_Unit * unit = nullptr;
-  ASSERT_EQ(glecma_compile(shallow.tree, nullptr, nullptr, &limits, &failure, &unit), GLECMA_OK);
+  ASSERT_EQ(glecma_test_compile_eager(shallow.tree, nullptr, nullptr, &limits, &failure, &unit), GLECMA_OK);
   glecma_unit_release(unit);
   unit = nullptr;
   limits.native_stack_bytes = past - 128;
-  GLECMA_Result r = glecma_compile(deep.tree, nullptr, nullptr, &limits, &failure, &unit);
+  GLECMA_Result r = glecma_test_compile_eager(deep.tree, nullptr, nullptr, &limits, &failure, &unit);
   EXPECT_EQ(r, GLECMA_ERR_LIMIT);
   EXPECT_EQ(unit, nullptr);
   ASSERT_NE(failure.limit, nullptr);

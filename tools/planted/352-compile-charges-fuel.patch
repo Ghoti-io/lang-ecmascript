@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -452,7 +452,7 @@
+  * the compile's interval, so a terminate request stops a long compile. A pause arriving here is deferred to the next
+  * guest poll; only an unwind ends the compile. */
+ static GLECMA_Result compile_poll(void * context) {
+-  return glecma_charge_and_poll((GLECMA_Agent *)context, 0);
++  return glecma_charge_and_poll((GLECMA_Agent *)context, 1);
+ }
+ 
+ /* The bind point of a function: its unit record is bound (and numbered, when it is the first call) and, when the

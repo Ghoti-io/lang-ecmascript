@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -513,7 +513,7 @@
+       }
+     }
+     if (r != GLECMA_OK) {
+-      fc->refused = r == GLECMA_ERR_OOM && grcore_group_memory_refusals(group) != group_refusals;
++      fc->refused = false;
+       glecma_unit_release(parent);
+       glecma_failure_set(failure, r, cf.message, NULL, cf.limit, 0, NULL);
+       return r;

@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -3894,7 +3894,7 @@
+       BindInfo * b = &c.bind[d];
+       b->home = k->free[i].home == GLECMA_FREE_GLOBAL ? HOME_GLOBAL : HOME_ENV;
+       b->index = k->free[i].index;
+-      b->outer_hops = k->free[i].hops;
++      b->outer_hops = 0;
+       b->frame = &c.outer_frame;
+       b->initialized = k->free[i].check != 0 ? 0u : 1u;
+       b->no_elide = 0;

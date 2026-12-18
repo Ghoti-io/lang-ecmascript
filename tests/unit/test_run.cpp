@@ -27,6 +27,7 @@
 
 #include "agent/agent_internal.h"
 #include "compile/compile.h"
+#include "../compile_mode.h"
 #include "interp/interp.h"
 #include "object/function.h"
 #include "realm/realm.h"
@@ -127,7 +128,7 @@ struct Machine {
     GLECMA_Unit * unit = nullptr;
     GLECMA_Failure failure = {};
     failure.size = sizeof(failure);
-    GLECMA_Result c = glecma_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit);
+    GLECMA_Result c = glecma_test_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit);
     EXPECT_EQ(c, GLECMA_OK) << source << " : " << failure.message;
     if (c != GLECMA_OK) {
       return out;

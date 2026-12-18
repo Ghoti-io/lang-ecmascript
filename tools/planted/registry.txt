@@ -367,3 +367,12 @@
 349|reentry-second-caller|A helper of the interpreter runs the dispatch loop itself, outside the run entry and the nested-activation entry|349-reentry-second-caller.patch|check-reentry
 350|native-declares-a-c-segment|Every native's activation declares a C segment, so the host-C-frame statistic is not zero|350-native-declares-a-c-segment.patch|test-quiet
 351|routine-delete-ignores-configurable|The image's delete routine removes a non-configurable property, so it disagrees with the path in C|351-routine-delete-ignores-configurable.patch|test-quiet
+352|compile-charges-fuel|A first-call compile's poll charges one unit of fuel|352-compile-charges-fuel.patch|check-lazy
+353|compile-never-polls|A first-call compile is given no poll, so a terminate request cannot stop it|353-compile-never-polls.patch|check-lazy
+354|eager-cap-not-recorded|The eager mode drops the cap a function met instead of recording it in the constant|354-eager-cap-not-recorded.patch|check-lazy
+355|cap-ends-the-run|A compiler cap met at a first call ends the run instead of throwing a RangeError|355-cap-ends-the-run.patch|check-lazy
+356|free-hops-dropped|A function compiled alone forgets how many environments up its free names live|356-free-hops-dropped.patch|check-lazy
+357|free-check-dropped|A function compiled alone treats every free lexical name as initialized|357-free-check-dropped.patch|check-lazy
+358|group-refusal-not-retried|A compile the group's allocator refused is not retried: the run ends in memory|358-group-refusal-not-retried.patch|check-lazy
+359|eager-depth-unchecked|The eager mode compiles a function past the nesting cap instead of leaving it uncompiled with the cap|359-eager-depth-unchecked.patch|check-lazy
+360|unit-forgets-its-script|A unit does not keep a reference to its script, so a function of it cannot be compiled later|360-unit-forgets-its-script.patch|check-lazy

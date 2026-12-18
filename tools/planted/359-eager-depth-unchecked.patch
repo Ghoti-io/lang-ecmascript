@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -3541,7 +3541,7 @@
+       uncompiled_destroy(f, &k);
+       return 0;
+     }
+-    if (!c->builtin && f->level + 1u > c->limits.function_depth) {
++    if (0 && !c->builtin && f->level + 1u > c->limits.function_depth) {
+       cap = GLECMA_CAP_FUNCTION_DEPTH;
+     } else {
+       Attempt att;

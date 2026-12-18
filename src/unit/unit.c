@@ -29,6 +29,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "core/core_internal.h"
+#include "unit/script.h"
 #include "unit/unit.h"
 
 #include <ghoti.io/cutil/allocator.h>
@@ -172,7 +173,7 @@ static void constant_destroy(GLECMA_Unit * unit, GLECMA_Constant * k) {
       break;
     case GLECMA_CONSTANT_UNCOMPILED:
       unit_free(unit, k->u.uncompiled.private_names);
-      unit_free(unit, k->u.uncompiled.free_names);
+      unit_free(unit, k->u.uncompiled.free);
       break;
     case GLECMA_CONSTANT_TABLE:
       unit_free(unit, k->u.table.targets);
@@ -220,6 +221,7 @@ static void unit_destroy(GLECMA_Unit * unit) {
   unit_free(unit, unit->feedback);
   unit_free(unit, unit->block_starts);
   unit_free(unit, unit->live_in);
+  glecma_script_release(unit->script);
   const GLECMA_Allocator * a = unit->allocator;
   a->free_fn(a->ctx, unit);
 }
@@ -271,6 +273,30 @@ size_t glecma_unit_refcount(const GLECMA_Unit * unit) {
     return 0;
   }
   return unit->code == NULL ? 1u : grcore_code_refcount(unit->code);
+}
+
+/* ---- Compiler caps ------------------------------------------------------------------------ */
+
+static const char * const cap_limits[GLECMA_CAP_COUNT] = {
+  [GLECMA_CAP_NONE] = NULL,
+  [GLECMA_CAP_INSTRUCTION_BYTES] = "instruction_bytes",
+  [GLECMA_CAP_CONSTANTS] = "constants",
+  [GLECMA_CAP_SLOTS] = "slots",
+  [GLECMA_CAP_HANDLERS] = "handlers",
+  [GLECMA_CAP_FUNCTION_DEPTH] = "function_depth",
+};
+
+uint32_t glecma_compiler_cap_of_limit(const char * limit) {
+  for (uint32_t i = 1; limit != NULL && i < GLECMA_CAP_COUNT; i++) {
+    if (strcmp(cap_limits[i], limit) == 0) {
+      return i;
+    }
+  }
+  return GLECMA_CAP_NONE;
+}
+
+const char * glecma_compiler_cap_limit(uint32_t cap) {
+  return cap < GLECMA_CAP_COUNT ? cap_limits[cap] : NULL;
 }
 
 /* ---- The encoding ------------------------------------------------------------------------- */

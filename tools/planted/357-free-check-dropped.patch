@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -3896,7 +3896,7 @@
+       b->index = k->free[i].index;
+       b->outer_hops = k->free[i].hops;
+       b->frame = &c.outer_frame;
+-      b->initialized = k->free[i].check != 0 ? 0u : 1u;
++      b->initialized = 1u;
+       b->no_elide = 0;
+     }
+     compile_ordinals(&c);

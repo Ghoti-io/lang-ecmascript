@@ -1,0 +1,859 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+//
+// Copyright (C) 2026 Corey Pennycuff
+//
+// This file is part of Ghoti.io Lang-ecmascript.
+//
+// Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+// modify it under the terms of the GNU Lesser General Public License version 3
+// as published by the Free Software Foundation.
+//
+// Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+// General Public License for more details.
+//
+// You should have received a copy of the GNU Lesser General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+// Compiling a function on its first call (M3 story 3b): the eager mode and the lazy mode agree on the results, the
+// fuel, the record numbers and the poll identities; the constant a function leaves holds all its compile needs; the
+// tree is gone after the script is compiled; a compiler cap is the function's own catchable RangeError at its first
+// call, in both modes; a refused allocation retries the calling instruction; a poll can end a long compile.
+
+#include "../agent_fixture.h"
+#include "../driver.h"
+#include "../frame_trace.h"
+#include "../parse_test_support.h"
+
+#include "agent/agent_internal.h"
+#include "compile/compile.h"
+#include "interp/interp.h"
+#include "object/function.h"
+#include "realm/realm.h"
+#include "unit/frame.h"
+#include "unit/records.h"
+#include "unit/script.h"
+#include "value/value.h"
+
+#include <ghoti.io/runtime-core/b/group.h>
+#include <ghoti.io/runtime-core/b/poll.h>
+#include <ghoti.io/runtime-core/b/run.h>
+
+#include <gtest/gtest.h>
+
+#include <malloc.h>
+
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <vector>
+
+using namespace glecma_test;
+
+namespace {
+
+using Identity = std::array<uint8_t, GLECMA_IDENTITY_SIZE>;
+
+std::string describe(GLECMA_Value v) {
+  char b[64];
+  if (glecma_value_is_number(v)) {
+    double d = glecma_number_value(v);
+    if (d == std::floor(d) && std::fabs(d) < 1e15) {
+      std::snprintf(b, sizeof b, "%lld", static_cast<long long>(d));
+    } else {
+      std::snprintf(b, sizeof b, "%.17g", d);
+    }
+    return b;
+  }
+  if (glecma_value_is_string(v)) {
+    std::string s;
+    for (uint32_t i = 0; i < glecma_string_value_length(v); i++) {
+      s += static_cast<char>(glecma_string_value_unit_at(v, i));
+    }
+    return s;
+  }
+  if (v == GLECMA_TRUE) return "true";
+  if (v == GLECMA_FALSE) return "false";
+  if (glecma_value_is_undefined(v)) return "undefined";
+  if (glecma_value_is_null(v)) return "null";
+  return "?";
+}
+
+// A key that records the identity of every poll that reaches it, pausing at every Nth.
+struct Watcher {
+  uint64_t every = 0;
+  uint64_t seen = 0;
+  uint64_t unwind_at = 0; // the poll to vote the end at, 0 for none
+  std::vector<GLECMA_PollIdentity> identities;
+};
+
+void watcher_poll(GRCORE_Context * context, void * value, GRCORE_PollCall * call) {
+  auto * w = static_cast<Watcher *>(value);
+  w->seen++;
+  GRCORE_Stack * stack = grcore_context_stack(context);
+  GLECMA_PollIdentity id{};
+  if (glecma_frame_poll_identity(stack, grcore_stack_top(stack), &id)) {
+    w->identities.push_back(id);
+  }
+  if (w->unwind_at != 0 && w->seen == w->unwind_at) {
+    (void)grcore_pollcall_vote(call, GRCORE_VERDICT_UNWIND);
+  } else if (w->every != 0 && w->seen % w->every == 0) {
+    (void)grcore_pollcall_vote(call, GRCORE_VERDICT_PAUSE);
+  }
+}
+
+const GRCORE_Key watcher_key = GRCORE_KEY_INIT("test lazy watcher", GRCORE_CARDINALITY_ONE, GRCORE_PHASE_DECIDE, nullptr,
+    watcher_poll, nullptr, nullptr, nullptr, nullptr);
+
+// An allocator that fills every block it frees with 0xDD before releasing it, and counts them: a tree (or anything else
+// of the compile's) read after it is gone reads garbage, and under ASan reads freed memory.
+struct PoisonAllocator {
+  GLECMA_Allocator vtable;
+  size_t poisoned = 0;
+  size_t live = 0;
+  PoisonAllocator() {
+    vtable.ctx = this;
+    vtable.malloc_fn = [](void * c, size_t n) -> void * {
+      void * p = std::malloc(n == 0 ? 1 : n);
+      if (p != nullptr) static_cast<PoisonAllocator *>(c)->live++;
+      return p;
+    };
+    vtable.calloc_fn = [](void * c, size_t n, size_t m) -> void * {
+      void * p = std::calloc(n == 0 ? 1 : n, m == 0 ? 1 : m);
+      if (p != nullptr) static_cast<PoisonAllocator *>(c)->live++;
+      return p;
+    };
+    vtable.realloc_fn = [](void * c, void * old, size_t n) -> void * {
+      void * p = std::realloc(old, n == 0 ? 1 : n);
+      if (p != nullptr && old == nullptr) static_cast<PoisonAllocator *>(c)->live++;
+      return p;
+    };
+    vtable.free_fn = [](void * c, void * p) {
+      if (p == nullptr) return;
+      auto * self = static_cast<PoisonAllocator *>(c);
+      std::memset(p, 0xDD, malloc_usable_size(p));
+      self->poisoned++;
+      self->live--;
+      std::free(p);
+    };
+  }
+};
+
+struct Seen {
+  GRCORE_Result result = GRCORE_OK;
+  GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
+  std::string text;
+  bool threw = false;
+  GLECMA_ErrorKind kind = GLECMA_ERROR_PLAIN;
+  bool is_error = false;
+  uint32_t code = 0;
+  uint64_t fuel = 0;
+  GLECMA_InterpStats stats{};
+  std::vector<GLECMA_PollIdentity> identities;
+  uint32_t first_result = 0;
+  uint64_t pauses = 0;
+  GLECMA_Result compiled = GLECMA_OK;
+  std::string compile_message;
+  uint64_t group_refusals = 0;
+};
+
+struct Options {
+  uint32_t mode = GLECMA_COMPILE_LAZY;
+  const GLECMA_Limits * limits = nullptr;
+  uint64_t pause_every = 0;
+  uint64_t unwind_at = 0;
+  uint64_t group_headroom = UINT64_MAX; // a group memory limit that far above what the script's start has charged
+  bool free_tree_and_source = false;    // the tree and the caller's source reference are gone before the run
+  bool trace = false;
+  PoisonAllocator * poison = nullptr; // parse and compile through it
+  FrameTrace * frames = nullptr;
+};
+
+// Compiles `source` in a world of its own and runs it, resuming every pause (a memory pause is answered by lifting the
+// group's limit).
+Seen run(const std::string & source, const Options & o = Options()) {
+  Seen out;
+  World w(steady());
+  Scope scope(w.agent);
+  GLECMA_Handle realm = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_realm_create(w.agent, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_realm_set_current(w.agent, realm, nullptr), GLECMA_OK);
+  Parsed p = o.poison == nullptr ? Parse(source) : Parsed();
+  if (o.poison != nullptr) {
+    EXPECT_EQ(glecma_source_create_utf8(source.data(), source.size(), nullptr, nullptr, &p.failure, &p.source), GLECMA_OK);
+    GLECMA_ParseOptions popt = GLECMA_PARSE_OPTIONS_INIT;
+    p.result = glecma_parse(p.source, &popt, &o.poison->vtable, &p.failure, &p.tree);
+  }
+  EXPECT_EQ(p.result, GLECMA_OK) << source;
+  GLECMA_Unit * unit = nullptr;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  out.compiled = glecma_compile_mode(p.tree, o.mode, o.poison != nullptr ? &o.poison->vtable : nullptr, nullptr, o.limits,
+      &failure, &unit);
+  out.compile_message = failure.message != nullptr ? failure.message : "";
+  if (out.compiled != GLECMA_OK) {
+    return out;
+  }
+  if (o.free_tree_and_source) {
+    glecma_tree_destroy(p.tree);
+    p.tree = nullptr;
+    glecma_source_release(p.source);
+    p.source = nullptr;
+  }
+  GLECMA_Handle record = GLECMA_NO_HANDLE;
+  Identity id{};
+  std::memcpy(id.data(), unit->identity, id.size());
+  EXPECT_EQ(glecma_unit_record_bind(w.agent, realm, id.data(), unit->ordinal, &record, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_unit_record_install(w.agent, record, unit, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_run_prepare_script(w.agent, record, GLECMA_NO_HANDLE, nullptr), GLECMA_OK);
+  Watcher watcher;
+  watcher.every = o.pause_every;
+  watcher.unwind_at = o.unwind_at;
+  FrameTrace local;
+  FrameTrace * trace = o.frames != nullptr ? o.frames : &local;
+  if (o.pause_every != 0 || o.unwind_at != 0 || o.trace || o.frames != nullptr) {
+    EXPECT_EQ(glecma_interp_setup(w.agent, nullptr), GLECMA_OK);
+    GRCORE_RequestKind kind;
+    GRCORE_Port * port = nullptr;
+    EXPECT_EQ(grcore_context_request_kind(w.ctx, &watcher_key, &kind), GRCORE_OK);
+    EXPECT_EQ(grcore_context_port(w.ctx, &port), GRCORE_OK);
+    EXPECT_EQ(grcore_context_register(w.ctx, &watcher_key, &watcher), GRCORE_OK);
+    EXPECT_EQ(grcore_port_post(port, kind), GRCORE_OK);
+    grcore_port_release(port);
+    if (o.frames != nullptr || o.trace) {
+      EXPECT_EQ(frame_trace_attach(w.agent, trace), GLECMA_OK);
+    }
+  }
+  if (o.group_headroom != UINT64_MAX) {
+    EXPECT_EQ(grcore_group_set_memory_limit(w.group, grcore_group_memory_in_use(w.group) + o.group_headroom), GRCORE_OK);
+  }
+  out.result = grcore_run(w.ctx, glecma_agent_entry, w.agent, &out.outcome);
+  while (out.result == GRCORE_OK && out.outcome == GRCORE_OUTCOME_PAUSED) {
+    out.pauses++;
+    if (o.group_headroom != UINT64_MAX) {
+      EXPECT_EQ(grcore_group_set_memory_limit(w.group, GRCORE_UNLIMITED), GRCORE_OK);
+    }
+    out.result = grcore_resume(w.ctx, &out.outcome);
+  }
+  out.group_refusals = grcore_group_memory_refusals(w.group);
+  GLECMA_Value value = glecma_agent_root(w.agent, GLECMA_ROOT_RUN_RESULT);
+  GLECMA_Value thrown = glecma_agent_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION);
+  out.threw = out.result == GRCORE_ERR_GUEST;
+  GLECMA_Value shown = out.threw ? thrown : value;
+  out.is_error = glecma_error_kind(w.agent, shown, &out.kind);
+  out.code = glecma_error_code(w.agent, shown);
+  out.text = out.is_error ? "error kind " + std::to_string(static_cast<int>(out.kind)) : describe(shown);
+  (void)glecma_agent_set_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
+  out.fuel = grcore_context_fuel_used(w.ctx);
+  out.stats = glecma_interp_stats(w.agent);
+  out.identities = watcher.identities;
+  glecma_unit_release(unit);
+  return out;
+}
+
+// Programs both compilers build, none of which needs a built-in.
+const char * const kCorpus[] = {
+    "function f(x, y) { return x + y; } f(3, 4);",
+    "function fact(n) { return n < 2 ? 1 : n * fact(n - 1); } fact(10);",
+    "function a() { var x = 1; function b() { var y = 20; function c() { return x + y; } return c(); } return b(); } a();",
+    "function a() { var x = 1; function b() { var y = 20; function c() { var z = 300; return function() { return x + y + z; }; } "
+    "return c()(); } return b(); } a();",
+    "function mk() { var n = 0; return function() { n = n + 1; return n; }; } var c = mk(); c(); c(); c();",
+    "var add = (a, b) => a + b; add(20, 22);",
+    "function outer() { var x = 5; var f = () => x * 2; x = 6; return f(); } outer();",
+    "var a, b, c; for (let i = 0; i < 3; i++) { var f = function() { return i; }; if (i == 0) a = f; if (i == 1) b = f; "
+    "if (i == 2) c = f; } a() * 100 + b() * 10 + c();",
+    "var o = { get x() { return 5; }, set x(v) { this.y = v; }, m(a) { return a + 1; } }; o.x = 2; o.x + o.m(2) + o.y;",
+    "function g() { return x; } let x = 1; g();",
+    "function g() { return x; } g(); let x = 1;",
+    "function o() { function g() { return x; } try { g(); } catch (e) { return 'tdz'; } let x = 1; return 'no'; } o();",
+    "{ function g() { return x; } var r; try { g(); r = 'no'; } catch (e) { r = 'tdz'; } let x = 1; r + g(); }",
+    "const k = 1; function f() { k = 2; } f();",
+    "function t() { return typeof v; var v = 1; } t();",
+    "function F(a) { this.a = a; } F.prototype.get = function() { return this.a; }; var o = new F(7); o.get();",
+    "var r = (function() { return (function() { return 3; })() + 4; })(); r;",
+    "function never() { return 1; } function called() { return 2; } called();",
+    "function g() { try { throw 5; } catch (e) { return function() { return e; }; } } g()();",
+    "function m() { return arguments.length + arguments[0]; } m(10, 20, 30);",
+    "function s() { 'use strict'; return this === undefined; } s();",
+    "var out = 0; function add(n) { out = out + n; } for (var i = 0; i < 5; i++) { add(i); } out;",
+    "function even(n) { return n == 0 ? true : odd(n - 1); } function odd(n) { return n == 0 ? false : even(n - 1); } even(10);",
+    "var f = function named(n) { return n < 1 ? 0 : n + named(n - 1); }; f(4);",
+    "function a() { return b(); } function b() { return c(); } function c() { return d(); } function d() { return 'deep'; } a();",
+    "{ function inner() { return 9; } inner(); }",
+    "function thrower() { throw 'boom'; } var m; try { thrower(); } catch (e) { m = e; } m;",
+    "function f() { return x; } f();",
+    "function f(a, b) { return a + b; } f.length;",
+};
+
+TEST(Lazy, EveryProgramRunsTheSameInBothModes) {
+  for (const char * source : kCorpus) {
+    for (uint64_t every : {0u, 1u, 3u}) {
+      Options eager, lazy;
+      eager.mode = GLECMA_COMPILE_EAGER;
+      lazy.mode = GLECMA_COMPILE_LAZY;
+      eager.pause_every = lazy.pause_every = every;
+      FrameTrace te, tl;
+      eager.frames = &te;
+      lazy.frames = &tl;
+      Seen e = run(source, eager);
+      Seen l = run(source, lazy);
+      ASSERT_EQ(e.compiled, GLECMA_OK) << source;
+      ASSERT_EQ(l.compiled, GLECMA_OK) << source;
+      SCOPED_TRACE(std::string(source) + " paused every " + std::to_string(every));
+      EXPECT_EQ(e.result, l.result);
+      EXPECT_EQ(e.outcome, l.outcome);
+      EXPECT_EQ(e.text, l.text);
+      EXPECT_EQ(e.threw, l.threw);
+      EXPECT_EQ(e.code, l.code);
+      EXPECT_EQ(e.fuel, l.fuel) << "a compile charges no fuel";
+      EXPECT_EQ(e.stats.instructions, l.stats.instructions);
+      for (int k = 0; k < GLECMA_POLLED_COUNT; k++) {
+        if (k == GLECMA_POLLED_RUNTIME) {
+          continue; // a compile's polls are runtime polls: counted apart, never an identity
+        }
+        EXPECT_EQ(e.stats.polls[k], l.stats.polls[k]) << "poll kind " << k;
+      }
+      EXPECT_EQ(e.stats.frames_pushed, l.stats.frames_pushed);
+      EXPECT_EQ(e.pauses, l.pauses);
+      ASSERT_EQ(e.identities.size(), l.identities.size());
+      for (size_t i = 0; i < e.identities.size(); i++) {
+        EXPECT_EQ(e.identities[i].record, l.identities[i].record) << "poll " << i;
+        EXPECT_EQ(e.identities[i].offset, l.identities[i].offset) << "poll " << i;
+        EXPECT_EQ(e.identities[i].step, l.identities[i].step) << "poll " << i;
+      }
+      EXPECT_EQ(FrameTrace::first_difference(te, tl), -1) << "the frames at the polls";
+      EXPECT_EQ(e.stats.function_compiles, 0u);
+    }
+  }
+}
+
+TEST(Lazy, AFreeLexicalNameStillChecksItsInitializationInTheFunctionCompiledAlone) {
+  for (uint32_t mode : {GLECMA_COMPILE_EAGER, GLECMA_COMPILE_LAZY}) {
+    Options o;
+    o.mode = mode;
+    Seen s = run("function o() { function g() { return x; } try { g(); } catch (e) { return 'tdz'; } let x = 1; return 'no'; } o();", o);
+    EXPECT_EQ(s.result, GRCORE_OK);
+    EXPECT_EQ(s.text, "tdz") << "mode " << mode;
+  }
+}
+
+TEST(Lazy, ARecordIsNumberedAtTheFirstCallNotAtTheClosure) {
+  // Created in the order a, b, c; first called in the order c, a. The script is record 1.
+  const char * source = "function a() { return 1; } function b() { return 2; } function c() { return 3; } c(); a(); c();";
+  for (uint32_t mode : {GLECMA_COMPILE_EAGER, GLECMA_COMPILE_LAZY}) {
+    Options o;
+    o.mode = mode;
+    o.pause_every = 1;
+    Seen s = run(source, o);
+    std::vector<uint64_t> numbers;
+    for (const auto & id : s.identities) {
+      if (numbers.empty() || numbers.back() != id.record) {
+        numbers.push_back(id.record);
+      }
+    }
+    // entry of the script (1), entry of c (2), back in the script (1), entry of a (3), the script (1), c again (2), ...
+    ASSERT_GE(numbers.size(), 4u) << "mode " << mode;
+    EXPECT_EQ(numbers[0], 1u);
+    EXPECT_EQ(numbers[1], 2u) << "c is the first function called: it is numbered 2";
+    bool saw_three = false;
+    for (uint64_t n : numbers) {
+      saw_three = saw_three || n == 3u;
+      EXPECT_LE(n, 3u) << "b was never called, so it has no record: nothing is numbered 4";
+    }
+    EXPECT_TRUE(saw_three) << "a is the second: 3";
+  }
+}
+
+TEST(Lazy, OnlyTheFunctionsCalledAreCompiled) {
+  Options o;
+  o.mode = GLECMA_COMPILE_LAZY;
+  Seen s = run("function never() { return 1; } function twice() { return 2; } twice(); twice(); never2 = 0;", o);
+  EXPECT_EQ(s.stats.function_compiles, 1u) << "twice is compiled once, never not at all";
+  Seen all = run("function a() { return b() + c(); } function b() { return 1; } function c() { return 2; } a();", o);
+  EXPECT_EQ(all.stats.function_compiles, 3u);
+  Options eager;
+  eager.mode = GLECMA_COMPILE_EAGER;
+  EXPECT_EQ(run("function a() { return 1; } a();", eager).stats.function_compiles, 0u);
+}
+
+TEST(Lazy, TheScriptRecordKeepsTheSourceAfterTheTreeAndTheCallersReferenceAreGone) {
+  Options o;
+  o.free_tree_and_source = true;
+  Seen s = run("function mk(n) { return function() { return n + 1; }; } mk(41)();", o);
+  ASSERT_EQ(s.compiled, GLECMA_OK);
+  EXPECT_EQ(s.result, GRCORE_OK);
+  EXPECT_EQ(s.text, "42");
+  EXPECT_EQ(s.stats.function_compiles, 2u);
+}
+
+// The one test the poisoned-tree check runs under ASan: the tree of the script is destroyed (every block of it filled
+// with 0xDD and freed) before the first call, and every function is then compiled from the script record's source.
+TEST(Lazy, NothingReadsTheTreeAfterTheScriptIsCompiled) {
+  PoisonAllocator poison;
+  Options o;
+  o.poison = &poison;
+  o.free_tree_and_source = true;
+  Seen s = run("function mk(n) { var m = n * 2; return function(k) { return function() { return n + m + k; }; }; } "
+               "var f = mk(1)(100); var g = mk(2)(200); f() + g();",
+      o);
+  ASSERT_EQ(s.compiled, GLECMA_OK);
+  EXPECT_EQ(s.result, GRCORE_OK);
+  EXPECT_EQ(s.text, "309");
+  EXPECT_GE(s.stats.function_compiles, 3u);
+  EXPECT_GT(poison.poisoned, 20u) << "the tree was destroyed through the poisoning allocator";
+}
+
+TEST(Lazy, ACompileIsTheFunctionsOwnUnitWithItsScriptAndLevel) {
+  Parsed p = Parse("function f() { return function g() { return 1; }; } f();");
+  GLECMA_Unit * unit = nullptr;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  ASSERT_EQ(glecma_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK);
+  ASSERT_NE(unit->script, nullptr);
+  EXPECT_EQ(unit->level, 1u);
+  uint32_t uncompiled = 0;
+  for (uint32_t i = 0; i < unit->constant_count; i++) {
+    uncompiled += unit->constants[i].type == GLECMA_CONSTANT_UNCOMPILED ? 1u : 0u;
+  }
+  EXPECT_EQ(uncompiled, 1u);
+  const GLECMA_Uncompiled * f = nullptr;
+  for (uint32_t i = 0; i < unit->constant_count; i++) {
+    if (unit->constants[i].type == GLECMA_CONSTANT_UNCOMPILED) {
+      f = &unit->constants[i].u.uncompiled;
+    }
+  }
+  ASSERT_NE(f, nullptr);
+  EXPECT_EQ(f->level, 2u);
+  EXPECT_EQ(f->ordinal, 1u);
+  EXPECT_EQ(f->kind, static_cast<uint32_t>(GLECMA_FNKIND_FUNCTION));
+  EXPECT_NE(f->flags & GLECMA_FNCTX_DECLARATION, 0u);
+  GLECMA_Unit * made = nullptr;
+  ASSERT_EQ(glecma_compile_function(unit, f, nullptr, nullptr, &failure, &made), GLECMA_OK);
+  EXPECT_EQ(made->ordinal, 1u);
+  EXPECT_EQ(made->level, 2u);
+  EXPECT_EQ(made->script, unit->script);
+  EXPECT_EQ(made->source_start, f->start);
+  EXPECT_EQ(made->source_end, f->end);
+  // Its own function (g) is an uncompiled constant with the next ordinal and level.
+  const GLECMA_Uncompiled * g = nullptr;
+  for (uint32_t i = 0; i < made->constant_count; i++) {
+    if (made->constants[i].type == GLECMA_CONSTANT_UNCOMPILED) {
+      g = &made->constants[i].u.uncompiled;
+    }
+  }
+  ASSERT_NE(g, nullptr);
+  EXPECT_EQ(g->ordinal, 2u);
+  EXPECT_EQ(g->level, 3u);
+  EXPECT_EQ(g->flags & GLECMA_FNCTX_DECLARATION, 0u) << "a function expression";
+  glecma_unit_release(made);
+  glecma_unit_release(unit);
+}
+
+// ---- The two paths compile the same function ----------------------------------------------------------------------
+
+bool same_text(const GLECMA_UString & a, const GLECMA_UString & b) {
+  return a.length == b.length && (a.length == 0 || std::memcmp(a.units, b.units, a.length * sizeof(uint16_t)) == 0);
+}
+
+// Whether the unit the eager path made and the unit the lazy path made are the same function; `why` names the first
+// difference.
+bool same_function(const GLECMA_Unit * e, const GLECMA_Unit * l, std::string * why) {
+  auto differ = [&](const char * what) {
+    *why = what;
+    return false;
+  };
+  if (e->kind != l->kind) return differ("kind");
+  if (e->flags != l->flags) return differ("flags");
+  if (e->ordinal != l->ordinal) return differ("ordinal");
+  if (e->level != l->level) return differ("level");
+  if (e->source_start != l->source_start || e->source_end != l->source_end) return differ("source range");
+  if (e->param_count != l->param_count || e->formal_length != l->formal_length) return differ("parameters");
+  if (e->slot_count != l->slot_count || std::memcmp(e->slot_types, l->slot_types, e->slot_count) != 0) {
+    return differ("slots");
+  }
+  if (e->code_size != l->code_size || std::memcmp(e->bytes, l->bytes, e->code_size) != 0) return differ("code");
+  if (e->name_count != l->name_count) return differ("name count");
+  for (uint32_t i = 0; i < e->name_count; i++) {
+    if (!same_text(e->names[i], l->names[i])) return differ("a name");
+  }
+  if (e->scope_count != l->scope_count) return differ("scope count");
+  for (uint32_t i = 0; i < e->scope_count; i++) {
+    const GLECMA_UnitScope & a = e->scopes[i];
+    const GLECMA_UnitScope & b = l->scopes[i];
+    if (a.kind != b.kind || a.parent != b.parent || a.start != b.start || a.end != b.end ||
+        a.binding_count != b.binding_count) {
+      return differ("a scope");
+    }
+    for (uint32_t k = 0; k < a.binding_count; k++) {
+      if (a.bindings[k].name != b.bindings[k].name || a.bindings[k].index != b.bindings[k].index ||
+          a.bindings[k].home != b.bindings[k].home || a.bindings[k].tdz != b.bindings[k].tdz ||
+          a.bindings[k].kind != b.bindings[k].kind) {
+        return differ("a binding");
+      }
+    }
+  }
+  if (e->handler_count != l->handler_count ||
+      (e->handler_count != 0 && std::memcmp(e->handlers, l->handlers, e->handler_count * sizeof(e->handlers[0])) != 0)) {
+    return differ("handlers");
+  }
+  if (e->position_count != l->position_count) return differ("positions");
+  for (uint32_t i = 0; i < e->position_count; i++) {
+    if (std::memcmp(&e->positions[i], &l->positions[i], sizeof(e->positions[i])) != 0) return differ("a position");
+  }
+  if (e->site_count != l->site_count || e->feedback_count != l->feedback_count) return differ("sites");
+  if (e->constant_count != l->constant_count) return differ("constant count");
+  for (uint32_t i = 0; i < e->constant_count; i++) {
+    const GLECMA_Constant & a = e->constants[i];
+    const GLECMA_Constant & b = l->constants[i];
+    if (a.type == GLECMA_CONSTANT_UNIT) {
+      if (b.type != GLECMA_CONSTANT_UNCOMPILED) return differ("a function constant is not uncompiled");
+      const GLECMA_Uncompiled & u = b.u.uncompiled;
+      if (u.ordinal != a.u.unit->ordinal || u.kind != a.u.unit->kind || u.formal_length != a.u.unit->formal_length ||
+          u.level != a.u.unit->level || u.compiler_cap != 0 || u.start > u.end) {
+        return differ("the constant of a compiled function");
+      }
+      continue;
+    }
+    if (a.type != b.type) return differ("a constant's type");
+    if (a.type == GLECMA_CONSTANT_UNCOMPILED) {
+      const GLECMA_Uncompiled & x = a.u.uncompiled;
+      const GLECMA_Uncompiled & y = b.u.uncompiled;
+      if (x.start != y.start || x.end != y.end || x.kind != y.kind || x.flags != y.flags || x.summary != y.summary ||
+          x.free_count != y.free_count || x.ordinal != y.ordinal || x.level != y.level ||
+          x.formal_length != y.formal_length) {
+        return differ("an uncompiled constant");
+      }
+      for (uint32_t k = 0; k < x.free_count; k++) {
+        if (std::memcmp(&x.free[k], &y.free[k], sizeof(x.free[k])) != 0) return differ("a free binding");
+      }
+    } else if (a.type == GLECMA_CONSTANT_NUMBER && a.u.number_bits != b.u.number_bits) {
+      return differ("a number");
+    } else if (a.type == GLECMA_CONSTANT_STRING && !same_text(a.u.string, b.u.string)) {
+      return differ("a string");
+    }
+  }
+  return true;
+}
+
+// Compiles every function of `lazy`, as the first call would, and requires each to be the unit `eager` holds.
+void compare_tree(const GLECMA_Unit * eager, const GLECMA_Unit * lazy, int depth, uint32_t * count) {
+  std::string why;
+  ASSERT_TRUE(same_function(eager, lazy, &why)) << why << " in unit of ordinal " << eager->ordinal;
+  ++*count;
+  for (uint32_t i = 0; i < eager->constant_count; i++) {
+    if (eager->constants[i].type != GLECMA_CONSTANT_UNIT) {
+      continue;
+    }
+    GLECMA_Unit * made = nullptr;
+    GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+    GLECMA_Result r = glecma_compile_function(lazy, &lazy->constants[i].u.uncompiled, nullptr, nullptr, &failure, &made);
+    ASSERT_EQ(r, GLECMA_OK) << (failure.message ? failure.message : "") << " compiling ordinal "
+                            << lazy->constants[i].u.uncompiled.ordinal;
+    compare_tree(eager->constants[i].u.unit, made, depth + 1, count);
+    glecma_unit_release(made);
+    if (::testing::Test::HasFatalFailure()) {
+      return;
+    }
+  }
+}
+
+TEST(Lazy, TheTwoPathsMakeTheSameUnitFunctionForFunction) {
+  uint32_t total = 0;
+  std::vector<std::string> sources(std::begin(kCorpus), std::end(kCorpus));
+  // Shapes the closures of a run do not all reach: every kind of free binding and every nesting of scopes.
+  for (const char * extra : {
+           "var g1 = 1; let g2 = 2; const g3 = 3; function gf() {} function a() { return g1 + g2 + g3 + gf(); }",
+           "function a(p) { var v = 1; let l = 2; const c = 3; return function() { return p + v + l + c + function() { return p; }(); }; }",
+           "function a() { { let b = 1; { let c = 2; return () => b + c; } } }",
+           "function a() { return function() { return arguments.length; }; }",
+           "function a() { return () => arguments.length; }",
+           "function a() { try { throw 1; } catch (e) { return () => e; } }",
+           "function a() { for (let i = 0; i < 2; i++) { var f = () => i; } return f; }",
+           "function a() { return function self() { return self; }; }",
+           "function a() { 'use strict'; return function() { return this; }; }",
+           "var o = { m() { return () => this; }, get g() { return () => 1; }, set s(v) { return function() {}; } };",
+           "function a() { return b; function b() { return a; } }",
+           "function a() { return () => () => () => 1; }",
+           "function a() { x = 1; return function() { return x; }; } var x;",
+           "function a() { if (true) { function inner() { return 1; } } return inner; }",
+           "function a(x, x2) { function inner() { return x2; } return inner; }",
+           "function a() { return typeof q + typeof (() => q); }",
+       }) {
+    sources.push_back(extra);
+  }
+  for (const std::string & source : sources) {
+    Parsed p = Parse(source);
+    ASSERT_EQ(p.result, GLECMA_OK) << source;
+    GLECMA_Unit *eager = nullptr, *lazy = nullptr;
+    GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+    ASSERT_EQ(glecma_compile_mode(p.tree, GLECMA_COMPILE_EAGER, nullptr, nullptr, nullptr, &failure, &eager), GLECMA_OK)
+        << source << ": " << (failure.message ? failure.message : "");
+    ASSERT_EQ(glecma_compile_mode(p.tree, GLECMA_COMPILE_LAZY, nullptr, nullptr, nullptr, &failure, &lazy), GLECMA_OK)
+        << source;
+    SCOPED_TRACE(source);
+    compare_tree(eager, lazy, 0, &total);
+    glecma_unit_release(eager);
+    glecma_unit_release(lazy);
+    if (::testing::Test::HasFatalFailure()) {
+      return;
+    }
+  }
+  EXPECT_GT(total, 60u) << "the corpus holds enough functions for the equality to mean something";
+}
+
+// ---- The caps ---------------------------------------------------------------------------------------------------
+
+// A script that calls `big` inside a try, and answers the error it raised (or its own answer).
+std::string guarded(const std::string & definition) {
+  return definition + " var r; try { r = big(); } catch (e) { r = e; } r;";
+}
+
+std::string statements(int n, const char * each) {
+  std::string s;
+  for (int i = 0; i < n; i++) {
+    s += each;
+  }
+  return s;
+}
+
+// The measure of `big` the cap counts, from the eager unit made without a limit.
+struct Measure {
+  uint32_t bytes = 0, constants = 0, slots = 0, handlers = 0;
+};
+
+Measure measure_of(const std::string & source) {
+  Measure m;
+  Parsed p = Parse(source);
+  GLECMA_Unit * unit = nullptr;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  EXPECT_EQ(glecma_compile_mode(p.tree, GLECMA_COMPILE_EAGER, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK);
+  if (unit == nullptr) {
+    return m;
+  }
+  for (uint32_t i = 0; i < unit->constant_count; i++) {
+    if (unit->constants[i].type == GLECMA_CONSTANT_UNIT) {
+      const GLECMA_Unit * f = unit->constants[i].u.unit;
+      m.bytes = f->code_size;
+      m.constants = std::max({f->constant_count, f->name_count, f->site_count, f->scope_count, f->feedback_count});
+      m.slots = f->slot_count;
+      m.handlers = f->handler_count;
+    }
+  }
+  glecma_unit_release(unit);
+  return m;
+}
+
+struct CapCase {
+  const char * name;
+  uint32_t cap;
+  std::string source;
+  uint32_t measure; // the function's own measure of what the cap counts
+  uint64_t GLECMA_Limits::*field;
+};
+
+void expect_cap_in_both_modes(const char * name, const std::string & source, uint64_t GLECMA_Limits::*field, uint64_t bound,
+    uint32_t cap, int expected_result) {
+  SCOPED_TRACE(name);
+  for (uint32_t mode : {GLECMA_COMPILE_EAGER, GLECMA_COMPILE_LAZY}) {
+    SCOPED_TRACE(mode == GLECMA_COMPILE_EAGER ? "eager" : "lazy");
+    // At the bound the function compiles and runs; one below it, calling it is the RangeError, and the script ran on.
+    GLECMA_Limits at = GLECMA_LIMITS_INIT;
+    at.*field = bound;
+    Options o;
+    o.mode = mode;
+    o.limits = &at;
+    Seen ok = run(source, o);
+    ASSERT_EQ(ok.compiled, GLECMA_OK) << "at the bound: " << ok.compile_message;
+    EXPECT_EQ(ok.result, expected_result);
+    EXPECT_FALSE(ok.is_error) << "at the bound the function runs: " << ok.text;
+    GLECMA_Limits under = GLECMA_LIMITS_INIT;
+    under.*field = bound - 1;
+    o.limits = &under;
+    Seen over = run(source, o);
+    ASSERT_EQ(over.compiled, GLECMA_OK) << "a cap of one function never fails the script: " << over.compile_message;
+    EXPECT_EQ(over.result, GRCORE_OK) << "the RangeError is catchable";
+    ASSERT_TRUE(over.is_error);
+    EXPECT_EQ(over.kind, GLECMA_ERROR_RANGE);
+    EXPECT_EQ(over.code, static_cast<uint32_t>(GLECMA_ERROR_CODE_CAP_BASE + cap));
+  }
+}
+
+TEST(Lazy, EachCompilerCapIsACatchableRangeErrorAtTheFunctionsFirstCallInBothModes) {
+  {
+    std::string source = guarded("function big() { var a = 0; " + statements(40, "a = a + 1; ") + " return a; }");
+    Measure m = measure_of(source);
+    ASSERT_GT(m.bytes, 0u);
+    expect_cap_in_both_modes("instruction_bytes", source, &GLECMA_Limits::instruction_bytes, m.bytes,
+        GLECMA_CAP_INSTRUCTION_BYTES, GRCORE_OK);
+  }
+  {
+    // Distinct numbers: one constant each.
+    std::string body = "var a = 0; ";
+    for (int i = 0; i < 40; i++) {
+      body += "a = a + " + std::to_string(i) + ".5; ";
+    }
+    std::string source = guarded("function big() { " + body + " return a; }");
+    Measure m = measure_of(source);
+    ASSERT_GT(m.constants, 20u);
+    expect_cap_in_both_modes("constants", source, &GLECMA_Limits::constants, m.constants, GLECMA_CAP_CONSTANTS, GRCORE_OK);
+  }
+  {
+    std::string body;
+    for (int i = 0; i < 30; i++) {
+      body += "var v" + std::to_string(i) + " = " + std::to_string(i) + "; ";
+    }
+    std::string source = guarded("function big() { " + body + " return v29; }");
+    Measure m = measure_of(source);
+    ASSERT_GE(m.slots, 30u);
+    expect_cap_in_both_modes("slots", source, &GLECMA_Limits::slots, m.slots, GLECMA_CAP_SLOTS, GRCORE_OK);
+  }
+  {
+    std::string body = "var a = 0; ";
+    for (int i = 0; i < 6; i++) {
+      body += "try { a = a + 1; } catch (e) { a = a + 2; } ";
+    }
+    std::string source = guarded("function big() { " + body + " return a; }");
+    Measure m = measure_of(source);
+    ASSERT_GE(m.handlers, 6u);
+    expect_cap_in_both_modes("handlers", source, &GLECMA_Limits::handlers, m.handlers, GLECMA_CAP_HANDLERS, GRCORE_OK);
+  }
+  {
+    // A chain of nested functions, the deepest at level 1 + depth: reached by calling down the chain.
+    const int depth = 6;
+    std::string open, close = "()";
+    std::string source = "function big() { return f1(); function f1() { return f2(); function f2() { return f3(); "
+                         "function f3() { return f4(); function f4() { return f5(); function f5() { return 'down'; } } } } } }";
+    source = guarded(source);
+    // big is level 2 and f5 is level 7: the limit 7 holds them, 6 refuses f5 at its first call.
+    expect_cap_in_both_modes("function_depth", source, &GLECMA_Limits::function_depth, 7, GLECMA_CAP_FUNCTION_DEPTH,
+        GRCORE_OK);
+    (void)depth;
+  }
+}
+
+TEST(Lazy, ACapMetByTheScriptItselfFailsTheCompileInBothModes) {
+  GLECMA_Limits tight = GLECMA_LIMITS_INIT;
+  tight.instruction_bytes = 8;
+  for (uint32_t mode : {GLECMA_COMPILE_EAGER, GLECMA_COMPILE_LAZY}) {
+    Options o;
+    o.mode = mode;
+    o.limits = &tight;
+    Seen s = run("var a = 1; a = a + 1; a = a + 2; a = a + 3; function f() {}", o);
+    EXPECT_EQ(s.compiled, GLECMA_ERR_LIMIT);
+  }
+}
+
+TEST(Lazy, AnEagerCapIsRecordedInTheConstantAndAnotherFunctionIsUnaffected) {
+  std::string big = "function big() { var a = 0; " + statements(40, "a = a + 1; ") + " return a; }";
+  std::string source = big + " function small() { return 2; } small();";
+  Measure m = measure_of(big + " ");
+  Parsed p = Parse(source);
+  GLECMA_Limits at = GLECMA_LIMITS_INIT;
+  at.instruction_bytes = m.bytes - 1;
+  GLECMA_Unit * unit = nullptr;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  ASSERT_EQ(glecma_compile_mode(p.tree, GLECMA_COMPILE_EAGER, nullptr, nullptr, &at, &failure, &unit), GLECMA_OK)
+      << (failure.message ? failure.message : "");
+  uint32_t capped = 0, compiled = 0;
+  for (uint32_t i = 0; i < unit->constant_count; i++) {
+    if (unit->constants[i].type == GLECMA_CONSTANT_UNCOMPILED) {
+      EXPECT_EQ(unit->constants[i].u.uncompiled.compiler_cap, static_cast<uint32_t>(GLECMA_CAP_INSTRUCTION_BYTES));
+      capped++;
+    } else if (unit->constants[i].type == GLECMA_CONSTANT_UNIT) {
+      compiled++;
+    }
+  }
+  EXPECT_EQ(capped, 1u);
+  EXPECT_EQ(compiled, 1u);
+  glecma_unit_release(unit);
+}
+
+// ---- Memory and polls -------------------------------------------------------------------------------------------
+
+TEST(Lazy, ARefusedAllocationOfTheGroupRetriesTheCallingInstruction) {
+  const char * source = "function a(n) { return n + 1; } function b(n) { return a(n) * 2; } function c(n) { return b(n) + a(n); } "
+                        "c(1) + c(2) + c(3);";
+  Options eager;
+  eager.mode = GLECMA_COMPILE_EAGER;
+  Seen base = run(source, eager);
+  ASSERT_EQ(base.result, GRCORE_OK);
+  uint64_t refused_runs = 0;
+  for (uint64_t headroom = 0; headroom <= 4096; headroom = headroom < 64 ? headroom + 1 : headroom * 2) {
+    Options o;
+    o.mode = GLECMA_COMPILE_LAZY;
+    o.group_headroom = headroom;
+    Seen s = run(source, o);
+    SCOPED_TRACE("headroom " + std::to_string(headroom));
+    EXPECT_EQ(s.result, GRCORE_OK);
+    EXPECT_EQ(s.text, base.text) << "no value was lost across the retry";
+    if (s.stats.polls[GLECMA_POLLED_ALLOCATION] != 0) {
+      refused_runs++;
+      EXPECT_GT(s.pauses, 0u);
+      EXPECT_GT(s.stats.allocation_retries, 0u);
+      EXPECT_GT(s.group_refusals, 0u);
+    }
+  }
+  EXPECT_GT(refused_runs, 0u) << "some headroom made the compile of a function the refused allocation";
+}
+
+TEST(Lazy, AGroupRefusalIsTheAllocationPollNotAnEndInMemory) {
+  // The group's counting allocator refuses nothing the run asks for until the limit is set; with no headroom at all
+  // the very first compile is refused, the instruction takes the allocation poll, and the answer is the same.
+  Options o;
+  o.group_headroom = 0;
+  Seen s = run("function f() { return 6 * 7; } f();", o);
+  EXPECT_EQ(s.result, GRCORE_OK);
+  EXPECT_EQ(s.text, "42");
+  EXPECT_GT(s.stats.polls[GLECMA_POLLED_ALLOCATION], 0u);
+}
+
+TEST(Lazy, ACompileTakesZeroWorkPollsAtTheInterval) {
+  // A function of a few thousand nodes: its compile polls more than once, and charges the fuel its run costs and no more.
+  std::string body = "var a = 0; " + statements(2500, "a = a + 1; ") + " return a;";
+  std::string source = "function big() { " + body + " } big();";
+  Options eager, lazy;
+  eager.mode = GLECMA_COMPILE_EAGER;
+  lazy.mode = GLECMA_COMPILE_LAZY;
+  Seen e = run(source, eager);
+  Seen l = run(source, lazy);
+  ASSERT_EQ(l.result, GRCORE_OK);
+  EXPECT_EQ(l.text, e.text);
+  EXPECT_EQ(l.fuel, e.fuel) << "a compile charges no fuel";
+  EXPECT_GE(l.stats.compile_polls, 2u);
+  EXPECT_EQ(l.stats.runtime_polls, e.stats.runtime_polls + l.stats.compile_polls);
+}
+
+TEST(Lazy, ATerminateRequestStopsALongCompile) {
+  std::string body = "var a = 0; " + statements(2500, "a = a + 1; ") + " return a;";
+  std::string source = "function big() { " + body + " } big();";
+  Options o;
+  o.mode = GLECMA_COMPILE_LAZY;
+  o.unwind_at = 2; // the entry poll is the first; the compile's first poll is the second
+  Seen s = run(source, o);
+  EXPECT_NE(s.result, GRCORE_OK) << "the run was ended";
+  EXPECT_EQ(s.stats.function_compiles, 1u);
+  EXPECT_GE(s.stats.compile_polls, 1u);
+  EXPECT_LT(s.stats.compile_polls, 2u) << "the compile stopped at the poll that ended it";
+  EXPECT_EQ(s.stats.frames_pushed, 1u) << "big never ran";
+}
+
+TEST(Lazy, AConstructTheCompilerDoesNotBuildYetEndsTheRunAtTheFirstCall) {
+  // Lazy mode finds an unbuilt construct (here a generator) when it compiles the function, at its first call.
+  Options o;
+  o.mode = GLECMA_COMPILE_LAZY;
+  Seen s = run("function* g() { yield 1; } var a = 1; a;", o);
+  EXPECT_EQ(s.compiled, GLECMA_OK) << "never called, never compiled";
+  EXPECT_EQ(s.text, "1");
+  Seen called = run("function* g() { yield 1; } g();", o);
+  EXPECT_EQ(called.compiled, GLECMA_OK);
+  EXPECT_NE(called.result, GRCORE_OK);
+  EXPECT_EQ(called.stats.function_compiles, 1u);
+}
+
+}  // namespace
+
+int main(int argc, char ** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

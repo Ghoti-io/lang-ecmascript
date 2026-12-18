@@ -39,6 +39,8 @@
 
 #include "unit/unit.h"
 
+#include <stdbool.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -66,6 +68,65 @@ extern "C" {
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_compile(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
     const GLECMA_FeatureSet * features, const GLECMA_Limits * limits, GLECMA_Failure * failure, GLECMA_Unit ** out);
+
+/**
+ * @name Compile modes
+ *
+ * When a function in a script is compiled. In the lazy mode (what ::glecma_compile does) the script's unit holds
+ * an uncompiled-function constant for each function written in it, and the function is compiled when it is first
+ * called, from its source range (::glecma_compile_function). In the eager mode every function is compiled with
+ * the script, which is what a test asks for to compare the two: the units, the results, the fuel, the record
+ * numbers and the polls must agree. A function that meets a compiler cap is, in the eager mode, left as an
+ * uncompiled constant with the cap recorded (::GLECMA_Uncompiled::compiler_cap), and does not fail the script.
+ */
+///@{
+#define GLECMA_COMPILE_LAZY 0u
+#define GLECMA_COMPILE_EAGER 1u
+///@}
+
+/**
+ * @brief The hook a compile polls through: the engine's runtime poll at its interval.
+ *
+ * The compile counts work (a source unit read again, a tree node compiled) and calls `poll` each time the count
+ * passes ::GLECMA_COMPILE_POLL_INTERVAL, with no work to charge: it charges no fuel. A result other than
+ * ::GLECMA_OK ends the compile, which returns ::GLECMA_ERR_LIMIT with `aborted` set, nothing changed.
+ */
+typedef struct GLECMA_CompilePoll {
+  GLECMA_Result (*poll)(void * context);
+  void * context;
+  uint64_t polls;  ///< Polls taken, for the tests.
+  bool aborted;    ///< The hook asked for the end.
+} GLECMA_CompilePoll;
+
+#define GLECMA_COMPILE_POLL_INTERVAL 4096u
+
+/** @brief ::glecma_compile in a mode; the script's own polls are not hooked (the first read has no hook). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_compile_mode(const GLECMA_Tree * tree, uint32_t mode,
+    const GLECMA_Allocator * allocator, const GLECMA_FeatureSet * features, const GLECMA_Limits * limits,
+    GLECMA_Failure * failure, GLECMA_Unit ** out);
+
+/**
+ * @brief Compiles one function of a script from its uncompiled constant: reads it again from the script's source
+ *   (::glecma_parse_function) with exactly the constant's fields, and compiles it.
+ *
+ * Nothing is read of the unit that holds the constant but its name table, its feature set, its identity and its
+ * script record. The new unit is sealed, with the constant's ordinal and level, and holds a reference to the same
+ * script record. Its own functions are uncompiled constants.
+ *
+ * @param parent The unit that holds the constant; must outlive the call.
+ * @param constant An ::GLECMA_CONSTANT_UNCOMPILED constant of `parent`.
+ * @param allocator Allocator for the tree, the scratch storage and the unit; NULL for the default.
+ * @param poll The hook, or NULL.
+ * @param failure Receives the reason for a refusal; may be NULL.
+ * @param out Receives the unit, only on success.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_OOM, with nothing changed; ::GLECMA_ERR_LIMIT naming a cap (the failure's
+ *   `limit`: see ::glecma_compiler_cap_of_limit), or `native_stack_bytes`, or, naming none and with the reason
+ *   `unsupported`, a construct no story has lowered yet, or, with `poll->aborted`, the poll's end;
+ *   ::GLECMA_ERR_INVALID; ::GLECMA_ERR_INTERNAL.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_compile_function(const GLECMA_Unit * parent,
+    const GLECMA_Uncompiled * constant, const GLECMA_Allocator * allocator, GLECMA_CompilePoll * poll,
+    GLECMA_Failure * failure, GLECMA_Unit ** out);
 
 /**
  * @brief Compiles the built-in dialect: a Script parsed with ::GLECMA_PARSE_INTERNAL_BUILTIN, whose top-level

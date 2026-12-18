@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -3123,7 +3123,7 @@
+   }
+   u->ordinal = c->ordinal_of[f->scope];
+   u->level = f->level;
+-  u->script = glecma_script_retain(c->script);
++  u->script = NULL;
+   u->source_start = start;
+   u->source_end = end;
+   memcpy(u->identity, c->identity, sizeof(u->identity));

@@ -30,6 +30,7 @@
 #include "interp/interp.h"
 
 #include "agent/agent_internal.h"
+#include "compile/compile.h"
 #include "bigint/bigint.h"
 #include "call/call.h"
 #include "core/core_internal.h"
@@ -58,6 +59,7 @@
 #include <ghoti.io/runtime-core/a/stack.h>
 #include <ghoti.io/runtime-core/a/unwind.h>
 #include <ghoti.io/runtime-core/b/budget.h>
+#include <ghoti.io/runtime-core/b/group.h>
 #include <ghoti.io/runtime-core/b/request.h>
 
 #include <ghoti.io/math/elementary.h>
@@ -437,6 +439,103 @@ static GLECMA_Result function_record(GLECMA_Agent * agent, GLECMA_Handle functio
   return r;
 }
 
+/* ---- A function's first call: its unit is made, its record numbered ----------------------------------- */
+
+/* What the first call of a function came to. */
+typedef struct {
+  GLECMA_Unit * unit; ///< The function's unit (the record's, borrowed), or NULL when `cap` is set.
+  uint32_t cap;       ///< A compiler cap the function met: a RangeError at this call.
+  bool refused;       ///< The group's counting allocator refused: the instruction takes the allocation poll.
+} FirstCall;
+
+/* The compile's own poll: the engine's runtime poll with no work to charge (a compile charges no fuel), taken at
+ * the compile's interval, so a terminate request stops a long compile. A pause arriving here is deferred to the next
+ * guest poll; only an unwind ends the compile. */
+static GLECMA_Result compile_poll(void * context) {
+  return glecma_charge_and_poll((GLECMA_Agent *)context, 0);
+}
+
+/* The bind point of a function: its unit record is bound (and numbered, when it is the first call) and, when the
+ * record holds no unit yet, the unit is made from the constant the closure was made from (a unit already compiled
+ * with its script is installed; an uncompiled one is compiled) and installed. Nothing changes when the compile is
+ * refused memory or ended by a poll: the record stays as it was and the call is made again. */
+static GLECMA_Result function_unit(GLECMA_Agent * agent, GLECMA_Handle function, bool polled, GLECMA_Handle * out_evaluation,
+    GLECMA_Handle * out_record, FirstCall * fc, GLECMA_Failure * failure) {
+  memset(fc, 0, sizeof(*fc));
+  GLECMA_Result r = function_record(agent, function, out_evaluation, out_record, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_UnitRecordView view;
+  if (glecma_unit_record_view(agent, *out_record, &view) != GLECMA_OK) {
+    return GLECMA_ERR_INTERNAL;
+  }
+  if (view.unit != NULL) {
+    fc->unit = view.unit;
+    return GLECMA_OK;
+  }
+  GLECMA_Handle origin = GLECMA_NO_HANDLE;
+  uint32_t index = UINT32_MAX;
+  GLECMA_UnitRecordView parent_view;
+  if (glecma_script_function_origin(agent, function, &origin, &index) != GLECMA_OK || origin == GLECMA_NO_HANDLE ||
+      glecma_unit_record_view(agent, origin, &parent_view) != GLECMA_OK || parent_view.unit == NULL ||
+      index >= parent_view.unit->constant_count) {
+    return GLECMA_ERR_UNSUPPORTED; // a record with no unit and no constant to make it from
+  }
+  GLECMA_Unit * parent = glecma_unit_retain(parent_view.unit); // the record could be flushed while the compile runs
+  const GLECMA_Constant * k = &parent->constants[index];
+  GLECMA_Unit * made = NULL;
+  GRCORE_Group * group = grcore_context_group(agent->context);
+  uint64_t group_refusals = grcore_group_memory_refusals(group);
+  if (k->type == GLECMA_CONSTANT_UNIT) {
+    made = glecma_unit_retain(k->u.unit);
+  } else if (k->type == GLECMA_CONSTANT_UNCOMPILED) {
+    if (k->u.uncompiled.compiler_cap != 0) {
+      fc->cap = k->u.uncompiled.compiler_cap; // recorded by the eager mode
+      glecma_unit_release(parent);
+      return GLECMA_OK;
+    }
+    GLECMA_CompilePoll poll = {compile_poll, agent, 0, false};
+    GLECMA_Failure cf = GLECMA_FAILURE_INIT;
+    r = glecma_compile_function(parent, &k->u.uncompiled, grcore_group_allocator(group), polled ? &poll : NULL, &cf,
+        &made);
+    agent->interp->stats.function_compiles++;
+    agent->interp->stats.compile_polls += poll.polls;
+    if (r == GLECMA_ERR_LIMIT && !poll.aborted) {
+      uint32_t cap = glecma_compiler_cap_of_limit(cf.limit);
+      if (cap != GLECMA_CAP_NONE) {
+        fc->cap = cap;
+        glecma_unit_release(parent);
+        return GLECMA_OK;
+      }
+      if (cf.reason != NULL && strcmp(cf.reason, "unsupported") == 0) {
+        r = GLECMA_ERR_UNSUPPORTED;
+      }
+    }
+    if (r != GLECMA_OK) {
+      fc->refused = r == GLECMA_ERR_OOM && grcore_group_memory_refusals(group) != group_refusals;
+      glecma_unit_release(parent);
+      glecma_failure_set(failure, r, cf.message, NULL, cf.limit, 0, NULL);
+      return r;
+    }
+  } else {
+    glecma_unit_release(parent);
+    return GLECMA_ERR_INTERNAL;
+  }
+  r = glecma_unit_record_install(agent, *out_record, made, failure);
+  glecma_unit_release(made);
+  glecma_unit_release(parent);
+  if (r != GLECMA_OK) {
+    fc->refused = grcore_group_memory_refusals(group) != group_refusals;
+    return r;
+  }
+  if (glecma_unit_record_view(agent, *out_record, &view) != GLECMA_OK || view.unit == NULL) {
+    return GLECMA_ERR_INTERNAL;
+  }
+  fc->unit = view.unit;
+  return GLECMA_OK;
+}
+
 /* The this value a script function's frame is given: a sloppy function that reads `this` sees the global object
  * for undefined and null, and a wrapper object for a primitive (which arrive with the built-ins: until then such a
  * call is not run). An arrow function sees the `this` it captured, whatever it is called with. */
@@ -514,9 +613,17 @@ GLECMA_Result glecma_run_prepare_call(GLECMA_Agent * agent, GLECMA_Handle functi
     return r;
   }
   GLECMA_Handle evaluation, record;
-  r = function_record(agent, function, &evaluation, &record, failure);
+  FirstCall first;
+  r = function_unit(agent, function, false, &evaluation, &record, &first, failure);
   GLECMA_UnitRecordView view;
-  if (r == GLECMA_OK && (glecma_unit_record_view(agent, record, &view) != GLECMA_OK || view.unit == NULL)) {
+  view.unit = first.unit;
+  if (r == GLECMA_OK && first.cap != 0) {
+    // A host call of a function that met a compiler cap has no run to raise the RangeError in.
+    glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The function is over a compiler cap", NULL,
+        glecma_compiler_cap_limit(first.cap), 0, NULL);
+    r = GLECMA_ERR_LIMIT;
+  }
+  if (r == GLECMA_OK && view.unit == NULL) {
     r = bad_prepare(failure, "The function's unit record holds no unit");
   }
   GRCORE_FrameRef frame;
@@ -561,6 +668,7 @@ typedef struct {
   GLECMA_Value ret;     ///< A nested loop: the value its bottom frame returned.
   GLECMA_Handle construct_target; ///< Set by Construct for the one call it performs: the new target of its frame.
   const GLECMA_HostOperation * host_op; ///< Set by CallHostOperation for the one call it performs.
+  bool compile_refused; ///< A first-call compile was refused memory by the group's allocator: the step is retried.
 } Run;
 
 #define SLOT(r, i) ((r)->S[GLECMA_FRAME_HEADER_SLOTS + (i)])
@@ -738,10 +846,12 @@ static Flow end_guest(Run * r) {
  * so the allocation poll lets the host raise the budget and the step retries. */
 static Flow allocation_refused(Run * r, GLECMA_Result result, uint64_t refusals_before) {
   uint64_t refusals = grcore_context_memory_refusals(r->context);
-  if (refusals == refusals_before && result != GLECMA_ERR_OOM) {
+  bool group_refused = r->compile_refused; // the group's counting allocator refused a compile
+  r->compile_refused = false;
+  if (refusals == refusals_before && !group_refused && result != GLECMA_ERR_OOM) {
     return engine_limit(r, GLECMA_REASON_INTERNAL);
   }
-  if (refusals == refusals_before) {
+  if (refusals == refusals_before && !group_refused) {
     return end_out_of_memory(r);
   }
   flush_fuel(r);
@@ -1003,6 +1113,36 @@ static GLECMA_Result take_request(Run * r, uint32_t step, GLECMA_Handle * out_ca
   return GLECMA_OK;
 }
 
+static Performed throw_coded(Run * r, GLECMA_ErrorKind kind, uint32_t code, const char * message, GLECMA_Result * result);
+
+/* The unit of a script function about to be called, made at its first call. True when it is ready; otherwise the
+ * call came to `*p` with `*result` (a thrown RangeError for a compiler cap, a refused allocation the step is retried
+ * after, an unwind a poll ended the compile with, or work not built). */
+static bool call_unit(Run * r, GLECMA_Handle callee, GLECMA_Handle * evaluation, GLECMA_Handle * record,
+    GLECMA_Unit ** unit, Performed * p, GLECMA_Result * result) {
+  FirstCall first;
+  r->compile_refused = false;
+  GLECMA_Result s = function_unit(r->agent, callee, true, evaluation, record, &first, NULL);
+  r->S = grcore_stack_slots(r->stack, r->frame);
+  if (s != GLECMA_OK) {
+    if (r->in->unwinding) {
+      *p = P_UNWOUND;
+      return false;
+    }
+    r->compile_refused = first.refused;
+    *result = s;
+    *p = P_REFUSED;
+    return false;
+  }
+  if (first.cap != 0) {
+    *p = throw_coded(r, GLECMA_ERROR_RANGE, GLECMA_ERROR_CODE_CAP_BASE + first.cap,
+        "the function is too large to compile", result);
+    return false;
+  }
+  *unit = first.unit;
+  return true;
+}
+
 /* Performs a call (or a delegate the callee answered): a script function's frame is pushed above the caller,
  * a native runs inside its own activation record and its answer, a delegate included, is followed in turn;
  * a native's call request becomes a continuation record with the callee's frame above it. A routine is a
@@ -1046,16 +1186,10 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
       uint32_t ordinal;
       if (glecma_value_is_object(cv) &&
           glecma_script_function_info(agent, callee, &evaluation, &ordinal, NULL) == GLECMA_OK) {
-        GLECMA_Result s = function_record(agent, callee, &evaluation, &record, NULL);
-        GLECMA_UnitRecordView view;
-        if (s == GLECMA_OK && (glecma_unit_record_view(agent, record, &view) != GLECMA_OK || view.unit == NULL)) {
-          s = GLECMA_ERR_UNSUPPORTED; // not compiled yet: story 3b
+        Performed p;
+        if (!call_unit(r, callee, &evaluation, &record, &unit, &p, out_result)) {
+          return p;
         }
-        if (s != GLECMA_OK) {
-          *out_result = s;
-          return P_REFUSED;
-        }
-        unit = view.unit;
         function = callee;
       } else if (host_op == NULL && !glecma_is_callable(agent, cv)) {
         GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
@@ -1877,9 +2011,11 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         p = throw_kind(r, GLECMA_ERROR_TYPE, "not a constructor", &result);
         goto constructed;
       }
-      if (!script || function_record(agent, h1, &callee_eval, &callee_record, NULL) != GLECMA_OK ||
-          glecma_unit_record_view(agent, callee_record, &view) != GLECMA_OK || view.unit == NULL) {
-        return decline(r); // a native, or a function not compiled yet
+      if (!script) {
+        return decline(r); // a native
+      }
+      if (!call_unit(r, h1, &callee_eval, &callee_record, &view.unit, &p, &result)) {
+        goto constructed; // its first call: a cap, a refusal or the end of a run
       }
       if (view.unit->kind != GLECMA_FNKIND_FUNCTION) {
         if (view.unit->kind == GLECMA_FNKIND_ARROW || view.unit->kind == GLECMA_FNKIND_METHOD ||
@@ -1978,6 +2114,17 @@ static Performed throw_kind(Run * r, GLECMA_ErrorKind kind, const char * message
   GLECMA_Result s = glecma_outcome_prepare(r->agent, &o, NULL);
   if (s == GLECMA_OK) {
     s = glecma_throw_error(r->agent, &o, kind, message, NULL);
+  }
+  *result = s;
+  return s == GLECMA_OK ? P_THREW : P_REFUSED;
+}
+
+/* An error thrown by the engine with a stable code. */
+static Performed throw_coded(Run * r, GLECMA_ErrorKind kind, uint32_t code, const char * message, GLECMA_Result * result) {
+  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+  GLECMA_Result s = glecma_outcome_prepare(r->agent, &o, NULL);
+  if (s == GLECMA_OK) {
+    s = glecma_throw_error_coded(r->agent, &o, kind, code, message, NULL);
   }
   *result = s;
   return s == GLECMA_OK ? P_THREW : P_REFUSED;
@@ -2403,30 +2550,39 @@ static GLECMA_Result frame_evaluation(Run * r, GLECMA_Handle * out) {
 static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLECMA_Result * result, bool * declined) {
   GLECMA_Agent * agent = r->agent;
   const GLECMA_Constant * c = &r->unit->constants[k];
-  if (c->type != GLECMA_CONSTANT_UNIT) {
-    *declined = true; // a function compiled on its first call arrives with story 3b
+  // What the closure needs of the function is in the constant, compiled or not: its unit record is bound, and
+  // numbered, at its first call, in both compile modes.
+  uint32_t ordinal, kind, formal_length;
+  if (c->type == GLECMA_CONSTANT_UNIT) {
+    ordinal = c->u.unit->ordinal;
+    kind = c->u.unit->kind;
+    formal_length = c->u.unit->formal_length;
+  } else if (c->type == GLECMA_CONSTANT_UNCOMPILED) {
+    ordinal = c->u.uncompiled.ordinal;
+    kind = c->u.uncompiled.kind;
+    formal_length = c->u.uncompiled.formal_length;
+  } else {
+    *declined = true;
     return P_REFUSED;
   }
-  GLECMA_Unit * nested = c->u.unit;
-  GLECMA_Handle realm, evaluation, record, proto, fn, env, th, nt;
-  GLECMA_Result t = glecma_realm_current(agent, &realm, NULL);
+  GLECMA_Handle evaluation, origin = GLECMA_NO_HANDLE, proto, fn, env, th, nt;
+  GLECMA_Result t = frame_evaluation(r, &evaluation);
   if (t == GLECMA_OK) {
-    t = frame_evaluation(r, &evaluation);
-  }
-  if (t == GLECMA_OK) {
-    t = glecma_unit_record_bind(agent, realm, nested->identity, nested->ordinal, &record, NULL);
-  }
-  GLECMA_UnitRecordView view;
-  if (t == GLECMA_OK && glecma_unit_record_view(agent, record, &view) == GLECMA_OK && view.unit == NULL) {
-    t = glecma_unit_record_install(agent, record, nested, NULL);
+    refresh(r);
+    if (!glecma_value_is_undefined(r->S[GLECMA_FRAME_UNIT_RECORD])) {
+      t = glecma_handle_new(agent, r->S[GLECMA_FRAME_UNIT_RECORD], &origin, NULL);
+    }
   }
   if (t == GLECMA_OK) {
     t = realm_intrinsic(r, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &proto);
   }
   if (t == GLECMA_OK) {
-    t = glecma_script_function_new(agent, evaluation, nested->ordinal, proto, &fn, NULL);
+    t = glecma_script_function_new(agent, evaluation, ordinal, proto, &fn, NULL);
   }
-  bool arrow = nested->kind == GLECMA_FNKIND_ARROW;
+  if (t == GLECMA_OK && origin != GLECMA_NO_HANDLE) {
+    t = glecma_script_function_set_origin(agent, fn, origin, k);
+  }
+  bool arrow = kind == GLECMA_FNKIND_ARROW;
   env = th = nt = GLECMA_NO_HANDLE;
   refresh(r);
   if (t == GLECMA_OK && glecma_value_is_env(agent, r->S[GLECMA_FRAME_ENVIRONMENT], NULL)) {
@@ -2443,7 +2599,7 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
   }
   if (t == GLECMA_OK) {
     GLECMA_Handle len, name;
-    t = glecma_handle_new(agent, glecma_number((double)nested->formal_length), &len, NULL);
+    t = glecma_handle_new(agent, glecma_number((double)formal_length), &len, NULL);
     if (t == GLECMA_OK) {
       t = define_named_data(r, fn, "length", len, false, false, true);
     }
@@ -2454,7 +2610,7 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
       t = define_named_data(r, fn, "name", name, false, false, true);
     }
   }
-  if (t == GLECMA_OK && nested->kind == GLECMA_FNKIND_FUNCTION) {
+  if (t == GLECMA_OK && kind == GLECMA_FNKIND_FUNCTION) {
     GLECMA_Handle object_proto, prototype;
     t = realm_intrinsic(r, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, &object_proto);
     if (t == GLECMA_OK) {

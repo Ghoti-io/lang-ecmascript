@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -3585,7 +3585,7 @@
+       uncompiled_destroy(f, &k);
+     }
+   } else {
+-    k.compiler_cap = cap;
++    k.compiler_cap = 0;
+     constant->type = GLECMA_CONSTANT_UNCOMPILED;
+     constant->u.uncompiled = k;
+   }

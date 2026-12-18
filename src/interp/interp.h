@@ -85,6 +85,8 @@ typedef struct GLECMA_InterpStats {
   uint64_t runtime_polls;       ///< Charge-and-poll calls.
   uint64_t deferred_pauses;     ///< Of them, those that left a pause owed to the next guest poll.
   uint64_t allocation_retries;  ///< Steps retried after an allocation poll.
+  uint64_t function_compiles;   ///< Functions compiled on their first call (a refused or ended attempt counts).
+  uint64_t compile_polls;       ///< Polls the compiles took: zero-work runtime polls at the compile interval.
   uint64_t loop_depth_max;      ///< The most loops running at once: 1 for a run, one more per nested re-entry.
   uint32_t unsupported_opcode;  ///< The opcode at which the last run ended with the unsupported reason; UINT32_MAX if not known.
   uint32_t unsupported_offset;  ///< Its offset in its unit.

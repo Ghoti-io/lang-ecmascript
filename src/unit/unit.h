@@ -136,10 +136,38 @@ typedef enum GLECMA_ConstantType {
 #define GLECMA_SUMMARY_MASK 0xFu
 ///@}
 
+/** @brief Where a free name of an uncompiled function lives. */
+typedef enum GLECMA_FreeHome {
+  GLECMA_FREE_ENVIRONMENT = 0, ///< An environment binding of the code around the function.
+  GLECMA_FREE_GLOBAL = 1,      ///< A binding of the script's top level, which is reached by name.
+} GLECMA_FreeHome;
+
+/**
+ * @brief One free name of an uncompiled function, resolved where the function was made: the part of the scope
+ *   summary that lets the function be compiled alone, after the code around it is gone.
+ *
+ * A name no declaration of the code around the function binds (an undeclared global) has no entry: it is looked
+ * up by name at run time, as every unresolved reference is.
+ */
+typedef struct GLECMA_FreeBinding {
+  uint32_t name;    ///< An index into the name table of the unit that holds the constant.
+  uint32_t hops;    ///< Environments between the closure's own and the binding's: 0 is the closure's environment.
+  uint32_t index;   ///< The binding's place in its environment.
+  uint8_t home;     ///< A ::GLECMA_FreeHome.
+  uint8_t kind;     ///< A ::GLECMA_BindingKind: what declared it (const, let, a function's own name, ...).
+  uint8_t check;    ///< 1 when a read or a write must check the temporal dead zone: it was not initialized where the function was made.
+  uint8_t reserved; ///< Zero.
+} GLECMA_FreeBinding;
+
 /**
  * @brief The uncompiled-function constant: exactly the inputs of the function
  *   re-parse goal (::GLECMA_FunctionContext) and the scope summary. Its
  *   feature set is its unit's.
+ *
+ * Beyond the contract's list it holds what the function's closure and its compile need and the code around the
+ * function will not be there to give: the unit ordinal the function will have (so a closure names it and a
+ * record is made for it when it is first called), its nesting level (the script is 1), the formal length (the
+ * closure's `length`), and each free name resolved (::GLECMA_FreeBinding).
  */
 typedef struct GLECMA_Uncompiled {
   uint64_t start;  ///< The source range, in source units.
@@ -150,9 +178,32 @@ typedef struct GLECMA_Uncompiled {
   uint32_t * private_names; ///< Indices into the unit's name table.
   uint32_t summary;         ///< GLECMA_SUMMARY_ bits.
   uint32_t free_count;
-  uint32_t * free_names;    ///< Indices into the unit's name table.
-  uint32_t compiler_cap;    ///< 0, or the cap a compile met; written by the eager mode.
+  GLECMA_FreeBinding * free; ///< The free names, sorted by name's text, each resolved.
+  uint32_t compiler_cap;    ///< 0, or the cap a compile met (a ::GLECMA_CompilerCap); written by the eager mode.
+  uint32_t ordinal;         ///< The unit's ordinal, later than its parent's.
+  uint32_t level;           ///< Nesting level: its parent's plus one.
+  uint32_t formal_length;   ///< The function's `length`.
 } GLECMA_Uncompiled;
+
+/** @brief The compiler caps a function can meet, each a catchable RangeError at its first call. */
+typedef enum GLECMA_CompilerCap {
+  GLECMA_CAP_NONE = 0,
+  GLECMA_CAP_INSTRUCTION_BYTES = 1,
+  GLECMA_CAP_CONSTANTS = 2,
+  GLECMA_CAP_SLOTS = 3,
+  GLECMA_CAP_HANDLERS = 4,
+  GLECMA_CAP_FUNCTION_DEPTH = 5,
+  GLECMA_CAP_COUNT = 6,
+} GLECMA_CompilerCap;
+
+/** @brief The cap a limit's name is (as ::GLECMA_Failure::limit spells it), or ::GLECMA_CAP_NONE. */
+GLECMA_INTERNAL_API uint32_t glecma_compiler_cap_of_limit(const char * limit);
+/** @brief The limit's name of a cap, or NULL. */
+GLECMA_INTERNAL_API const char * glecma_compiler_cap_limit(uint32_t cap);
+
+/** @brief A script: the source its units were compiled from, kept for compiling its functions on their first
+ *    call. Counted; a unit holds one reference. See unit/script.h. */
+typedef struct GLECMA_Script GLECMA_Script;
 
 typedef struct GLECMA_Unit GLECMA_Unit;
 
@@ -306,6 +357,8 @@ struct GLECMA_Unit {
   uint32_t kind;
   uint32_t flags;
   uint32_t ordinal; ///< The function's pre-order index in its source.
+  uint32_t level;   ///< Its nesting level: the script is 1, a function in it 2. 0 when not known (a hand-made unit).
+  GLECMA_Script * script; ///< The script it came from, a counted reference; NULL when the unit has none.
   uint32_t privileged;
   uint32_t visibility;
   GLECMA_FeatureSet features;

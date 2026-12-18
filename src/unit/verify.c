@@ -741,6 +741,19 @@ static bool names_in_range(const GLECMA_Unit * u, const uint32_t * names, uint32
   return true;
 }
 
+static bool free_in_range(const GLECMA_Unit * u, const GLECMA_FreeBinding * free, uint32_t count) {
+  if (count != 0 && free == NULL) {
+    return false;
+  }
+  for (uint32_t i = 0; i < count; i++) {
+    if (free[i].name >= u->name_count || free[i].home > GLECMA_FREE_GLOBAL || free[i].kind >= GLECMA_BKIND_COUNT ||
+        free[i].check > 1u || free[i].reserved != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 static bool check_uncompiled(V * v, const GLECMA_Uncompiled * f) {
   const GLECMA_Unit * u = v->u;
   bool declaration = (f->flags & GLECMA_FNCTX_DECLARATION) != 0;
@@ -750,7 +763,8 @@ static bool check_uncompiled(V * v, const GLECMA_Uncompiled * f) {
       !glecma_context_flags_valid(context, GLECMA_CONTEXT_FUNCTION_MASK) ||
       (declaration && f->kind > GLECMA_FNKIND_ASYNC_GENERATOR) || (f->summary & ~GLECMA_SUMMARY_MASK) != 0 ||
       !names_in_range(u, f->private_names, f->private_name_count) ||
-      !names_in_range(u, f->free_names, f->free_count)) {
+      !free_in_range(u, f->free, f->free_count) || f->compiler_cap >= GLECMA_CAP_COUNT || f->ordinal <= u->ordinal ||
+      (u->level != 0 && f->level != u->level + 1u)) {
     return refuse(v, GLECMA_VERIFY_UNCOMPILED, 0);
   }
   return true;
