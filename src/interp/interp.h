@@ -117,6 +117,9 @@ GLECMA_INTERNAL_API GLECMA_InterpStats glecma_interp_stats(const GLECMA_Agent * 
 
 /** @brief The reason the last limit unwind of the engine's own recorded. */
 GLECMA_INTERNAL_API GLECMA_EngineReason glecma_interp_reason(const GLECMA_Agent * agent);
+/** @brief What the last run that ended with the unsupported reason lacked: the construct the compiler has not built, or
+ *  the instruction the interpreter declined; NULL when none. A literal, valid for the life of the library. */
+GLECMA_INTERNAL_API const char * glecma_interp_unsupported_what(const GLECMA_Agent * agent);
 
 /**
  * @brief Registers a unit as the self-hosted routine a delegate in the routine form names. The unit's

@@ -1640,6 +1640,31 @@ one line in and one result out per pair). It is the only place the gate calls
 the library. The ledger is empty: the last 869 rows, all Module pairs, left it
 with the Module goal.
 
+### The execution score
+
+`make check-test262-exec` runs every in-scope (file, mode) pair of `test/language/` and `test/annexB/language/` in a test host
+(`tests/t262/t262_exec.c`, test-only code outside `src/`). The host makes a fresh world and realm per pair, installs `print`
+and `$262.global`/`$262.gc`, and runs the harness files and the test as one script through the engine's entry function. It
+reaches the engine only through the run, the uncaught exception of the agent's slot and the job mechanisms. A pair ends in one
+of three answers:
+
+- PASS: the script finished, or (a runtime negative) ended `GRCORE_ERR_GUEST` with a thrown value whose constructor is the named
+  one; a parse negative passes when the parse refuses with a syntax error.
+- PENDING `<cause>`: the pair needs what is not built: the compiler or the interpreter ended with the unsupported reason (the
+  cause names the construct), the pair uses a `$262` member the host does not provide, an async test (until Promise and the
+  job queue), or a module or `import()` pair. A pending pair is never a pass.
+- FAIL: anything else.
+
+Every pair that is not a pass must be named, with its cause, by the execution ledger `tests/data-test262-exec-pending.tsv`
+(a directory selector when one cause covers the whole directory, otherwise a file). The gate fails on a pair that is not a pass
+and not listed, on a listed pair that now passes, on a pair that ends for another cause than the one recorded, and on a row that
+matches no pair, so the ledger only shrinks. The whole run is made in the lazy and in the eager compile mode, which must agree
+pair for pair (a pair that is pending in the eager mode only, because eager compiles functions the lazy mode never calls, is
+counted and allowed), and a sample of the passing pairs (every fortieth) is run again with the collector at every allocation and
+must still pass. `check-test262.py execute --update-ledger` rewrites the ledger from what was observed; the change is reviewed
+like any other.
+
+
 ## The clause concordance
 
 ECMA-262 renumbers its clauses between editions, so a clause cited from

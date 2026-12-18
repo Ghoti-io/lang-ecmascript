@@ -97,6 +97,7 @@ struct GLECMA_Interp {
   bool keys_registered;
   GLECMA_InterpStats stats;
   GLECMA_EngineReason reason;
+  const char * unsupported_what; ///< What the last unsupported ending was for (a literal), or NULL.
   RoutineRow * routines;
   uint32_t routine_count, routine_capacity;
   ContinuationRow * continuations;
@@ -212,6 +213,10 @@ GLECMA_InterpStats glecma_interp_stats(const GLECMA_Agent * agent) {
   GLECMA_InterpStats zero;
   memset(&zero, 0, sizeof(zero));
   return agent->interp != NULL ? agent->interp->stats : zero;
+}
+
+const char * glecma_interp_unsupported_what(const GLECMA_Agent * agent) {
+  return agent != NULL && agent->interp != NULL ? agent->interp->unsupported_what : NULL;
 }
 
 GLECMA_EngineReason glecma_interp_reason(const GLECMA_Agent * agent) {
@@ -555,6 +560,7 @@ static GLECMA_Result function_unit(GLECMA_Agent * agent, GLECMA_Handle function,
       }
       if (cf.reason != NULL && strcmp(cf.reason, "unsupported") == 0) {
         r = GLECMA_ERR_UNSUPPORTED;
+        agent->interp->unsupported_what = cf.message; // the compiler's literal: the construct it has not built
       }
     }
     if (r != GLECMA_OK) {
@@ -1789,8 +1795,10 @@ static Flow unsupported(Run * r) {
   // Where a run ended with the unsupported reason: the gates and the tests name the instruction that declined.
   GLECMA_Instruction at;
   r->in->stats.unsupported_opcode = UINT32_MAX;
+  r->in->unsupported_what = "an operation of the interpreter that is not built";
   if (r->unit != NULL && glecma_decode(r->code, r->unit->code_size, cur_pc(r), &at)) {
     r->in->stats.unsupported_opcode = at.opcode;
+    r->in->unsupported_what = glecma_op_info(at.opcode) != NULL ? glecma_op_info(at.opcode)->name : r->in->unsupported_what;
     r->in->stats.unsupported_offset = cur_pc(r);
   }
   return engine_limit(r, GLECMA_REASON_UNSUPPORTED);

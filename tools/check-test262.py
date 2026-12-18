@@ -8,6 +8,12 @@ Subcommands:
              the committed tables; when a pair fails and is not in the pending
              ledger, or is in it and passes. Prints the score.
   integrity  Only the first of those (the fetch script calls it).
+  execute    The M3 execution score: every in-scope pair of test/language/ and
+             test/annexB/language/ run in the test host (tests/t262/t262_exec.c),
+             in both compile modes, each pair PASS, PENDING <cause> or FAIL; a
+             pair that is not a pass must be named by the execution ledger with
+             its cause, and a listed pair that passes fails the gate. With
+             --update-ledger the ledger is rewritten from what was observed.
   sums       Write the committed list of file checksums from a fetched tree.
              Used once, deliberately, when the pin moves.
 
@@ -499,6 +505,7 @@ def survey(root, files, classifier, tags, features_on):
             in_files += 1
             for mode in modes:
                 pairs.append((name, mode, expect))
+    survey.meta = meta_of
     return in_files, skips, pairs, problems, tag_seen
 
 
@@ -613,9 +620,352 @@ def check(args):
     print("check-test262: ok")
 
 
+# ---------------------------------------------------------------- the execution score (M3)
+
+EXEC_DIRS = ("test/language/", "test/annexB/language/")
+
+# The built-ins the execution score takes as in scope (those the language/ tests rely on): a missing
+# name whose root is one of these is a defect of this milestone; any other missing name is a built-in outside the table.
+TABLE_ROOTS = {
+    "globalThis", "undefined", "NaN", "Infinity", "eval", "Object", "Function", "Error", "TypeError",
+    "ReferenceError", "RangeError", "SyntaxError", "EvalError", "URIError", "Array", "Symbol", "String", "Number",
+    "Boolean", "BigInt", "Promise", "$262", "print", "$DONE",
+}
+# The members of the table's objects that are in the table; a name under a table root that is not one of these is
+# outside the table (for example Array.prototype.map).
+TABLE_MEMBERS = {
+    "Object": {"prototype", "defineProperty", "getOwnPropertyDescriptor", "getPrototypeOf", "is"},
+    "Function": {"prototype"},
+    "Array": {"prototype", "isArray"},
+    "String": {"prototype"}, "Number": {"prototype"}, "Boolean": {"prototype"}, "BigInt": {"prototype"},
+    "Symbol": {"prototype", "iterator", "asyncIterator", "hasInstance", "toPrimitive", "unscopables", "toStringTag",
+               "species"},
+    "Promise": {"prototype", "resolve"},
+}
+NAME_PATTERN = re.compile(r"^(?:threw \w+: )?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[[^\]]*\])*) is not (?:a function|defined|a constructor)")
+
+
+def classify_answer(answer):
+    """(state, cause) of a driver answer: state is 'pass', 'pending' or 'fail'; cause names why for the last two."""
+    if answer == "PASS":
+        return "pass", ""
+    if answer.startswith("PENDING "):
+        return "pending", answer[8:]
+    detail = answer[5:] if answer.startswith("FAIL ") else answer
+    m = NAME_PATTERN.search(detail)
+    if m:
+        parts = re.split(r"\.|\[", m.group(1))
+        root = parts[0]
+        if root in TABLE_ROOTS:
+            member = parts[1] if len(parts) > 1 else None
+            if member is None or member in TABLE_MEMBERS.get(root, ()) or root in ("$262",):
+                return "fail", "M3 defect: %s not built yet" % m.group(1)
+            # Array.prototype.<x>, String.prototype.<x> and the like: a member the table lacks.
+            if member == "prototype" and len(parts) > 2:
+                return "fail", "outside the table: %s" % m.group(1)
+            return "fail", "outside the table: %s" % m.group(1)
+        return "fail", "outside the table: %s" % m.group(1)
+    return "fail", "M3 defect: " + detail[:100]
+
+
+def exec_requests(root, pairs, meta_of):
+    """The driver's request lines and the (name, mode) each is for, for the pairs the M3 score takes."""
+    harness = os.path.join(root, "harness")
+    lines, keys = [], []
+    for name, mode, expect in pairs:
+        if not name.startswith(EXEC_DIRS):
+            continue
+        meta = meta_of.get(name)
+        if meta is None:
+            continue  # a module fixture: parsed by M1's score, not a test
+        flags = meta["flags"]
+        incs = []
+        if "raw" not in flags:
+            incs = ["assert.js", "sta.js"]
+            if "async" in flags:
+                incs.append("doneprintHandle.js")
+        incs += [i for i in meta["includes"] if i not in incs]
+        neg = meta["negative"]
+        negative = "none" if not neg else "%s:%s" % (neg["phase"], neg["type"])
+        lines.append("%s\t%s\t%s\t%s\t%s" % (mode, os.path.join(root, name),
+                                            ",".join(os.path.join(harness, i) for i in incs) or "-",
+                                            ",".join(flags) or "-", negative))
+        keys.append((name, mode))
+    return lines, keys
+
+
+def run_exec_driver(driver, lines, env_extra=None, extra_args=()):
+    """Answers for every line. A driver that dies on a pair is restarted after it, and that pair answers FAIL."""
+    env = dict(os.environ)
+    env.update(env_extra or {})
+    answers = []
+    index = 0
+    while index < len(lines):
+        with tempfile.NamedTemporaryFile("w", suffix=".pairs", delete=False, encoding="utf-8") as handle:
+            for line in lines[index:]:
+                handle.write(line + "\n")
+            list_path = handle.name
+        try:
+            with open(list_path, "rb") as stdin:
+                done = subprocess.run([driver, *extra_args], stdin=stdin, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, check=False, env=env)
+        finally:
+            os.unlink(list_path)
+        got = done.stdout.decode("utf-8", "replace").splitlines()
+        answers.extend(got)
+        index += len(got)
+        if index < len(lines):
+            # The driver stopped before the end: the next pair is the one it died on.
+            how = "exit %d" % done.returncode if done.returncode >= 0 else "signal %d" % -done.returncode
+            answers.append("FAIL the test host died (%s)" % how)
+            index += 1
+    return answers
+
+
+def read_exec_ledger(path):
+    rows = []
+    if not os.path.exists(path):
+        return rows
+    for number, (selector, mode, cause, cleared) in read_table(path, 4, "execution ledger"):
+        if mode != "*" and mode not in MODES:
+            fail("%s:%d: mode %r is not * or one of %s" % (path, number, mode, ", ".join(MODES)))
+        rows.append((number, selector, mode, cause, cleared))
+    return rows
+
+
+def compress_ledger(observed):
+    """Rows for the observed non-passing pairs: one row for a directory every pair under which is not passing for one
+    cause, else one row for a file (mode * when its modes share the cause, else one row per mode)."""
+    by_file = defaultdict(dict)
+    for (name, mode), (state, cause) in observed.items():
+        by_file[name][mode] = (state, cause)
+    # Per directory: the set of causes of every pair under it, and whether any pair passes.
+    tree = {}
+    for name, modes in by_file.items():
+        parts = name.split("/")
+        for depth in range(1, len(parts)):
+            prefix = "/".join(parts[:depth]) + "/"
+            info = tree.setdefault(prefix, [set(), False])
+            for state, cause in modes.values():
+                if state == "pass":
+                    info[1] = True
+                else:
+                    info[0].add(cause)
+    rows = []
+    covered = []
+    for prefix in sorted(tree, key=lambda p: (p.count("/"), p)):
+        causes, passes = tree[prefix]
+        if passes or len(causes) != 1 or any(prefix.startswith(c) for c in covered):
+            continue
+        if prefix in EXEC_DIRS or prefix.count("/") <= 2:
+            continue  # never a whole top-level directory: a row that wide hides a regression
+        covered.append(prefix)
+        rows.append((prefix, "*", next(iter(causes))))
+    for name in sorted(by_file):
+        if any(name.startswith(c) for c in covered):
+            continue
+        modes = by_file[name]
+        fails = {m: v[1] for m, v in modes.items() if v[0] != "pass"}
+        if not fails:
+            continue
+        if len(fails) == len(modes) and len(set(fails.values())) == 1:
+            rows.append((name, "*", next(iter(fails.values()))))
+        else:
+            for m, cause in sorted(fails.items()):
+                rows.append((name, m, cause))
+    return rows
+
+
+def execute(args):
+    files = integrity(args.root, args.sums)
+    classifier = Classifier(args.classification, args.unicode_version)
+    tags = load_tags(args.tags)
+    in_files, skips, pairs, problems, tag_seen = survey(args.root, files, classifier, tags, set())
+    if problems:
+        for p in problems[:30]:
+            print("check-test262: %s" % p, file=sys.stderr)
+        fail("%d problem(s) in the classification or the tag table" % len(problems))
+    lines, keys = exec_requests(args.root, pairs, survey.meta)
+    if not lines:
+        fail("no test of language/ is in scope")
+    lazy = run_exec_driver(args.exec_driver, lines, {"GLECMA_TEST_COMPILE_MODE": "lazy"})
+    eager = run_exec_driver(args.exec_driver, lines, {"GLECMA_TEST_COMPILE_MODE": "eager"})
+    observed = {key: classify_answer(a) for key, a in zip(keys, lazy)}
+    eager_state = {key: classify_answer(a) for key, a in zip(keys, eager)}
+
+    # The two compile modes must agree pair for pair. The one difference allowed is a pair the eager mode finds
+    # pending on a construct not built because it compiles functions the lazy mode never calls.
+    disagree, eager_only = [], 0
+    for key in keys:
+        l, e = observed[key], eager_state[key]
+        if l[0] == e[0] and (l[0] == "pass" or l[1] == e[1]):
+            continue
+        if e[0] == "pending" and e[1].startswith("not built") and l[0] != "pending":
+            eager_only += 1
+            continue
+        if l[0] == "pending" and e[0] == "pending":
+            continue  # two unbuilt constructs: the first one reached differs by mode
+        disagree.append((key, l, e))
+
+    # The collector at every allocation, on a deterministic sample of the passing pairs (every Nth): the answer must
+    # be the same as the normal run's.
+    stride = args.torture_stride
+    sample = [i for i in range(len(keys)) if i % stride == 0 and observed[keys[i]][0] == "pass"] if stride else []
+    torture_bad = []
+    if sample:
+        got = run_exec_driver(args.exec_driver, [lines[i] for i in sample],
+                              {"GLECMA_TEST_COMPILE_MODE": "lazy"}, ("--torture",))
+        for i, a in zip(sample, got):
+            if classify_answer(a)[0] != "pass":
+                torture_bad.append((keys[i], a))
+
+    if args.update_ledger:
+        rows = compress_ledger(observed)
+        with open(args.exec_pending, "w", encoding="utf-8", newline="\n") as out:
+            out.write("# The execution ledger: (file, mode) pairs of test/language/ and test/annexB/language/ that do not pass yet,\n"
+                      "# each with its cause. Written by `tools/check-test262.py execute --update-ledger` from what the test host\n"
+                      "# observed; reviewed as any change is.\n"
+                      "#\n"
+                      "# - a pair that does not pass and no row names fails the gate;\n"
+                      "# - a row that names a pair that now passes fails the gate (the ledger only shrinks);\n"
+                      "# - a row whose cause is not the one observed fails the gate (a change of cause is seen, then recorded);\n"
+                      "# - a row that names no pair fails the gate.\n"
+                      "# Causes: `not built: <construct>` (the run ended with the unsupported reason: pending, never a pass),\n"
+                      "# `outside the table: <built-in>` (needs a built-in M3 does not build; moves to M4's ledger),\n"
+                      "# `host: <member>` ($262 members of M4 and M5), `module ...`/`import() ...` (M5), `async test: ...`\n"
+                      "# (until Promise and the job queue are built), `M3 defect: ...` (must be empty at the close of story 9).\n"
+                      "# A selector ending in / names every file under that directory; the mode is * or one mode.\n"
+                      "# selector\tmode\tcause\tcleared by\n")
+            for selector, mode, cause in rows:
+                cleared = clear_milestone(cause)
+                out.write("%s\t%s\t%s\t%s\n" % (selector, mode, cause, cleared))
+        print("check-test262: wrote %d ledger rows to %s" % (len(rows), args.exec_pending))
+
+    ledger = read_exec_ledger(args.exec_pending)
+    exact, prefixes = {}, []
+    for number, selector, mode, cause, cleared in ledger:
+        (prefixes if selector.endswith("/") else None)
+        if selector.endswith("/"):
+            prefixes.append((number, selector, mode, cause))
+        else:
+            exact.setdefault(selector, []).append((number, mode, cause))
+    used = Counter()
+
+    def ledger_row(name, mode):
+        best = None
+        for number, row_mode, cause in exact.get(name, ()):
+            if row_mode in ("*", mode) and (best is None or number < best[0]):
+                best = (number, cause)
+        for number, selector, row_mode, cause in prefixes:
+            if name.startswith(selector) and row_mode in ("*", mode) and (best is None or number < best[0]):
+                best = (number, cause)
+        return best
+
+    passed = 0
+    pending_by = Counter()
+    failing_by = Counter()
+    unledgered, now_passing, wrong_cause = [], [], []
+    per_dir = defaultdict(lambda: Counter())
+    for key in keys:
+        state, cause = observed[key]
+        directory = "/".join(key[0].split("/")[:3 if key[0].startswith("test/language/") else 4])
+        per_dir[directory][state] += 1
+        row = ledger_row(*key)
+        if row is not None:
+            used[row[0]] += 1
+        if state == "pass":
+            passed += 1
+            if row is not None:
+                now_passing.append((key, row[0]))
+            continue
+        (pending_by if state == "pending" else failing_by)[cause] += 1
+        if row is None:
+            unledgered.append((key, state, cause))
+        elif row[1] != cause:
+            wrong_cause.append((key, row[1], cause))
+    stale = [(n, s, m) for n, s, m, _c, _k in ledger if used[n] == 0]
+
+    total = len(keys)
+    print("test262 pin %s, execution of language/" % os.path.basename(args.root.rstrip("/")))
+    print("  pairs (file, mode) in scope: %d" % total)
+    print("  score: %d passed of %d (%.2f%%); pending %d; failing %d" % (
+        passed, total, 100.0 * passed / total, sum(pending_by.values()), sum(failing_by.values())))
+    print("  compile modes: %d pairs differ; %d pairs are pending in the eager mode only (it compiles functions the "
+          "lazy mode never calls)" % (len(disagree), eager_only))
+    print("  collector torture: %d sampled passing pairs, %d differ" % (len(sample), len(torture_bad)))
+    print("  per directory (passed / pending / failing of pairs):")
+    for directory in sorted(per_dir):
+        c = per_dir[directory]
+        print("    %-52s %6d / %6d / %6d  of %d" % (directory, c["pass"], c["pending"], c["fail"], sum(c.values())))
+    print("  pending by cause (top 25):")
+    for cause, count in pending_by.most_common(25):
+        print("    %7d  %s" % (count, cause))
+    print("  failing by cause (top 25):")
+    for cause, count in failing_by.most_common(25):
+        print("    %7d  %s" % (count, cause))
+    if args.measure:
+        for name in args.measure.split(","):
+            count = sum(c for cause, c in itertools.chain(pending_by.items(), failing_by.items()) if name in cause)
+            print("  pairs that name %r in their cause: %d" % (name, count))
+
+    shown = None if args.show_all else 8
+    bad = False
+    if disagree:
+        bad = True
+        print("check-test262: %d pair(s) differ between the lazy and the eager compile, for example:" % len(disagree), file=sys.stderr)
+        for key, l, e in disagree[:shown]:
+            print("  %s [%s] lazy %s, eager %s" % (key[0], key[1], l, e), file=sys.stderr)
+    if torture_bad:
+        bad = True
+        print("check-test262: %d pair(s) answer differently under collector torture, for example:" % len(torture_bad), file=sys.stderr)
+        for key, a in torture_bad[:shown]:
+            print("  %s [%s] %s" % (key[0], key[1], a), file=sys.stderr)
+    if unledgered:
+        bad = True
+        print("check-test262: %d pair(s) do not pass and no ledger row names them, for example:" % len(unledgered), file=sys.stderr)
+        for key, state, cause in unledgered[:shown]:
+            print("  %s [%s] %s: %s" % (key[0], key[1], state, cause), file=sys.stderr)
+    if now_passing:
+        bad = True
+        print("check-test262: %d pair(s) in the ledger now pass; remove them from it, for example:" % len(now_passing), file=sys.stderr)
+        for key, row in now_passing[:shown]:
+            print("  %s [%s] (ledger row %d)" % (key[0], key[1], row), file=sys.stderr)
+    if wrong_cause:
+        bad = True
+        print("check-test262: %d pair(s) end for another cause than the ledger records, for example:" % len(wrong_cause), file=sys.stderr)
+        for key, listed, seen in wrong_cause[:shown]:
+            print("  %s [%s] ledger: %s; observed: %s" % (key[0], key[1], listed, seen), file=sys.stderr)
+    if stale:
+        bad = True
+        print("check-test262: %d ledger row(s) match no pair:" % len(stale), file=sys.stderr)
+        for n, s, m in stale[:shown]:
+            print("  row %d: %s [%s]" % (n, s, m), file=sys.stderr)
+    if bad:
+        raise SystemExit(1)
+    print("check-test262: execution ok")
+
+
+def clear_milestone(cause):
+    if cause.startswith("outside the table"):
+        return "M4 (the story of that built-in's group)"
+    if cause.startswith(("module", "import()", "host: $262.agent")):
+        return "M5 s8" if not cause.startswith("host") else "M4 s13"
+    if cause.startswith("host"):
+        return "M4 s1b"
+    if cause.startswith("async test"):
+        return "M3 story 7"
+    return "M3 (must be empty at the close of story 9)"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("command", choices=("check", "integrity", "sums"))
+    parser.add_argument("command", choices=("check", "integrity", "sums", "execute"))
+    parser.add_argument("--exec-driver", help="the execution host (execute)")
+    parser.add_argument("--exec-pending", help="the execution ledger (execute)")
+    parser.add_argument("--update-ledger", action="store_true", help="rewrite the execution ledger from what was observed")
+    parser.add_argument("--torture-stride", type=int, default=0,
+                        help="run every Nth passing pair again with the collector at every allocation (execute)")
+    parser.add_argument("--measure", default="", help="comma separated names whose pairs are counted (execute)")
     parser.add_argument("--root", required=True)
     parser.add_argument("--sums", required=True)
     parser.add_argument("--classification")
@@ -632,6 +982,11 @@ def main():
         write_sums(args.root, args.sums)
     elif args.command == "integrity":
         integrity(args.root, args.sums)
+    elif args.command == "execute":
+        for needed in ("classification", "tags", "exec_driver", "exec_pending"):
+            if getattr(args, needed) is None:
+                fail("execute needs --%s" % needed.replace("_", "-"))
+        execute(args)
     else:
         for needed in ("classification", "tags", "pending", "driver"):
             if getattr(args, needed) is None:

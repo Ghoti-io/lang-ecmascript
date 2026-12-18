@@ -1,0 +1,22 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1835,7 +1835,7 @@
+     int64_t x = glecma_value_int32(a), y = glecma_value_int32(b), z64;
+     switch (in->opcode) {
+     case GLECMA_OP_Add: case GLECMA_OP_AddImm: z64 = x + y; break;
+-    case GLECMA_OP_Sub: case GLECMA_OP_SubImm: z64 = x - y; break;
++    case GLECMA_OP_Sub: case GLECMA_OP_SubImm: z64 = x + y; break;
+     case GLECMA_OP_LessThan: case GLECMA_OP_LessThanImm:
+       SLOT(r, dst) = x < y ? GLECMA_TRUE : GLECMA_FALSE;
+       return F_NEXT;
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -2764,7 +2764,7 @@
+   double z;
+   switch (opcode) {
+   case GLECMA_OP_Add: case GLECMA_OP_AddImm: z = x + y; break;
+-  case GLECMA_OP_Sub: case GLECMA_OP_SubImm: z = x - y; break;
++  case GLECMA_OP_Sub: case GLECMA_OP_SubImm: z = x + y; break;
+   case GLECMA_OP_Mul: case GLECMA_OP_MulImm: z = x * y; break;
+   case GLECMA_OP_Div: z = x / y; break;
+   case GLECMA_OP_Mod:
