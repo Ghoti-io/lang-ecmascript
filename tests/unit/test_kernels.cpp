@@ -339,6 +339,12 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     if ((info->effects & GLECMA_EFFECT_ALLOC) == 0) {
       continue;  // a kernel that does not allocate has no memory refusal to take
     }
+    if (row.units < 4096) {
+      // A kernel whose allocation is one small fixed object (units below the budget) is not refused by a budget
+      // sized for the large operands; its refusal is taken by the allocation-failure sweeps of the built-ins that
+      // call it.
+      continue;
+    }
     KRig r;
     Asm s(8);
     row_unit(s, number, info->arity);

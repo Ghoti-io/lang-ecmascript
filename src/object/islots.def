@@ -1,0 +1,45 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * The internal slots of the built-in objects that have no layout of their own: GLECMA_ISLOT(id, number, description).
+ * A slot is a private element on its object, keyed by one private name per row that the agent makes once (object/islots.h),
+ * so it is unreachable from script, not enumerated and not copied. The dialect names a slot by its number in
+ * %GetSlot(object, 7, number) and %SetSlot(object, 7, number, value); the number is the row's place and a row is only
+ * appended. A slot a program has not set reads undefined, which is why no slot ever holds undefined.
+ */
+GLECMA_ISLOT(BOOLEAN_DATA, 0, "[[BooleanData]]")
+GLECMA_ISLOT(NUMBER_DATA, 1, "[[NumberData]]")
+GLECMA_ISLOT(STRING_DATA, 2, "[[StringData]]")
+GLECMA_ISLOT(SYMBOL_DATA, 3, "[[SymbolData]]")
+GLECMA_ISLOT(BIGINT_DATA, 4, "[[BigIntData]]")
+GLECMA_ISLOT(PROMISE_STATE, 5, "[[PromiseState]]: 1 pending, 2 fulfilled, 3 rejected")
+GLECMA_ISLOT(PROMISE_RESULT, 6, "[[PromiseResult]]")
+GLECMA_ISLOT(PROMISE_FULFILL_REACTIONS, 7, "[[PromiseFulfillReactions]]: a list")
+GLECMA_ISLOT(PROMISE_REJECT_REACTIONS, 8, "[[PromiseRejectReactions]]: a list")
+GLECMA_ISLOT(PROMISE_IS_HANDLED, 9, "[[PromiseIsHandled]]")
+GLECMA_ISLOT(BOUND_TARGET, 10, "[[BoundTargetFunction]]")
+GLECMA_ISLOT(BOUND_THIS, 11, "[[BoundThis]]")
+GLECMA_ISLOT(BOUND_ARGUMENTS, 12, "[[BoundArguments]]: a list")
+GLECMA_ISLOT(ITERATED_OBJECT, 13, "[[IteratedObject]]")
+GLECMA_ISLOT(ITERATOR_KIND, 14, "[[ArrayIterationKind]]")
+GLECMA_ISLOT(ITERATOR_NEXT_INDEX, 15, "[[ArrayLikeNextIndex]]")
+GLECMA_ISLOT(ERROR_DATA, 16, "[[ErrorData]] marker for an object made by a constructor of the dialect")
+GLECMA_ISLOT(JOB_REALM, 17, "the realm a job was made in")

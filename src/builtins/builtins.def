@@ -1,0 +1,72 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * The function properties of the minimal intrinsics (test262-language-scope.md, "Minimal intrinsics"), one row each:
+ *
+ *   GLECMA_BUILTIN(id, kind, owner, key, name, length, routine, proto, parent, data)
+ *
+ * kind     UNIT: the function is a built-in unit of the dialect: `routine` names the public function of
+ *          src/builtins/routines.js, which a call reaches through a native function object, the routine
+ *          receiving (this, new.target, the callee, `data`, the argument list, the first three arguments).
+ *          CTOR: a UNIT that is also a constructor; its `owner` is the intrinsic the constructor is, `proto` the
+ *          intrinsic that is its `prototype` property (which gets `constructor` back), `parent` the intrinsic
+ *          that is its [[Prototype]] (NONE for %Function.prototype%); `key` is the name of the global it is.
+ *          NATIVE: no path to script on any input, or one that delegates the whole remainder before any effect:
+ *          `routine` names a C function of builtins.c with the signature of a native's steps.
+ * owner    The intrinsic that holds the property (GLOBAL for the global object).
+ * key      The property key; "@@name" is the well-known symbol Symbol.name.
+ * name     The function's own "name" property.
+ * length   The function's own "length" property.
+ * data     One word the unit receives (an error kind, a wrapper kind).
+ *
+ * A row is only appended; its place is its number, which is the routine id the image registers it under
+ * (GLECMA_BUILTIN_ROUTINE_BASE plus the place).
+ */
+
+/* ---- The Error family (clause 20.5) --------------------------------------------------------------------------- */
+GLECMA_BUILTIN(ERROR, CTOR, ERROR, "Error", "Error", 1, builtin_error, ERROR_PROTOTYPE, NONE, 0)
+GLECMA_BUILTIN(EVAL_ERROR, CTOR, EVAL_ERROR, "EvalError", "EvalError", 1, builtin_error, EVAL_ERROR_PROTOTYPE, ERROR, 1)
+GLECMA_BUILTIN(RANGE_ERROR, CTOR, RANGE_ERROR, "RangeError", "RangeError", 1, builtin_error, RANGE_ERROR_PROTOTYPE, ERROR, 2)
+GLECMA_BUILTIN(REFERENCE_ERROR, CTOR, REFERENCE_ERROR, "ReferenceError", "ReferenceError", 1, builtin_error,
+    REFERENCE_ERROR_PROTOTYPE, ERROR, 3)
+GLECMA_BUILTIN(SYNTAX_ERROR, CTOR, SYNTAX_ERROR, "SyntaxError", "SyntaxError", 1, builtin_error, SYNTAX_ERROR_PROTOTYPE, ERROR, 4)
+GLECMA_BUILTIN(TYPE_ERROR, CTOR, TYPE_ERROR, "TypeError", "TypeError", 1, builtin_error, TYPE_ERROR_PROTOTYPE, ERROR, 5)
+GLECMA_BUILTIN(URI_ERROR, CTOR, URI_ERROR, "URIError", "URIError", 1, builtin_error, URI_ERROR_PROTOTYPE, ERROR, 6)
+GLECMA_BUILTIN(ERROR_PROTOTYPE_TO_STRING, UNIT, ERROR_PROTOTYPE, "toString", "toString", 0, builtin_error_to_string, NONE, NONE, 0)
+
+/* ---- Object (clause 20.1) ------------------------------------------------------------------------------------- */
+GLECMA_BUILTIN(OBJECT, CTOR, OBJECT, "Object", "Object", 1, builtin_object, OBJECT_PROTOTYPE, NONE, 0)
+GLECMA_BUILTIN(OBJECT_DEFINE_PROPERTY, UNIT, OBJECT, "defineProperty", "defineProperty", 3, builtin_object_define_property, NONE, NONE, 0)
+GLECMA_BUILTIN(OBJECT_GET_OWN_PROPERTY_DESCRIPTOR, UNIT, OBJECT, "getOwnPropertyDescriptor", "getOwnPropertyDescriptor", 2,
+    builtin_object_get_own_property_descriptor, NONE, NONE, 0)
+GLECMA_BUILTIN(OBJECT_GET_PROTOTYPE_OF, UNIT, OBJECT, "getPrototypeOf", "getPrototypeOf", 1, builtin_object_get_prototype_of, NONE, NONE, 0)
+GLECMA_BUILTIN(OBJECT_IS, NATIVE, OBJECT, "is", "is", 2, builtin_native_object_is, NONE, NONE, 0)
+GLECMA_BUILTIN(OBJECT_PROTOTYPE_HAS_OWN_PROPERTY, UNIT, OBJECT_PROTOTYPE, "hasOwnProperty", "hasOwnProperty", 1,
+    builtin_object_has_own_property, NONE, NONE, 0)
+GLECMA_BUILTIN(OBJECT_PROTOTYPE_TO_STRING, UNIT, OBJECT_PROTOTYPE, "toString", "toString", 0, builtin_object_to_string, NONE, NONE, 0)
+GLECMA_BUILTIN(OBJECT_PROTOTYPE_VALUE_OF, UNIT, OBJECT_PROTOTYPE, "valueOf", "valueOf", 0, builtin_object_value_of, NONE, NONE, 0)
+
+/* ---- Function.prototype (clause 20.2.3) ----------------------------------------------------------------------- */
+GLECMA_BUILTIN(FUNCTION_PROTOTYPE_CALL, NATIVE, FUNCTION_PROTOTYPE, "call", "call", 1, builtin_native_function_call, NONE, NONE, 0)
+GLECMA_BUILTIN(FUNCTION_PROTOTYPE_APPLY, NATIVE, FUNCTION_PROTOTYPE, "apply", "apply", 2, builtin_native_function_apply, NONE, NONE, 0)
+GLECMA_BUILTIN(FUNCTION_PROTOTYPE_TO_STRING, UNIT, FUNCTION_PROTOTYPE, "toString", "toString", 0, builtin_function_to_string, NONE, NONE, 0)
+GLECMA_BUILTIN(FUNCTION_PROTOTYPE_HAS_INSTANCE, UNIT, FUNCTION_PROTOTYPE, "@@hasInstance", "[Symbol.hasInstance]", 1,
+    builtin_function_has_instance, NONE, NONE, 0)

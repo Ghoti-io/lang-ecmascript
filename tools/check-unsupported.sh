@@ -25,7 +25,7 @@ ROOT="${1:?usage: check-unsupported.sh <root>}"
 cd "$ROOT"
 
 # file: why it may say GLECMA_ERR_UNSUPPORTED
-allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/source/stream.c src/agent/agent.c src/agent/agent.h src/engine/engine.c src/engine/engine.h src/interp/interp.c src/unit/verify.c src/unit/serial.c src/compile/compile.c src/compile/compile.h"
+allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/source/stream.c src/agent/agent.c src/agent/agent.h src/engine/engine.c src/engine/engine.h src/interp/interp.c src/unit/verify.c src/unit/serial.c src/compile/compile.c src/compile/compile.h src/builtins/builtins.c"
 # (core.c: the name of the result and the conversion of runtime-core's own;
 #  entry.c, lexer.c and lexer.h: a feature set naming a feature the build
 #  lacks; stream.c: seek and size on a callback stream; agent.c and agent.h:
@@ -35,7 +35,10 @@ allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/s
 #  unit of a core version, set, feature or build this one does not have, as the
 #  container floor asks. interp.c: a call of a function whose unit is not yet
 #  compiled, a feature this build lacks until the function story. compile.c and compile.h: the compile entry
-#  takes a feature set and refuses one that names a feature the build lacks, before any work.)
+#  takes a feature set and refuses one that names a feature the build lacks, before any work.
+#  builtins.c: a built-in function whose C steps meet a case the dialect cannot yet express (an array-like with an
+#  accessor, for Function.prototype.apply): the run ends with the internal unsupported reason, never a result a script
+#  can see, until the construct it waits for is built.)
 
 total=0
 found=

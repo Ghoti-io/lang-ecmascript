@@ -33,3 +33,6 @@ GLECMA_ERROR(CANNOT_ASSIGN_READ_ONLY, "TypeError", "Cannot assign to read only p
 GLECMA_ERROR(CANNOT_REDEFINE_PROPERTY, "TypeError", "Cannot redefine property")
 GLECMA_ERROR(CANNOT_DELETE_PROPERTY, "TypeError", "Cannot delete property")
 GLECMA_ERROR(NO_SUCH_BINDING, "ReferenceError", "no such binding")
+GLECMA_ERROR(GETTER_NOT_FUNCTION, "TypeError", "Getter must be a function")
+GLECMA_ERROR(SETTER_NOT_FUNCTION, "TypeError", "Setter must be a function")
+GLECMA_ERROR(DESCRIPTOR_MIXED, "TypeError", "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute")

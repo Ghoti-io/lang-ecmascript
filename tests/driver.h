@@ -69,7 +69,8 @@ inline const std::vector<RoutineRow> & routine_table() {
   static std::vector<RoutineRow> c_rows;
   if (c_rows.empty()) {
     for (const RoutineRow & r : rows) {
-      if (std::string(r.returned_by).rfind("interp:", 0) != 0 && std::string(r.returned_by).rfind("later:", 0) != 0) {
+      if (std::string(r.returned_by).rfind("interp:", 0) != 0 && std::string(r.returned_by).rfind("later:", 0) != 0 &&
+          std::string(r.returned_by).rfind("image:", 0) != 0) {
         c_rows.push_back(r);
       }
     }
@@ -79,7 +80,7 @@ inline const std::vector<RoutineRow> & routine_table() {
 
 inline size_t interpreter_routine_count() {
   size_t n = 0;
-#define GLECMA_DELEGATE(id, name, arity, producers) n += std::string(producers).rfind("interp:", 0) == 0 || std::string(producers).rfind("later:", 0) == 0 ? 1u : 0u;
+#define GLECMA_DELEGATE(id, name, arity, producers) n += std::string(producers).rfind("interp:", 0) == 0 || std::string(producers).rfind("later:", 0) == 0 || std::string(producers).rfind("image:", 0) == 0 ? 1u : 0u;
 #include "object/delegates.def"
 #undef GLECMA_DELEGATE
   return n;

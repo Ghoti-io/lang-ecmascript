@@ -40,6 +40,7 @@
 #include "key/key.h"
 #include "object/methods.h"
 #include "realm/realm.h"
+#include "object/islots.h"
 #include "unit/unit.h"
 
 #include <string.h>
@@ -338,9 +339,9 @@ static int64_t small_limit(uint32_t opcode, uint32_t operand) {
     case GLECMA_OP_IntrinsicHasBrand:
       return BRAND_COUNT - 1;
     case GLECMA_OP_IntrinsicGetSlot:
-      return operand == 2 ? BRAND_COUNT - 1 : 255;
+      return operand == 2 ? GLECMA_ISLOT_BRAND : 255; /* the brands, and the internal slots' brand beyond them */
     case GLECMA_OP_IntrinsicSetSlot:
-      return operand == 1 ? BRAND_COUNT - 1 : 255;
+      return operand == 1 ? GLECMA_ISLOT_BRAND : 255;
     case GLECMA_OP_IntrinsicGet:
       return GLECMA_INTRINSIC_COUNT - 1;
     case GLECMA_OP_IntrinsicWellKnown:

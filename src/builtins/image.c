@@ -28,6 +28,8 @@
 
 #include "builtins/image.h"
 
+#include "builtins/builtins.h"
+
 #include "interp/interp.h"
 #include "object/methods.h"
 #include "unit/unit.h"
@@ -55,6 +57,14 @@ GLECMA_Result glecma_builtin_image_register(GLECMA_Agent * agent, GLECMA_Handle 
   for (size_t i = 0; r == GLECMA_OK && i < glecma_image_name_count; i++) {
     const GLECMA_ImageName * n = &glecma_image_names[i];
     if (strncmp(n->name, GLECMA_IMAGE_ROUTINE_PREFIX, prefix) != 0) {
+      // A public function of the image is the unit of every builtins.def row that names it.
+      for (uint32_t row = 0; r == GLECMA_OK && row < glecma_builtin_count(); row++) {
+        const char * unit = glecma_builtin_unit_name(row);
+        if (unit != NULL && strcmp(unit, n->name) == 0 && n->ordinal < count) {
+          r = glecma_interp_register_routine(agent, realm, GLECMA_BUILTIN_ROUTINE_BASE + row,
+              (GLECMA_Unit *)list[n->ordinal], failure);
+        }
+      }
       continue;
     }
     uint32_t routine = glecma_routine_by_name(n->name + prefix);

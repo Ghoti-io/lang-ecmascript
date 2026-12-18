@@ -47,6 +47,7 @@
 #include "key/key.h"
 #include "object/function.h"
 #include "object/host.h"
+#include "object/islots.h"
 #include "object/object_internal.h"
 #include "object/methods.h"
 #include "realm/realm.h"
@@ -217,6 +218,12 @@ GLECMA_InterpStats glecma_interp_stats(const GLECMA_Agent * agent) {
 
 const char * glecma_interp_unsupported_what(const GLECMA_Agent * agent) {
   return agent != NULL && agent->interp != NULL ? agent->interp->unsupported_what : NULL;
+}
+
+void glecma_interp_note_unsupported(GLECMA_Agent * agent, const char * what) {
+  if (agent != NULL && agent->interp != NULL) {
+    agent->interp->unsupported_what = what;
+  }
 }
 
 GLECMA_EngineReason glecma_interp_reason(const GLECMA_Agent * agent) {
@@ -2095,8 +2102,38 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR, &result);
         goto constructed;
       }
+      if (!script && glecma_value_is_native_function(agent, cv)) {
+        // A native function: a built-in constructor has [[Construct]] (the delegate of its unit), any other is no
+        // constructor.
+        if (!glecma_is_constructor(agent, cv)) {
+          p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR, &result);
+          goto constructed;
+        }
+        GLECMA_Outcome co = GLECMA_OUTCOME_INIT;
+        s = glecma_outcome_prepare(agent, &co, NULL);
+        if (s == GLECMA_OK) {
+          s = glecma_obj_construct(agent, h1, args, h1, &co, NULL);
+        }
+        r->S = grcore_stack_slots(r->stack, r->frame);
+        if (s != GLECMA_OK) {
+          result = s;
+          p = P_REFUSED;
+          goto constructed;
+        }
+        if (co.completion == GLECMA_THREW) {
+          p = P_THREW;
+        } else if (co.completion == GLECMA_DONE) {
+          value = co.value;
+          p = P_DONE;
+        } else {
+          save_op(r, pc, 0);
+          dst = (uint32_t)in->operands[0];
+          p = perform_call(r, co.value, co.receiver, co.arguments, co.routine, 0, &value, &result);
+        }
+        goto constructed;
+      }
       if (!script) {
-        return decline(r); // a native
+        return decline(r); // a host object's constructor
       }
       if (!call_unit(r, h1, &callee_eval, &callee_record, &view.unit, &p, &result)) {
         goto constructed; // its first call: a cap, a refusal or the end of a run

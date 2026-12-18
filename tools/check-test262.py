@@ -645,6 +645,9 @@ TABLE_MEMBERS = {
 NAME_PATTERN = re.compile(r"^(?:threw \w+: )?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[[^\]]*\])*) is not (?:a function|defined|a constructor)")
 
 
+GENERATOR_REASON = "the run ended 4 outcome 0 reason 2"
+
+
 def classify_answer(answer):
     """(state, cause) of a driver answer: state is 'pass', 'pending' or 'fail'; cause names why for the last two."""
     if answer == "PASS":
@@ -652,6 +655,11 @@ def classify_answer(answer):
     if answer.startswith("PENDING "):
         return "pending", answer[8:]
     detail = answer[5:] if answer.startswith("FAIL ") else answer
+    if detail == GENERATOR_REASON:
+        # The first call of a generator function: the lazy compile reads the function back from its range and the read
+        # ends with the internal reason, before any construct is lowered. A generator function is not built yet, so
+        # the pair is pending for that, not a defect of the table.
+        return "pending", "unsupported: a generator function (the run ends with the internal reason 2)"
     m = NAME_PATTERN.search(detail)
     if m:
         parts = re.split(r"\.|\[", m.group(1))

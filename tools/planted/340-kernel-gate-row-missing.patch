@@ -1,7 +1,8 @@
 --- a/tests/data-kernels.tsv
 +++ b/tests/data-kernels.tsv
-@@ -3,4 +3,3 @@
+@@ -3,5 +3,4 @@
  id	operand	units	fuel_budget
  string_concat	string_pair	1000000	200
  string_compare	string_pair	1000000	200
 -string_equal	string_pair	1000000	200
+ error_create	string_pair	1000	200

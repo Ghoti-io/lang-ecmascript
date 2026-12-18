@@ -156,6 +156,7 @@ struct GLECMA_Agent {
   /** The ordinals of the engine's own types, 0 until first registered: the
    *  native function and the error. */
   uint32_t native_function_type;
+  uint32_t native_constructor_type; ///< A native function with [[Construct]]: the built-in constructors (src/builtins/).
   uint32_t script_function_type;
   uint32_t arguments_type;
   uint32_t error_type;

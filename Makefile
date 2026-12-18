@@ -283,7 +283,7 @@ LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-builtins check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
 
 # One test binary's run is bounded (tools/run-gtest-full.sh, GTEST_FULL_TIMEOUT,
 # 1800 s unless set); Valgrind runs the slow tests too, at many times the speed.
@@ -428,7 +428,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-libm check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-test262-exec check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
-.PHONY: check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle
+.PHONY: check-builtins check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle
 .PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
@@ -560,6 +560,9 @@ check-test262-exec: $(T262_EXEC) ## The test262 execution score of language/: bo
 		--classification tests/data-test262-classification.tsv \
 		--tags tests/data-test262-tags.tsv --exec-pending $(T262_EXEC_PENDING) \
 		--exec-driver $(T262_EXEC) --torture-stride 40 $(T262_EXEC_ARGS)
+
+check-builtins: $(T262_EXEC) ## The minimal intrinsics' own scripts (tests/data/builtins) each pass in both modes
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-builtins.sh $(T262_EXEC) $(CURDIR)
 
 # The Unicode version `unicode`, `regex` and this library's pin report is one
 # string. Built from the static archive like every program that calls the library.

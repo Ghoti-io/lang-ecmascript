@@ -31,7 +31,8 @@
  * name       The routine's name in the image's manifest (src/builtins/image.manifest).
  * arity      The arguments the routine receives, in the slot array of the delegate.
  * producers  The C functions that may return it, separated by spaces, as the source spells them; an instruction of
- *            the interpreter that delegates it is written `interp:<Instruction>`.
+ *            the interpreter that delegates it is written `interp:<Instruction>`; a routine only another function of the image
+ *            reaches, with %Routine, is written `image:<function>`.
  *
  * tools/check-delegates.py fails a row whose routine the image lacks, a routine of the image no row names, and an id
  * a C routine returns that no row lists it for: a delegate the image cannot run would end the run with the
@@ -121,3 +122,10 @@ GLECMA_DELEGATE(PROXY_DELETE, "proxy_delete", 2, "later:proxy")
 GLECMA_DELEGATE(PROXY_OWN_PROPERTY_KEYS, "proxy_own_property_keys", 1, "later:proxy")
 GLECMA_DELEGATE(PROXY_CALL, "proxy_call", 3, "later:proxy")
 GLECMA_DELEGATE(PROXY_CONSTRUCT, "proxy_construct", 3, "later:proxy")
+/* The helpers of the minimal intrinsics' built-in units (src/builtins/routines.js): reached only from the image's own
+ * routines through %Routine, which "image:" says. */
+GLECMA_DELEGATE(PROTO_FROM_CTOR, "proto_from_ctor", 2, "image:builtin_error")
+GLECMA_DELEGATE(ERROR_DEFAULT_PROTO, "error_default_proto", 1, "image:builtin_error")
+GLECMA_DELEGATE(TO_PROPERTY_DESCRIPTOR, "to_property_descriptor", 1, "image:builtin_object_define_property")
+GLECMA_DELEGATE(FROM_PROPERTY_DESCRIPTOR, "from_property_descriptor", 1, "image:builtin_object_get_own_property_descriptor")
+GLECMA_DELEGATE(PROTO_OBJECT, "proto_object", 1, "image:builtin_object")

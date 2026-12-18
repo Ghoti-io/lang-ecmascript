@@ -54,6 +54,7 @@ def check(root, dialect):
     if len(set(names)) != len(names) or len(set(ids)) != len(ids):
         raise Failure("delegates.def names an id or a name twice")
     text = open(dialect).read()
+    dialect_text = text
     functions = set(re.findall(r'^function\s+(\w+)\s*\(', text, re.M))
     problems = []
     for _, name, _, _ in table:
@@ -69,6 +70,11 @@ def check(root, dialect):
         if not producers:
             problems.append("the delegate %s names no producer" % name)
         for producer in producers:
+            if producer.startswith("image:"):
+                # Reached only from a routine of the image (%Routine): the producer is that routine's name.
+                if "function " + producer[len("image:"):] + "(" not in dialect_text:
+                    problems.append("%s: %s is no function of the image" % (name, producer))
+                continue
             if producer.startswith("later:"):
                 continue  # a producer a later story builds (the Proxy exotic object): the routine is a stub until then
             if producer.startswith("interp:"):
@@ -80,7 +86,7 @@ def check(root, dialect):
                 problems.append("%s: the producer %s is no name in the source" % (name, producer))
         outside = [p for p, t in contents.items()
                    if re.search(r'GLECMA_ROUTINE_%s\b' % id_, t) and not p.endswith(("delegates.def", "methods.h"))]
-        if not outside and not all(p.startswith("later:") for p in producers):
+        if not outside and not all(p.startswith(("later:", "image:")) for p in producers):
             problems.append("the delegate %s is returned by no source file" % name)
     for path, body in contents.items():
         if path.endswith(("methods.h", "delegates.def")):

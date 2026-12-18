@@ -1,0 +1,517 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file
+ *
+ * The function properties of the minimal intrinsics (builtins.h).
+ */
+
+#include <ghoti.io/lang-ecmascript/macros.h>
+
+#include "builtins/builtins.h"
+
+#include "agent/agent_internal.h"
+#include "heap/heap.h"
+#include "interp/interp.h"
+#include "key/key.h"
+#include "object/function.h"
+#include "object/object.h"
+#include "object/object_internal.h"
+#include "realm/realm.h"
+#include "string/str.h"
+#include "value/equal.h"
+
+#include <math.h>
+#include <stddef.h>
+#include <string.h>
+
+/* The tokens of builtins.def that name no intrinsic. */
+#define GLECMA_INTRINSIC_NONE GLECMA_INTRINSIC_COUNT
+#define GLECMA_INTRINSIC_GLOBAL GLECMA_INTRINSIC_COUNT
+
+enum { BK_UNIT = 0, BK_CTOR = 1, BK_NATIVE = 2 };
+#define BKIND_UNIT BK_UNIT
+#define BKIND_CTOR BK_CTOR
+#define BKIND_NATIVE BK_NATIVE
+
+/* The steps of a row that is a C routine: declared first, defined below. */
+#define DECL_UNIT(r)
+#define DECL_CTOR(r)
+#define DECL_NATIVE(r)                                                                                         \
+  static GLECMA_Result r(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value, GLECMA_Handle arguments, \
+      GLECMA_Outcome * out, GLECMA_Failure * failure);
+#define GLECMA_BUILTIN(id, kind, owner, key, name, length, routine, proto, parent, data) DECL_##kind(routine)
+#include "builtins/builtins.def"
+#undef GLECMA_BUILTIN
+
+static GLECMA_Result trampoline(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure);
+
+#define FN_UNIT(r) trampoline
+#define FN_CTOR(r) trampoline
+#define FN_NATIVE(r) r
+static const GLECMA_Native entries[] = {
+#define GLECMA_BUILTIN(id, kind, owner, key, name, length, routine, proto, parent, data) \
+  {sizeof(GLECMA_Native), length, name, FN_##kind(routine)},
+#include "builtins/builtins.def"
+#undef GLECMA_BUILTIN
+};
+
+#define NAME_UNIT(r) #r
+#define NAME_CTOR(r) #r
+#define NAME_NATIVE(r) NULL
+typedef struct {
+  uint8_t kind;
+  uint16_t owner, proto, parent;
+  const char * key;
+  const char * unit;
+  uint32_t data;
+} Row;
+
+static const Row rows[] = {
+#define GLECMA_BUILTIN(id, kind, owner, key, name, length, routine, proto, parent, data)                       \
+  {BKIND_##kind, GLECMA_INTRINSIC_##owner, GLECMA_INTRINSIC_##proto, GLECMA_INTRINSIC_##parent, key,        \
+      NAME_##kind(routine), data},
+#include "builtins/builtins.def"
+#undef GLECMA_BUILTIN
+};
+
+#define ROW_COUNT (sizeof(rows) / sizeof(rows[0]))
+#define NATIVE_ID_BASE 16u
+
+uint32_t glecma_builtin_count(void) {
+  return (uint32_t)ROW_COUNT;
+}
+
+const char * glecma_builtin_unit_name(uint32_t index) {
+  return index < ROW_COUNT ? rows[index].unit : NULL;
+}
+
+GLECMA_Result glecma_builtins_natives_register(GLECMA_Agent * agent, GLECMA_Failure * failure) {
+  for (uint32_t i = 0; i < ROW_COUNT; i++) {
+    GLECMA_Result r = glecma_native_register_engine(agent, NATIVE_ID_BASE + i, &entries[i], failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+  }
+  return GLECMA_OK;
+}
+
+/* ---- Entering a built-in unit ------------------------------------------------------------------------------ */
+
+// The routine form of a delegate: the unit of row `index` runs with (this, new.target, callee, data, the argument
+// list, the first three arguments). The list is allocated first and every word is read after it, so no word is held
+// across the one GC point.
+static GLECMA_Result enter_unit(GLECMA_Agent * agent, uint32_t index, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle new_target, GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  GLECMA_Handle list;
+  GLECMA_Result r = glecma_slots_new(agent, 8, &list, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, this_value, &v);
+  (void)glecma_slots_set(agent, list, 0, v);
+  v = GLECMA_UNDEFINED;
+  if (new_target != GLECMA_NO_HANDLE) {
+    (void)glecma_handle_get(agent, new_target, &v);
+  }
+  (void)glecma_slots_set(agent, list, 1, v);
+  (void)glecma_handle_get(agent, callee, &v);
+  (void)glecma_slots_set(agent, list, 2, v);
+  (void)glecma_slots_set(agent, list, 3, glecma_number_from_int32((int32_t)rows[index].data));
+  v = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, arguments, &v);
+  (void)glecma_slots_set(agent, list, 4, v);
+  if (glecma_value_is_object(v)) {
+    uint32_t n = 0;
+    const GLECMA_Value * words = glecma_slots_value_words(v, &n);
+    for (uint32_t i = 0; i < n && i < 3u; i++) {
+      (void)glecma_slots_set(agent, list, 5u + i, words[i]);
+    }
+  }
+  (void)glecma_handle_set(agent, out->arguments, glecma_hv(agent, list));
+  (void)glecma_handle_set(agent, out->value, GLECMA_UNDEFINED);
+  (void)glecma_handle_set(agent, out->receiver, GLECMA_UNDEFINED);
+  out->completion = GLECMA_DELEGATE;
+  out->routine = GLECMA_BUILTIN_ROUTINE_BASE + index;
+  return GLECMA_OK;
+}
+
+static GLECMA_Result trampoline(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  GLECMA_Value f = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, callee, &f);
+  const GLECMA_Native * entry = glecma_native_entry(agent, f);
+  if (entry < entries || entry >= entries + ROW_COUNT) {
+    return glecma_object_invalid(failure, "Not a built-in function");
+  }
+  return enter_unit(agent, (uint32_t)(entry - entries), callee, this_value, GLECMA_NO_HANDLE, arguments, out, failure);
+}
+
+GLECMA_Result glecma_builtin_construct(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle arguments,
+    GLECMA_Handle new_target, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  GLECMA_Value f = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, callee, &f);
+  const GLECMA_Native * entry = glecma_native_entry(agent, f);
+  if (entry < entries || entry >= entries + ROW_COUNT || rows[entry - entries].kind != BK_CTOR) {
+    return glecma_object_invalid(failure, "Not a built-in constructor");
+  }
+  GLECMA_Handle undef;
+  GLECMA_Result r = glecma_handle_new(agent, GLECMA_UNDEFINED, &undef, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  r = enter_unit(agent, (uint32_t)(entry - entries), callee, undef, new_target, arguments, out, failure);
+  return r;
+}
+
+/* ---- The routines that are C ------------------------------------------------------------------------------- */
+
+static GLECMA_Value argument_word(const GLECMA_Agent * agent, GLECMA_Handle arguments, uint32_t i) {
+  GLECMA_Value a = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, arguments, &a);
+  uint32_t n = 0;
+  if (!glecma_value_is_object(a)) {
+    return GLECMA_UNDEFINED;
+  }
+  const GLECMA_Value * words = glecma_slots_value_words(a, &n);
+  return i < n ? words[i] : GLECMA_UNDEFINED;
+}
+
+static GLECMA_Result unsupported_here(GLECMA_Agent * agent, const char * what) {
+  glecma_interp_note_unsupported(agent, what);
+  return GLECMA_ERR_UNSUPPORTED;
+}
+
+// The call form: fn.[[Call]](receiver, the words of `list`), `list` a slot array or no handle.
+static GLECMA_Result call_form(GLECMA_Agent * agent, GLECMA_Outcome * out, GLECMA_Handle fn, GLECMA_Handle receiver,
+    GLECMA_Handle list) {
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, fn, &v);
+  (void)glecma_handle_set(agent, out->value, v);
+  (void)glecma_handle_get(agent, receiver, &v);
+  (void)glecma_handle_set(agent, out->receiver, v);
+  v = GLECMA_UNDEFINED;
+  if (list != GLECMA_NO_HANDLE) {
+    (void)glecma_handle_get(agent, list, &v);
+  }
+  (void)glecma_handle_set(agent, out->arguments, v);
+  out->completion = GLECMA_DELEGATE;
+  out->routine = GLECMA_ROUTINE_NONE;
+  return GLECMA_OK;
+}
+
+// Object.is (clause 20.1.2.14): SameValue, which runs no script.
+static GLECMA_Result builtin_native_object_is(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)callee;
+  (void)this_value;
+  return glecma_done_value(agent, out,
+      glecma_value_from_bool(glecma_same_value(argument_word(agent, arguments, 0), argument_word(agent, arguments, 1))),
+      failure);
+}
+
+// Function.prototype.call (clause 20.2.3.3): the whole remainder is the call of `this` with the other arguments,
+// which the interpreter performs as a tail call; no frame of ours is left.
+static GLECMA_Result builtin_native_function_call(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)callee;
+  GLECMA_Value f = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, this_value, &f);
+  if (!glecma_is_callable(agent, f)) {
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_NOT_CALLABLE, "Function.prototype.call", failure); // step 1
+  }
+  GLECMA_Handle receiver, rest;
+  GLECMA_Result r = glecma_handle_new(agent, GLECMA_UNDEFINED, &receiver, failure);
+  uint32_t n = 0;
+  if (r == GLECMA_OK) {
+    GLECMA_Value a = GLECMA_UNDEFINED;
+    (void)glecma_handle_get(agent, arguments, &a);
+    if (glecma_value_is_object(a)) {
+      (void)glecma_slots_value_words(a, &n);
+    }
+    r = glecma_slots_new(agent, n > 1u ? n - 1u : 0u, &rest, failure);
+  }
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  (void)glecma_handle_set(agent, receiver, argument_word(agent, arguments, 0));
+  for (uint32_t i = 1; i < n; i++) {
+    (void)glecma_slots_set(agent, rest, i - 1u, argument_word(agent, arguments, i));
+  }
+  return call_form(agent, out, this_value, receiver, rest);
+}
+
+// The most arguments Function.prototype.apply spreads (an array-like longer than this is a RangeError, as the
+// engines' own argument limits are).
+#define APPLY_LIMIT 65536.0
+
+// Function.prototype.apply (clause 20.2.3.1). It completes, throws, or delegates the whole call before any effect when
+// the array-like is read without running script; an array-like with an accessor (or a length that is no Number) ends the
+// run with the unsupported reason, named: the list needs a variadic call from the dialect, which waits for the rest
+// parameter and spread stories.
+static GLECMA_Result builtin_native_function_apply(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)callee;
+  GLECMA_Value f = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, this_value, &f);
+  if (!glecma_is_callable(agent, f)) {
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_NOT_CALLABLE, "Function.prototype.apply", failure); // step 1
+  }
+  GLECMA_Handle receiver, array;
+  GLECMA_Result r = glecma_handle_new(agent, argument_word(agent, arguments, 0), &receiver, failure);
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, argument_word(agent, arguments, 1), &array, failure);
+  }
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_Value av = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, array, &av);
+  if (glecma_value_is_undefined(av) || glecma_value_is_null(av)) {
+    return call_form(agent, out, this_value, receiver, GLECMA_NO_HANDLE); // step 2
+  }
+  if (!glecma_value_is_object(av)) {
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_NOT_AN_OBJECT, NULL, failure); // CreateListFromArrayLike step 1
+  }
+  GLECMA_Handle key, list;
+  GLECMA_Outcome got = GLECMA_OUTCOME_INIT;
+  r = glecma_key_from_latin1(agent, (const uint8_t *)"length", 6, &key, failure);
+  if (r == GLECMA_OK) {
+    r = glecma_outcome_prepare(agent, &got, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_op_get(agent, array, key, &got, failure);
+  }
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_Value lv = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, got.value, &lv);
+  if (got.completion != GLECMA_DONE || !glecma_value_is_number(lv)) {
+    return unsupported_here(agent, "Function.prototype.apply of an array-like with an accessor or a length that is not a Number");
+  }
+  double d = glecma_number_value(lv);
+  d = (d != d || d <= 0.0) ? 0.0 : floor(d);
+  if (d > APPLY_LIMIT) {
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_STACK_BYTES, NULL, failure);
+  }
+  uint32_t n = (uint32_t)d;
+  r = glecma_slots_new(agent, n, &list, failure);
+  for (uint32_t i = 0; r == GLECMA_OK && i < n; i++) {
+    r = glecma_scope_open(agent, failure);
+    if (r != GLECMA_OK) {
+      break;
+    }
+    GLECMA_Handle ik;
+    GLECMA_Outcome g = GLECMA_OUTCOME_INIT;
+    r = glecma_key_from_uint64(agent, i, &ik, failure);
+    if (r == GLECMA_OK) {
+      r = glecma_outcome_prepare(agent, &g, failure);
+    }
+    if (r == GLECMA_OK) {
+      r = glecma_op_get(agent, array, ik, &g, failure);
+    }
+    if (r == GLECMA_OK && g.completion != GLECMA_DONE) {
+      (void)glecma_scope_close(agent);
+      return unsupported_here(agent, "Function.prototype.apply of an array-like with an accessor");
+    }
+    if (r == GLECMA_OK) {
+      GLECMA_Value ev = GLECMA_UNDEFINED;
+      (void)glecma_handle_get(agent, g.value, &ev);
+      (void)glecma_slots_set(agent, list, i, ev);
+    }
+    (void)glecma_scope_close(agent);
+  }
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  return call_form(agent, out, this_value, receiver, list);
+}
+
+/* ---- Installing the rows ---------------------------------------------------------------------------------- */
+
+static GLECMA_Result make_key(GLECMA_Agent * agent, const char * key, GLECMA_Handle * out, GLECMA_Failure * failure) {
+  if (key[0] == '@' && key[1] == '@') {
+    static const struct {
+      const char * name;
+      GLECMA_WellKnown which;
+    } symbols[] = {
+#define GLECMA_WELL_KNOWN(id, name) {name, GLECMA_WELL_KNOWN_##id},
+#include "key/wellknown.def"
+#undef GLECMA_WELL_KNOWN
+    };
+    for (size_t i = 0; i < sizeof(symbols) / sizeof(symbols[0]); i++) {
+      if (strcmp(symbols[i].name + strlen("Symbol."), key + 2) == 0) {
+        GLECMA_Handle sym;
+        GLECMA_Result r = glecma_symbol_well_known(agent, symbols[i].which, &sym, failure);
+        return r == GLECMA_OK ? glecma_key_from_symbol(agent, sym, out, failure) : r;
+      }
+    }
+    return GLECMA_ERR_INVALID;
+  }
+  return glecma_key_from_latin1(agent, (const uint8_t *)key, strlen(key), out, failure);
+}
+
+static GLECMA_Result define_value(GLECMA_Agent * agent, GLECMA_Handle holder, GLECMA_Handle key, GLECMA_Handle value,
+    bool writable, bool enumerable, bool configurable, GLECMA_Failure * failure) {
+  GLECMA_PropertyDescriptor d = {GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_ENUMERABLE |
+                                     GLECMA_DESC_CONFIGURABLE,
+      writable, enumerable, configurable, value, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  bool ok = false;
+  GLECMA_Result r = glecma_object_define_own_property(agent, holder, key, &d, &ok, failure);
+  return r == GLECMA_OK && !ok ? GLECMA_ERR_INTERNAL : r;
+}
+
+static GLECMA_Result define_named(GLECMA_Agent * agent, GLECMA_Handle holder, const char * name, GLECMA_Handle value,
+    bool writable, bool enumerable, bool configurable, GLECMA_Failure * failure) {
+  GLECMA_Handle key;
+  GLECMA_Result r = make_key(agent, name, &key, failure);
+  return r == GLECMA_OK ? define_value(agent, holder, key, value, writable, enumerable, configurable, failure) : r;
+}
+
+static GLECMA_Result install_row(GLECMA_Agent * agent, GLECMA_Handle realm, uint32_t i, GLECMA_Handle global,
+    GLECMA_Failure * failure) {
+  const Row * row = &rows[i];
+  GLECMA_Handle fn, parent, holder = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE;
+  GLECMA_Result r = glecma_realm_intrinsic(agent, realm,
+      row->parent == GLECMA_INTRINSIC_NONE ? GLECMA_INTRINSIC_FUNCTION_PROTOTYPE : (GLECMA_Intrinsic)row->parent, &parent,
+      NULL, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  if (row->kind == BK_CTOR) {
+    r = glecma_native_constructor_new(agent, &entries[i], parent, &fn, failure);
+  } else {
+    r = glecma_native_function_new(agent, &entries[i], parent, &fn, failure);
+  }
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  if (row->kind == BK_CTOR) {
+    r = glecma_realm_set_intrinsic(agent, realm, (GLECMA_Intrinsic)row->owner, fn);
+    if (r == GLECMA_OK) {
+      r = glecma_realm_intrinsic(agent, realm, (GLECMA_Intrinsic)row->proto, &proto, NULL, failure);
+    }
+    if (r == GLECMA_OK) {
+      r = define_named(agent, fn, "prototype", proto, false, false, false, failure);
+    }
+    if (r == GLECMA_OK) {
+      r = define_named(agent, proto, "constructor", fn, true, false, true, failure);
+    }
+    if (r == GLECMA_OK) {
+      r = define_named(agent, global, row->key, fn, true, false, true, failure);
+    }
+    return r;
+  }
+  if (row->owner == GLECMA_INTRINSIC_GLOBAL) {
+    holder = global;
+  } else {
+    r = glecma_realm_intrinsic(agent, realm, (GLECMA_Intrinsic)row->owner, &holder, NULL, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+  }
+  return define_named(agent, holder, row->key, fn, true, false, true, failure);
+}
+
+typedef struct {
+  GLECMA_Intrinsic proto;
+  const char * name;
+} NamedProto;
+
+static const NamedProto error_names[] = {
+    {GLECMA_INTRINSIC_ERROR_PROTOTYPE, "Error"},
+    {GLECMA_INTRINSIC_EVAL_ERROR_PROTOTYPE, "EvalError"},
+    {GLECMA_INTRINSIC_RANGE_ERROR_PROTOTYPE, "RangeError"},
+    {GLECMA_INTRINSIC_REFERENCE_ERROR_PROTOTYPE, "ReferenceError"},
+    {GLECMA_INTRINSIC_SYNTAX_ERROR_PROTOTYPE, "SyntaxError"},
+    {GLECMA_INTRINSIC_TYPE_ERROR_PROTOTYPE, "TypeError"},
+    {GLECMA_INTRINSIC_URI_ERROR_PROTOTYPE, "URIError"},
+};
+
+static GLECMA_Result install_values(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle global,
+    GLECMA_Failure * failure) {
+  GLECMA_Handle v;
+  GLECMA_Result r = glecma_handle_new(agent, glecma_hv(agent, global), &v, failure);
+  if (r == GLECMA_OK) {
+    r = define_named(agent, global, "globalThis", v, true, false, true, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, GLECMA_UNDEFINED, &v, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = define_named(agent, global, "undefined", v, false, false, false, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, glecma_number((double)NAN), &v, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = define_named(agent, global, "NaN", v, false, false, false, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, glecma_number((double)INFINITY), &v, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = define_named(agent, global, "Infinity", v, false, false, false, failure);
+  }
+  for (size_t i = 0; r == GLECMA_OK && i < sizeof(error_names) / sizeof(error_names[0]); i++) {
+    GLECMA_Handle proto, text;
+    r = glecma_realm_intrinsic(agent, realm, error_names[i].proto, &proto, NULL, failure);
+    if (r == GLECMA_OK) {
+      r = glecma_string_from_latin1(agent, (const uint8_t *)error_names[i].name, strlen(error_names[i].name), &text,
+          failure);
+    }
+    if (r == GLECMA_OK) {
+      r = define_named(agent, proto, "name", text, true, false, true, failure);
+    }
+    if (r == GLECMA_OK) {
+      r = glecma_string_from_latin1(agent, (const uint8_t *)"", 0, &text, failure);
+    }
+    if (r == GLECMA_OK) {
+      r = define_named(agent, proto, "message", text, true, false, true, failure);
+    }
+  }
+  return r;
+}
+
+GLECMA_Result glecma_builtins_install(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
+  GLECMA_Result r = glecma_scope_open(agent, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_Handle global;
+  r = glecma_realm_global_object(agent, realm, &global, failure);
+  for (uint32_t i = 0; r == GLECMA_OK && i < ROW_COUNT; i++) {
+    r = glecma_scope_open(agent, failure);
+    if (r != GLECMA_OK) {
+      break;
+    }
+    r = install_row(agent, realm, i, global, failure);
+    (void)glecma_scope_close(agent);
+  }
+  if (r == GLECMA_OK) {
+    r = install_values(agent, realm, global, failure);
+  }
+  (void)glecma_scope_close(agent);
+  return r;
+}

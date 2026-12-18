@@ -3857,6 +3857,29 @@ an opaque native.
 (`glecma_interp_reenter`); `make check-reentry` reads the sources and fails any other function that names the loop's
 functions.
 
+## The minimal intrinsics
+
+A built-in function is a native function object whose entry is one row of `src/builtins/builtins.def`. A row either
+names a C routine (`NATIVE`: it completes, throws, or delegates the whole remainder before any effect, as `Object.is`
+and `Function.prototype.call` do) or a public function of the internal dialect (`UNIT`, and `CTOR` for a constructor):
+the entry is then one trampoline that delegates in the routine form, to the unit registered under the row's own
+routine id, with `(this, new.target, callee, the row's data word, the argument list, the first three arguments)`.
+A constructor is a native function with a second object type that adds `[[Construct]]`; `new` on it delegates the same
+way with the new target. Everything that can run script is therefore dialect bytecode, and the image holds it.
+
+Internal slots of the wrapper, promise, bound-function and iterator objects are private elements keyed by agent-wide
+private names (`src/object/islots.def`), so no brand or heap type is needed for each. The dialect reads and writes them
+with the slot instructions under the internal-slot brand. A slot holding `undefined` is absent.
+
+The decisions that a reader may overrule:
+
+- The prototype that `GetPrototypeFromConstructor` falls back on is the current realm's, not the new target's function's
+  realm, until a second realm is built.
+- `Function.prototype.apply` completes when the array-like is read without running script, and otherwise ends the run
+  with the internal unsupported reason: a general array-like needs a variadic call from the dialect.
+- The kernel `error_create` is total over its operands (a non-object prototype gives an object with none), as every
+  kernel is, so that its gate row may feed it any operand.
+
 ## Kernels
 
 A kernel is script-free C work with a row in `src/interp/kernels.def` (id, entry, class, work unit, arity and the

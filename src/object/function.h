@@ -119,6 +119,11 @@ GLECMA_INTERNAL_API uint32_t glecma_native_id_of(const GLECMA_Agent * agent, con
 GLECMA_INTERNAL_API GLECMA_Result glecma_native_function_new(GLECMA_Agent * agent, const GLECMA_Native * entry,
     GLECMA_Handle proto, GLECMA_Handle * out_function, GLECMA_Failure * failure);
 
+/** @brief As ::glecma_native_function_new for a built-in constructor: the function also has [[Construct]], which the
+ *  built-ins' own routine answers (src/builtins/builtins.h). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_native_constructor_new(GLECMA_Agent * agent, const GLECMA_Native * entry,
+    GLECMA_Handle proto, GLECMA_Handle * out_function, GLECMA_Failure * failure);
+
 /** @brief Whether a value is a native function of this agent. */
 GLECMA_INTERNAL_API bool glecma_value_is_native_function(const GLECMA_Agent * agent, GLECMA_Value v);
 
@@ -195,6 +200,11 @@ typedef enum {
   GLECMA_ERROR_URI,
   GLECMA_ERROR_KIND_COUNT
 } GLECMA_ErrorKind;
+
+/** @brief An error object of `kind` whose prototype is the object in `proto` (no handle for none) and that has no
+ *  properties yet: what the Error constructors make once they have read the prototype from the new target. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_error_create(GLECMA_Agent * agent, GLECMA_ErrorKind kind, GLECMA_Handle proto,
+    GLECMA_Handle * out_error, GLECMA_Failure * failure);
 
 /**
  * @brief An error object of `kind` with a null prototype (the realm's

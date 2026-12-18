@@ -175,6 +175,29 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     GLECMA_Value ov = SLOT(r, in->operands[get ? 1 : 0]);
     uint32_t brand = (uint32_t)in->operands[get ? 2 : 1], slot = (uint32_t)in->operands[get ? 3 : 2];
     dst = get ? dst : UINT32_MAX;
+    if (brand == GLECMA_ISLOT_BRAND) {
+      // The internal slots of the built-ins that have no layout of their own (object/islots.h): any object may hold
+      // one; an object that has not set it reads undefined, and a slot is never set to undefined.
+      if (!glecma_value_is_object(ov)) {
+        p = throw_row(r, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL, &result);
+        break;
+      }
+      if (get) {
+        GLECMA_Value out = GLECMA_UNDEFINED;
+        (void)glecma_islot_get(agent, ov, slot, &out);
+        s = glecma_handle_new(agent, out, &value, NULL);
+      } else {
+        s = glecma_handle_new(agent, ov, &h1, NULL);
+        if (s == GLECMA_OK) {
+          s = glecma_handle_new(agent, SLOT(r, in->operands[3]), &h2, NULL);
+        }
+        if (s == GLECMA_OK) {
+          s = glecma_islot_set(agent, h1, slot, h2, NULL);
+        }
+        value = h1;
+      }
+      break;
+    }
     if (!has_brand(agent, ov, brand)) {
       p = throw_row(r, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL, &result);
       break;

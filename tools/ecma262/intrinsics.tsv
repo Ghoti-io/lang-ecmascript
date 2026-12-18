@@ -44,9 +44,9 @@
 %decodeURIComponent%	DECODE_URI_COMPONENT	table	-	M4 s2
 %encodeURI%	ENCODE_URI	table	-	M4 s2
 %encodeURIComponent%	ENCODE_URI_COMPONENT	table	-	M4 s2
-%Error%	ERROR	table	-	M4 s2
+%Error%	ERROR	table	-	M2
 %eval%	EVAL	table	-	M4 s2
-%EvalError%	EVAL_ERROR	table	-	M4 s2
+%EvalError%	EVAL_ERROR	table	-	M2
 %FinalizationRegistry%	FINALIZATION_REGISTRY	table	-	M4 s9
 %Float16Array%	FLOAT_16_ARRAY	table	-	M4 s11
 %Float32Array%	FLOAT_32_ARRAY	table	-	M4 s11
@@ -67,13 +67,13 @@
 %MapIteratorPrototype%	MAP_ITERATOR_PROTOTYPE	table	-	M4 s9
 %Math%	MATH	table	-	M4 s4
 %Number%	NUMBER	table	-	M4 s4
-%Object%	OBJECT	table	-	M4 s2
+%Object%	OBJECT	table	-	M2
 %parseFloat%	PARSE_FLOAT	table	-	M4 s4
 %parseInt%	PARSE_INT	table	-	M4 s4
 %Promise%	PROMISE	table	-	M4 s8
 %Proxy%	PROXY	table	-	M4 s3
-%RangeError%	RANGE_ERROR	table	-	M4 s2
-%ReferenceError%	REFERENCE_ERROR	table	-	M4 s2
+%RangeError%	RANGE_ERROR	table	-	M2
+%ReferenceError%	REFERENCE_ERROR	table	-	M2
 %Reflect%	REFLECT	table	-	M4 s3
 %RegExp%	REG_EXP	table	-	M4 s10
 %RegExpStringIteratorPrototype%	REG_EXP_STRING_ITERATOR_PROTOTYPE	table	-	M4 s10
@@ -83,15 +83,15 @@
 %String%	STRING	table	-	M4 s5
 %StringIteratorPrototype%	STRING_ITERATOR_PROTOTYPE	table	-	M4 s5
 %Symbol%	SYMBOL	table	-	M4 s2
-%SyntaxError%	SYNTAX_ERROR	table	-	M4 s2
+%SyntaxError%	SYNTAX_ERROR	table	-	M2
 %ThrowTypeError%	THROW_TYPE_ERROR	table	-	M4 s2
 %TypedArray%	TYPED_ARRAY	table	-	M4 s11
-%TypeError%	TYPE_ERROR	table	-	M4 s2
+%TypeError%	TYPE_ERROR	table	-	M2
 %Uint8Array%	UINT_8_ARRAY	table	-	M4 s11
 %Uint8ClampedArray%	UINT_8_CLAMPED_ARRAY	table	-	M4 s11
 %Uint16Array%	UINT_16_ARRAY	table	-	M4 s11
 %Uint32Array%	UINT_32_ARRAY	table	-	M4 s11
-%URIError%	URI_ERROR	table	-	M4 s2
+%URIError%	URI_ERROR	table	-	M2
 %WeakMap%	WEAK_MAP	table	-	M4 s9
 %WeakRef%	WEAK_REF	table	-	M4 s9
 %WeakSet%	WEAK_SET	table	-	M4 s9

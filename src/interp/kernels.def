@@ -46,3 +46,6 @@
 GLECMA_KERNEL(string_concat, glecma_kernel_string_concat, POLLED, STRING_CODE_UNITS, 2, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(string_compare, glecma_kernel_string_compare, POLLED, STRING_CODE_UNITS, 2, NONE, NONE, NONE)
 GLECMA_KERNEL(string_equal, glecma_kernel_string_equal, POLLED, STRING_CODE_UNITS, 2, NONE, NONE, NONE)
+
+/* ---- Objects ---------------------------------------------------------------------------------------------- */
+GLECMA_KERNEL(error_create, glecma_kernel_error_create, BOUNDED, NONE, 2, THROW | ALLOC, NONE, NONE)

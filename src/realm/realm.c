@@ -22,6 +22,7 @@
 #include "unit/records.h"
 
 #include "agent/agent_internal.h"
+#include "builtins/builtins.h"
 #include "env/env.h"
 #include "heap/heap.h"
 #include "object/object_internal.h"
@@ -95,6 +96,7 @@ typedef struct {
   uint32_t weak_live;
   GLECMA_Value held;    ///< A slot array of the host-held realms, strong; undefined when none yet.
   GLECMA_Value current; ///< The current realm, or undefined; strong.
+  GLECMA_Value slot_names; ///< The private names that key the internal slots (object/islots.h), strong; undefined until used.
   uint64_t slots[];     ///< Weak: the realms that are collectable.
 } RealmTable;
 
@@ -102,6 +104,7 @@ static void table_trace(GRHEAP_Tracer * tracer, void * payload) {
   RealmTable * t = payload;
   grheap_trace_word(tracer, &t->held);
   grheap_trace_word(tracer, &t->current);
+  grheap_trace_word(tracer, &t->slot_names);
 }
 
 // No host pointer in the realm, its unit table or the realm table's header, and the weak part is written as weak by the
@@ -243,6 +246,7 @@ GLECMA_Result glecma_realm_table_init(GLECMA_Agent * agent, GLECMA_Failure * fai
   t->weak_live = 0;
   glecma_store(agent, t, &t->held, GLECMA_UNDEFINED);
   glecma_store(agent, t, &t->current, GLECMA_UNDEFINED);
+  glecma_store(agent, t, &t->slot_names, GLECMA_UNDEFINED);
   return glecma_agent_set_root(agent, GLECMA_ROOT_REALM_TABLE, glecma_value_from_cell(GLECMA_TAG_OBJECT, t)) == GLECMA_OK
              ? GLECMA_OK
              : GLECMA_ERR_INTERNAL;
@@ -317,6 +321,7 @@ static GLECMA_Result ensure_room(GLECMA_Agent * agent, GLECMA_RealmKind kind, GL
   n->weak_live = 0;
   glecma_store(agent, n, &n->held, t->held);
   glecma_store(agent, n, &n->current, t->current);
+  glecma_store(agent, n, &n->slot_names, t->slot_names);
   for (uint32_t i = 0; i < t->weak_used; i++) {
     uint64_t word = grheap_weak_read_word(agent->heap, t, &t->slots[i]);
     if (word != 0) {
@@ -385,6 +390,20 @@ GLECMA_Result glecma_realm_ordinals_set(GLECMA_Agent * agent, uint64_t drawn) {
   return GLECMA_OK;
 }
 
+GLECMA_Value glecma_realm_slot_names(const GLECMA_Agent * agent) {
+  const RealmTable * t = table_of(agent);
+  return t == NULL ? GLECMA_UNDEFINED : t->slot_names;
+}
+
+GLECMA_Result glecma_realm_set_slot_names(GLECMA_Agent * agent, GLECMA_Handle names) {
+  RealmTable * t = table_of(agent);
+  if (t == NULL) {
+    return GLECMA_ERR_INVALID;
+  }
+  glecma_store(agent, t, &t->slot_names, glecma_hv(agent, names));
+  return GLECMA_OK;
+}
+
 /* ---- Making a realm -------------------------------------------------------------------------- */
 
 static GLECMA_Result return_undefined(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
@@ -403,7 +422,8 @@ static const GLECMA_Native function_prototype_entry = {sizeof(GLECMA_Native), 0,
 // attaches, so that a heap image holding one (each realm's %Function.prototype%)
 // names it and a restore finds it again. Rows are only appended.
 GLECMA_Result glecma_realm_natives_register(GLECMA_Agent * agent, GLECMA_Failure * failure) {
-  return glecma_native_register_engine(agent, 1u, &function_prototype_entry, failure);
+  GLECMA_Result r = glecma_native_register_engine(agent, 1u, &function_prototype_entry, failure);
+  return r == GLECMA_OK ? glecma_builtins_natives_register(agent, failure) : r;
 }
 
 typedef struct {
@@ -426,6 +446,22 @@ static const ProtoRow ordinary_rows[] = {
 
 static GLECMA_Result set_intrinsic(GLECMA_Agent * agent, GLECMA_Handle array, GLECMA_Intrinsic which, GLECMA_Handle value) {
   return glecma_slots_set(agent, array, (uint32_t)which, glecma_hv(agent, value));
+}
+
+GLECMA_Result glecma_realm_set_intrinsic(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Intrinsic which,
+    GLECMA_Handle value) {
+  RealmCell * rc = realm_h(agent, realm);
+  if (rc == NULL || (unsigned)which >= GLECMA_INTRINSIC_COUNT || !glecma_value_is_object(rc->intrinsics)) {
+    return GLECMA_ERR_INVALID;
+  }
+  GLECMA_Handle array;
+  GLECMA_Result r = glecma_handle_new(agent, rc->intrinsics, &array, NULL);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  r = glecma_slots_set(agent, array, (uint32_t)which, glecma_hv(agent, value));
+  glecma_handle_drop_last(agent);
+  return r;
 }
 
 static GLECMA_Result get_intrinsic(GLECMA_Agent * agent, GLECMA_Handle array, GLECMA_Intrinsic which, GLECMA_Handle * out,
@@ -499,6 +535,12 @@ static GLECMA_Result build(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Fai
   }
   rc = realm_h(agent, realm);
   glecma_store(agent, rc, &rc->global_env, glecma_hv(agent, genv));
+
+  // The minimal intrinsics: the constructors, the function properties and the global values of builtins.def.
+  r = glecma_builtins_install(agent, realm, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
 
   // The no-indexed-property fact names %Object.prototype%; the array story
   // adds %Array.prototype% when it populates that slot.

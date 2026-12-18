@@ -173,3 +173,23 @@ GLECMA_KernelStatus glecma_kernel_string_equal(GLECMA_KernelCall * call) {
   call->failure = glecma_handle_new(call->agent, glecma_value_from_bool(equal), &call->result, NULL);
   return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
 }
+
+/* error_create(proto, kind): an error object of the kind (a number of GLECMA_ErrorKind, else the plain kind) whose
+ * prototype is `proto` (else none), with no property of its own: what an Error constructor makes after it has read
+ * the prototype from its new target. The dialect passes an object and a number; the kernel is total over anything else,
+ * as every kernel is, so that its gate row may feed it any operand. */
+GLECMA_KernelStatus glecma_kernel_error_create(GLECMA_KernelCall * call) {
+  GLECMA_Value proto = GLECMA_UNDEFINED, kind = GLECMA_UNDEFINED;
+  if (call->argc != 2 || glecma_handle_get(call->agent, call->args[0], &proto) != GLECMA_OK ||
+      glecma_handle_get(call->agent, call->args[1], &kind) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  int which = 0;
+  if (glecma_value_is_number(kind) && glecma_number_value(kind) >= 0.0 &&
+      glecma_number_value(kind) < (double)GLECMA_ERROR_KIND_COUNT) {
+    which = (int)glecma_number_value(kind);
+  }
+  call->failure = glecma_error_create(call->agent, (GLECMA_ErrorKind)which,
+      glecma_value_is_object(proto) ? call->args[0] : GLECMA_NO_HANDLE, &call->result, NULL);
+  return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+}

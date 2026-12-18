@@ -28,6 +28,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "agent/agent_internal.h"
+#include "builtins/builtins.h"
 #include "call/call.h"
 #include "heap/heap.h"
 #include "key/key.h"
@@ -192,6 +193,28 @@ static const GLECMA_ObjectMethods native_methods = {
     NULL,
 };
 
+// A built-in constructor: a native function that also has [[Construct]] (clause 10.3.1 and 10.3.2), which is the
+// built-ins' own (src/builtins/builtins.c).
+static const GLECMA_ObjectMethods native_constructor_methods = {
+    (uint32_t)sizeof(GLECMA_ObjectMethods),
+    0u,
+    glecma_ordinary_get_prototype_of,
+    glecma_ordinary_set_prototype_of,
+    glecma_ordinary_is_extensible,
+    glecma_ordinary_prevent_extensions,
+    glecma_ordinary_get_own_property,
+    glecma_ordinary_define_own_property,
+    glecma_ordinary_has_property,
+    glecma_ordinary_get,
+    glecma_ordinary_set,
+    glecma_ordinary_delete_property,
+    glecma_ordinary_own_property_keys,
+    glecma_call_native,
+    glecma_builtin_construct,
+};
+
+static const GLECMA_ObjectTypeIdentity native_constructor_identity = {0, 0, "lang-ecmascript native constructor", 1};
+
 static const GLECMA_ObjectTypeIdentity native_identity = {0, 0, "lang-ecmascript native function", 1};
 static const GLECMA_ObjectTypeIdentity script_identity = {0, 0, "lang-ecmascript script function", 1};
 static const GLECMA_ObjectTypeIdentity error_identity = {0, 0, "lang-ecmascript error", 1};
@@ -221,7 +244,12 @@ GLECMA_Result glecma_function_types_register(GLECMA_Agent * agent, GLECMA_Failur
   if (r != GLECMA_OK) {
     return r;
   }
-  return glecma_arguments_type_register(agent, failure);
+  r = glecma_arguments_type_register(agent, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  return type_of(agent, &agent->native_constructor_type, &native_constructor_identity, &native_constructor_methods,
+      failure);
 }
 
 /* ---- Native functions ------------------------------------------------------------------------- */
@@ -345,8 +373,8 @@ static GLECMA_Result own_data(GLECMA_Agent * agent, GLECMA_Handle object, const 
   return r;
 }
 
-GLECMA_Result glecma_native_function_new(GLECMA_Agent * agent, const GLECMA_Native * entry, GLECMA_Handle proto,
-    GLECMA_Handle * out_function, GLECMA_Failure * failure) {
+static GLECMA_Result native_function_make(GLECMA_Agent * agent, const GLECMA_Native * entry, GLECMA_Handle proto,
+    bool constructor, GLECMA_Handle * out_function, GLECMA_Failure * failure) {
   if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
     return GLECMA_ERR_INVALID;
   }
@@ -359,8 +387,15 @@ GLECMA_Result glecma_native_function_new(GLECMA_Agent * agent, const GLECMA_Nati
     return r;
   }
   GLECMA_Handle function;
-  r = glecma_object_alloc(agent, agent->native_function_type, &native_function_type, sizeof(NativeTail), proto,
-      &function, failure);
+  if (constructor) {
+    r = type_of(agent, &agent->native_constructor_type, &native_constructor_identity, &native_constructor_methods,
+        failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+  }
+  r = glecma_object_alloc(agent, constructor ? agent->native_constructor_type : agent->native_function_type,
+      &native_function_type, sizeof(NativeTail), proto, &function, failure);
   if (r != GLECMA_OK) {
     return r;
   }
@@ -393,6 +428,16 @@ GLECMA_Result glecma_native_function_new(GLECMA_Agent * agent, const GLECMA_Nati
   }
   *out_function = function;
   return glecma_object_ok(failure);
+}
+
+GLECMA_Result glecma_native_function_new(GLECMA_Agent * agent, const GLECMA_Native * entry, GLECMA_Handle proto,
+    GLECMA_Handle * out_function, GLECMA_Failure * failure) {
+  return native_function_make(agent, entry, proto, false, out_function, failure);
+}
+
+GLECMA_Result glecma_native_constructor_new(GLECMA_Agent * agent, const GLECMA_Native * entry, GLECMA_Handle proto,
+    GLECMA_Handle * out_function, GLECMA_Failure * failure) {
+  return native_function_make(agent, entry, proto, true, out_function, failure);
 }
 
 /* ---- Script functions ------------------------------------------------------------------------- */
@@ -633,6 +678,27 @@ GLECMA_Result glecma_error_set_code(GLECMA_Agent * agent, GLECMA_Handle error, u
   ErrorTail * t = glecma_object_tail(glecma_cell_of(v));
   t->code = code;
   return GLECMA_OK;
+}
+
+GLECMA_Result glecma_error_create(GLECMA_Agent * agent, GLECMA_ErrorKind kind, GLECMA_Handle proto,
+    GLECMA_Handle * out_error, GLECMA_Failure * failure) {
+  if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
+    return GLECMA_ERR_INVALID;
+  }
+  if (agent == NULL || out_error == NULL || (unsigned)kind >= GLECMA_ERROR_KIND_COUNT) {
+    return glecma_object_invalid(failure, "A NULL agent or output, or a kind outside the list");
+  }
+  GLECMA_Result r = type_of(agent, &agent->error_type, &error_identity, glecma_ordinary_methods(), failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  r = glecma_object_alloc(agent, agent->error_type, &error_type, sizeof(ErrorTail), proto, out_error, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  ErrorTail * t = glecma_object_tail(glecma_cell_of(glecma_hv(agent, *out_error)));
+  t->kind = glecma_number_from_int32((int32_t)kind);
+  return glecma_object_ok(failure);
 }
 
 GLECMA_Result glecma_error_new(GLECMA_Agent * agent, GLECMA_ErrorKind kind, const char * message,

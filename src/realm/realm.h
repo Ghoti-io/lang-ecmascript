@@ -164,6 +164,10 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_realm_ordinals_set(GLECMA_Agent * agent
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_intrinsic(GLECMA_Agent * agent, GLECMA_Handle realm,
     GLECMA_Intrinsic which, GLECMA_Handle * out_handle, bool * out_populated, GLECMA_Failure * failure);
 
+/** @brief Stores an intrinsic of the realm (a constructor the builtins install makes). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_set_intrinsic(GLECMA_Agent * agent, GLECMA_Handle realm,
+    GLECMA_Intrinsic which, GLECMA_Handle value);
+
 /** @brief The realm's global object, global environment, unit-record table,
  *  and no-indexed-property cell, each in a new handle. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_global_object(GLECMA_Agent * agent, GLECMA_Handle realm,
@@ -190,6 +194,11 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_realm_set_current(GLECMA_Agent * agent,
     GLECMA_Failure * failure);
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_current(GLECMA_Agent * agent, GLECMA_Handle * out_realm,
     GLECMA_Failure * failure);
+
+/** @brief The agent-wide array of private names that key the internal slots (object/islots.h), or undefined
+ *  until the first slot is set; and its store. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_realm_slot_names(const GLECMA_Agent * agent);
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_set_slot_names(GLECMA_Agent * agent, GLECMA_Handle names);
 
 /** @brief The current realm's prototype for errors of `kind` (the intrinsic
  *  `%Error.prototype%` or a native error's), in a new handle; ::GLECMA_NO_HANDLE

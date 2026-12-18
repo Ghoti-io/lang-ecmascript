@@ -121,6 +121,10 @@ GLECMA_INTERNAL_API GLECMA_EngineReason glecma_interp_reason(const GLECMA_Agent 
  *  the instruction the interpreter declined; NULL when none. A literal, valid for the life of the library. */
 GLECMA_INTERNAL_API const char * glecma_interp_unsupported_what(const GLECMA_Agent * agent);
 
+/** @brief Names what a native that ended the run as unsupported lacked, for the test host's record of the pair:
+ *  a literal valid for the life of the library. */
+GLECMA_INTERNAL_API void glecma_interp_note_unsupported(GLECMA_Agent * agent, const char * what);
+
 /**
  * @brief Registers a unit as the self-hosted routine a delegate in the routine form names. The unit's
  *   parameters are the routine's arguments; its return value is the operation's final value. The unit's

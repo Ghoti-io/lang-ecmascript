@@ -718,3 +718,250 @@ function _routine_proxy_call(O, This, Args) {
 function _routine_proxy_construct(O, Args, NewTarget) {
   %Unsupported();
 }
+
+// ---- The minimal intrinsics (test262-language-scope.md, "Minimal intrinsics") ---------------------------------
+//
+// A public function (no underscore) is a built-in unit that a row of src/builtins/builtins.def binds as a function
+// object. It receives (this, new.target, the callee, the row's data word, the argument list, the first three
+// arguments); a private routine is reached with %Routine and has a row in src/object/delegates.def.
+
+// GetPrototypeFromConstructor (clause 10.1.14): newTarget.prototype when it is an object, else the intrinsic the caller
+// names (the new target's realm's: this engine holds one current realm, so it is that one).
+function _routine_proto_from_ctor(newTarget, fallback) {
+  const proto = newTarget.prototype;
+  if (proto !== null && (typeof proto === "object" || typeof proto === "function")) {
+    return proto;
+  }
+  return fallback;
+}
+
+// The intrinsic prototype of an error kind (the order of GLECMA_ErrorKind).
+function _routine_error_default_proto(kind) {
+  if (kind === 1) {
+    return %Get("%EvalError.prototype%");
+  }
+  if (kind === 2) {
+    return %Get("%RangeError.prototype%");
+  }
+  if (kind === 3) {
+    return %Get("%ReferenceError.prototype%");
+  }
+  if (kind === 4) {
+    return %Get("%SyntaxError.prototype%");
+  }
+  if (kind === 5) {
+    return %Get("%TypeError.prototype%");
+  }
+  if (kind === 6) {
+    return %Get("%URIError.prototype%");
+  }
+  return %Get("%Error.prototype%");
+}
+
+// ToPropertyDescriptor (clause 6.2.6.5): the descriptor as the routines of the object model take it, an object
+// with no prototype and an own data property for each field present.
+function _routine_to_property_descriptor(attributes) {
+  if (attributes === null || (typeof attributes !== "object" && typeof attributes !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const desc = {};
+  %InternalMethod("SetPrototypeOf", desc, null);
+  if (%HasProperty(attributes, "enumerable")) {
+    %CreateDataPropertyOrThrow(desc, "enumerable", !!attributes.enumerable);
+  }
+  if (%HasProperty(attributes, "configurable")) {
+    %CreateDataPropertyOrThrow(desc, "configurable", !!attributes.configurable);
+  }
+  if (%HasProperty(attributes, "value")) {
+    %CreateDataPropertyOrThrow(desc, "value", attributes.value);
+  }
+  if (%HasProperty(attributes, "writable")) {
+    %CreateDataPropertyOrThrow(desc, "writable", !!attributes.writable);
+  }
+  if (%HasProperty(attributes, "get")) {
+    const getter = attributes.get;
+    if (getter !== undefined && typeof getter !== "function") {
+      %Throw("GETTER_NOT_FUNCTION");
+    }
+    %CreateDataPropertyOrThrow(desc, "get", getter);
+  }
+  if (%HasProperty(attributes, "set")) {
+    const setter = attributes.set;
+    if (setter !== undefined && typeof setter !== "function") {
+      %Throw("SETTER_NOT_FUNCTION");
+    }
+    %CreateDataPropertyOrThrow(desc, "set", setter);
+  }
+  if ((%HasProperty(desc, "get") || %HasProperty(desc, "set")) &&
+      (%HasProperty(desc, "value") || %HasProperty(desc, "writable"))) {
+    %Throw("DESCRIPTOR_MIXED");
+  }
+  return desc;
+}
+
+// FromPropertyDescriptor (clause 6.2.6.4) of the object [[GetOwnProperty]] answers: a new ordinary object.
+function _routine_from_property_descriptor(desc) {
+  if (desc === undefined) {
+    return undefined;
+  }
+  const obj = {};
+  if (%HasProperty(desc, "value")) {
+    %CreateDataPropertyOrThrow(obj, "value", desc.value);
+  }
+  if (%HasProperty(desc, "writable")) {
+    %CreateDataPropertyOrThrow(obj, "writable", desc.writable);
+  }
+  if (%HasProperty(desc, "get")) {
+    %CreateDataPropertyOrThrow(obj, "get", desc.get);
+  }
+  if (%HasProperty(desc, "set")) {
+    %CreateDataPropertyOrThrow(obj, "set", desc.set);
+  }
+  if (%HasProperty(desc, "enumerable")) {
+    %CreateDataPropertyOrThrow(obj, "enumerable", desc.enumerable);
+  }
+  if (%HasProperty(desc, "configurable")) {
+    %CreateDataPropertyOrThrow(obj, "configurable", desc.configurable);
+  }
+  return obj;
+}
+
+// The Error constructors (clause 20.5.1.1 and 20.5.6.1.1): `data` is the kind.
+function builtin_error(thisv, newTarget, callee, data, args, message, options) {
+  const target = newTarget === undefined ? callee : newTarget;
+  const proto = %Routine("proto_from_ctor", target, %Routine("error_default_proto", data));
+  const O = %error_create(proto, data);
+  if (message !== undefined) {
+    %DefinePropertyOrThrow(O, "message", `${message}`, 61);
+  }
+  if (options !== null && (typeof options === "object" || typeof options === "function") &&
+      %HasProperty(options, "cause")) {
+    %DefinePropertyOrThrow(O, "cause", options.cause, 61);
+  }
+  return O;
+}
+
+// Error.prototype.toString (clause 20.5.3.4).
+function builtin_error_to_string(thisv) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const rawName = thisv.name;
+  const name = rawName === undefined ? "Error" : `${rawName}`;
+  const rawMessage = thisv.message;
+  const message = rawMessage === undefined ? "" : `${rawMessage}`;
+  if (name === "") {
+    return message;
+  }
+  if (message === "") {
+    return name;
+  }
+  return name + ": " + message;
+}
+
+// The Object constructor (clause 20.1.1.1).
+function builtin_object(thisv, newTarget, callee, data, args, value) {
+  if (newTarget !== undefined && newTarget !== callee) {
+    return %Routine("proto_object", newTarget);
+  }
+  if (value === undefined || value === null) {
+    return {};
+  }
+  return %ToObject(value);
+}
+
+// OrdinaryCreateFromConstructor (clause 10.1.13) of a plain object, for a subclass of Object.
+function _routine_proto_object(newTarget) {
+  const O = {};
+  %InternalMethod("SetPrototypeOf", O, %Routine("proto_from_ctor", newTarget, %Get("%Object.prototype%")));
+  return O;
+}
+
+// Object.defineProperty (clause 20.1.2.4).
+function builtin_object_define_property(thisv, newTarget, callee, data, args, O, P, attributes) {
+  if (O === null || (typeof O !== "object" && typeof O !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const key = %ToPropertyKey(P);
+  const desc = %Routine("to_property_descriptor", attributes);
+  %Routine("define_property_or_throw", O, key, desc);
+  return O;
+}
+
+// Object.getOwnPropertyDescriptor (clause 20.1.2.8).
+function builtin_object_get_own_property_descriptor(thisv, newTarget, callee, data, args, O, P) {
+  const obj = %ToObject(O);
+  const key = %ToPropertyKey(P);
+  return %Routine("from_property_descriptor", %InternalMethod("GetOwnProperty", obj, key));
+}
+
+// Object.getPrototypeOf (clause 20.1.2.12).
+function builtin_object_get_prototype_of(thisv, newTarget, callee, data, args, O) {
+  return %InternalMethod("GetPrototypeOf", %ToObject(O));
+}
+
+// Object.prototype.hasOwnProperty (clause 20.1.3.2).
+function builtin_object_has_own_property(thisv, newTarget, callee, data, args, V) {
+  const P = %ToPropertyKey(V);
+  const O = %ToObject(thisv);
+  return %Routine("has_own_property", O, P);
+}
+
+// Object.prototype.valueOf (clause 20.1.3.7).
+function builtin_object_value_of(thisv) {
+  return %ToObject(thisv);
+}
+
+// Object.prototype.toString (clause 20.1.3.6).
+function builtin_object_to_string(thisv) {
+  if (thisv === undefined) {
+    return "[object Undefined]";
+  }
+  if (thisv === null) {
+    return "[object Null]";
+  }
+  const O = %ToObject(thisv);
+  let tag = "Object";
+  if (typeof O === "function") {
+    tag = "Function";
+  } else if (%HasBrand(O, 2)) {
+    tag = "Error";
+  } else if (%HasBrand(O, 4)) {
+    tag = "Arguments";
+  } else if (%GetSlot(O, 7, 0) !== undefined) {
+    tag = "Boolean";
+  } else if (%GetSlot(O, 7, 1) !== undefined) {
+    tag = "Number";
+  } else if (%GetSlot(O, 7, 2) !== undefined) {
+    tag = "String";
+  }
+  const custom = O[%WellKnown("Symbol.toStringTag")];
+  if (typeof custom === "string") {
+    tag = custom;
+  }
+  return "[object " + tag + "]";
+}
+
+// Function.prototype[@@hasInstance] (clause 20.2.3.6), that is OrdinaryHasInstance (clause 7.3.21).
+function builtin_function_has_instance(thisv, newTarget, callee, data, args, V) {
+  if (typeof thisv !== "function") {
+    return false;
+  }
+  if (V === null || (typeof V !== "object" && typeof V !== "function")) {
+    return false;
+  }
+  const P = thisv.prototype;
+  if (P === null || (typeof P !== "object" && typeof P !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  let O = V;
+  while (true) {
+    O = %InternalMethod("GetPrototypeOf", O);
+    if (O === null) {
+      return false;
+    }
+    if (O === P) {
+      return true;
+    }
+  }
+}
