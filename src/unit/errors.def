@@ -45,3 +45,4 @@ GLECMA_ERROR(BIGINT_SYNTAX, "SyntaxError", "Cannot convert the string to a BigIn
 GLECMA_ERROR(CANNOT_CONVERT_TO_BIGINT, "TypeError", "Cannot convert the value to a BigInt")
 GLECMA_ERROR(PROMISE_SELF_RESOLUTION, "TypeError", "Chaining cycle detected for promise")
 GLECMA_ERROR(INVALID_ASSIGNMENT_TARGET, "ReferenceError", "Invalid left-hand side in assignment")
+GLECMA_ERROR(DELETE_SUPER_PROPERTY, "ReferenceError", "Unsupported reference to 'super'")

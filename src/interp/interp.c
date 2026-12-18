@@ -49,6 +49,7 @@
 #include "object/host.h"
 #include "object/array.h"
 #include "object/islots.h"
+#include "object/private.h"
 #include "object/wrapper.h"
 #include "object/object_internal.h"
 #include "object/methods.h"
@@ -1459,6 +1460,8 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_GetKeyed:
   case GLECMA_OP_GetSuperNamed:
   case GLECMA_OP_GetSuperKeyed:
+  case GLECMA_OP_GetPrivate:
+  case GLECMA_OP_HasPrivate:
   case GLECMA_OP_LoadGlobal:
   case GLECMA_OP_LoadGlobalForTypeof:
   case GLECMA_OP_LoadEnv:
@@ -1554,6 +1557,8 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
     break;
   case GLECMA_OP_SetNamed:
   case GLECMA_OP_SetKeyed:
+  case GLECMA_OP_SetPrivate:
+  case GLECMA_OP_InitializeInstanceElements:
   case GLECMA_OP_DefineNamed:
   case GLECMA_OP_DefineKeyed:
   case GLECMA_OP_DefineMethod:
@@ -3712,7 +3717,8 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
       return decline(r);
     }
     if (s == GLECMA_OK) {
-      s = function_name_from_key(r, key, NULL, &name);
+      const uint64_t prefix = in->operands[2]; // 1 getter, 2 setter (a private accessor's function)
+      s = function_name_from_key(r, key, prefix == 1 ? "get " : prefix == 2 ? "set " : NULL, &name);
     }
     if (s == GLECMA_OK) {
       s = define_named_data(r, fn, "name", name, false, false, true);
@@ -3867,6 +3873,139 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     if (s != GLECMA_OK) {
       result = s;
       p = P_REFUSED;
+    }
+    break;
+  }
+  case GLECMA_OP_NewPrivateName: {
+    // A private name is an identity made for each evaluation of a class (clause 15.7.14 step 6.a), described by its text.
+    const GLECMA_UString * n = &r->unit->names[in->operands[1]];
+    s = glecma_string_from_utf16(agent, n->units, n->length, &v, NULL);
+    if (s == GLECMA_OK) {
+      s = glecma_private_name_new(agent, v, &value, NULL);
+    }
+    dst = (uint32_t)in->operands[0];
+    if (s != GLECMA_OK) {
+      result = s;
+      p = P_REFUSED;
+    }
+    break;
+  }
+  case GLECMA_OP_GetPrivate:
+  case GLECMA_OP_SetPrivate:
+  case GLECMA_OP_HasPrivate:
+  case GLECMA_OP_AddPrivateField:
+  case GLECMA_OP_AddPrivateMethod:
+  case GLECMA_OP_AddPrivateAccessor:
+  case GLECMA_OP_IntrinsicAddPrivateField:
+  case GLECMA_OP_IntrinsicAddPrivateMethod:
+  case GLECMA_OP_IntrinsicAddPrivateAccessor: {
+    // The private element operations (clauses 7.3.26 to 7.3.31): Get (W, object, name), Set (object, name, value),
+    // Has (W, object, name), Add (object, name, value) and AddAccessor (object, name, getter, setter).
+    uint32_t op = in->opcode;
+    op = op == GLECMA_OP_IntrinsicAddPrivateField ? (uint32_t)GLECMA_OP_AddPrivateField
+        : op == GLECMA_OP_IntrinsicAddPrivateMethod ? (uint32_t)GLECMA_OP_AddPrivateMethod
+        : op == GLECMA_OP_IntrinsicAddPrivateAccessor ? (uint32_t)GLECMA_OP_AddPrivateAccessor : op;
+    const bool dst_first = op == GLECMA_OP_GetPrivate || op == GLECMA_OP_HasPrivate;
+    const uint32_t at = dst_first ? 1u : 0u;
+    GLECMA_Value ov = SLOT(r, in->operands[at]);
+    if (!glecma_value_is_object(ov)) {
+      // `#x in 1` is the `in` operator's TypeError; a private element of a primitive is no element (the wrapper has none).
+      p = throw_row(r, op == GLECMA_OP_HasPrivate ? GLECMA_ERROR_CODE_IN_NON_OBJECT : GLECMA_ERROR_CODE_PRIVATE_MISSING,
+          NULL, &result);
+      break;
+    }
+    GLECMA_Handle obj, name;
+    GLECMA_Handle a = GLECMA_NO_HANDLE, b = GLECMA_NO_HANDLE;
+    s = glecma_handle_new(agent, ov, &obj, NULL);
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, SLOT(r, in->operands[at + 1u]), &name, NULL);
+    }
+    if (s == GLECMA_OK && (op == GLECMA_OP_SetPrivate || op == GLECMA_OP_AddPrivateField || op == GLECMA_OP_AddPrivateMethod ||
+                              op == GLECMA_OP_AddPrivateAccessor)) {
+      s = glecma_handle_new(agent, SLOT(r, in->operands[at + 2u]), &a, NULL);
+    }
+    if (s == GLECMA_OK && op == GLECMA_OP_AddPrivateAccessor) {
+      s = glecma_handle_new(agent, SLOT(r, in->operands[at + 3u]), &b, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_outcome_prepare(agent, &o, NULL);
+    }
+    if (s == GLECMA_OK) {
+      switch (op) {
+      case GLECMA_OP_GetPrivate: s = glecma_private_get(agent, obj, name, &o, NULL); break;
+      case GLECMA_OP_SetPrivate: s = glecma_private_set(agent, obj, name, a, &o, NULL); break;
+      case GLECMA_OP_HasPrivate: {
+        GLECMA_PrivateElement e;
+        GLECMA_Value nv = GLECMA_UNDEFINED;
+        (void)glecma_handle_get(agent, name, &nv);
+        s = glecma_handle_new(agent, glecma_value_from_bool(glecma_private_element_find(agent, ov, nv, &e)), &value, NULL);
+        break;
+      }
+      case GLECMA_OP_AddPrivateField:
+        s = glecma_private_field_add(agent, GLECMA_NO_HANDLE, obj, name, a, &o, NULL);
+        break;
+      case GLECMA_OP_AddPrivateMethod:
+        s = glecma_private_method_or_accessor_add(agent, GLECMA_NO_HANDLE, obj, name, GLECMA_PRIVATE_METHOD, a,
+            GLECMA_NO_HANDLE, &o, NULL);
+        break;
+      default:
+        s = glecma_private_method_or_accessor_add(agent, GLECMA_NO_HANDLE, obj, name, GLECMA_PRIVATE_ACCESSOR, a, b, &o, NULL);
+        break;
+      }
+    }
+    dst = dst_first ? (uint32_t)in->operands[0] : UINT32_MAX;
+    if (op == GLECMA_OP_HasPrivate) {
+      if (s != GLECMA_OK) {
+        result = s;
+        p = P_REFUSED;
+      }
+    } else {
+      p = settle_outcome(r, pc, s, &o, &value, &result);
+    }
+    break;
+  }
+  case GLECMA_OP_SetHomeObject: {
+    // A function made apart from DefineMethod (a private method) gets its home object here.
+    GLECMA_Handle fn, home;
+    s = glecma_handle_new(agent, SLOT(r, in->operands[0]), &fn, NULL);
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, SLOT(r, in->operands[1]), &home, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_script_function_set_home(agent, fn, home, GLECMA_NO_HANDLE);
+    }
+    if (s != GLECMA_OK) {
+      result = s;
+      p = P_REFUSED;
+    }
+    break;
+  }
+  case GLECMA_OP_SetInstanceElements: {
+    GLECMA_Handle fn, list;
+    s = glecma_handle_new(agent, SLOT(r, in->operands[0]), &fn, NULL);
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, SLOT(r, in->operands[1]), &list, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_islot_set(agent, fn, GLECMA_ISLOT_CLASS_ELEMENTS, list, NULL);
+    }
+    if (s != GLECMA_OK) {
+      result = s;
+      p = P_REFUSED;
+    }
+    break;
+  }
+  case GLECMA_OP_InitializeInstanceElements: {
+    // The active function is the class constructor (an arrow function in a derived constructor, which calls super(), takes
+    // the one it was made in); its list of elements, when it has one, is the routine's.
+    GLECMA_Value fv = r->S[GLECMA_FRAME_FUNCTION], hv = GLECMA_UNDEFINED, ov = GLECMA_UNDEFINED, list = GLECMA_UNDEFINED;
+    if (glecma_script_function_home(agent, fv, &hv, &ov) == GLECMA_OK && glecma_value_is_object(ov)) {
+      fv = ov;
+    }
+    if (glecma_islot_get(agent, fv, GLECMA_ISLOT_CLASS_ELEMENTS, &list) && glecma_value_is_object(list)) {
+      (void)glecma_scope_close(agent);
+      GLECMA_Value av[2] = {SLOT(r, in->operands[0]), list};
+      return operator_delegate(r, in, pc, GLECMA_ROUTINE_INITIALIZE_INSTANCE_ELEMENTS, av, 2, UINT32_MAX, refusals_before);
     }
     break;
   }
@@ -4539,6 +4678,10 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_PushScope: case GLECMA_OP_PopScope: case GLECMA_OP_CopyScope: case GLECMA_OP_CheckTdz:
   case GLECMA_OP_BindThis: case GLECMA_OP_DerivedReturn: case GLECMA_OP_CheckHeritage:
   case GLECMA_OP_GetSuperNamed: case GLECMA_OP_GetSuperKeyed: case GLECMA_OP_SetSuperNamed: case GLECMA_OP_SetSuperKeyed:
+  case GLECMA_OP_NewPrivateName: case GLECMA_OP_GetPrivate: case GLECMA_OP_SetPrivate: case GLECMA_OP_HasPrivate:
+  case GLECMA_OP_AddPrivateField: case GLECMA_OP_AddPrivateMethod: case GLECMA_OP_AddPrivateAccessor:
+  case GLECMA_OP_IntrinsicAddPrivateField: case GLECMA_OP_IntrinsicAddPrivateMethod: case GLECMA_OP_IntrinsicAddPrivateAccessor:
+  case GLECMA_OP_SetHomeObject: case GLECMA_OP_SetInstanceElements: case GLECMA_OP_InitializeInstanceElements:
   case GLECMA_OP_ThrowError: case GLECMA_OP_LoadEnv: case GLECMA_OP_LoadEnvChecked: case GLECMA_OP_LoadEnvRaw: case GLECMA_OP_StoreEnv:
   case GLECMA_OP_StoreEnvChecked: case GLECMA_OP_InitEnv: case GLECMA_OP_DeclareGlobals:
   case GLECMA_OP_LoadGlobal: case GLECMA_OP_LoadGlobalForTypeof: case GLECMA_OP_StoreGlobal:

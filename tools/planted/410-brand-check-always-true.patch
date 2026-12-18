@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3932,7 +3932,7 @@
+         GLECMA_PrivateElement e;
+         GLECMA_Value nv = GLECMA_UNDEFINED;
+         (void)glecma_handle_get(agent, name, &nv);
+-        s = glecma_handle_new(agent, glecma_value_from_bool(glecma_private_element_find(agent, ov, nv, &e)), &value, NULL);
++        s = glecma_handle_new(agent, glecma_value_from_bool(true || glecma_private_element_find(agent, ov, nv, &e)), &value, NULL);
+         break;
+       }
+       case GLECMA_OP_AddPrivateField:

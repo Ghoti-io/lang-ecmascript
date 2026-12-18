@@ -142,3 +142,5 @@ GLECMA_DELEGATE(PROMISE_RESOLVE, "promise_resolve", 2, "image:builtin_promise")
 GLECMA_DELEGATE(PROMISE_SETTLE, "promise_settle", 3, "image:builtin_promise")
 GLECMA_DELEGATE(PROMISE_PERFORM_THEN, "promise_perform_then", 4, "image:builtin_promise_then")
 GLECMA_DELEGATE(PROMISE_ENQUEUE_REACTION, "promise_enqueue_reaction", 2, "image:builtin_promise")
+GLECMA_DELEGATE(INITIALIZE_INSTANCE_ELEMENTS, "initialize_instance_elements", 2,
+    "interp:InitializeInstanceElements")

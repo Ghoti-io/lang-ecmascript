@@ -110,6 +110,19 @@ GLECMA_OP(CheckHeritage, 224, CORE, OPS2(R, FLAGS), 2, STEPS0(), THROW | ALLOC, 
 /* LoadEnv that answers the dead zone's marker rather than throwing: a derived constructor reads its binding of `this`
  * as it is before `super()` binds it. */
 GLECMA_OP(LoadEnvRaw, 225, CORE, OPS3(W, DEPTH, ENV_R), 1, STEPS0(), THROW | ALLOC, ENV | FRAME, AGENT, NONE, NONE, NONE, NEXT)
+/* The class constructor's list of what each instance gets (the instruction after it, InitializeInstanceElements, reads it):
+ * operand 0 the constructor, operand 1 an array of rows of four, [kind, a, b, c]: kind 0 a private method (the name, the
+ * function), 1 a private accessor (the name, the getter, the setter), 2 a field with a property key (the key, the
+ * initializer or undefined), 3 a field with a private name (the name, the initializer or undefined). */
+GLECMA_OP(SetInstanceElements, 226, CORE, OPS2(R, R), 2, STEPS0(), THROW | ALLOC, OBJECT, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+/* InitializeInstanceElements (clause 7.3.34) for the object of operand 0, from the active function (an arrow function's is the
+ * one it was made in): the routine of the image adds the private methods, then defines each field, calling its initializer. */
+GLECMA_OP(InitializeInstanceElements, 227, CORE, OPS1(R), 2, STEPS1("InitializeInstanceElements: the private methods added, each field's initializer called and the field defined (clause 7.3.34)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+/* The private element additions as the dialect spells them (the image's routine adds the private methods and fields of an
+ * instance): the same operations as AddPrivateField, AddPrivateMethod and AddPrivateAccessor, which only the image may use. */
+GLECMA_OP(IntrinsicAddPrivateField, 228, PRIVILEGED, OPS3(R, R, R), 2, STEPS0(), THROW | ALLOC, OBJECT, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicAddPrivateMethod, 229, PRIVILEGED, OPS3(R, R, R), 2, STEPS0(), THROW | ALLOC, OBJECT, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicAddPrivateAccessor, 230, PRIVILEGED, OPS4(R, R, R, R), 2, STEPS0(), THROW | ALLOC, OBJECT, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
 GLECMA_OP(StoreGlobal, 28, CORE, OPS3(NAME, R, FB), 2, STEPS1("PutValue of a global reference: [[Set]] (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
 GLECMA_OP(DeleteGlobal, 29, CORE, OPS2(W, NAME), 2, STEPS1("delete of a global binding (clause 13.5.1.2)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
 GLECMA_OP(LoadName, 30, CORE, OPS3(W, NAME, FB), 2, STEPS1("ResolveBinding and GetValue through with and eval scopes (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)

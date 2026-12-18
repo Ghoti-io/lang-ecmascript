@@ -189,3 +189,8 @@
 223 DerivedReturn
 224 CheckHeritage
 225 LoadEnvRaw
+226 SetInstanceElements
+227 InitializeInstanceElements
+228 IntrinsicAddPrivateField
+229 IntrinsicAddPrivateMethod
+230 IntrinsicAddPrivateAccessor

@@ -425,3 +425,8 @@
 407|method-has-no-home-object|A method defined on an object has no home object, so super finds none|407-method-has-no-home-object.patch|check-builtins
 408|heritage-prototype-unchecked|A class heritage whose prototype is neither an object nor null is accepted|408-heritage-prototype-unchecked.patch|check-builtins
 409|super-key-converted-before-rhs|A super[key] write converts its key before the right-hand side is evaluated|409-super-key-converted-before-rhs.patch|check-builtins
+410|brand-check-always-true|A brand check answers true for an object with no such private element|410-brand-check-always-true.patch|check-builtins
+411|base-constructor-skips-fields|A base class's constructor does not add the class's fields and private methods to its object|411-base-constructor-skips-fields.patch|check-builtins
+412|super-call-skips-fields|A super() call does not add the class's fields to the object it returns|412-super-call-skips-fields.patch|check-builtins
+413|static-block-this-undefined|A static block and a static initializer run with this undefined instead of the class|413-static-block-this-undefined.patch|check-builtins
+414|lazy-compile-forgets-private-names|A function compiled alone is not told the private names around it, so the re-read refuses its #x|414-lazy-compile-forgets-private-names.patch|check-lazy

@@ -479,6 +479,17 @@ const Story5Program kStory6Programs[] = {
     {"class A { } class D extends A { constructor() { try { this.q; } catch (e) { var r = e instanceof ReferenceError; } super(); "
      "this.r = r; } } class E extends A { constructor() { super(); return { o: 5 }; } } new D().r + new E().o;",
         "6"},
+    // Fields: an initializer that runs a getter, a computed key's coercion, a derived class's fields after super(), and the
+    // private names (a field, a method, an accessor whose setter is script, and a brand check).
+    {"var n = 0; var k = { toString() { n++; return 'kk'; } }; class A { get g() { return 4; } f = this.g + n; [k] = 3; } "
+     "class B extends A { h = this.f + 1; constructor() { super(); this.i = this.h + this.kk; } } var b = new B(); b.i + ':' + n;",
+        "9:1"},
+    {"class P { #x = 1; static #c = 0; #m() { return this.#x + 1; } get #a() { return this.#x * 10; } set #a(v) { this.#x = v; } "
+     "run() { this.#a = this.#m(); P.#c += this.#a; return P.#c + (#x in this); } } new P().run();",
+        "21"},
+    {"var log = ''; class S { static a = (log += 'a', 1); static { log += 'b' + this.a; } static #p = 2; static q() { return S.#p; } } "
+     "log + S.q();",
+        "ab12"},
 };
 
 std::vector<Story5Program> story_programs() {

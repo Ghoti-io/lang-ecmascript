@@ -76,3 +76,10 @@ class R3 extends A { constructor() { try { throw 1; } catch (e) { super(); } } }
 // A super property write converts its key after the right-hand side is evaluated.
 var order = ''; var key = { toString: function () { order += 'k'; return 'q'; } };
 class W extends A { m() { super[key] = (order += 'v'); } } new W().m(); check(order === 'vk', 'ToPropertyKey of super[key] follows the right-hand side');
+
+// `delete super.x` is a ReferenceError after `this` is read (clause 13.5.1.2); before super() the dead zone's is first.
+var evalCount = 0;
+class DS extends A { del() { delete super.x; } delc() { delete super[evalCount++]; } constructor() { try { delete super.x; } catch (e) { evalCount += e instanceof ReferenceError ? 10 : 100; } super(); } }
+var ds = new DS(); check(evalCount === 10, 'delete super before super()');
+throws(ReferenceError, function () { ds.del(); }, 'delete super.x');
+throws(ReferenceError, function () { ds.delc(); }, 'delete super[k]'); check(evalCount === 11, 'the key of delete super[k] is evaluated');

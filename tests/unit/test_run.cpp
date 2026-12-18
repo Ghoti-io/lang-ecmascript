@@ -458,7 +458,8 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(22), static_cast<uint32_t>(GLECMA_ERROR_CODE_CANNOT_CONVERT_TO_BIGINT));
   EXPECT_EQ(glecma_error_code_of_name(23), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROMISE_SELF_RESOLUTION));
   EXPECT_EQ(glecma_error_code_of_name(24), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_ASSIGNMENT_TARGET));
-  EXPECT_EQ(glecma_error_code_of_name(25), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(25), static_cast<uint32_t>(GLECMA_ERROR_CODE_DELETE_SUPER_PROPERTY));
+  EXPECT_EQ(glecma_error_code_of_name(26), 0u);
 }
 
 // A machine whose engine options hold the given caps (0: the default).

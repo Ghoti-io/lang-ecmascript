@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -4331,7 +4331,7 @@
+   }
+   set_position(&f, node, GLECMA_LOCATION_STATEMENT);
+   emit0(&f, GLECMA_OP_Entry);
+-  if (unit_kind == GLECMA_FNKIND_CONSTRUCTOR) {
++  if (false && unit_kind == GLECMA_FNKIND_CONSTRUCTOR) {
+     // A base class's object gets the class's fields and private methods before the body runs (clause 10.2.2 step 6.b).
+     uint32_t t = alloc_slot(&f);
+     emit1(&f, GLECMA_OP_LoadThis, t);

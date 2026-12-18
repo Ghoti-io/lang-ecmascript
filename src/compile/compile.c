@@ -1351,6 +1351,7 @@ typedef struct Ref {
 #define REF_NAME 0u
 #define REF_NAMED 1u
 #define REF_KEYED 2u
+#define REF_PRIVATE 3u /* `o.#x`: `key` is the slot of the private name */
 
 static int32_t identifier_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool for_typeof) {
   uint32_t symbol = symbol_of_node(f->c, n);
@@ -1366,6 +1367,46 @@ static int32_t identifier_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool
   uint32_t op = for_typeof ? GLECMA_OP_LoadGlobalForTypeof : GLECMA_OP_LoadGlobal;
   emit3(f, op, to, name_index_node(f, n), new_site(f, op));
   return (int32_t)to;
+}
+
+/* The symbol of a private name `#x`: the analysis binds it as the text with its `#`, which no identifier has. */
+static uint32_t private_symbol(const Compiler * c, const GLECMA_Node * n) {
+  const uint16_t * units = NULL;
+  size_t length = 0;
+  if (!glecma_node_text(n, 0, &units, &length)) {
+    return GLECMA_NO_SYMBOL;
+  }
+  uint16_t small[128];
+  uint16_t * text = small;
+  if (length + 1u > sizeof(small) / sizeof(small[0])) {
+    text = gcu_allocator_calloc(c->allocator, length + 1u, sizeof(uint16_t));
+    if (text == NULL) {
+      return GLECMA_NO_SYMBOL;
+    }
+  }
+  text[0] = '#';
+  memcpy(text + 1, units, length * sizeof(uint16_t));
+  uint32_t symbol = glecma_analysis_symbol(c->an, text, length + 1u);
+  if (text != small) {
+    gcu_allocator_free(c->allocator, text);
+  }
+  return symbol;
+}
+
+/* The private name `#x` of a class, as a value: the identity its class evaluation made (clause 7.3.30). */
+static int32_t private_name_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  uint32_t symbol = private_symbol(f->c, n);
+  uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : resolve_decl(f, symbol);
+  if (d == GLECMA_NO_DECL) {
+    fail(f->c, GLECMA_ERR_INTERNAL, "a private name no class declares");
+    return 0;
+  }
+  return load_decl(f, d, dst, symbol);
+}
+
+static bool is_private_member(const GLECMA_Node * member) {
+  return (glecma_node_flags(member) & GLECMA_NODEF_COMPUTED) == 0 &&
+      kind_of(glecma_node_child(member, 1)) == GLECMA_NODE_PRIVATE_NAME;
 }
 
 static bool property_name(Fn * f, const GLECMA_Node * member, uint32_t * name) {
@@ -1407,7 +1448,10 @@ static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, boo
     }
     ref->obj = (uint32_t)o;
     uint32_t name;
-    if (property_name(f, target, &name)) {
+    if (is_private_member(target)) {
+      ref->kind = REF_PRIVATE;
+      ref->key = (uint32_t)private_name_value(f, glecma_node_child(target, 1), -1);
+    } else if (property_name(f, target, &name)) {
       ref->kind = REF_NAMED;
       ref->key = name;
     } else if ((glecma_node_flags(target) & GLECMA_NODEF_COMPUTED) != 0) {
@@ -1465,6 +1509,11 @@ static int32_t ref_get(Fn * f, const Ref * ref, const GLECMA_Node * target, int3
     emit4(f, op, to, ref->obj, ref->key, new_site(f, op));
     return (int32_t)to;
   }
+  case REF_PRIVATE: {
+    uint32_t to = temp_dst(f, dst);
+    emit4(f, GLECMA_OP_GetPrivate, to, ref->obj, ref->key, new_site(f, GLECMA_OP_GetPrivate));
+    return (int32_t)to;
+  }
   default: {
     uint32_t to = temp_dst(f, dst);
     const uint32_t op = ref->is_super ? GLECMA_OP_GetSuperKeyed : GLECMA_OP_GetKeyed;
@@ -1488,6 +1537,9 @@ static void ref_put(Fn * f, const Ref * ref, const GLECMA_Node * target, uint32_
     emit4(f, op, ref->obj, ref->key, src, new_site(f, op));
     return;
   }
+  case REF_PRIVATE:
+    emit4(f, GLECMA_OP_SetPrivate, ref->obj, ref->key, src, new_site(f, GLECMA_OP_SetPrivate));
+    return;
   default: {
     if (ref->is_super && !ref->converted) {
       // ToPropertyKey of `super[key]` comes after the right-hand side is evaluated (clause 13.15.2 step 1.e).
@@ -1796,12 +1848,16 @@ static int32_t binary_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   uint32_t opcode = binary_opcode(glecma_node_operator(n));
   const GLECMA_Node * l = glecma_node_child(n, 0);
   const GLECMA_Node * r = glecma_node_child(n, 1);
+  if (kind_of(l) == GLECMA_NODE_PRIVATE_NAME) {
+    // `#x in o` (clause 13.10.1): a brand check, which is the presence of the private element and no property lookup.
+    int32_t b = expr(f, r, -1);
+    int32_t pn = private_name_value(f, l, -1);
+    uint32_t to = temp_dst(f, dst);
+    emit4(f, GLECMA_OP_HasPrivate, to, (uint32_t)b, (uint32_t)pn, new_site(f, GLECMA_OP_HasPrivate));
+    return (int32_t)to;
+  }
   if (opcode == 0) {
     unbuilt(f->c, "a binary operator");
-    return 0;
-  }
-  if (kind_of(l) == GLECMA_NODE_PRIVATE_NAME) {
-    unbuilt(f->c, "a private name brand check");
     return 0;
   }
   int32_t a = expr(f, l, -1);
@@ -2041,8 +2097,14 @@ static int32_t unary_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
     if (k == GLECMA_NODE_MEMBER_EXPRESSION) {
       const GLECMA_Node * obj = glecma_node_child(a, 0);
       if (kind_of(obj) == GLECMA_NODE_SUPER) {
-        unbuilt(f->c, "delete of a super property");
-        return 0;
+        // `delete super.x` reads `this` (a ReferenceError in a derived constructor before super()), evaluates a computed
+        // key, and is a ReferenceError in any case (clause 13.5.1.2).
+        (void)this_value(f, -1);
+        if ((glecma_node_flags(a) & GLECMA_NODEF_COMPUTED) != 0) {
+          (void)expr(f, glecma_node_child(a, 1), -1);
+        }
+        emit2(f, GLECMA_OP_ThrowError, 25 /* DELETE_SUPER_PROPERTY */, name_index_text(f, (const uint16_t[]){'s', 'u', 'p', 'e', 'r'}, 5));
+        return (int32_t)temp_dst(f, dst);
       }
       int32_t o = expr(f, obj, -1);
       uint32_t name;
@@ -2134,11 +2196,12 @@ static int32_t member_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   uint32_t name;
   if ((glecma_node_flags(n) & GLECMA_NODEF_COMPUTED) == 0) {
     if (kind_of(glecma_node_child(n, 1)) == GLECMA_NODE_PRIVATE_NAME) {
-      unbuilt(f->c, "a private name");
-      return 0;
+      int32_t pn = private_name_value(f, glecma_node_child(n, 1), -1);
+      emit4(f, GLECMA_OP_GetPrivate, to, o, (uint32_t)pn, new_site(f, GLECMA_OP_GetPrivate));
+    } else {
+      (void)property_name(f, n, &name);
+      emit4(f, GLECMA_OP_GetNamed, to, o, name, new_site(f, GLECMA_OP_GetNamed));
     }
-    (void)property_name(f, n, &name);
-    emit4(f, GLECMA_OP_GetNamed, to, o, name, new_site(f, GLECMA_OP_GetNamed));
   } else {
     int32_t k = expr(f, glecma_node_child(n, 1), -1);
     emit4(f, GLECMA_OP_GetKeyed, to, o, k, new_site(f, GLECMA_OP_GetKeyed));
@@ -2215,6 +2278,8 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
     int32_t raw = load_decl_raw(f, bound, -1);
     emit1(f, GLECMA_OP_BindThis, (uint32_t)raw);
     store_decl(f, bound, result, true, this_symbol(c));
+    // The fields and private methods of the class are added to the object super() made (clause 13.3.7.1 step 10).
+    emit1(f, GLECMA_OP_InitializeInstanceElements, result);
     if (to != result) {
       emit2(f, GLECMA_OP_Mov, to, result);
     }
@@ -2271,12 +2336,13 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
     uint32_t name;
     if ((glecma_node_flags(member) & GLECMA_NODEF_COMPUTED) == 0) {
       if (kind_of(glecma_node_child(member, 1)) == GLECMA_NODE_PRIVATE_NAME) {
-        unbuilt(c, "a private name");
-        return 0;
+        int32_t pn = private_name_value(f, glecma_node_child(member, 1), -1);
+        emit4(f, GLECMA_OP_GetPrivate, fn_reg, first, (uint32_t)pn, new_site(f, GLECMA_OP_GetPrivate));
+      } else {
+        (void)property_name(f, member, &name);
+        const uint32_t gop = super_member ? GLECMA_OP_GetSuperNamed : GLECMA_OP_GetNamed;
+        emit4(f, gop, fn_reg, first, name, new_site(f, gop));
       }
-      (void)property_name(f, member, &name);
-      const uint32_t gop = super_member ? GLECMA_OP_GetSuperNamed : GLECMA_OP_GetNamed;
-      emit4(f, gop, fn_reg, first, name, new_site(f, gop));
     } else {
       int32_t k = expr(f, glecma_node_child(member, 1), -1);
       if (super_member) {
@@ -2410,6 +2476,9 @@ static const IntrinsicForm intrinsic_forms[] = {
   {"Throw", GLECMA_OP_IntrinsicThrow, "-i*"},
   {"Unsupported", GLECMA_OP_IntrinsicUnsupported, "-"},
   {"CallHostOperation", GLECMA_OP_CallHostOperation, "Wiv*"},
+  {"AddPrivateField", GLECMA_OP_IntrinsicAddPrivateField, "-vvv"},
+  {"AddPrivateMethod", GLECMA_OP_IntrinsicAddPrivateMethod, "-vvv"},
+  {"AddPrivateAccessor", GLECMA_OP_IntrinsicAddPrivateAccessor, "-vvvv"},
 };
 
 /* The id a string literal names, in the list the instruction's operand draws on. */
@@ -4273,6 +4342,13 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
   }
   set_position(&f, node, GLECMA_LOCATION_STATEMENT);
   emit0(&f, GLECMA_OP_Entry);
+  if (unit_kind == GLECMA_FNKIND_CONSTRUCTOR) {
+    // A base class's object gets the class's fields and private methods before the body runs (clause 10.2.2 step 6.b).
+    uint32_t t = alloc_slot(&f);
+    emit1(&f, GLECMA_OP_LoadThis, t);
+    emit1(&f, GLECMA_OP_InitializeInstanceElements, t);
+    f.next_slot = t;
+  }
   Frame fr;
   frame_begin(&f, &fr, scope, true);
   frame_initialize_slots(&f, &fr);
@@ -4415,6 +4491,14 @@ static uint32_t inner_context(uint32_t unit_kind, uint32_t enclosing, bool stric
     own = (enclosing & (GLECMA_CONTEXT_STRICT | GLECMA_CONTEXT_MODULE)) | GLECMA_CONTEXT_NEW_TARGET |
         GLECMA_CONTEXT_SUPER_PROPERTY;
     break;
+  case GLECMA_FNKIND_FIELD_INITIALIZER:
+    own = (enclosing & (GLECMA_CONTEXT_STRICT | GLECMA_CONTEXT_MODULE)) | GLECMA_CONTEXT_NEW_TARGET |
+        GLECMA_CONTEXT_SUPER_PROPERTY | GLECMA_CONTEXT_FIELD_INITIALIZER;
+    break;
+  case GLECMA_FNKIND_STATIC_BLOCK:
+    own = (enclosing & (GLECMA_CONTEXT_STRICT | GLECMA_CONTEXT_MODULE)) | GLECMA_CONTEXT_NEW_TARGET |
+        GLECMA_CONTEXT_SUPER_PROPERTY | GLECMA_CONTEXT_STATIC_BLOCK;
+    break;
   case GLECMA_FNKIND_CONSTRUCTOR:
   case GLECMA_FNKIND_DERIVED_CONSTRUCTOR:
     own = (enclosing & (GLECMA_CONTEXT_STRICT | GLECMA_CONTEXT_MODULE)) | GLECMA_CONTEXT_NEW_TARGET |
@@ -4476,6 +4560,28 @@ static bool fill_uncompiled(Fn * f, const GLECMA_Node * node, uint32_t unit_kind
     }
     k->formal_length++;
   }
+  /* The private names the function can use: those of its free names that are private (their `#` is the binding's, not
+   * the name's), which a re-parse needs to accept the `#x` it reads (clause 15.7.1). */
+  {
+    uint32_t privates = 0;
+    for (uint32_t i = 0; i < sc->free_count; i++) {
+      uint32_t symbol = an->free_names[sc->free_first + i];
+      privates += an->symbol_lengths[symbol] > 1u && an->symbol_units[symbol][0] == '#' ? 1u : 0u;
+    }
+    if (privates != 0) {
+      k->private_names = glecma_unit_alloc(f->unit, privates, sizeof(*k->private_names));
+      if (k->private_names == NULL) {
+        fail_oom(c);
+        return false;
+      }
+      for (uint32_t i = 0; i < sc->free_count; i++) {
+        uint32_t symbol = an->free_names[sc->free_first + i];
+        if (an->symbol_lengths[symbol] > 1u && an->symbol_units[symbol][0] == '#') {
+          k->private_names[k->private_name_count++] = name_index_text(f, an->symbol_units[symbol] + 1, an->symbol_lengths[symbol] - 1u);
+        }
+      }
+    }
+  }
   /* The free names, each resolved from the scope around the function. */
   if (sc->free_count != 0) {
     k->free = glecma_unit_alloc(f->unit, sc->free_count, sizeof(*k->free));
@@ -4536,6 +4642,9 @@ static void clear_failure(Compiler * c) {
 static void uncompiled_destroy(Fn * f, GLECMA_Uncompiled * k) {
   if (k->free != NULL) {
     f->unit->allocator->free_fn(f->unit->allocator->ctx, k->free);
+  }
+  if (k->private_names != NULL) {
+    f->unit->allocator->free_fn(f->unit->allocator->ctx, k->private_names);
   }
 }
 
@@ -4676,6 +4785,7 @@ static void default_constructor_attempt(Compiler * c, Fn * outer, const GLECMA_N
     emit3(&f, GLECMA_OP_SuperCallSpread, made, array, new_site(&f, GLECMA_OP_SuperCallSpread));
     emit1(&f, GLECMA_OP_BindThis, bound);
     emit2(&f, GLECMA_OP_Mov, bound, made);
+    emit1(&f, GLECMA_OP_InitializeInstanceElements, made);
     uint32_t none = alloc_slot(&f);
     emit1(&f, GLECMA_OP_LoadUndefined, none);
     uint32_t out = alloc_slot(&f);
@@ -4683,6 +4793,8 @@ static void default_constructor_attempt(Compiler * c, Fn * outer, const GLECMA_N
     emit1(&f, GLECMA_OP_Return, out);
   } else {
     uint32_t t = alloc_slot(&f);
+    emit1(&f, GLECMA_OP_LoadThis, t);
+    emit1(&f, GLECMA_OP_InitializeInstanceElements, t);
     emit1(&f, GLECMA_OP_LoadUndefined, t);
     emit1(&f, GLECMA_OP_Return, t);
   }
@@ -4729,9 +4841,194 @@ static uint32_t default_constructor(Fn * f, const GLECMA_Node * cls, bool derive
   return index;
 }
 
-/* A class (clause 15.7.14): the class scope with the inner name binding in its dead zone, the constructor, the
- * methods and accessors on the prototype object and on the constructor, then the inner binding. `name_reg` holds the
- * name a class with none of its own is given (clause 8.4.5), or is negative. The class's value is the constructor. */
+/* ---- Fields and static blocks: units of their own ----------------------------------------------- */
+
+/* The scope of the initializer of the field at `member`: the first FIELD_INIT scope that begins inside it (a class
+ * inside the initializer has scopes of its own, which begin later). */
+static uint32_t find_field_scope(Compiler * c, const GLECMA_Node * member) {
+  const size_t from = glecma_node_start(member), to = glecma_node_end(member);
+  uint32_t best = GLECMA_NO_SCOPE;
+  for (uint32_t i = 0; i < c->an->scope_count; i++) {
+    const GLECMA_ScopeInfo * sc = &c->an->scopes[i];
+    if (sc->kind == GLECMA_BSCOPE_FIELD_INIT && sc->start >= from && sc->start < to &&
+        (best == GLECMA_NO_SCOPE || sc->start < c->an->scopes[best].start)) {
+      best = i;
+    }
+  }
+  return best;
+}
+
+/* The unit of a field's initializer (a function of no parameters whose body is the expression, called with the instance
+ * as `this`; one that names an anonymous function after a public key takes the key as its argument) or of a static
+ * block (the statements). `name_units` names an anonymous function of a private field (its `#x`); `key_param` says the
+ * unit takes the key. Both are made whole, in both compile modes: they are small and have no lazy form. */
+static void member_unit_attempt(Compiler * c, Fn * outer, const GLECMA_Node * member, uint32_t scope, bool wide,
+    bool key_param, const uint16_t * name_units, size_t name_length, Attempt * att) {
+  Fn f;
+  memset(&f, 0, sizeof(f));
+  att->unit = NULL;
+  att->overflow = false;
+  const bool block = kind_of(member) == GLECMA_NODE_STATIC_BLOCK;
+  const GLECMA_Node * value = block ? NULL : glecma_node_child(member, 1);
+  const uint32_t kind = block ? GLECMA_FNKIND_STATIC_BLOCK : GLECMA_FNKIND_FIELD_INITIALIZER;
+  f.c = c;
+  f.outer = outer;
+  f.scope = scope;
+  f.var_scope = scope;
+  f.kind = kind;
+  f.wide_jumps = wide;
+  f.chain_nullish = NO_LABEL;
+  f.top = outer->top;
+  f.level = outer->level + 1u;
+  f.function_node = member;
+  f.strict = true;
+  f.ctx = inner_context(kind, outer->ctx, true);
+  const GLECMA_ScopeInfo * sc = &c->an->scopes[scope];
+  GLECMA_Unit * u;
+  GLECMA_Failure failure = {0};
+  failure.size = (uint32_t)sizeof(failure);
+  if (glecma_unit_new(c->allocator, &u, &failure) != GLECMA_OK) {
+    fail_oom(c);
+    return;
+  }
+  f.unit = u;
+  f.name_of_symbol_count = c->an->symbol_count;
+  f.name_of_symbol = gcu_allocator_calloc(c->allocator, c->an->symbol_count + 1u, sizeof(uint32_t));
+  if (f.name_of_symbol == NULL) {
+    fail_oom(c);
+    glecma_unit_release(u);
+    return;
+  }
+  unit_header(&f, kind, block ? glecma_node_start(member) : glecma_node_start(value),
+      block ? glecma_node_end(member) : glecma_node_end(value), sc->flags);
+  u->param_count = key_param ? 1u : 0u;
+  u->formal_length = 0;
+  f.next_slot = u->param_count;
+  f.max_slot = f.next_slot;
+  set_position(&f, block ? member : value, GLECMA_LOCATION_STATEMENT);
+  emit0(&f, GLECMA_OP_Entry);
+  Frame fr;
+  frame_begin(&f, &fr, scope, true);
+  frame_initialize_slots(&f, &fr);
+  begin_region(&f);
+  if (block) {
+    hoist_functions(&f, member, 0, scope);
+    stmt_list(&f, member, 0);
+    uint32_t t = alloc_slot(&f);
+    emit1(&f, GLECMA_OP_LoadUndefined, t);
+    emit1(&f, GLECMA_OP_Return, t);
+  } else {
+    int32_t v;
+    if (anonymous_function(value)) {
+      if (name_units != NULL) {
+        v = closure_value(&f, value, -1, name_units, name_length, true);
+      } else if (kind_of(value) == GLECMA_NODE_CLASS_EXPRESSION) {
+        v = class_value(&f, value, -1, 0);
+      } else {
+        v = closure_value(&f, value, -1, NULL, 0, false);
+        emit3(&f, GLECMA_OP_SetFunctionName, (uint32_t)v, 0, 0);
+      }
+    } else {
+      v = expr(&f, value, -1);
+    }
+    set_position(&f, value, GLECMA_LOCATION_RETURN);
+    emit1(&f, GLECMA_OP_Return, (uint32_t)v);
+  }
+  frame_end(&f, &fr, false);
+  bool ok = finish_unit(&f);
+  bool overflow = f.overflow;
+  fn_release(c, &f);
+  if (!ok) {
+    glecma_unit_release(u);
+    att->overflow = overflow && !failed(c);
+    return;
+  }
+  att->unit = u;
+}
+
+/* The constant of the unit of a field's initializer or a static block (see member_unit_attempt). */
+static uint32_t member_unit(Fn * f, const GLECMA_Node * member, bool key_param, const uint16_t * name_units,
+    size_t name_length) {
+  Compiler * c = f->c;
+  const bool block = kind_of(member) == GLECMA_NODE_STATIC_BLOCK;
+  uint32_t scope = block ? find_scope(c, GLECMA_BSCOPE_STATIC_BLOCK, glecma_node_start(member))
+                         : find_field_scope(c, member);
+  if (scope == GLECMA_NO_SCOPE) {
+    fail(c, GLECMA_ERR_INTERNAL, "a class field or static block has no scope");
+    return 0;
+  }
+  if (!check_stack(c)) {
+    return 0;
+  }
+  Attempt att;
+  member_unit_attempt(c, f, member, scope, false, key_param, name_units, name_length, &att);
+  if (att.unit == NULL && att.overflow) {
+    member_unit_attempt(c, f, member, scope, true, key_param, name_units, name_length, &att);
+  }
+  if (att.unit == NULL) {
+    if (!failed(c)) {
+      fail(c, GLECMA_ERR_INTERNAL, "a field initializer was not made");
+    }
+    return 0;
+  }
+  uint32_t index = f->unit->constant_count;
+  GLECMA_Constant * constant = glecma_unit_add_constant(f->unit);
+  if (constant == NULL) {
+    glecma_unit_release(att.unit);
+    fail_oom(c);
+    return 0;
+  }
+  constant->type = GLECMA_CONSTANT_UNIT;
+  constant->u.unit = att.unit;
+  return index;
+}
+
+/* What a class keeps of one private name while its elements are evaluated. */
+typedef struct PrivateInfo {
+  uint32_t symbol;
+  uint32_t name_reg;  /* the private name itself */
+  uint32_t first_reg; /* a method's function, an accessor's getter */
+  uint32_t second_reg; /* an accessor's setter */
+  bool accessor;
+  bool is_static;
+  bool method;        /* a method or an accessor (a field has neither register) */
+} PrivateInfo;
+
+/* One field or static block, kept until the class's elements are all evaluated. */
+typedef struct ClassElement {
+  bool block;
+  bool is_static;
+  bool is_private;
+  uint32_t key_reg;  /* the property key, or the private name */
+  uint32_t init_reg; /* the initializer function (undefined when the field has none), or the block's function */
+} ClassElement;
+
+static PrivateInfo * private_info(PrivateInfo * list, uint32_t count, uint32_t symbol) {
+  for (uint32_t i = 0; i < count; i++) {
+    if (list[i].symbol == symbol) {
+      return &list[i];
+    }
+  }
+  return NULL;
+}
+
+/* A call of `fn` with `this` and at most one argument; the value is not kept. */
+static void call_with_this(Fn * f, uint32_t dst, uint32_t fn, uint32_t this_reg, int32_t arg) {
+  uint32_t first = alloc_slot(f);
+  emit2(f, GLECMA_OP_Mov, first, this_reg);
+  uint32_t count = 1u;
+  if (arg >= 0) {
+    uint32_t second = alloc_slot(f);
+    emit2(f, GLECMA_OP_Mov, second, (uint32_t)arg);
+    count = 2u;
+  }
+  emit5(f, GLECMA_OP_CallWithThis, dst, fn, first, count, new_site(f, GLECMA_OP_CallWithThis));
+}
+
+/* A class (clause 15.7.14): the class scope with the inner name binding in its dead zone and the private names made,
+ * the constructor, the methods and accessors on the prototype object and on the constructor, then the inner binding,
+ * the instance elements kept on the constructor, and the static elements run in order. `name_reg` holds the name a
+ * class with none of its own is given (clause 8.4.5), or is negative. The class's value is the constructor. */
 static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t name_reg) {
   Compiler * c = f->c;
   const GLECMA_Node * id = glecma_node_child(n, 0);
@@ -4742,19 +5039,7 @@ static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t n
   size_t count = glecma_node_child_count(body);
   for (size_t i = 0; i < count; i++) {
     const GLECMA_Node * m = glecma_node_child(body, i);
-    if (kind_of(m) == GLECMA_NODE_STATIC_BLOCK) {
-      unbuilt(c, "a class static block");
-      return 0;
-    }
-    if (kind_of(m) == GLECMA_NODE_FIELD_DEFINITION) {
-      unbuilt(c, "a class field");
-      return 0;
-    }
-    if (kind_of(glecma_node_child(m, 0)) == GLECMA_NODE_PRIVATE_NAME) {
-      unbuilt(c, "a private name");
-      return 0;
-    }
-    if ((glecma_node_flags(m) & GLECMA_NODEF_CONSTRUCTOR) != 0) {
+    if (kind_of(m) == GLECMA_NODE_METHOD_DEFINITION && (glecma_node_flags(m) & GLECMA_NODEF_CONSTRUCTOR) != 0) {
       ctor = glecma_node_child(m, 1);
     }
   }
@@ -4763,6 +5048,36 @@ static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t n
     fail(c, GLECMA_ERR_INTERNAL, "a class has no scope");
     return 0;
   }
+  if (!check_stack(c)) {
+    return 0;
+  }
+  const GLECMA_Analysis * an = c->an;
+  const GLECMA_ScopeInfo * sc = &an->scopes[scope];
+  uint32_t private_count = 0;
+  for (uint32_t i = 0; i < sc->decl_count; i++) {
+    const GLECMA_Decl * d = &an->decls[an->decl_order[sc->decl_first + i]];
+    if (an->symbol_lengths[d->symbol] != 0 && an->symbol_units[d->symbol][0] == '#') {
+      private_count++;
+    }
+  }
+  PrivateInfo * privates = NULL;
+  ClassElement * elements = NULL;
+  if (private_count != 0) {
+    privates = gcu_allocator_calloc(c->allocator, private_count, sizeof(*privates));
+    if (privates == NULL) {
+      fail_oom(c);
+      return 0;
+    }
+  }
+  if (count != 0) {
+    elements = gcu_allocator_calloc(c->allocator, count, sizeof(*elements));
+    if (elements == NULL) {
+      gcu_allocator_free(c->allocator, privates);
+      fail_oom(c);
+      return 0;
+    }
+  }
+  uint32_t element_count = 0;
   uint32_t to = temp_dst(f, dst);
   uint32_t slots = f->next_slot;
   Frame fr;
@@ -4774,7 +5089,47 @@ static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t n
   uint32_t third = alloc_slot(f);
   emit1(f, GLECMA_OP_LoadUndefined, first);
   emit1(f, GLECMA_OP_LoadUndefined, second);
-  if (derived) {
+  // The private names, made before anything of the class is evaluated (clause 15.7.14 step 6): one identity for each name
+  // for each evaluation of the class, kept in a hidden binding of the class scope that its functions capture.
+  {
+    uint32_t at = 0;
+    for (uint32_t i = 0; i < sc->decl_count && !failed(c); i++) {
+      uint32_t decl = an->decl_order[sc->decl_first + i];
+      const GLECMA_Decl * d = &an->decls[decl];
+      if (an->symbol_lengths[d->symbol] == 0 || an->symbol_units[d->symbol][0] != '#') {
+        continue;
+      }
+      PrivateInfo * pi = &privates[at++];
+      pi->symbol = d->symbol;
+      pi->name_reg = alloc_slot(f);
+      emit2(f, GLECMA_OP_NewPrivateName, pi->name_reg, name_index_symbol(f, d->symbol));
+      store_decl(f, decl, pi->name_reg, true, d->symbol);
+    }
+    for (size_t i = 0; i < count && !failed(c); i++) {
+      const GLECMA_Node * m = glecma_node_child(body, i);
+      if (kind_of(m) != GLECMA_NODE_METHOD_DEFINITION || kind_of(glecma_node_child(m, 0)) != GLECMA_NODE_PRIVATE_NAME) {
+        continue;
+      }
+      uint32_t flags = glecma_node_flags(m);
+      PrivateInfo * pi = private_info(privates, private_count, private_symbol(c, glecma_node_child(m, 0)));
+      if (pi == NULL) {
+        fail(c, GLECMA_ERR_INTERNAL, "a private method has no name");
+        break;
+      }
+      pi->method = true;
+      pi->is_static = (flags & GLECMA_NODEF_STATIC) != 0;
+      if ((flags & (GLECMA_NODEF_GETTER | GLECMA_NODEF_SETTER)) != 0 && !pi->accessor) {
+        pi->accessor = true;
+        pi->second_reg = alloc_slot(f);
+        emit1(f, GLECMA_OP_LoadUndefined, pi->second_reg);
+      }
+      if (pi->first_reg == 0) {
+        pi->first_reg = alloc_slot(f);
+        emit1(f, GLECMA_OP_LoadUndefined, pi->first_reg);
+      }
+    }
+  }
+  if (derived && !failed(c)) {
     // The heritage is evaluated in the class scope (its name is in its dead zone), then checked, then its `prototype`
     // is read, a dispatch step when that is a getter (clause 15.7.14 steps 8 to 10); null means no parent object and
     // %Function.prototype% for the constructor's.
@@ -4795,10 +5150,15 @@ static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t n
     bind_label(f, done);
     f->next_slot = inner;
   }
-  uint32_t constant = ctor != NULL
-      ? compile_function_kind(f, ctor, derived ? GLECMA_FNKIND_DERIVED_CONSTRUCTOR : GLECMA_FNKIND_CONSTRUCTOR)
-      : default_constructor(f, n, derived);
+  uint32_t constant = 0;
+  if (!failed(c)) {
+    constant = ctor != NULL
+        ? compile_function_kind(f, ctor, derived ? GLECMA_FNKIND_DERIVED_CONSTRUCTOR : GLECMA_FNKIND_CONSTRUCTOR)
+        : default_constructor(f, n, derived);
+  }
   if (failed(c)) {
+    gcu_allocator_free(c->allocator, privates);
+    gcu_allocator_free(c->allocator, elements);
     return (int32_t)to;
   }
   if (name_reg >= 0) {
@@ -4819,27 +5179,72 @@ static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t n
     static const uint16_t prototype[] = {'p', 'r', 'o', 't', 'o', 't', 'y', 'p', 'e'};
     emit4(f, GLECMA_OP_GetNamed, proto_reg, ctor_reg, name_index_text(f, prototype, 9), new_site(f, GLECMA_OP_GetNamed));
   }
+  uint16_t * private_text = NULL; // the `#x` text of the member being evaluated
   for (size_t i = 0; i < count && !failed(c); i++) {
     const GLECMA_Node * m = glecma_node_child(body, i);
     uint32_t flags = glecma_node_flags(m);
-    if ((flags & GLECMA_NODEF_CONSTRUCTOR) != 0) {
+    const uint32_t mk = kind_of(m);
+    if (mk == GLECMA_NODE_METHOD_DEFINITION && (flags & GLECMA_NODEF_CONSTRUCTOR) != 0) {
+      continue;
+    }
+    if (mk == GLECMA_NODE_STATIC_BLOCK) {
+      // The block is a function called with the class as `this` once the class is defined (clause 15.7.14 step 31).
+      ClassElement * e = &elements[element_count++];
+      e->block = true;
+      e->is_static = true;
+      uint32_t k = member_unit(f, m, false, NULL, 0);
+      if (failed(c)) {
+        break;
+      }
+      e->init_reg = alloc_slot(f);
+      emit3(f, GLECMA_OP_CreateClosure, e->init_reg, k, new_site(f, GLECMA_OP_CreateClosure));
+      emit2(f, GLECMA_OP_SetHomeObject, e->init_reg, ctor_reg);
       continue;
     }
     const GLECMA_Node * key = glecma_node_child(m, 0);
-    const GLECMA_Node * fn = glecma_node_child(m, 1);
-    uint32_t method_kind = (flags & GLECMA_NODEF_GETTER) != 0 ? 1u : (flags & GLECMA_NODEF_SETTER) != 0 ? 2u : 0u;
+    const bool is_private = kind_of(key) == GLECMA_NODE_PRIVATE_NAME;
+    const bool is_static = (flags & GLECMA_NODEF_STATIC) != 0;
     uint32_t inner = f->next_slot;
-    uint32_t key_reg;
-    if ((flags & GLECMA_NODEF_COMPUTED) != 0) {
+    uint32_t key_reg = 0;
+    PrivateInfo * pi = NULL;
+    const uint16_t * private_units = NULL;
+    size_t private_length = 0;
+    gcu_allocator_free(c->allocator, private_text); // the last member's
+    private_text = NULL;
+    if (is_private) {
+      pi = private_info(privates, private_count, private_symbol(c, key));
+      if (pi == NULL) {
+        fail(c, GLECMA_ERR_INTERNAL, "a private member has no name");
+        break;
+      }
+      key_reg = pi->name_reg;
+      const uint16_t * units;
+      size_t length;
+      (void)text_of(key, 0, &units, &length);
+      private_text = gcu_allocator_calloc(c->allocator, length + 1u, sizeof(uint16_t));
+      if (private_text == NULL) {
+        fail_oom(c);
+        break;
+      }
+      private_text[0] = '#';
+      memcpy(private_text + 1, units, length * sizeof(uint16_t));
+      private_units = private_text;
+      private_length = length + 1u;
+    } else if ((flags & GLECMA_NODEF_COMPUTED) != 0) {
       int32_t kv = expr(f, key, -1);
-      key_reg = alloc_slot(f);
+      if (mk == GLECMA_NODE_FIELD_DEFINITION) {
+        key_reg = alloc_slot(f); // kept: the field's definition uses it later
+        inner = f->next_slot;
+      } else {
+        key_reg = alloc_slot(f);
+      }
       emit_unary(f, GLECMA_OP_ToPropertyKey, key_reg, (uint32_t)kv);
     } else {
       uint32_t name = 0;
       int32_t reg = -1;
       bool is_name = false;
       if (!literal_key(f, key, &name, &reg, &is_name)) {
-        return (int32_t)to;
+        break;
       }
       if (is_name) {
         const uint16_t * units;
@@ -4850,27 +5255,153 @@ static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t n
       } else {
         key_reg = (uint32_t)reg;
       }
+      if (mk == GLECMA_NODE_FIELD_DEFINITION) {
+        inner = f->next_slot;
+      }
     }
+    if (mk == GLECMA_NODE_FIELD_DEFINITION) {
+      const GLECMA_Node * value = glecma_node_child(m, 1);
+      ClassElement * e = &elements[element_count++];
+      e->is_static = is_static;
+      e->is_private = is_private;
+      e->key_reg = key_reg;
+      e->init_reg = alloc_slot(f);
+      inner = f->next_slot;
+      if (value == NULL) {
+        emit1(f, GLECMA_OP_LoadUndefined, e->init_reg);
+      } else {
+        const bool takes_key = anonymous_function(value) && !is_private;
+        uint32_t k = member_unit(f, m, takes_key, private_units, private_length);
+        if (failed(c)) {
+          break;
+        }
+        emit3(f, GLECMA_OP_CreateClosure, e->init_reg, k, new_site(f, GLECMA_OP_CreateClosure));
+        emit2(f, GLECMA_OP_SetHomeObject, e->init_reg, is_static ? ctor_reg : proto_reg);
+      }
+      f->next_slot = inner;
+      continue;
+    }
+    uint32_t method_kind = (flags & GLECMA_NODEF_GETTER) != 0 ? 1u : (flags & GLECMA_NODEF_SETTER) != 0 ? 2u : 0u;
     uint32_t unit_kind = method_kind == 1 ? GLECMA_FNKIND_GETTER : method_kind == 2 ? GLECMA_FNKIND_SETTER : GLECMA_FNKIND_METHOD;
+    const GLECMA_Node * fn = glecma_node_child(m, 1);
     uint32_t closure = alloc_slot(f);
     uint32_t k = compile_function_kind(f, fn, unit_kind);
     if (failed(c)) {
-      return (int32_t)to;
+      break;
     }
     emit3(f, GLECMA_OP_CreateClosure, closure, k, new_site(f, GLECMA_OP_CreateClosure));
-    emit4(f, GLECMA_OP_DefineMethod, (flags & GLECMA_NODEF_STATIC) != 0 ? ctor_reg : proto_reg, key_reg, closure, method_kind);
+    if (is_private) {
+      // A private method is no property: its function is kept to be added to the objects (clause 7.3.28), named for its
+      // private name, with the home object it gives `super`.
+      uint32_t text = alloc_slot(f);
+      load_string(f, text, private_units, private_length);
+      emit3(f, GLECMA_OP_SetFunctionName, closure, text, method_kind);
+      emit2(f, GLECMA_OP_SetHomeObject, closure, is_static ? ctor_reg : proto_reg);
+      emit2(f, GLECMA_OP_Mov, method_kind == 2 ? pi->second_reg : pi->first_reg, closure);
+    } else {
+      emit4(f, GLECMA_OP_DefineMethod, is_static ? ctor_reg : proto_reg, key_reg, closure, method_kind);
+    }
     f->next_slot = inner;
   }
-  if (id != NULL) {
+  gcu_allocator_free(c->allocator, private_text);
+  if (!failed(c) && id != NULL) {
     uint32_t symbol = symbol_of_node(c, id);
     uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : glecma_analysis_find(c->an, scope, symbol);
     if (d != GLECMA_NO_DECL) {
       store_decl(f, d, ctor_reg, true, symbol);
     }
   }
+  if (!failed(c)) {
+    // What each instance gets, kept on the constructor for InitializeInstanceElements: the private methods and
+    // accessors, then the fields in order (clause 15.7.14 steps 29 to 30).
+    uint32_t mark = f->next_slot;
+    uint32_t rows = 0;
+    for (uint32_t i = 0; i < private_count; i++) {
+      rows += privates[i].method && !privates[i].is_static ? 1u : 0u;
+    }
+    for (uint32_t i = 0; i < element_count; i++) {
+      rows += !elements[i].block && !elements[i].is_static ? 1u : 0u;
+    }
+    if (rows != 0) {
+      uint32_t array = alloc_slot(f);
+      emit3(f, GLECMA_OP_NewArray, array, 0, new_site(f, GLECMA_OP_NewArray));
+      uint32_t cell = alloc_slot(f);
+      for (uint32_t i = 0; i < private_count; i++) {
+        const PrivateInfo * pi = &privates[i];
+        if (!pi->method || pi->is_static) {
+          continue;
+        }
+        load_number(f, cell, pi->accessor ? 1.0 : 0.0);
+        emit2(f, GLECMA_OP_ArrayPush, array, cell);
+        emit2(f, GLECMA_OP_ArrayPush, array, pi->name_reg);
+        emit2(f, GLECMA_OP_ArrayPush, array, pi->first_reg);
+        if (pi->accessor) {
+          emit2(f, GLECMA_OP_ArrayPush, array, pi->second_reg);
+        } else {
+          emit1(f, GLECMA_OP_LoadUndefined, cell);
+          emit2(f, GLECMA_OP_ArrayPush, array, cell);
+        }
+      }
+      for (uint32_t i = 0; i < element_count; i++) {
+        const ClassElement * e = &elements[i];
+        if (e->block || e->is_static) {
+          continue;
+        }
+        load_number(f, cell, e->is_private ? 3.0 : 2.0);
+        emit2(f, GLECMA_OP_ArrayPush, array, cell);
+        emit2(f, GLECMA_OP_ArrayPush, array, e->key_reg);
+        emit2(f, GLECMA_OP_ArrayPush, array, e->init_reg);
+        emit1(f, GLECMA_OP_LoadUndefined, cell);
+        emit2(f, GLECMA_OP_ArrayPush, array, cell);
+      }
+      emit2(f, GLECMA_OP_SetInstanceElements, ctor_reg, array);
+    }
+    // The static private methods and accessors, then the static fields and blocks in order, with the class as `this`
+    // (clause 15.7.14 steps 31 to 33).
+    for (uint32_t i = 0; i < private_count; i++) {
+      const PrivateInfo * pi = &privates[i];
+      if (!pi->method || !pi->is_static) {
+        continue;
+      }
+      if (pi->accessor) {
+        emit4(f, GLECMA_OP_AddPrivateAccessor, ctor_reg, pi->name_reg, pi->first_reg, pi->second_reg);
+      } else {
+        emit3(f, GLECMA_OP_AddPrivateMethod, ctor_reg, pi->name_reg, pi->first_reg);
+      }
+    }
+    for (uint32_t i = 0; i < element_count && !failed(c); i++) {
+      const ClassElement * e = &elements[i];
+      if (!e->is_static) {
+        continue;
+      }
+      uint32_t inner = f->next_slot;
+      uint32_t result = alloc_slot(f);
+      if (e->block) {
+        call_with_this(f, result, e->init_reg, ctor_reg, -1);
+      } else {
+        // A field with no initializer is undefined; one with is called with the class as `this` and the key.
+        uint32_t skip = new_label(f), done = new_label(f);
+        jump_to(f, GLECMA_OP_JumpIfUndefined, e->init_reg, skip);
+        call_with_this(f, result, e->init_reg, ctor_reg, e->is_private ? -1 : (int32_t)e->key_reg);
+        jump_to(f, GLECMA_OP_Jump, 0, done);
+        bind_label(f, skip);
+        emit1(f, GLECMA_OP_LoadUndefined, result);
+        bind_label(f, done);
+        if (e->is_private) {
+          emit3(f, GLECMA_OP_AddPrivateField, ctor_reg, e->key_reg, result);
+        } else {
+          emit4(f, GLECMA_OP_DefineKeyed, ctor_reg, e->key_reg, result, new_site(f, GLECMA_OP_DefineKeyed));
+        }
+      }
+      f->next_slot = inner;
+    }
+    f->next_slot = mark;
+  }
   if (ctor_reg != to) {
     emit2(f, GLECMA_OP_Mov, to, ctor_reg);
   }
+  gcu_allocator_free(c->allocator, privates);
+  gcu_allocator_free(c->allocator, elements);
   frame_end(f, &fr, !failed(c));
   f->next_slot = slots;
   return (int32_t)to;
@@ -5146,12 +5677,27 @@ GLECMA_Result glecma_compile_function(const GLECMA_Unit * parent, const GLECMA_U
   fc.end = k->end;
   fc.flags = k->flags;
   fc.features = &parent->features;
+  GLECMA_PrivateName * privates = NULL;
+  if (k->private_name_count != 0) {
+    privates = gcu_allocator_calloc(allocator, k->private_name_count, sizeof(*privates));
+    if (privates == NULL) {
+      glecma_failure_set(failure, GLECMA_ERR_OOM, "no memory for the private names", NULL, NULL, 0, NULL);
+      return GLECMA_ERR_OOM;
+    }
+    for (uint32_t i = 0; i < k->private_name_count; i++) {
+      privates[i].units = parent->names[k->private_names[i]].units;
+      privates[i].length = (uint32_t)parent->names[k->private_names[i]].length;
+    }
+    fc.private_name_count = k->private_name_count;
+    fc.private_names = privates;
+  }
   GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
   options.limits = &c.limits;
   options.features = &parent->features;
   GLECMA_Tree * tree = NULL;
   GLECMA_Failure pf = GLECMA_FAILURE_INIT;
   GLECMA_Result r = glecma_parse_function(glecma_script_source(script), &fc, &options, allocator, &pf, &tree);
+  gcu_allocator_free(allocator, privates);
   if (r != GLECMA_OK) {
     glecma_failure_set(failure, r == GLECMA_ERR_SYNTAX ? GLECMA_ERR_INTERNAL : r, pf.message, NULL, pf.limit, 0, NULL);
     return r == GLECMA_ERR_SYNTAX ? GLECMA_ERR_INTERNAL : r;

@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -2268,7 +2268,7 @@
+     emit1(f, GLECMA_OP_BindThis, (uint32_t)raw);
+     store_decl(f, bound, result, true, this_symbol(c));
+     // The fields and private methods of the class are added to the object super() made (clause 13.3.7.1 step 10).
+-    emit1(f, GLECMA_OP_InitializeInstanceElements, result);
++    (void)result;
+     if (to != result) {
+       emit2(f, GLECMA_OP_Mov, to, result);
+     }

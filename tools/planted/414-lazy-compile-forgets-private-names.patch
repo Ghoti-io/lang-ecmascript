@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -4555,7 +4555,7 @@
+     uint32_t privates = 0;
+     for (uint32_t i = 0; i < sc->free_count; i++) {
+       uint32_t symbol = an->free_names[sc->free_first + i];
+-      privates += an->symbol_lengths[symbol] > 1u && an->symbol_units[symbol][0] == '#' ? 1u : 0u;
++      privates += 0u;
+     }
+     if (privates != 0) {
+       k->private_names = glecma_unit_alloc(f->unit, privates, sizeof(*k->private_names));

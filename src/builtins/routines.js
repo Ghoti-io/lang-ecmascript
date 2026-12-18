@@ -1755,3 +1755,35 @@ function builtin_promise_static_reject(thisv, newTarget, callee, data, args, r) 
   %Routine("promise_settle", p, 2, r);
   return p;
 }
+
+// InitializeInstanceElements (clause 7.3.34): the private methods and accessors of the class are added to the object,
+// then each field is defined in order, its initializer called with the object as `this` (a field with a property key is
+// also given the key, which an anonymous function in the initializer is named after). `elements` is the class
+// constructor's list, rows of four: [kind, a, b, c] (see the instruction SetInstanceElements).
+function _routine_initialize_instance_elements(O, elements) {
+  const n = elements.length;
+  for (let i = 0; i < n; i += 4) {
+    const kind = elements[i];
+    if (kind === 0) {
+      %AddPrivateMethod(O, elements[i + 1], elements[i + 2]);
+    } else if (kind === 1) {
+      %AddPrivateAccessor(O, elements[i + 1], elements[i + 2], elements[i + 3]);
+    }
+  }
+  for (let i = 0; i < n; i += 4) {
+    const kind = elements[i];
+    if (kind >= 2) {
+      const init = elements[i + 2];
+      let value = undefined;
+      if (init !== undefined) {
+        value = %Call(init, O, kind === 2 ? elements[i + 1] : undefined);
+      }
+      if (kind === 2) {
+        %CreateDataPropertyOrThrow(O, elements[i + 1], value);
+      } else {
+        %AddPrivateField(O, elements[i + 1], value);
+      }
+    }
+  }
+  return undefined;
+}

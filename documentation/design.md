@@ -3750,9 +3750,7 @@ Memory exhaustion is not an exception and runs neither a catch clause nor a fina
 
 ### What the compiler does not lower yet
 
-A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": classes
-with fields, static blocks or private names, `delete super.x`,
-generators and async functions, `with`, direct `eval`, and import and export. This is an interim answer,
+A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": generators and async functions, `with`, direct `eval`, and import and export. This is an interim answer,
 never a public one; each construct is lowered by the story that builds its instructions and the test of the refusal
 moves to the instruction's own test then. The recursion of the compiler is bounded by `native_stack_bytes`: the check
 compares the stack used with the limit before it descends, a deeper program is `GLECMA_ERR_LIMIT` naming the field, and
@@ -3803,14 +3801,38 @@ through the ordinary checked load, which is the ReferenceError before `super()`.
 it was made in, recorded when the closure is made), the new target is the frame's, and the instruction is a construct
 that gives the new target to the parent. `BindThis` then takes the raw value of the binding (read by `LoadEnvRaw`, which
 answers the dead zone's marker instead of throwing) and throws `SUPER_CALLED_TWICE` when it is bound: the arguments
-have been evaluated by then, as the clause orders. `DerivedReturn` makes the result of the constructor: an object is the
-result, undefined is the binding of `this` (a ReferenceError while it is unbound), anything else a TypeError. A derived
+have been evaluated by then, as the clause orders. `DerivedReturn` makes the value the constructor returns: an object is the
+result, undefined is the binding of `this` as it is, anything else is kept; the construct then throws a TypeError for a
+value that is no object and a ReferenceError for one that is still unbound, after the body has ended, so that no handler of
+the body can catch either (a `try` around a `return` does not see them). A derived
 class with no constructor is given the unit `constructor(...args) { super(...args); }` without the iteration of the
 array that the clause's text would make observable (clause 15.7.14 step 14 does not iterate). A function's home object is
 a word of the function (the other word is the function an arrow was made in): `DefineMethod` and `CreateClass` set it, and
 `super.x`, `super[x]` and the writes and calls through them are `GetSuperNamed`, `GetSuperKeyed`, `SetSuperNamed` and
 `SetSuperKeyed`, which look the property up on the home object's prototype with `this` as the receiver, so that a getter
 or setter found there sees it; a key is converted before the instruction.
+
+**Fields, private names and static blocks.** Every private name of a class is a hidden `const` binding of the class
+scope, named with its `#` (which no identifier has), that `NewPrivateName` fills at the start of each evaluation of the
+class, before the heritage: the name is an identity, never a string, and a function that uses `#x` captures the binding as
+it captures any other, which is also how a function compiled alone finds it (the constant records the private names of its
+free names, which the re-read needs to accept the `#x` it meets). `o.#x`, `o.#x = v`, the compound forms and the updates,
+`o?.#x`, calls through a private method and `#x in o` are `GetPrivate`, `SetPrivate` and `HasPrivate`; the elements are
+added by `AddPrivateField`, `AddPrivateMethod` and `AddPrivateAccessor`, and a private accessor's getter and setter are
+one element. A private method's function is made once when the class is evaluated, named for its private name, with the
+home object it gives `super`.
+
+An initializer is the unit of its own, a function of no parameters whose body is the expression, called with the instance
+(or the class) as `this`; one that gives an anonymous function a name after a public key takes the key as its argument, and
+a static block is a function of its own as well. Both are made whole when the class is compiled, in either compile mode.
+What an instance gets is a list kept on the constructor (the internal slot `CLASS_ELEMENTS`: rows of four, a kind and its
+operands) which `SetInstanceElements` stores and `InitializeInstanceElements` reads: that instruction is a delegate, the
+routine `initialize_instance_elements` of the image, which adds the private methods and accessors and then defines each
+field in order, calling its initializer with `%Call`, so that script an initializer runs is a dispatch step and no C frame
+holds it. A base class's constructor runs it before its body, a derived class's constructor (or an arrow function in it)
+right after `super()` binds `this`; a class with no instance elements pays one slot lookup. The static private methods are
+added to the class once its inner name binding is initialized, then each static field and block runs in order with the
+class as `this`.
 
 A word read before a point that can collect (an allocation, a conversion) is read again from its handle after it; the
 collection-and-relocation arm of `tests/unit/test_run.cpp` found two places where it was not.

@@ -210,8 +210,8 @@ TEST(ParseBuilders, DeclarationAndReferenceEventsCarryWhatAScopeSummaryNeeds) {
     {"switch (a) { case b: let c; }", "+script ref a:r +block ref b:r let c -block -script"},
     {"with (a) b;", "+script ref a:r +with ref b:r -with -script"},
     {"class A extends B { m() { return this; } static x = 1; static { y } }",
-        "+script class A +class cname A ref B:r +function use this -function +field -field +static ref y:r -static -class -script"},
-    {"x = class C {};", "+script ref x:w +class cname C -class -script"},
+        "+script class A +class cname A ref B:r +function use this -function +field -field +static ref y:r -static +function -function -class -script"},
+    {"x = class C {};", "+script ref x:w +class cname C +function -function -class -script"},
     {"class A extends B { constructor() { this; new.target; super.x; super(); eval(y); a.eval(y); (0, eval)(z); } }",
         "+script class A +class cname A ref B:r +function use this use new.target use super. use super() "
         "ref eval:r ref y:r use eval ref a:r ref y:r ref eval:r ref z:r -function -class -script"},

@@ -1,0 +1,12 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -5004,7 +5004,8 @@
+ /* A call of `fn` with `this` and at most one argument; the value is not kept. */
+ static void call_with_this(Fn * f, uint32_t dst, uint32_t fn, uint32_t this_reg, int32_t arg) {
+   uint32_t first = alloc_slot(f);
+-  emit2(f, GLECMA_OP_Mov, first, this_reg);
++  emit1(f, GLECMA_OP_LoadUndefined, first);
++  (void)this_reg;
+   uint32_t count = 1u;
+   if (arg >= 0) {
+     uint32_t second = alloc_slot(f);
