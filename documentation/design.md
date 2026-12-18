@@ -3932,6 +3932,42 @@ The decisions that a reader may overrule:
   (clauses 13.15.2 and 13.4). A quoted index key in an object literal (`{"6": x}`) is the index key `6`, as `{6: x}` is.
   `a?.b()` and `(a?.b)()` call `b` with `a` as `this`, and `(null?.b)()` calls `undefined`.
 
+## Destructuring, iteration, spread and BigInt operators
+
+**Patterns** lower through one routine family in the compiler, used by declarations, assignment, parameters and catch
+parameters alike, so that iteration and destructuring have one implementation for classes and generators to reuse. An
+array pattern takes an iterator (`GetIterator`), steps it per element, and keeps a `done` flag: a normal end closes the
+iterator when the flag is clear, and a FINALLY handler closes it with the throw flag set when an element's default or
+target throws, so the error of `return()` never replaces the error in flight. An object pattern calls
+`RequireObjectCoercible`, converts a computed key once (`ToPropertyKey`), and `CopyDataProperties` with the keys
+already named excluded gives its rest element.
+
+**for-of** uses the same machinery: the loop is a FINALLY region whose exit paths (`break`, `return`, a `continue` to an
+outer loop, a throw) close the iterator, while a `continue` to the loop itself and an exhausted iterator do not. A
+`let` or `const` head is entered once for the right-hand side (every name dead) and then as a fresh scope per
+iteration. **for-in** is two delegates, `ForInPrepare` (lists the keys once, own first, prototype keys not shadowed or
+repeated, symbols skipped) and `ForInNext` (skips a key deleted before its turn).
+
+**Parameters.** A list with a default, a pattern or a rest element is non-simple: its names start uninitialized (a
+read before the initialization is a ReferenceError), an unmapped `arguments` object is created before the first
+parameter runs, and `CreateRestArray` builds the rest array from the arguments the call kept.
+
+**Spread** in an array literal is the delegate `ArraySpread`; in a call it builds one array and calls `CallSpread` or
+`ConstructSpread`. The kernels `args_from_array` and `rest_array` are polled and work in proportion to the elements.
+
+**Templates.** `GetTemplateObject` builds the cooked and raw arrays once per site per evaluation record, freezes both,
+and caches the object on the record, so a site yields one object however often it runs.
+
+**BigInt operators.** An operand that is an object is converted to a primitive first (the dialect routine), then the
+instruction runs again on primitives. Arithmetic, shifts and bitwise operations are the polled kernels `bigint_arith`
+and `bigint_unary`; `bigint_compare` compares a BigInt exactly with a BigInt or a Number. Mixing a BigInt with another
+type, `>>>`, division or remainder by zero, a negative exponent and a result over the size cap are errors.
+
+**Annex B.3.4.** A catch parameter that is a pattern does not let a block-level function of the same name hoist past it.
+
+**Assignment to an unresolvable name** in strict code checks the global binding (`CheckGlobalBinding`) before the
+right-hand side runs, so a right-hand side that creates the global does not make the assignment legal.
+
 ## Kernels
 
 A kernel is script-free C work with a row in `src/interp/kernels.def` (id, entry, class, work unit, arity and the

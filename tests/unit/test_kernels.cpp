@@ -32,6 +32,8 @@
 #include "compile/compile.h"
 #include "interp/interp.h"
 #include "interp/kernel.h"
+#include "object/array.h"
+#include "heap/heap.h"
 #include "realm/realm.h"
 #include "unit/frame.h"
 #include "string/str.h"
@@ -283,10 +285,33 @@ std::vector<Row> rows() {
 // to it.
 GLECMA_Handle operand_of(KRig & r, const Row & row) {
   GLECMA_Agent * agent = r.w.agent;
-  if (row.operand == "bigint") {
+  if (row.operand == "bigint" || row.operand == "bigint_op") {
     std::vector<uint32_t> limbs(static_cast<size_t>(row.units / 32u + 1u), 0xFFFFFFFFu);
     GLECMA_Handle h = GLECMA_NO_HANDLE;
     EXPECT_EQ(glecma_bigint_from_limbs(agent, false, limbs.data(), limbs.size(), &h, nullptr), GLECMA_OK);
+    return h;
+  }
+  if (row.operand == "array" || row.operand == "argument_list") {
+    // An array of `units` elements, or the list of that many arguments a call keeps for its rest parameter.
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    if (row.operand == "argument_list") {
+      EXPECT_EQ(glecma_slots_new(agent, static_cast<uint32_t>(row.units), &h, nullptr), GLECMA_OK);
+      for (uint32_t i = 0; i < row.units; i++) {
+        EXPECT_EQ(glecma_slots_set(agent, h, i, glecma_number(1.0)), GLECMA_OK);
+      }
+      return h;
+    }
+    EXPECT_EQ(glecma_array_create(agent, 0, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_OK);
+    for (uint32_t i = 0; i < row.units; i++) {
+      // A scope per element keeps the handles of one append from piling up.
+      EXPECT_EQ(glecma_scope_open(agent, nullptr), GLECMA_OK);
+      GLECMA_Handle v = GLECMA_NO_HANDLE;
+      GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+      EXPECT_EQ(glecma_handle_new(agent, glecma_number(1.0), &v, nullptr), GLECMA_OK);
+      EXPECT_EQ(glecma_outcome_prepare(agent, &o, nullptr), GLECMA_OK);
+      EXPECT_EQ(glecma_array_append(agent, h, v, false, &o, nullptr), GLECMA_OK);
+      EXPECT_EQ(glecma_scope_close(agent), GLECMA_OK);
+    }
     return h;
   }
   if (row.operand != "script_function") {
@@ -316,11 +341,15 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
 
 // The unit of one row: the kernel called with `arity` copies of `this` (a compare or an equal of a string with
 // itself reads every unit), the status switched away and the result returned.
-void row_unit(Asm & s, uint32_t number, uint32_t arity) {
+void row_unit(Asm & s, uint32_t number, uint32_t arity, bool operator_first) {
   s.raw(6);
   s.emit(GLECMA_OP_Entry);
   for (uint32_t i = 0; i < arity; i++) {
-    s.emit(GLECMA_OP_LoadThis, {static_cast<int64_t>(i)});
+    if (i == 0 && operator_first) {
+      s.emit(GLECMA_OP_LoadInt, {0, 2});  // the operator of a BigInt operator kernel: multiply (and bitwise not)
+    } else {
+      s.emit(GLECMA_OP_LoadThis, {static_cast<int64_t>(i)});
+    }
   }
   s.emit(GLECMA_OP_KernelCall, {6, 7, static_cast<int64_t>(number), 0, static_cast<int64_t>(arity)});
   s.emit(GLECMA_OP_Return, {7});
@@ -353,7 +382,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderATinyFuelScope) {
     const GLECMA_KernelInfo * info = glecma_kernel_info(number);
     KRig r;
     Asm s(8);
-    row_unit(s, number, info->arity);
+    row_unit(s, number, info->arity, row.operand == "bigint_op");
     GLECMA_Handle record = r.install(s);
     GLECMA_Handle big = operand_of(r, row);
     uint64_t scope = 0;
@@ -388,7 +417,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     }
     KRig r;
     Asm s(8);
-    row_unit(s, number, info->arity);
+    row_unit(s, number, info->arity, row.operand == "bigint_op");
     GLECMA_Handle record = r.install(s);
     GLECMA_Handle big = operand_of(r, row);
     uint64_t refusals = grcore_context_memory_refusals(r.w.ctx);

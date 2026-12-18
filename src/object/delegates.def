@@ -106,6 +106,9 @@ GLECMA_DELEGATE(COPY_DATA_PROPERTIES, "copy_data_properties", 3, "interp:CopyDat
 GLECMA_DELEGATE(GET_ITERATOR, "get_iterator", 1, "interp:GetIterator")
 GLECMA_DELEGATE(ITERATOR_STEP, "iterator_step", 2, "interp:IteratorStep")
 GLECMA_DELEGATE(ITERATOR_CLOSE, "iterator_close", 2, "interp:IteratorClose")
+GLECMA_DELEGATE(ARRAY_SPREAD, "array_spread", 2, "interp:ArraySpread")
+GLECMA_DELEGATE(FOR_IN_PREPARE, "for_in_prepare", 1, "interp:ForInPrepare")
+GLECMA_DELEGATE(FOR_IN_NEXT, "for_in_next", 1, "interp:ForInNext")
 /* The delegation targets of the Proxy exotic object (clause 10.5): stubs that end the run with the internal
  * unsupported reason until its story builds them. Reached before then only by a delegating override of the test
  * host type. "later:" names a producer that does not exist yet; the gate does not look for one. */

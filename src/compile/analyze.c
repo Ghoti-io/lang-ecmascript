@@ -434,7 +434,8 @@ static void annex_b(State * s) {
     }
     for (uint32_t t = a->scopes[d.scope].parent; ok && t != GLECMA_NO_SCOPE && t != fs; t = a->scopes[t].parent) {
       uint32_t other = glecma_analysis_find(a, t, d.symbol);
-      if (other != GLECMA_NO_DECL && a->decls[other].kind != GLECMA_BDECL_CATCH_PARAM) {
+      if (other != GLECMA_NO_DECL && (a->decls[other].kind != GLECMA_BDECL_CATCH_PARAM ||
+              (a->decls[other].flags & GLECMA_DF_CATCH_PATTERN) != 0)) {
         ok = false;
       }
     }
@@ -537,6 +538,7 @@ GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_All
       }
       uint32_t target = cur;
       uint32_t flags = 0;
+      uint32_t e_what = e->what;
       switch (e->what) {
       case GLECMA_BDECL_VAR:
         target = a->scopes[cur].function;
@@ -552,10 +554,14 @@ GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_All
       case GLECMA_BDECL_PARAM:
         flags = GLECMA_DF_VAR_SCOPED | GLECMA_DF_PARAM;
         break;
+      case GLECMA_BDECL_CATCH_PATTERN_PARAM:
+        e_what = GLECMA_BDECL_CATCH_PARAM;
+        flags = GLECMA_DF_CATCH_PATTERN;
+        break;
       default:
         break;
       }
-      (void)declare(s, target, symbol, e->what, flags, e->start);
+      (void)declare(s, target, symbol, e_what, flags, e->start);
       break;
     }
     case GLECMA_BEV_REFERENCE: {

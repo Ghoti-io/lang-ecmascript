@@ -466,7 +466,7 @@ static GLECMA_BNode parse_try(Parser * p) {
       const bool simple = p->tok.kind == GLECMA_TOK_NAME &&
           parser_peek(p, &after) && after.kind == GLECMA_TOK_RPAREN;
       p->decl_flags = simple ? DF_SIMPLE_CATCH : 0u;
-      parser_kid(p, parse_binding_target(p, GLECMA_BDECL_CATCH_PARAM).node);
+      parser_kid(p, parse_binding_target(p, simple ? GLECMA_BDECL_CATCH_PARAM : GLECMA_BDECL_CATCH_PATTERN_PARAM).node);
       p->decl_flags = 0;
       parser_expect(p, GLECMA_TOK_RPAREN);
     } else {

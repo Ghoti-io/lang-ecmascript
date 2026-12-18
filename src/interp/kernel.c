@@ -31,8 +31,12 @@
 
 #include "agent/agent_internal.h"
 #include "core/core_internal.h"
+#include "heap/heap.h"
 #include "interp/interp.h"
 #include "key/key.h"
+#include "realm/realm.h"
+#include "object/array.h"
+#include "object/elements.h"
 #include "object/function.h"
 #include "object/string_object.h"
 #include "string/str.h"
@@ -293,4 +297,96 @@ GLECMA_KernelStatus glecma_kernel_symbol_descriptive_string(GLECMA_KernelCall * 
   }
   call->failure = r;
   return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+}
+
+/* args_from_array(array): the argument list of a spread call (clause 13.3.8.1): the elements of the array the call's
+ * arguments were collected in, as a slot array. The array is the compiler's own temporary, made by ArrayPush and
+ * ArraySpread, so every element is a data element of the array's own store and nothing here can run script; an
+ * element that is absent (which the compiler never makes) reads as undefined. Total: an operand that is no array
+ * answers an empty list. */
+GLECMA_KernelStatus glecma_kernel_args_from_array(GLECMA_KernelCall * call) {
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  if (call->argc != 1 || glecma_handle_get(call->agent, call->args[0], &v) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  GLECMA_Agent * agent = call->agent;
+  uint32_t length = 0;
+  if (glecma_value_is_array(agent, v) && glecma_array_length(agent, call->args[0], &length, NULL) != GLECMA_OK) {
+    length = 0;
+  }
+  GLECMA_Handle list = GLECMA_NO_HANDLE;
+  GLECMA_Result r = glecma_slots_new(agent, length, &list, NULL);
+  if (r != GLECMA_OK) {
+    call->failure = r;
+    return GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  for (uint32_t i = 0; i < length; i++) {
+    if (!glecma_kernel_work(call, 1)) {
+      return GLECMA_KSTATUS_UNWIND;
+    }
+    (void)glecma_handle_get(agent, call->args[0], &v);
+    GLECMA_ElementFound found = glecma_elements_find(agent, v, i);
+    GLECMA_Value element = found.found ? glecma_elements_value(v, &found) : GLECMA_UNDEFINED;
+    r = glecma_slots_set(agent, list, i, element);
+    if (r != GLECMA_OK) {
+      call->failure = r;
+      return GLECMA_KSTATUS_RETRY_MEMORY;
+    }
+  }
+  call->result = list;
+  return GLECMA_KSTATUS_DONE;
+}
+
+/* rest_array(arguments, start): the array of the arguments from index `start`, in the realm's %Array.prototype%
+ * (clause 10.2.11 step 24 and CreateArrayFromList). `arguments` is the slot array the call kept (a function that
+ * has a rest parameter keeps it, as one that names `arguments` does); an undefined list is no arguments. */
+GLECMA_KernelStatus glecma_kernel_rest_array(GLECMA_KernelCall * call) {
+  GLECMA_Value list = GLECMA_UNDEFINED, sv = GLECMA_UNDEFINED;
+  if (call->argc != 2 || glecma_handle_get(call->agent, call->args[0], &list) != GLECMA_OK ||
+      glecma_handle_get(call->agent, call->args[1], &sv) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  GLECMA_Agent * agent = call->agent;
+  uint32_t start = glecma_value_is_number(sv) ? (uint32_t)glecma_number_value(sv) : 0u; /* any other operand: from the first */
+  uint32_t count = 0;
+  if (!glecma_value_is_undefined(list)) {
+    (void)glecma_slots_value_words(list, &count);
+  }
+  GLECMA_Handle proto = GLECMA_NO_HANDLE, realm, arr;
+  bool populated = false;
+  GLECMA_Result r = glecma_realm_current(agent, &realm, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_ARRAY_PROTOTYPE, &proto, &populated, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_array_create(agent, 0, populated ? proto : GLECMA_NO_HANDLE, &arr, NULL);
+  }
+  for (uint32_t i = start; r == GLECMA_OK && i < count; i++) {
+    if (!glecma_kernel_work(call, 1)) {
+      return GLECMA_KSTATUS_UNWIND;
+    }
+    r = glecma_scope_open(agent, NULL);
+    if (r != GLECMA_OK) {
+      break;
+    }
+    GLECMA_Value fresh = GLECMA_UNDEFINED;
+    (void)glecma_handle_get(agent, call->args[0], &fresh);
+    const GLECMA_Value * words = glecma_slots_value_words(fresh, NULL);
+    GLECMA_Handle h;
+    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+    r = glecma_handle_new(agent, words[i], &h, NULL);
+    if (r == GLECMA_OK) {
+      r = glecma_outcome_prepare(agent, &o, NULL);
+    }
+    if (r == GLECMA_OK) {
+      r = glecma_array_append(agent, arr, h, false, &o, NULL);
+    }
+    (void)glecma_scope_close(agent);
+  }
+  if (r != GLECMA_OK) {
+    call->failure = r;
+    return GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  call->result = arr;
+  return GLECMA_KSTATUS_DONE;
 }

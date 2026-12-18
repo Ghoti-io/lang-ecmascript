@@ -1200,6 +1200,9 @@ static GLECMA_Result take_request(Run * r, uint32_t step, GLECMA_Handle * out_ca
   return GLECMA_OK;
 }
 
+static Flow bigint_binary(Run * r, const GLECMA_Instruction * in, uint32_t pc, GLECMA_Value a, GLECMA_Value b,
+    uint64_t refusals_before);
+static Flow bigint_unary(Run * r, const GLECMA_Instruction * in, uint32_t pc, GLECMA_Value a, uint64_t refusals_before);
 static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result);
 static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
 
@@ -1436,6 +1439,8 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_Call:
   case GLECMA_OP_CallWithThis:
   case GLECMA_OP_Construct:
+  case GLECMA_OP_CallSpread:
+  case GLECMA_OP_ConstructSpread:
   case GLECMA_OP_GetNamed:
   case GLECMA_OP_GetKeyed:
   case GLECMA_OP_LoadGlobal:
@@ -1482,6 +1487,18 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
     break;
   case GLECMA_OP_CopyDataProperties:
   case GLECMA_OP_IteratorClose:
+  case GLECMA_OP_ArraySpread:
+    break;
+  case GLECMA_OP_ForInPrepare:
+    SLOT(r, in.operands[0]) = value;
+    break;
+  case GLECMA_OP_ForInNext:
+    if (value == GLECMA_UNINITIALIZED) {
+      // The routine answers the marker when no key is left: the instruction jumps.
+      save_op(r, (uint32_t)((int64_t)pc + in.operands[2]), 0);
+      return F_NEXT;
+    }
+    SLOT(r, in.operands[0]) = value;
     break;
   case GLECMA_OP_GetIterator: {
     // The routine answers the iterator and its next method as a pair of words.
@@ -1496,8 +1513,8 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   }
   case GLECMA_OP_IteratorStep:
     if (value == GLECMA_UNINITIALIZED) {
-      // The routine answers the marker for a finished iterator: the instruction jumps.
-      r->instr++;
+      // The routine answers the marker for a finished iterator: the instruction jumps. The instruction was counted
+      // when it was dispatched.
       save_op(r, (uint32_t)((int64_t)pc + in.operands[3]), 0);
       return F_NEXT;
     }
@@ -1509,6 +1526,7 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_DefineKeyed:
   case GLECMA_OP_DefineMethod:
   case GLECMA_OP_StoreGlobal:
+  case GLECMA_OP_CheckGlobalBinding:
   case GLECMA_OP_InitGlobal:
   case GLECMA_OP_StoreEnv:
   case GLECMA_OP_StoreEnvChecked:
@@ -1960,6 +1978,16 @@ static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_R
 static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
 static Flow decline(Run * r);
 
+/* The number of each kernel of kernels.def, for the instructions that run one directly. */
+enum {
+#define GLECMA_KERNEL(id, entry, class, unit, arity, effects, reads, writes) KERNEL_ID_##id,
+#include "interp/kernels.def"
+#undef GLECMA_KERNEL
+  KERNEL_ID_COUNT
+};
+static Performed kernel_perform(Run * r, const GLECMA_KernelInfo * info, GLECMA_Handle * args, uint32_t argc,
+    GLECMA_Handle * value, GLECMA_Result * result, GLECMA_KernelStatus * status);
+
 /* The end of an instruction that ran in a handle scope: what `p` came to, written or concluded, and the
  * scope closed. `dst` is the slot the value lands in (UINT32_MAX for none). */
 static Flow finish_op(Run * r, const GLECMA_Instruction * in, uint32_t pc, Performed p, GLECMA_Handle value,
@@ -2171,7 +2199,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       }
     }
     if (!glecma_value_is_object(bv)) {
-      if (!get) {
+      if (!get && !glecma_value_is_undefined(bv) && !glecma_value_is_null(bv)) {
         (void)glecma_scope_close(agent);
         return unsupported(r); // a write to a primitive's property
       }
@@ -2226,8 +2254,14 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   }
   case GLECMA_OP_Call:
   case GLECMA_OP_CallWithThis:
-  case GLECMA_OP_Construct: {
-    uint32_t first = (uint32_t)in->operands[2], count = (uint32_t)in->operands[3];
+  case GLECMA_OP_Construct:
+  case GLECMA_OP_CallSpread:
+  case GLECMA_OP_ConstructSpread: {
+    // A spread call carries its arguments in an array the call collected (the kernel args_from_array reads it); the
+    // others carry them in a range of slots.
+    bool spread = in->opcode == GLECMA_OP_CallSpread || in->opcode == GLECMA_OP_ConstructSpread;
+    bool constructs = in->opcode == GLECMA_OP_Construct || in->opcode == GLECMA_OP_ConstructSpread;
+    uint32_t first = spread ? 0u : (uint32_t)in->operands[2], count = spread ? 0u : (uint32_t)in->operands[3];
     bool with_this = in->opcode == GLECMA_OP_CallWithThis;
     if (with_this && count == 0) {
       (void)glecma_scope_close(agent);
@@ -2236,13 +2270,27 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     uint32_t argc = with_this ? count - 1 : count;
     s = glecma_handle_new(agent, SLOT(r, in->operands[1]), &h1, NULL);
     if (s == GLECMA_OK) {
-      GLECMA_Value tv = with_this ? SLOT(r, first) : GLECMA_UNDEFINED;
+      GLECMA_Value tv = with_this ? SLOT(r, first) : in->opcode == GLECMA_OP_CallSpread ? SLOT(r, in->operands[2])
+                                                                                       : GLECMA_UNDEFINED;
       s = glecma_handle_new(agent, tv, &h2, NULL);
     }
-    if (s == GLECMA_OK) {
+    if (s == GLECMA_OK && spread) {
+      GLECMA_Handle source = GLECMA_NO_HANDLE;
+      s = glecma_handle_new(agent, SLOT(r, in->opcode == GLECMA_OP_CallSpread ? in->operands[3] : in->operands[2]),
+          &source, NULL);
+      if (s == GLECMA_OK) {
+        GLECMA_KernelStatus status;
+        GLECMA_Result refused = GLECMA_OK;
+        p = kernel_perform(r, glecma_kernel_info(KERNEL_ID_args_from_array), &source, 1, &args, &refused, &status);
+        if (p != P_DONE) {
+          result = refused;
+          break;
+        }
+      }
+    } else if (s == GLECMA_OK) {
       s = glecma_slots_new(agent, argc, &args, NULL);
     }
-    if (s == GLECMA_OK) {
+    if (s == GLECMA_OK && !spread) {
       for (uint32_t i = 0; i < argc && s == GLECMA_OK; i++) {
         s = glecma_slots_set(agent, args, i, SLOT(r, first + (with_this ? 1u : 0u) + i));
       }
@@ -2253,7 +2301,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       p = P_REFUSED;
       break;
     }
-    if (in->opcode == GLECMA_OP_Construct) {
+    if (constructs) {
       // [[Construct]] of an ordinary script function (clause 10.2.2): the new object takes its prototype from
       // the function's `prototype` property; the call runs with it as `this` and the function as new.target.
       GLECMA_Value cv = SLOT(r, in->operands[1]);
@@ -3064,8 +3112,9 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
   }
   uint32_t dst = (uint32_t)in->operands[0];
   uint32_t op = in->opcode;
-  if (glecma_value_is_bigint(a) || glecma_value_is_bigint(b)) {
-    return unsupported(r); // BigInt operators arrive with the BigInt story
+  if ((op == GLECMA_OP_Equal || op == GLECMA_OP_NotEqual) && (glecma_value_is_bigint(a) || glecma_value_is_bigint(b)) &&
+      !glecma_value_is_object(a) && !glecma_value_is_object(b)) {
+    return bigint_binary(r, in, pc, a, b, refusals_before);
   }
   if (op == GLECMA_OP_Equal || op == GLECMA_OP_NotEqual) {
     bool known;
@@ -3083,6 +3132,9 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
     GLECMA_Value av[3] = {glecma_number((double)binary_index(op)), a, b};
     return operator_delegate(r, in, pc, is_relational(op) ? GLECMA_ROUTINE_RELATIONAL_OP : GLECMA_ROUTINE_BINARY_OP,
         av, 3, dst, refusals_before);
+  }
+  if (glecma_value_is_bigint(pa) || glecma_value_is_bigint(pb)) {
+    return bigint_binary(r, in, pc, pa, pb, refusals_before);
   }
   GLECMA_Result s = glecma_scope_open(agent, NULL);
   if (s != GLECMA_OK) {
@@ -3184,8 +3236,10 @@ static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Handle value = GLECMA_NO_HANDLE;
   GLECMA_Result result = GLECMA_OK;
   Performed p = P_DONE;
-  if (glecma_value_is_bigint(a) && op != GLECMA_OP_TypeOf && op != GLECMA_OP_ToString && op != GLECMA_OP_ToPropertyKey) {
-    return decline(r);
+  if (glecma_value_is_bigint(a) && op != GLECMA_OP_TypeOf && op != GLECMA_OP_ToString && op != GLECMA_OP_ToPropertyKey &&
+      op != GLECMA_OP_LogicalNot) {
+    (void)glecma_scope_close(agent);
+    return bigint_unary(r, in, pc, a, refusals_before);
   }
   switch (op) {
   case GLECMA_OP_TypeOf: {
@@ -3307,7 +3361,7 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     GLECMA_Value kv = SLOT(r, in->operands[has_dst ? 2 : 1]);
     GLECMA_Handle primitive = GLECMA_NO_HANDLE; // the receiver of a read of a primitive's property
     if (!receiver_object(bv)) {
-      if (op != GLECMA_OP_GetKeyed) {
+      if (op != GLECMA_OP_GetKeyed && !glecma_value_is_undefined(bv) && !glecma_value_is_null(bv)) {
         return decline(r); // a write through a primitive
       }
       if (glecma_value_is_undefined(bv) || glecma_value_is_null(bv)) {
@@ -3385,7 +3439,11 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     GLECMA_Value bv = SLOT(r, in->operands[del ? 1 : 0]);
     uint32_t name = (uint32_t)in->operands[del ? 2 : 1];
     if (!receiver_object(bv)) {
-      return decline(r);
+      if (!glecma_value_is_undefined(bv) && !glecma_value_is_null(bv)) {
+        return decline(r);
+      }
+      p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result); // ToObject of the base (clause 6.2.5.5)
+      break;
     }
     s = glecma_handle_new(agent, bv, &base, NULL);
     if (s == GLECMA_OK) {
@@ -3694,6 +3752,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_LoadGlobal:
   case GLECMA_OP_LoadGlobalForTypeof:
   case GLECMA_OP_StoreGlobal:
+  case GLECMA_OP_CheckGlobalBinding:
   case GLECMA_OP_InitGlobal:
   case GLECMA_OP_DeleteGlobal: {
     bool load = in->opcode == GLECMA_OP_LoadGlobal || in->opcode == GLECMA_OP_LoadGlobalForTypeof;
@@ -3739,6 +3798,25 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
           char text[96];
           name_text(r, name, text, sizeof(text));
           s = glecma_throw_code(agent, &o, GLECMA_ERROR_CODE_NOT_DEFINED, text, NULL);
+        }
+      } else if (in->opcode == GLECMA_OP_CheckGlobalBinding) {
+        s = glecma_env_has_binding(agent, env, atom, &o, NULL);
+        if (s == GLECMA_OK && o.completion == GLECMA_DONE) {
+          if (o.boolean) {
+            s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
+            p = s == GLECMA_OK ? P_DONE : P_REFUSED;
+            result = s;
+            dst = UINT32_MAX;
+            break;
+          }
+          s = glecma_outcome_prepare(agent, &o, NULL);
+          if (s == GLECMA_OK) {
+            char text[96];
+            name_text(r, name, text, sizeof(text));
+            s = glecma_throw_code(agent, &o, GLECMA_ERROR_CODE_NOT_DEFINED, text, NULL);
+          }
+        } else if (s == GLECMA_OK) {
+          return decline(r);
         }
       } else if (in->opcode == GLECMA_OP_StoreGlobal) {
         s = glecma_env_set_mutable_binding(agent, env, atom, v, strict, &o, NULL);
@@ -3934,6 +4012,45 @@ static inline void decode_fast(const uint8_t * bytes, uint32_t pc, GLECMA_Instru
  * value slot; a refusal for memory is the allocation poll's retry of the whole instruction, nothing written. */
 #define KERNEL_ARGS_MAX 8u
 
+/* Runs a kernel over operands already in handles, and what it answered as an instruction's end: the value in `*value`
+ * (an undefined handle for a kernel that answers none), the refusal in `*result`. The fuel the run has not flushed is
+ * flushed first, so the kernel's polls charge what the instruction has used. */
+static Performed kernel_perform(Run * r, const GLECMA_KernelInfo * info, GLECMA_Handle * args, uint32_t argc,
+    GLECMA_Handle * value, GLECMA_Result * result, GLECMA_KernelStatus * status) {
+  GLECMA_Agent * agent = r->agent;
+  GLECMA_KernelCall call = {agent, args, argc, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
+  flush_fuel(r);
+  *status = info->fn(&call);
+  *value = call.result;
+  Performed p = P_DONE;
+  switch (*status) {
+  case GLECMA_KSTATUS_DONE:
+  case GLECMA_KSTATUS_MORE:
+  case GLECMA_KSTATUS_NOT_APPLICABLE:
+    if (*value == GLECMA_NO_HANDLE && glecma_handle_new(agent, GLECMA_UNDEFINED, value, NULL) != GLECMA_OK) {
+      p = P_REFUSED;
+      *result = GLECMA_ERR_OOM;
+    }
+    break;
+  case GLECMA_KSTATUS_THREW:
+    p = P_THREW;
+    break;
+  case GLECMA_KSTATUS_RETRY_MEMORY:
+    p = P_REFUSED;
+    *result = call.failure;
+    break;
+  case GLECMA_KSTATUS_UNWIND:
+    p = P_UNWOUND;
+    break;
+  default:
+    p = P_REFUSED;
+    *result = GLECMA_ERR_INTERNAL;
+    break;
+  }
+  r->S = grcore_stack_slots(r->stack, r->frame);
+  return p;
+}
+
 static Flow kernel_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Agent * agent = r->agent;
   uint64_t refusals_before = grcore_context_memory_refusals(r->context);
@@ -3958,34 +4075,7 @@ static Flow kernel_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     p = P_REFUSED;
     result = s;
   } else {
-    GLECMA_KernelCall call = {agent, args, argc, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
-    flush_fuel(r);
-    status = info->fn(&call);
-    value = call.result;
-    switch (status) {
-    case GLECMA_KSTATUS_DONE:
-    case GLECMA_KSTATUS_MORE:
-    case GLECMA_KSTATUS_NOT_APPLICABLE:
-      if (value == GLECMA_NO_HANDLE && glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL) != GLECMA_OK) {
-        p = P_REFUSED;
-        result = GLECMA_ERR_OOM;
-      }
-      break;
-    case GLECMA_KSTATUS_THREW:
-      p = P_THREW;
-      break;
-    case GLECMA_KSTATUS_RETRY_MEMORY:
-      p = P_REFUSED;
-      result = call.failure;
-      break;
-    case GLECMA_KSTATUS_UNWIND:
-      p = P_UNWOUND;
-      break;
-    default:
-      p = P_REFUSED;
-      result = GLECMA_ERR_INTERNAL;
-      break;
-    }
+    p = kernel_perform(r, info, args, argc, &value, &result, &status);
   }
   r->S = grcore_stack_slots(r->stack, r->frame);
   if (p == P_DONE) {
@@ -3993,6 +4083,8 @@ static Flow kernel_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   }
   return finish_op(r, in, pc, p, value, result, (uint32_t)in->operands[1], refusals_before);
 }
+
+#include "interp/story5.inc"
 
 static Flow step_frame(Run * r) {
   uint64_t op = r->S[GLECMA_FRAME_OPERATION];
@@ -4133,11 +4225,14 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_Call:
   case GLECMA_OP_CallWithThis:
   case GLECMA_OP_Construct:
+  case GLECMA_OP_CallSpread:
+  case GLECMA_OP_ConstructSpread:
     return object_op(r, &in, pc);
   case GLECMA_OP_PushScope: case GLECMA_OP_PopScope: case GLECMA_OP_CopyScope: case GLECMA_OP_CheckTdz:
   case GLECMA_OP_ThrowError: case GLECMA_OP_LoadEnv: case GLECMA_OP_LoadEnvChecked: case GLECMA_OP_StoreEnv:
   case GLECMA_OP_StoreEnvChecked: case GLECMA_OP_InitEnv: case GLECMA_OP_DeclareGlobals:
   case GLECMA_OP_LoadGlobal: case GLECMA_OP_LoadGlobalForTypeof: case GLECMA_OP_StoreGlobal:
+  case GLECMA_OP_CheckGlobalBinding:
   case GLECMA_OP_InitGlobal: case GLECMA_OP_DeleteGlobal: case GLECMA_OP_CreateClosure:
   case GLECMA_OP_CreateUnmappedArguments: case GLECMA_OP_CreateMappedArguments:
     return story3_op(r, &in, pc);
@@ -4162,6 +4257,25 @@ static Flow step_frame(Run * r) {
     return operator_delegate(r, &in, pc, GLECMA_ROUTINE_GET_ITERATOR, av, 1, UINT32_MAX,
         grcore_context_memory_refusals(r->context));
   }
+  case GLECMA_OP_ArraySpread: {
+    GLECMA_Value av[2] = {SLOT(r, in.operands[0]), SLOT(r, in.operands[1])};
+    return operator_delegate(r, &in, pc, GLECMA_ROUTINE_ARRAY_SPREAD, av, 2, UINT32_MAX,
+        grcore_context_memory_refusals(r->context));
+  }
+  case GLECMA_OP_ForInPrepare: {
+    GLECMA_Value av[1] = {SLOT(r, in.operands[1])};
+    return operator_delegate(r, &in, pc, GLECMA_ROUTINE_FOR_IN_PREPARE, av, 1, UINT32_MAX,
+        grcore_context_memory_refusals(r->context));
+  }
+  case GLECMA_OP_ForInNext: {
+    GLECMA_Value av[1] = {SLOT(r, in.operands[1])};
+    return operator_delegate(r, &in, pc, GLECMA_ROUTINE_FOR_IN_NEXT, av, 1, UINT32_MAX,
+        grcore_context_memory_refusals(r->context));
+  }
+  case GLECMA_OP_GetTemplateObject:
+    return template_op(r, &in, pc);
+  case GLECMA_OP_CreateRestArray:
+    return rest_op(r, &in, pc);
   case GLECMA_OP_IteratorStep: {
     GLECMA_Value av[2] = {SLOT(r, in.operands[1]), SLOT(r, in.operands[2])};
     return operator_delegate(r, &in, pc, GLECMA_ROUTINE_ITERATOR_STEP, av, 2, UINT32_MAX,

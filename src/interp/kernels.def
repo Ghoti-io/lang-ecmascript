@@ -54,9 +54,19 @@ GLECMA_KERNEL(string_create, glecma_kernel_string_create, BOUNDED, NONE, 2, THRO
 GLECMA_KERNEL(string_code_point_at, glecma_kernel_string_code_point_at, BOUNDED, NONE, 2, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(symbol_descriptive_string, glecma_kernel_symbol_descriptive_string, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
 
+/* ---- Argument lists (clause 13.3.8.1) ------------------------------------------------------------------- */
+/* The elements of the array a spread call built, as the argument list of the call: a slot array. */
+GLECMA_KERNEL(args_from_array, glecma_kernel_args_from_array, POLLED, ELEMENTS, 1, THROW | ALLOC, OBJECT, NONE)
+
+/* The rest parameter's array (clause 10.2.11 step 24): the arguments from index `start` of the call's argument list. */
+GLECMA_KERNEL(rest_array, glecma_kernel_rest_array, POLLED, ELEMENTS, 2, THROW | ALLOC, FRAME, NONE)
+
 /* ---- BigInt (clause 21.2) --------------------------------------------------------------------------------- */
 GLECMA_KERNEL(bigint_from_number, glecma_kernel_bigint_from_number, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(bigint_from_string, glecma_kernel_bigint_from_string, POLLED, BITS, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bigint_arith, glecma_kernel_bigint_arith, POLLED, BITS, 3, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bigint_unary, glecma_kernel_bigint_unary, POLLED, BITS, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bigint_compare, glecma_kernel_bigint_compare, POLLED, BITS, 2, ALLOC, NONE, NONE)
 GLECMA_KERNEL(bigint_to_string, glecma_kernel_bigint_to_string, POLLED, BITS, 2, THROW | ALLOC, NONE, NONE)
 
 /* ---- Functions (clause 20.2) ------------------------------------------------------------------------------- */

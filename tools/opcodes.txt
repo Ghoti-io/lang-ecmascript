@@ -185,3 +185,4 @@
 219 IntrinsicOrdinary
 220 IntrinsicRoutine
 221 IntrinsicUnsupported
+222 CheckGlobalBinding

@@ -725,6 +725,12 @@ def failure_cause(root, name, detail):
         return "outside the table: a built-in the minimal intrinsics do not list (M4)"
     if "Array.prototype.toString" in detail or re.search(r"\[\[?_\s*=", text):
         return "outside the table: Array.prototype.toString (M4)"
+    if re.search(r"Object\(Symbol\(", text):
+        return "outside the table: Object(symbol), the Symbol wrapper object (M4)"
+    if "[object Arguments]" in detail:
+        return "outside the table: Object.prototype.toString and the Arguments class tag (M4)"
+    if "the value is not iterable" in detail and "/for-of/arguments-" in name:
+        return "outside the table: the arguments object's @@iterator, %Array.prototype.values% (M4)"
     if name.endswith("assign-to-global-undefined.js"):
         return "not built: a reference to an unresolvable global is resolved before the right-hand side (M3 story 5)"
     return None

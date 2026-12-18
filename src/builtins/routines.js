@@ -671,6 +671,84 @@ function _routine_iterator_close(iterator, suppress) {
   return undefined;
 }
 
+// ArraySpread (clause 13.2.4.2, and the argument list of a spread call): the values of an iterable are added to the
+// array, which is the compiler's own temporary and has no holes. The iterator is stepped to the end; an error of the
+// protocol leaves the iterator as it is (a spread never closes it).
+function _routine_array_spread(array, iterable) {
+  const method = %GetMethod(iterable, %WellKnown("Symbol.iterator"));
+  if (method === undefined) {
+    %Throw("NOT_ITERABLE");
+  }
+  const iterator = %Call(method, iterable);
+  if ((typeof iterator !== "object" || iterator === null) && typeof iterator !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const next = %InternalMethod("Get", iterator, "next", iterator);
+  let n = %InternalMethod("Get", array, "length", array);
+  for (;;) {
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return undefined;
+    }
+    %CreateDataPropertyOrThrow(array, n, result.value);
+    n = n + 1;
+  }
+}
+
+// EnumerateObjectProperties (clause 14.7.5.9) for for-in: the enumerable string keys of the object and then of each
+// prototype, a key once (a property of a nearer object shadows the same name further up, enumerable or not), as a
+// state the loop steps. `value` null or undefined enumerates nothing. The keys are read when the loop starts; each is
+// visited only if the object still has it (a property deleted before its turn is skipped).
+function _routine_for_in_prepare(value) {
+  const keys = [];
+  let object = value;
+  if (value !== undefined && value !== null) {
+    object = %ToObject(value);
+    const seen = %Ordinary("Descriptor", undefined, undefined, undefined, 0);
+    let n = 0;
+    let o = object;
+    while (o !== null) {
+      const own = %OwnKeys(o);
+      const count = %Ordinary("ListLength", own);
+      for (let i = 0; i < count; i++) {
+        const k = %Ordinary("ListGet", own, i);
+        if (typeof k !== "symbol") {
+          const desc = %InternalMethod("GetOwnProperty", o, k);
+          if (desc !== undefined && %InternalMethod("GetOwnProperty", seen, k) === undefined) {
+            %InternalMethod("DefineOwnProperty", seen, k, %Ordinary("Descriptor", true, undefined, undefined, 127));
+            if (desc.enumerable) {
+              %CreateDataPropertyOrThrow(keys, n, typeof k === "number" ? "" + k : k);
+              n = n + 1;
+            }
+          }
+        }
+      }
+      o = %InternalMethod("GetPrototypeOf", o);
+    }
+  }
+  return { object: object, keys: keys, index: 0 };
+}
+
+// The next key of a for-in state that the object still has, or the marker no value is.
+function _routine_for_in_next(state) {
+  const keys = state.keys;
+  const count = keys.length;
+  for (;;) {
+    const i = state.index;
+    if (i >= count) {
+      return %Ordinary("Uninitialized");
+    }
+    state.index = i + 1;
+    const k = keys[i];
+    if (%HasProperty(state.object, k)) {
+      return k;
+    }
+  }
+}
+
 // ---- The Proxy exotic object's delegation targets (clause 10.5): stubs -----------------------------------------
 //
 // Each ends the run with the internal unsupported reason, which no handler can catch and the test host scores as

@@ -1,6 +1,6 @@
 # One row per kernel (tools/check-kernels.py): id, the adversarial operand, its size in work units, the fuel scope budget the row runs under.
 # operand: string_pair = the same long Latin-1 string twice (this, this), result of a prior concat for compare.
-# operand: bigint = a BigInt of `units` bits; script_function = a script function whose source is `units` code units long.
+# operand: bigint = a BigInt of `units` bits; bigint_op = the same, with the operator number 2 as the first operand; script_function = a script function whose source is `units` code units long; array = an array of `units` elements; argument_list = the list of `units` arguments a call keeps.
 id	operand	units	fuel_budget
 string_concat	string_pair	1000000	200
 string_compare	string_pair	1000000	200
@@ -10,8 +10,13 @@ symbol_new	string_pair	1000	200
 string_create	string_pair	1000	200
 string_code_point_at	string_pair	1000	200
 symbol_descriptive_string	string_pair	1000	200
+args_from_array	array	50000	200
+rest_array	argument_list	50000	200
 bigint_from_number	string_pair	1000	200
 bigint_from_string	string_pair	1000000	200
+bigint_arith	bigint_op	1000000	200
+bigint_unary	bigint_op	1000000	200
+bigint_compare	bigint	1000000	200
 bigint_to_string	bigint	1000000	200
 function_source_text	script_function	1000000	200
 bound_function_create	string_pair	1000	200

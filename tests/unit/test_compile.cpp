@@ -215,8 +215,6 @@ TEST(CompileEntry, ConstructsNoStoryHasLoweredYetAreRefusedByName) {
       {"function* g() {}", "a generator or async function"},
       {"with (o) {}", "a with statement"},
       {"function f() { eval('1'); }", "a direct eval"},
-      {"var [a] = [1];", "a destructuring declaration"},
-      {"for (var k in o) {}", "a for-in or for-of statement"},
   };
   for (const Row & row : rows) {
     Compiled out;

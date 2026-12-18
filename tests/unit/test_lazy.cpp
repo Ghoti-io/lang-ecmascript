@@ -285,6 +285,22 @@ const char * const kCorpus[] = {
     "function thrower() { throw 'boom'; } var m; try { thrower(); } catch (e) { m = e; } m;",
     "function f() { return x; } f();",
     "function f(a, b) { return a + b; } f.length;",
+    // Story 5: destructuring, parameters, spread, iteration, templates and BigInt operators; the polls inside a getter, a
+    // coercion, an iterator step and a callback are the programs' own.
+    "var { a, b: [c, d = 4] = [3], ...r } = { a: 1, x: 7, y: 8 }; a + c + d + r.x + r.y;",
+    "var n = 0; var o = { get a() { n++; return undefined; } }; var { a = 5 } = o; a + n;",
+    "function f(a, b = a + 1, ...r) { return a + b + r.length; } f(1) + f(1, 5, 7, 8);",
+    "function f({ a, b } = { a: 1, b: 2 }, [c] = [3]) { return a + b + c; } f();",
+    "function s() { var t = 0; for (var i = 0; i < arguments.length; i++) { t += arguments[i]; } return t; } s(...mk(), 4); "
+    "function mk() { var o = { 0: 1, 1: 2, length: 2 }; return ({ [Symbol.iterator]() { var i = 0; return { next() { return "
+    "{ value: o[i], done: i++ >= o.length }; } }; } }); }",
+    "var log = 0; var it = { [Symbol.iterator]() { var i = 0; return { next() { log += 1; return { value: i, done: ++i > 3 }; }, "
+    "return() { log += 100; return {}; } }; } }; var [x] = it; for (var v of it) { break; } log;",
+    "var k = 0; for (var p in { a: 1, b: 2, c: 3 }) { k++; } k;",
+    "function tag(s, v) { return s.raw[0] + v + s[1]; } tag`a${1}b` + tag`c${2}d`;",
+    "var o = { valueOf() { return 3n; } }; (o * 2n + 1n) ** 3n >> 1n;",
+    "var g = 0; try { for (var q of { [Symbol.iterator]() { return { next() { return { value: 1, done: false }; }, return() { g++; "
+    "return {}; } }; } }) { throw 1; } } catch (e) { } g;",
 };
 
 TEST(Lazy, EveryProgramRunsTheSameInBothModes) {
@@ -325,6 +341,38 @@ TEST(Lazy, EveryProgramRunsTheSameInBothModes) {
       }
       EXPECT_EQ(FrameTrace::first_difference(te, tl), -1) << "the frames at the polls";
       EXPECT_EQ(e.stats.function_compiles, 0u);
+    }
+  }
+}
+
+// Story 5's programs, with the values they must give, paused at every poll and not: the pause lands inside a getter, a
+// default, a coercion, an iterator step and a spread, and the answer is the same.
+TEST(Lazy, TheStory5ProgramsGiveTheirValuesWhateverTheyArePausedAt) {
+  struct Case {
+    const char * source;
+    const char * value;
+  };
+  const Case cases[] = {
+      {"var { a, b: [c, d = 4] = [3], ...r } = { a: 1, x: 7, y: 8 }; a + c + d + r.x + r.y;", "23"},
+      {"var n = 0; var o = { get a() { n++; return undefined; } }; var { a = 5 } = o; a + n;", "6"},
+      {"function f(a, b = a + 1, ...r) { return a + b + r.length; } f(1) + f(1, 5, 7, 8);", "11"},
+      {"function f({ a, b } = { a: 1, b: 2 }, [c] = [3]) { return a + b + c; } f();", "6"},
+      {"var k = 0; for (var p in { a: 1, b: 2, c: 3 }) { k++; } k;", "3"},
+      {"function tag(s, v) { return s.raw[0] + v + s[1]; } tag`a${1}b` + tag`c${2}d`;", "a1bc2d"},
+      {"var o = { valueOf() { return 3n; } }; (o * 2n + 1n) ** 3n >> 1n === 171n;", "true"},
+  };
+  for (const Case & c : cases) {
+    for (uint64_t every : {0u, 1u, 3u}) {
+      for (uint32_t mode : {GLECMA_COMPILE_EAGER, GLECMA_COMPILE_LAZY}) {
+        Options o;
+        o.mode = mode;
+        o.pause_every = every;
+        Seen s = run(c.source, o);
+        SCOPED_TRACE(std::string(c.source) + " paused every " + std::to_string(every));
+        ASSERT_EQ(s.compiled, GLECMA_OK);
+        EXPECT_FALSE(s.threw);
+        EXPECT_EQ(s.text, c.value);
+      }
     }
   }
 }

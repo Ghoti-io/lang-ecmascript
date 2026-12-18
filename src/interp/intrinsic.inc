@@ -322,15 +322,27 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       dst = UINT32_MAX;
     }
     GLECMA_Value ov = SLOT(r, obj);
+    GLECMA_Handle primitive = GLECMA_NO_HANDLE; // GetV of a primitive: the receiver of the read
     if (!glecma_value_is_object(ov)) {
-      if (op == GLECMA_OP_IntrinsicGetMethod) {
-        return decline(r); // GetV of a primitive reads its wrapper's prototype
+      if (op != GLECMA_OP_IntrinsicGetMethod) {
+        p = throw_row(r, GLECMA_ERROR_CODE_NOT_AN_OBJECT, NULL, &result);
+        break;
       }
-      p = throw_row(r, GLECMA_ERROR_CODE_NOT_AN_OBJECT, NULL, &result);
-      break;
+      if (glecma_value_is_undefined(ov) || glecma_value_is_null(ov)) {
+        p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result); // GetV's ToObject (clause 7.3.3)
+        break;
+      }
     }
     GLECMA_ConvStatus st = GLECMA_CONV_DONE;
     s = glecma_handle_new(agent, ov, &h1, NULL);
+    if (s == GLECMA_OK && !glecma_value_is_object(ov)) {
+      primitive = h1;
+      s = glecma_to_object_value(agent, primitive, &h1, NULL);
+      if (s == GLECMA_ERR_UNSUPPORTED) {
+        (void)glecma_scope_close(agent);
+        return unsupported(r); // a String's wrapper
+      }
+    }
     if (s == GLECMA_OK) {
       s = glecma_fast_to_property_key(agent, SLOT(r, k), &key, &st, NULL);
     }
@@ -344,7 +356,10 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     if (s == GLECMA_OK) {
       switch (op) {
-      case GLECMA_OP_IntrinsicGetMethod: s = glecma_op_get(agent, h1, key, &o, NULL); break;
+      case GLECMA_OP_IntrinsicGetMethod:
+        s = primitive != GLECMA_NO_HANDLE ? glecma_obj_get(agent, h1, key, primitive, &o, NULL)
+                                          : glecma_op_get(agent, h1, key, &o, NULL);
+        break;
       case GLECMA_OP_IntrinsicHasProperty: s = glecma_op_has_property(agent, h1, key, &o, NULL); break;
       case GLECMA_OP_IntrinsicDeletePropertyOrThrow:
         s = glecma_op_delete_property_or_throw(agent, h1, key, &o, NULL);
