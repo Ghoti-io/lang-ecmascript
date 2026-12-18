@@ -81,6 +81,17 @@ GLECMA_Result glecma_obj_call(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA
     return r;
   }
   const GLECMA_ObjectMethods * m = glecma_methods_of(agent, glecma_hv(agent, callee));
+  GLECMA_Value cv = GLECMA_UNDEFINED;
+  if ((m == NULL || m->call == NULL) && glecma_handle_get(agent, callee, &cv) == GLECMA_OK &&
+      glecma_value_is_script_function(agent, cv)) {
+    // A function of bytecode is called by the interpreter: its [[Call]] answers the call form of a delegate.
+    out->completion = GLECMA_DELEGATE;
+    out->routine = GLECMA_ROUTINE_NONE;
+    out->value = callee;
+    out->receiver = this_value;
+    out->arguments = arguments;
+    return GLECMA_OK;
+  }
   if (m == NULL || m->call == NULL) {
     return glecma_object_invalid(failure, "The callee has no [[Call]] (IsCallable is the caller's)");
   }

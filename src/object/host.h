@@ -66,6 +66,7 @@
 
 #include <ghoti.io/lang-ecmascript/macros.h>
 
+#include "object/function.h"
 #include "object/methods.h"
 
 #include <ghoti.io/runtime-core/b/hosttype.h>
@@ -85,12 +86,33 @@ extern "C" {
 /** @brief Every flag this version knows; any other bit is refused. */
 #define GLECMA_HOST_FLAGS_KNOWN GLECMA_HOST_REFUSES_PRIVATE
 
+/**
+ * @brief How a host operation (a host type's operation that is no internal method, reached by the instruction
+ *   CallHostOperation) behaves, as any host function does (contract 12.1).
+ */
+typedef enum {
+  GLECMA_HOST_OPERATION_SCRIPT_FREE = 0, ///< Completes or throws; calls no script and never returns PENDING.
+  GLECMA_HOST_OPERATION_RESUMABLE = 1,   ///< May answer PENDING: a request for a guest call, then a continuation.
+  GLECMA_HOST_OPERATION_OPAQUE = 2       ///< Holds raw words and may re-enter: its activation declares a C segment.
+} GLECMA_HostOperationKind;
+
+/** @brief One operation of a host type: its steps (called with the receiver as the callee and the this value) and
+ *  how it behaves. The operation id an instruction names is its index in the table. */
+typedef struct {
+  GLECMA_Native entry;
+  uint32_t kind; ///< ::GLECMA_HostOperationKind.
+  uint32_t reserved;
+} GLECMA_HostOperation;
+
 /** @brief This engine's table, after the engine-neutral header. */
 typedef struct {
   size_t table_size; ///< sizeof(GLECMA_HostTable) as the host compiled it.
   uint32_t flags;    ///< ::GLECMA_HOST_REFUSES_PRIVATE.
   uint32_t reserved; ///< Zero.
   GLECMA_ObjectMethods methods;
+  const GLECMA_HostOperation * operations; ///< The type's operations, or NULL for none.
+  uint32_t operation_count;
+  uint32_t reserved_operations; ///< Zero.
 } GLECMA_HostTable;
 
 /** @brief A descriptor as a host lays it out. */

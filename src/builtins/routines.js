@@ -429,3 +429,292 @@ function _routine_env_op(env, op, name, value, flag, stage, carry) {
   %InternalMethod("Set", bo, name, value, bo);
   return true;
 }
+
+// ---- The operators and protocols whose operand is an object (src/object/delegates.def) -----------------------
+//
+// The interpreter's fast path completes an operator over primitives. An object operand declines it, and the
+// instruction delegates here with the operands; each routine converts in the order of the clause and finishes the
+// operator over the primitives, which the interpreter's own instructions then do. A BigInt result reaches the
+// instruction that declines it (the BigInt operators arrive with their own story).
+
+// Binary operators (clause 13.15.3): `op` is the operator's place in Add, Sub, Mul, Div, Mod, Exp, ShiftLeft,
+// ShiftRight, ShiftRightUnsigned, BitAnd, BitOr, BitXor.
+function _routine_binary_op(op, a, b) {
+  if (op === 0) {
+    const left = %ToPrimitive(a, 0);
+    const right = %ToPrimitive(b, 0);
+    return left + right;
+  }
+  const x = %ToPrimitive(a, 1);
+  if (typeof x === "symbol") {
+    return x * 1; // ToNumeric of the left operand throws before the right operand is read
+  }
+  const y = %ToPrimitive(b, 1);
+  if (op === 1) { return x - y; }
+  if (op === 2) { return x * y; }
+  if (op === 3) { return x / y; }
+  if (op === 4) { return x % y; }
+  if (op === 5) { return x ** y; }
+  if (op === 6) { return x << y; }
+  if (op === 7) { return x >> y; }
+  if (op === 8) { return x >>> y; }
+  if (op === 9) { return x & y; }
+  if (op === 10) { return x | y; }
+  return x ^ y;
+}
+
+// Relational operators (clause 13.10.1): `op` is the place in <, >, <=, >=. The operands are converted left to
+// right whichever way the comparison is swapped.
+function _routine_relational_op(op, a, b) {
+  const x = %ToPrimitive(a, 1);
+  const y = %ToPrimitive(b, 1);
+  if (op === 0) { return x < y; }
+  if (op === 1) { return x > y; }
+  if (op === 2) { return x <= y; }
+  return x >= y;
+}
+
+// IsLooselyEqual (clause 7.2.14) with an object on a side; `negate` is for !=.
+function _routine_loose_equals(a, b, negate) {
+  let x = a;
+  let y = b;
+  const xo = (typeof x === "object" && x !== null) || typeof x === "function";
+  const yo = (typeof y === "object" && y !== null) || typeof y === "function";
+  let equal;
+  if (xo && yo) {
+    equal = x === y;
+  } else {
+    if (xo) {
+      x = %ToPrimitive(x, 0);
+    } else if (yo) {
+      y = %ToPrimitive(y, 0);
+    }
+    equal = x == y;
+  }
+  return negate ? !equal : equal;
+}
+
+// Unary operators and ToNumber and ToNumeric: `op` is the place in -, ~, ++, --, ToNumber, ToNumeric.
+function _routine_unary_op(op, a) {
+  const x = %ToPrimitive(a, 1);
+  if (typeof x === "bigint") {
+    if (op === 0) { return -x; }
+    if (op === 1) { return ~x; }
+    if (op === 2) { return x + 1n; }
+    if (op === 3) { return x - 1n; }
+    if (op === 5) { return x; }
+    return +x; // ToNumber of a BigInt throws
+  }
+  if (op === 0) { return -x; }
+  if (op === 1) { return ~x; }
+  if (op === 2) { return +x + 1; }
+  if (op === 3) { return +x - 1; }
+  return +x;
+}
+
+// ToString (clause 7.1.17) of an object: ToPrimitive with the string hint, then the primitive's own conversion.
+function _routine_to_string(a) {
+  const x = %ToPrimitive(a, 2);
+  return "" + x;
+}
+
+// o[k] with a key that is an object: ToPropertyKey runs after the base is known to be an object.
+function _routine_keyed_get(base, key) {
+  const k = %ToPropertyKey(key);
+  return %InternalMethod("Get", base, k, base);
+}
+
+function _routine_keyed_set(base, key, value, strict) {
+  const k = %ToPropertyKey(key);
+  if (!%InternalMethod("Set", base, k, value, base) && strict) {
+    %Throw("CANNOT_ASSIGN_READ_ONLY");
+  }
+  return undefined;
+}
+
+function _routine_keyed_define(base, key, value) {
+  const k = %ToPropertyKey(key);
+  %CreateDataPropertyOrThrow(base, k, value);
+  return undefined;
+}
+
+function _routine_keyed_delete(base, key, strict) {
+  const k = %ToPropertyKey(key);
+  const ok = %InternalMethod("Delete", base, k);
+  if (!ok && strict) {
+    %Throw("CANNOT_DELETE_PROPERTY");
+  }
+  return ok || !strict ? ok : true;
+}
+
+// `key in object` (clause 13.10.1) with a key that is an object.
+function _routine_in_operator(key, object) {
+  const k = %ToPropertyKey(key);
+  return %HasProperty(object, k);
+}
+
+// InstanceofOperator (clause 13.10.2) and OrdinaryHasInstance (clause 7.3.21).
+function _routine_instance_of(v, target) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const handler = %GetMethod(target, %WellKnown("Symbol.hasInstance"));
+  if (handler !== undefined) {
+    return !!%Call(handler, target, v);
+  }
+  if (typeof target !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  if ((typeof v !== "object" || v === null) && typeof v !== "function") {
+    return false;
+  }
+  const proto = %InternalMethod("Get", target, "prototype", target);
+  if ((typeof proto !== "object" || proto === null) && typeof proto !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  let o = v;
+  for (;;) {
+    o = %InternalMethod("GetPrototypeOf", o);
+    if (o === null) {
+      return false;
+    }
+    if (o === proto) {
+      return true;
+    }
+  }
+}
+
+// CopyDataProperties (clause 7.3.25): the source's own enumerable properties, but the excluded keys (a list, or
+// undefined), are created on the target.
+function _routine_copy_data_properties(target, source, excluded) {
+  if (source === undefined || source === null) {
+    return undefined;
+  }
+  const from = %ToObject(source);
+  const keys = %OwnKeys(from);
+  const n = %Ordinary("ListLength", keys);
+  const skip = excluded === undefined ? 0 : %Ordinary("ListLength", excluded);
+  for (let i = 0; i < n; i++) {
+    const k = %Ordinary("ListGet", keys, i);
+    let skipped = false;
+    for (let j = 0; j < skip; j++) {
+      if (%Ordinary("ListGet", excluded, j) === k) {
+        skipped = true;
+      }
+    }
+    if (!skipped) {
+      const desc = %InternalMethod("GetOwnProperty", from, k);
+      if (desc !== undefined && desc.enumerable) {
+        %CreateDataPropertyOrThrow(target, k, %InternalMethod("Get", from, k, from));
+      }
+    }
+  }
+  return undefined;
+}
+
+// GetIterator (clause 7.4.4), sync: the iterator and its next method, as a list of two.
+function _routine_get_iterator(iterable) {
+  const method = %GetMethod(iterable, %WellKnown("Symbol.iterator"));
+  if (method === undefined) {
+    %Throw("NOT_ITERABLE");
+  }
+  const iterator = %Call(method, iterable);
+  if ((typeof iterator !== "object" || iterator === null) && typeof iterator !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  return %Ordinary("ListPair", iterator, %InternalMethod("Get", iterator, "next", iterator));
+}
+
+// IteratorStepValue (clause 7.4.10): the value, or the marker no value is when the iterator is done.
+function _routine_iterator_step(iterator, next) {
+  const result = %Call(next, iterator);
+  if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+    %Throw("ITERATOR_RESULT_NOT_OBJECT");
+  }
+  if (result.done) {
+    return %Ordinary("Uninitialized");
+  }
+  return result.value;
+}
+
+// IteratorClose (clause 7.4.11): `suppress` is 1 when a throw completion is in hand, which the errors of closing
+// never replace.
+function _routine_iterator_close(iterator, suppress) {
+  if (suppress) {
+    try {
+      const closer = %GetMethod(iterator, "return");
+      if (closer !== undefined) {
+        %Call(closer, iterator);
+      }
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  }
+  const closer = %GetMethod(iterator, "return");
+  if (closer === undefined) {
+    return undefined;
+  }
+  const result = %Call(closer, iterator);
+  if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+    %Throw("ITERATOR_RESULT_NOT_OBJECT");
+  }
+  return undefined;
+}
+
+// ---- The Proxy exotic object's delegation targets (clause 10.5): stubs -----------------------------------------
+//
+// Each ends the run with the internal unsupported reason, which no handler can catch and the test host scores as
+// pending. They are reached only by a delegating override of the test host type until the Proxy story builds the
+// traps; they stand so that a routine id a C routine may return always has a routine.
+function _routine_proxy_get_prototype_of(O) {
+  %Unsupported();
+}
+
+function _routine_proxy_set_prototype_of(O, V) {
+  %Unsupported();
+}
+
+function _routine_proxy_is_extensible(O) {
+  %Unsupported();
+}
+
+function _routine_proxy_prevent_extensions(O) {
+  %Unsupported();
+}
+
+function _routine_proxy_get_own_property(O, P) {
+  %Unsupported();
+}
+
+function _routine_proxy_define_own_property(O, P, Desc) {
+  %Unsupported();
+}
+
+function _routine_proxy_has_property(O, P) {
+  %Unsupported();
+}
+
+function _routine_proxy_get(O, P, Receiver) {
+  %Unsupported();
+}
+
+function _routine_proxy_set(O, P, V, Receiver) {
+  %Unsupported();
+}
+
+function _routine_proxy_delete(O, P) {
+  %Unsupported();
+}
+
+function _routine_proxy_own_property_keys(O) {
+  %Unsupported();
+}
+
+function _routine_proxy_call(O, This, Args) {
+  %Unsupported();
+}
+
+function _routine_proxy_construct(O, Args, NewTarget) {
+  %Unsupported();
+}

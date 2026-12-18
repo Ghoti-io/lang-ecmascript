@@ -496,6 +496,37 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     break;
   }
+  case GLECMA_OP_CallHostOperation: {
+    // (dst, operation, receiver, args RANGE, COUNT): a host type's operation that is no internal method. The
+    // receiver is a host object; the operation is the type's table entry of that number, and is called as a native
+    // is, with its kind deciding what it may answer (opaque, resumable or script-free).
+    GLECMA_Value rv = SLOT(r, in->operands[2]);
+    uint32_t operation = (uint32_t)in->operands[1], first = (uint32_t)in->operands[3],
+             count = (uint32_t)in->operands[4];
+    if (!glecma_value_is_host_object(agent, rv)) {
+      p = throw_kind(r, GLECMA_ERROR_TYPE, "not a host object", &result);
+      break;
+    }
+    const GLECMA_HostTable * table = glecma_host_type_table(glecma_host_object_type(agent, rv));
+    if (table == NULL || operation >= table->operation_count) {
+      (void)glecma_scope_close(agent);
+      return engine_limit(r, GLECMA_REASON_INTERNAL);
+    }
+    GLECMA_Handle receiver = GLECMA_NO_HANDLE, args = GLECMA_NO_HANDLE;
+    s = glecma_handle_new(agent, rv, &receiver, NULL);
+    if (s == GLECMA_OK) {
+      s = glecma_slots_new(agent, count, &args, NULL);
+    }
+    for (uint32_t i = 0; i < count && s == GLECMA_OK; i++) {
+      s = glecma_slots_set(agent, args, i, SLOT(r, first + i));
+    }
+    if (s == GLECMA_OK) {
+      save_op(r, pc, 0);
+      r->host_op = &table->operations[operation];
+      p = perform_call(r, receiver, receiver, args, GLECMA_ROUTINE_NONE, 0, &value, &result);
+    }
+    break;
+  }
   default:
     // IntrinsicConstruct and IntrinsicResumeGenerator: a constructor call with an explicit new target and a
     // generator's resumption belong to the constructors' and generators' stories.
@@ -545,7 +576,11 @@ enum {
 
 /* A descriptor an engine routine passes as an object (own data properties, no prototype), read back without
  * running script: undefined is no descriptor. */
-static GLECMA_Result desc_from_object(GLECMA_Agent * agent, GLECMA_Value v, bool * found, GLECMA_PropertyDescriptor * d) {
+static GLECMA_Result desc_from_object(GLECMA_Agent * agent, GLECMA_Handle hv, bool * found, GLECMA_PropertyDescriptor * d) {
+  // The argument comes as a handle: a raw word read before an earlier allocation of the same instruction (the
+  // first descriptor's reading allocates) would be stale after a collection that moves objects.
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, hv, &v);
   static const struct {
     const char * name;
     uint32_t bit;
@@ -596,7 +631,7 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
   GLECMA_Handle value = GLECMA_NO_HANDLE, a[5] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE,
       GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
-  GLECMA_Value w[5];
+  GLECMA_Value w[5] = {0, 0, 0, 0, 0};
   GLECMA_Result result = GLECMA_OK;
   Performed p = P_DONE;
   const uint32_t dst = (uint32_t)in->operands[0];
@@ -646,7 +681,7 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       case IM_PREVENT_EXTENSIONS: s = glecma_obj_prevent_extensions(agent, a[0], &o, NULL); break;
       case IM_GET_OWN_PROPERTY: s = glecma_obj_get_own_property(agent, a[0], key, &d, &o, NULL); break;
       case IM_DEFINE_OWN_PROPERTY:
-        s = desc_from_object(agent, w[2], &found, &d);
+        s = desc_from_object(agent, a[2], &found, &d);
         if (s == GLECMA_OK) {
           s = glecma_obj_define_own_property(agent, a[0], key, &d, &o, NULL);
         }
@@ -681,10 +716,10 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     bool has_d = false, has_current = false;
     s = glecma_fast_to_property_key(agent, w[1], &key, &st, NULL);
     if (s == GLECMA_OK && st == GLECMA_CONV_DONE) {
-      s = desc_from_object(agent, w[3], &has_d, &d);
+      s = desc_from_object(agent, a[3], &has_d, &d);
     }
     if (s == GLECMA_OK && st == GLECMA_CONV_DONE) {
-      s = desc_from_object(agent, w[4], &has_current, &current);
+      s = desc_from_object(agent, a[4], &has_current, &current);
     }
     if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
       (void)glecma_scope_close(agent);
@@ -735,6 +770,20 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     break;
   }
+  case IO_LIST_PAIR: {
+    // (first, second): a two-element list, for a routine that answers two values (the iterator and its next).
+    s = glecma_slots_new(agent, 2, &value, NULL);
+    for (uint32_t i = 0; i < 2 && s == GLECMA_OK; i++) {
+      GLECMA_Value v = GLECMA_UNDEFINED; // from the handle: the array's allocation may have moved the object
+      (void)glecma_handle_get(agent, a[i], &v);
+      s = glecma_slots_set(agent, value, i, v);
+    }
+    break;
+  }
+  case IO_UNINITIALIZED:
+    // The marker an iterator step answers for a finished iterator: no script value is it.
+    s = glecma_handle_new(agent, GLECMA_UNINITIALIZED, &value, NULL);
+    break;
   case IO_DESCRIPTOR: {
     // (value, get, set, flags): flags bits 0-2 are the values of writable, enumerable, configurable; bits 3-5
     // say which of them are present; 6, 7 and 8 say that the value, the getter and the setter are.

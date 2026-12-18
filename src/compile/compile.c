@@ -1757,6 +1757,7 @@ static const IntrinsicForm intrinsic_forms[] = {
   {"EnqueueJob", GLECMA_OP_IntrinsicEnqueueJob, "-v*"},
   {"CallHook", GLECMA_OP_IntrinsicCallHook, "Wi*"},
   {"Throw", GLECMA_OP_IntrinsicThrow, "-i*"},
+  {"Unsupported", GLECMA_OP_IntrinsicUnsupported, "-"},
   {"CallHostOperation", GLECMA_OP_CallHostOperation, "Wiv*"},
 };
 

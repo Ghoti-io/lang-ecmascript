@@ -231,6 +231,11 @@ bool glecma_value_is_native_function(const GLECMA_Agent * agent, GLECMA_Value v)
          grheap_type_of(agent->heap, glecma_value_cell(v)) == &native_function_type;
 }
 
+bool glecma_value_is_script_function(const GLECMA_Agent * agent, GLECMA_Value v) {
+  return agent != NULL && glecma_value_is_object(v) &&
+         grheap_type_of(agent->heap, glecma_value_cell(v)) == &script_function_type;
+}
+
 const GLECMA_Native * glecma_native_entry(const GLECMA_Agent * agent, GLECMA_Value function) {
   return glecma_value_is_native_function(agent, function) ? native_tail(function)->entry : NULL;
 }

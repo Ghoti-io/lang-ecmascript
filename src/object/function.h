@@ -122,6 +122,10 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_native_function_new(GLECMA_Agent * agen
 /** @brief Whether a value is a native function of this agent. */
 GLECMA_INTERNAL_API bool glecma_value_is_native_function(const GLECMA_Agent * agent, GLECMA_Value v);
 
+/** @brief Whether `v` is a function of bytecode (::glecma_script_function_new). Its [[Call]] is the interpreter's:
+ *  ::glecma_obj_call answers it as a call-form delegate. */
+GLECMA_INTERNAL_API bool glecma_value_is_script_function(const GLECMA_Agent * agent, GLECMA_Value v);
+
 /** @brief The entry a native function's field holds now; NULL for anything
  *  else. */
 GLECMA_INTERNAL_API const GLECMA_Native * glecma_native_entry(const GLECMA_Agent * agent, GLECMA_Value function);

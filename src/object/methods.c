@@ -274,7 +274,8 @@ static const GLECMA_ObjectMethods * table_of(const GLECMA_Agent * agent, GLECMA_
 }
 
 bool glecma_is_callable(const GLECMA_Agent * agent, GLECMA_Value v) {
-  return glecma_value_is_ordinary_object(agent, v) && table_of(agent, v)->call != NULL;
+  return glecma_value_is_script_function(agent, v) ||
+         (glecma_value_is_ordinary_object(agent, v) && table_of(agent, v)->call != NULL);
 }
 
 bool glecma_is_constructor(const GLECMA_Agent * agent, GLECMA_Value v) {

@@ -344,6 +344,9 @@ GLECMA_OP(IntrinsicInternalMethod, 218, PRIVILEGED, OPS4(W, ID, RANGE, COUNT), 5
 GLECMA_OP(IntrinsicOrdinary, 219, PRIVILEGED, OPS4(W, ID, RANGE, COUNT), 4, STEPS1("ValidateAndApplyPropertyDescriptor (clause 10.1.6.3)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
 /* The routine of a delegate, called by name: the arguments are the range. */
 GLECMA_OP(IntrinsicRoutine, 220, PRIVILEGED, OPS4(W, ID, RANGE, COUNT), 5, STEPS1("a routine of the image"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+/* The run ends with the internal unsupported reason: a stub for work not yet built (the Proxy exotic object's
+ * delegation targets, until their story). Never catchable, never a result, never public. */
+GLECMA_OP(IntrinsicUnsupported, 221, PRIVILEGED, OPS0(), 5, STEPS0(), NONE, NONE, NONE, NONE, NONE, NONE, END)
 /* A host type's operation that is not an internal method: the operation,
  * the receiver and the arguments from RANGE. */
 GLECMA_OP(CallHostOperation, 215, PRIVILEGED, OPS5(W, ID, R, RANGE, COUNT), 5, STEPS1("the host operation (host type registration)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)

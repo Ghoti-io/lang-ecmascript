@@ -121,8 +121,15 @@ GLECMA_HostTable * glecma_host_type_table(const GRCORE_HostType * type) {
   GLECMA_HostTable * t = (GLECMA_HostTable *)(uintptr_t)grcore_host_type_table(type);
   if (((uintptr_t)t % _Alignof(GLECMA_HostTable)) != 0 || t->table_size != sizeof(GLECMA_HostTable) ||
       t->methods.size != sizeof(GLECMA_ObjectMethods) || (t->flags & ~GLECMA_HOST_FLAGS_KNOWN) != 0 ||
-      t->reserved != 0) {
+      t->reserved != 0 || t->reserved_operations != 0 || (t->operation_count != 0 && t->operations == NULL)) {
     return NULL;
+  }
+  for (uint32_t i = 0; i < t->operation_count; i++) {
+    const GLECMA_HostOperation * op = &t->operations[i];
+    if (op->entry.size != sizeof(GLECMA_Native) || op->entry.fn == NULL || op->kind > GLECMA_HOST_OPERATION_OPAQUE ||
+        op->reserved != 0) {
+      return NULL; // an operation that is not complete, or a kind this build does not know
+    }
   }
   return t;
 }

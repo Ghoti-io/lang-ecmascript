@@ -560,6 +560,7 @@ typedef struct {
   GRCORE_ActivationRef activation; ///< A nested loop's REENTRY record.
   GLECMA_Value ret;     ///< A nested loop: the value its bottom frame returned.
   GLECMA_Handle construct_target; ///< Set by Construct for the one call it performs: the new target of its frame.
+  const GLECMA_HostOperation * host_op; ///< Set by CallHostOperation for the one call it performs.
 } Run;
 
 #define SLOT(r, i) ((r)->S[GLECMA_FRAME_HEADER_SLOTS + (i)])
@@ -1010,6 +1011,10 @@ static GLECMA_Result take_request(Run * r, uint32_t step, GLECMA_Handle * out_ca
 static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_value, GLECMA_Handle args,
     uint32_t routine, uint32_t step, GLECMA_Handle * out_value, GLECMA_Result * out_result) {
   GLECMA_Agent * agent = r->agent;
+  // The host operation this call is, if CallHostOperation made it: the first pass only; what it delegates or
+  // requests is called as any call is.
+  const GLECMA_HostOperation * host_op = r->host_op;
+  r->host_op = NULL;
   for (;;) {
     GLECMA_Unit * unit = NULL;
     GLECMA_Handle evaluation = GLECMA_NO_HANDLE, record = GLECMA_NO_HANDLE;
@@ -1052,7 +1057,7 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
         }
         unit = view.unit;
         function = callee;
-      } else if (!glecma_is_callable(agent, cv)) {
+      } else if (host_op == NULL && !glecma_is_callable(agent, cv)) {
         GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
         GLECMA_Result s = glecma_outcome_prepare(agent, &o, NULL);
         if (s == GLECMA_OK) {
@@ -1066,8 +1071,13 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
         // re-enters declares its segment at the re-entry).
         flush_fuel(r);
         GRCORE_ActivationRef act;
-        GRCORE_Result entered =
-            grcore_activation_enter(r->stack, GRCORE_ACTIVATION_NATIVE, r->in->engine, false, NULL, &act);
+        // An opaque host operation holds raw words and may re-enter: its activation declares a segment of the C
+        // stack and cannot pause. Everything else declares none (the statistic of C segments counts these).
+        uintptr_t opaque_words[8] = {0};
+        GRCORE_CSegment opaque_segment = {(uintptr_t)opaque_words, (uintptr_t)opaque_words + sizeof(opaque_words)};
+        bool opaque = host_op != NULL && host_op->kind == GLECMA_HOST_OPERATION_OPAQUE;
+        GRCORE_Result entered = grcore_activation_enter(r->stack, GRCORE_ACTIVATION_NATIVE, r->in->engine, opaque,
+            opaque ? &opaque_segment : NULL, &act);
         if (entered != GRCORE_OK) {
           *out_result = glecma_result_from_grcore(entered);
           return P_REFUSED;
@@ -1083,7 +1093,16 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
         gc_point(agent, GRHEAP_GC_POINT_CALL_OUT);
         GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
         GLECMA_Result s = glecma_outcome_prepare(agent, &o, NULL);
-        if (s == GLECMA_OK) {
+        if (s == GLECMA_OK && host_op != NULL) {
+          s = host_op->entry.fn(agent, callee, this_value, args, &o, NULL);
+          if (s == GLECMA_OK && host_op->kind == GLECMA_HOST_OPERATION_SCRIPT_FREE &&
+              o.completion != GLECMA_DONE && o.completion != GLECMA_THREW) {
+            s = GLECMA_ERR_INTERNAL; // a script-free operation that asks for script is the operation's defect
+          }
+          if (s == GLECMA_OK && host_op->kind != GLECMA_HOST_OPERATION_RESUMABLE && o.completion == GLECMA_PENDING) {
+            s = GLECMA_ERR_INTERNAL; // only a resumable operation may answer PENDING
+          }
+        } else if (s == GLECMA_OK) {
           s = glecma_op_call(agent, callee, this_value, args, &o, NULL);
         }
         r->S = grcore_stack_slots(r->stack, r->frame);
@@ -1130,8 +1149,10 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
             return P_REFUSED;
           }
           routine = GLECMA_ROUTINE_NONE;
+          host_op = NULL;
           continue;
         }
+        host_op = NULL;
         callee = o.value;
         this_value = o.receiver;
         args = o.arguments;
@@ -1171,6 +1192,13 @@ static Performed throw_kind(Run * r, GLECMA_ErrorKind kind, const char * message
 /* The finish of the instruction a frame waits at: `value` is what the callee returned (or a getter's value),
  * delivered at dispatch step `step`. The frame on top is the instruction's. The rebuilt-frame entry (RC-43)
  * ends here too. */
+/* The instructions whose general path is a routine of the image that answers the instruction's result. */
+static bool operator_result_opcode(uint32_t op) {
+  return (op >= GLECMA_OP_Add && op <= GLECMA_OP_NotEqual) || op == GLECMA_OP_LessThanImm ||
+         (op >= GLECMA_OP_Negate && op <= GLECMA_OP_Decrement) ||
+         (op >= GLECMA_OP_ToNumber && op <= GLECMA_OP_ToPropertyKey) || op == GLECMA_OP_DeleteKeyed;
+}
+
 static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   uint32_t pc = cur_pc(r);
   GLECMA_Instruction in;
@@ -1196,6 +1224,7 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_IntrinsicInternalMethod:
   case GLECMA_OP_IntrinsicOrdinary:
   case GLECMA_OP_IntrinsicRoutine:
+  case GLECMA_OP_CallHostOperation:
     SLOT(r, in.operands[0]) = value;
     break;
   case GLECMA_OP_IntrinsicGetMethod: {
@@ -1224,6 +1253,29 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_IntrinsicDefinePropertyOrThrow:
   case GLECMA_OP_IntrinsicDeletePropertyOrThrow:
     break;
+  case GLECMA_OP_CopyDataProperties:
+  case GLECMA_OP_IteratorClose:
+    break;
+  case GLECMA_OP_GetIterator: {
+    // The routine answers the iterator and its next method as a pair of words.
+    uint32_t n = 0;
+    const GLECMA_Value * words = glecma_slots_value_words(value, &n);
+    if (words == NULL || n < 2) {
+      return engine_limit(r, GLECMA_REASON_INTERNAL);
+    }
+    SLOT(r, in.operands[0]) = words[0];
+    SLOT(r, in.operands[1]) = words[1];
+    break;
+  }
+  case GLECMA_OP_IteratorStep:
+    if (value == GLECMA_UNINITIALIZED) {
+      // The routine answers the marker for a finished iterator: the instruction jumps.
+      r->instr++;
+      save_op(r, (uint32_t)((int64_t)pc + in.operands[3]), 0);
+      return F_NEXT;
+    }
+    SLOT(r, in.operands[0]) = value;
+    break;
   case GLECMA_OP_SetNamed:
   case GLECMA_OP_SetKeyed:
   case GLECMA_OP_DefineNamed:
@@ -1237,6 +1289,10 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_SetPrototype:
     break;
   default:
+    if (operator_result_opcode(in.opcode)) {
+      SLOT(r, in.operands[0]) = value;
+      break;
+    }
     return engine_limit(r, GLECMA_REASON_INTERNAL);
   }
   save_op(r, pc + in.length, 0);
@@ -1629,6 +1685,63 @@ static Flow finish_op(Run * r, const GLECMA_Instruction * in, uint32_t pc, Perfo
   }
   (void)glecma_scope_close(agent);
   return f;
+}
+
+static Performed intrinsic_delegate_routine(Run * r, uint32_t pc, uint32_t routine, const GLECMA_Handle * argv,
+    uint32_t argc, GLECMA_Handle * value, GLECMA_Result * result);
+
+/* An instruction whose operand needs script (an object to convert, a protocol to follow): its general path is a
+ * routine of the image, given the operands and what the instruction adds, and the instruction finishes with the
+ * routine's value in `dst` (UINT32_MAX for none). No scope is open when it is called. */
+static Flow operator_delegate(Run * r, const GLECMA_Instruction * in, uint32_t pc, uint32_t routine,
+    const GLECMA_Value * argv, uint32_t argc, uint32_t dst, uint64_t refusals_before) {
+  GLECMA_Agent * agent = r->agent;
+  GLECMA_Result s = glecma_scope_open(agent, NULL);
+  if (s != GLECMA_OK) {
+    return allocation_refused(r, s, refusals_before);
+  }
+  GLECMA_Handle h[6] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE,
+      GLECMA_NO_HANDLE};
+  for (uint32_t i = 0; s == GLECMA_OK && i < argc; i++) {
+    s = glecma_handle_new(agent, argv[i], &h[i], NULL);
+  }
+  GLECMA_Handle value = GLECMA_NO_HANDLE;
+  GLECMA_Result result = GLECMA_OK;
+  Performed p = P_REFUSED;
+  if (s == GLECMA_OK) {
+    p = intrinsic_delegate_routine(r, pc, routine, h, argc, &value, &result);
+  } else {
+    result = s;
+  }
+  return finish_op(r, in, pc, p, value, result, dst, refusals_before);
+}
+
+/* The index the routines of the image give an operator: its place among the operators of its family. */
+static uint32_t binary_index(uint32_t opcode) {
+  switch (opcode) {
+  case GLECMA_OP_Add: case GLECMA_OP_AddImm: return 0;
+  case GLECMA_OP_Sub: case GLECMA_OP_SubImm: return 1;
+  case GLECMA_OP_Mul: case GLECMA_OP_MulImm: return 2;
+  case GLECMA_OP_Div: return 3;
+  case GLECMA_OP_Mod: return 4;
+  case GLECMA_OP_Exp: return 5;
+  case GLECMA_OP_ShiftLeft: case GLECMA_OP_ShiftLeftImm: return 6;
+  case GLECMA_OP_ShiftRight: case GLECMA_OP_ShiftRightImm: return 7;
+  case GLECMA_OP_ShiftRightUnsigned: return 8;
+  case GLECMA_OP_BitAnd: case GLECMA_OP_BitAndImm: return 9;
+  case GLECMA_OP_BitOr: case GLECMA_OP_BitOrImm: return 10;
+  case GLECMA_OP_LessThan: case GLECMA_OP_LessThanImm: return 0;
+  case GLECMA_OP_GreaterThan: return 1;
+  case GLECMA_OP_LessEqual: return 2;
+  case GLECMA_OP_GreaterEqual: return 3;
+  case GLECMA_OP_Negate: return 0;
+  case GLECMA_OP_BitNot: return 1;
+  case GLECMA_OP_Increment: return 2;
+  case GLECMA_OP_Decrement: return 3;
+  case GLECMA_OP_ToNumber: return 4;
+  case GLECMA_OP_ToNumeric: return 5;
+  default: return 11; // BitXor
+  }
 }
 
 /* The calls and the property operations: instructions that can allocate, throw
@@ -2471,14 +2584,18 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
     bool known;
     bool eq = loosely_equal(a, b, &known);
     if (!known) {
-      return unsupported(r);
+      GLECMA_Value av[3] = {a, b, glecma_value_from_bool(op == GLECMA_OP_NotEqual)};
+      return operator_delegate(r, in, pc, GLECMA_ROUTINE_LOOSE_EQUALS, av, 3, dst, refusals_before);
     }
     SLOT(r, dst) = glecma_value_from_bool(eq == (op == GLECMA_OP_Equal));
     return F_NEXT;
   }
   GLECMA_Value pa, pb;
   if (glecma_fast_to_primitive(a, &pa) != GLECMA_CONV_DONE || glecma_fast_to_primitive(b, &pb) != GLECMA_CONV_DONE) {
-    return unsupported(r); // ToPrimitive of an object can run script
+    // ToPrimitive of an object can run script: the operator's general path is the image's.
+    GLECMA_Value av[3] = {glecma_number((double)binary_index(op)), a, b};
+    return operator_delegate(r, in, pc, is_relational(op) ? GLECMA_ROUTINE_RELATIONAL_OP : GLECMA_ROUTINE_BINARY_OP,
+        av, 3, dst, refusals_before);
   }
   GLECMA_Result s = glecma_scope_open(agent, NULL);
   if (s != GLECMA_OK) {
@@ -2593,7 +2710,8 @@ static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     GLECMA_ConvStatus st;
     s = glecma_fast_to_string(agent, a, &value, &st, NULL);
     if (s == GLECMA_OK && st == GLECMA_CONV_DECLINED) {
-      return decline(r);
+      (void)glecma_scope_close(agent);
+      return operator_delegate(r, in, pc, GLECMA_ROUTINE_TO_STRING, &a, 1, dst, refusals_before);
     }
     if (s == GLECMA_OK && st == GLECMA_CONV_TYPE_ERROR) {
       p = throw_kind(r, GLECMA_ERROR_TYPE, "Cannot convert a Symbol value to a string", &result);
@@ -2605,7 +2723,8 @@ static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     GLECMA_Handle key;
     s = glecma_fast_to_property_key(agent, a, &key, &st, NULL);
     if (s == GLECMA_OK && st == GLECMA_CONV_DECLINED) {
-      return decline(r);
+      (void)glecma_scope_close(agent);
+      return operator_delegate(r, in, pc, GLECMA_ROUTINE_TO_PROPERTY_KEY, &a, 1, dst, refusals_before);
     }
     if (s == GLECMA_OK && st == GLECMA_CONV_DONE) {
       // A key of a string or an index is carried in its own word, as a string or a Number: the slot holds
@@ -2631,7 +2750,9 @@ static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     double x;
     GLECMA_Value pa;
     if (glecma_fast_to_primitive(a, &pa) != GLECMA_CONV_DONE) {
-      return decline(r);
+      GLECMA_Value av[2] = {glecma_number((double)binary_index(op)), a};
+      (void)glecma_scope_close(agent);
+      return operator_delegate(r, in, pc, GLECMA_ROUTINE_UNARY_OP, av, 2, dst, refusals_before);
     }
     GLECMA_ConvStatus st = glecma_fast_to_number(pa, &x);
     if (st == GLECMA_CONV_TYPE_ERROR) {
@@ -2702,7 +2823,19 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       s = glecma_fast_to_property_key(agent, kv, &key, &st, NULL);
     }
     if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
-      return decline(r);
+      // An object key: the key is converted, then the operation done, by the image's routine.
+      (void)glecma_scope_close(agent);
+      GLECMA_Value av[4] = {SLOT(r, in->operands[has_dst ? 1 : 0]), SLOT(r, in->operands[has_dst ? 2 : 1]),
+          op == GLECMA_OP_SetKeyed || op == GLECMA_OP_DefineKeyed ? SLOT(r, in->operands[2]) : GLECMA_UNDEFINED,
+          glecma_value_from_bool(strict)};
+      uint32_t routine = op == GLECMA_OP_GetKeyed      ? GLECMA_ROUTINE_KEYED_GET
+                         : op == GLECMA_OP_SetKeyed    ? GLECMA_ROUTINE_KEYED_SET
+                         : op == GLECMA_OP_DefineKeyed ? GLECMA_ROUTINE_KEYED_DEFINE
+                                                       : GLECMA_ROUTINE_KEYED_DELETE;
+      GLECMA_Value args3[3] = {av[0], av[1], op == GLECMA_OP_DeleteKeyed ? av[3] : av[2]};
+      return operator_delegate(r, in, pc, routine, op == GLECMA_OP_SetKeyed ? av : args3,
+          op == GLECMA_OP_SetKeyed ? 4u : op == GLECMA_OP_GetKeyed ? 2u : 3u,
+          has_dst ? (uint32_t)in->operands[0] : UINT32_MAX, refusals_before);
     }
     if (s == GLECMA_OK && (op == GLECMA_OP_SetKeyed || op == GLECMA_OP_DefineKeyed)) {
       s = glecma_handle_new(agent, SLOT(r, in->operands[2]), &v, NULL);
@@ -2777,7 +2910,10 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       s = glecma_fast_to_property_key(agent, SLOT(r, in->operands[1]), &key, &st, NULL);
     }
     if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
-      return decline(r);
+      (void)glecma_scope_close(agent);
+      GLECMA_Value av[2] = {SLOT(r, in->operands[1]), SLOT(r, in->operands[2])};
+      return operator_delegate(r, in, pc, GLECMA_ROUTINE_IN_OPERATOR, av, 2, (uint32_t)in->operands[0],
+          refusals_before);
     }
     if (s == GLECMA_OK) {
       s = glecma_outcome_prepare(agent, &o, NULL);
@@ -2815,8 +2951,34 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     break;
   }
-  case GLECMA_OP_CopyDataProperties:
-    return decline(r); // an object spread reads another object's keys: the key-listing routine is story 3a's
+  case GLECMA_OP_CopyDataProperties: {
+    // (target R, source R, excluded RANGE, COUNT): the routine lists the source's keys and reads each.
+    (void)glecma_scope_close(agent);
+    uint32_t first = (uint32_t)in->operands[2], count = (uint32_t)in->operands[3];
+    GLECMA_Handle excluded = GLECMA_NO_HANDLE;
+    GLECMA_Result es = GLECMA_OK;
+    if (count > 0) {
+      GLECMA_Result os = glecma_scope_open(agent, NULL);
+      if (os != GLECMA_OK) {
+        return allocation_refused(r, os, refusals_before);
+      }
+      es = glecma_slots_new(agent, count, &excluded, NULL);
+      for (uint32_t i = 0; es == GLECMA_OK && i < count; i++) {
+        es = glecma_slots_set(agent, excluded, i, SLOT(r, first + i));
+      }
+      if (es != GLECMA_OK) {
+        (void)glecma_scope_close(agent);
+        return allocation_refused(r, es, refusals_before);
+      }
+      GLECMA_Value ev = GLECMA_UNDEFINED;
+      (void)glecma_handle_get(agent, excluded, &ev);
+      GLECMA_Value av[3] = {SLOT(r, in->operands[0]), SLOT(r, in->operands[1]), ev};
+      (void)glecma_scope_close(agent);
+      return operator_delegate(r, in, pc, GLECMA_ROUTINE_COPY_DATA_PROPERTIES, av, 3, UINT32_MAX, refusals_before);
+    }
+    GLECMA_Value av[3] = {SLOT(r, in->operands[0]), SLOT(r, in->operands[1]), GLECMA_UNDEFINED};
+    return operator_delegate(r, in, pc, GLECMA_ROUTINE_COPY_DATA_PROPERTIES, av, 3, UINT32_MAX, refusals_before);
+  }
   default:
     return decline(r);
   }
@@ -3462,12 +3624,38 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_DefineNamed: case GLECMA_OP_DeleteNamed: case GLECMA_OP_In: case GLECMA_OP_SetPrototype:
   case GLECMA_OP_CopyDataProperties:
     return property_op(r, &in, pc);
+  case GLECMA_OP_InstanceOf: {
+    // InstanceofOperator (clause 13.10.2): @@hasInstance and the prototype chain are script-visible, so the image's
+    // routine does it all.
+    GLECMA_Value av[2] = {SLOT(r, in.operands[1]), SLOT(r, in.operands[2])};
+    return operator_delegate(r, &in, pc, GLECMA_ROUTINE_INSTANCE_OF, av, 2, (uint32_t)in.operands[0],
+        grcore_context_memory_refusals(r->context));
+  }
+  case GLECMA_OP_GetIterator: {
+    GLECMA_Value av[1] = {SLOT(r, in.operands[2])};
+    return operator_delegate(r, &in, pc, GLECMA_ROUTINE_GET_ITERATOR, av, 1, UINT32_MAX,
+        grcore_context_memory_refusals(r->context));
+  }
+  case GLECMA_OP_IteratorStep: {
+    GLECMA_Value av[2] = {SLOT(r, in.operands[1]), SLOT(r, in.operands[2])};
+    return operator_delegate(r, &in, pc, GLECMA_ROUTINE_ITERATOR_STEP, av, 2, UINT32_MAX,
+        grcore_context_memory_refusals(r->context));
+  }
+  case GLECMA_OP_IteratorClose: {
+    GLECMA_Value av[2] = {SLOT(r, in.operands[0]), glecma_number((double)in.operands[1])};
+    return operator_delegate(r, &in, pc, GLECMA_ROUTINE_ITERATOR_CLOSE, av, 2, UINT32_MAX,
+        grcore_context_memory_refusals(r->context));
+  }
   case GLECMA_OP_DefineMethod: case GLECMA_OP_SetFunctionName:
     return function_property_op(r, &in, pc);
   default:
     if ((in.opcode >= GLECMA_OP_IntrinsicToObject && in.opcode <= GLECMA_OP_IntrinsicThrow) ||
-        in.opcode == GLECMA_OP_IntrinsicWellKnown || in.opcode == GLECMA_OP_IntrinsicRoutine) {
+        in.opcode == GLECMA_OP_IntrinsicWellKnown || in.opcode == GLECMA_OP_IntrinsicRoutine ||
+        in.opcode == GLECMA_OP_CallHostOperation) {
       return intrinsic_op(r, &in, pc);
+    }
+    if (in.opcode == GLECMA_OP_IntrinsicUnsupported) {
+      return unsupported(r);
     }
     if (in.opcode == GLECMA_OP_IntrinsicInternalMethod || in.opcode == GLECMA_OP_IntrinsicOrdinary) {
       return internal_op(r, &in, pc);

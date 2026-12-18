@@ -184,3 +184,4 @@
 218 IntrinsicInternalMethod
 219 IntrinsicOrdinary
 220 IntrinsicRoutine
+221 IntrinsicUnsupported

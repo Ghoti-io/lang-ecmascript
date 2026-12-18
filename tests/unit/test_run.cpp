@@ -99,6 +99,23 @@ struct Machine {
     return "?";
   }
 
+  // The kind of an error that ended a run, for a failure's message.
+  std::string ThrownText(GLECMA_Value v) {
+    GLECMA_ErrorKind kind = GLECMA_ERROR_PLAIN;
+    if (glecma_error_kind(w.agent, v, &kind)) {
+      std::string text = "error kind " + std::to_string(static_cast<int>(kind));
+      GLECMA_Handle object = hold(w.agent, v), key = name_key(w.agent, "message");
+      bool found = false;
+      GLECMA_PropertyDescriptor d{};
+      if (glecma_object_get_own_property(w.agent, object, key, &found, &d, nullptr) == GLECMA_OK && found &&
+          d.value != GLECMA_NO_HANDLE) {
+        text += ": " + Describe(get(w.agent, d.value));
+      }
+      return text;
+    }
+    return "a non-error " + Describe(v);
+  }
+
   // Compiles and runs a script; the value is its completion value.
   // A fault kind and count refuse that allocation of the run (as in test_interp's sweep); a pause for memory is answered
   // with the limit the world started with.
@@ -137,6 +154,8 @@ struct Machine {
       (void)glecma_agent_set_alloc_fault(w.agent, GLECMA_FAULT_NONE, 0);
     }
     out.reason = glecma_interp_reason(w.agent);
+    // The host-C-frame statistic: no poll of a program that calls no opaque native sees a declared C segment.
+    EXPECT_EQ(glecma_interp_stats(w.agent).max_c_segments, 0u) << source;
     out.value = glecma_agent_root(w.agent, GLECMA_ROOT_RUN_RESULT);
     out.thrown = glecma_agent_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION);
     (void)glecma_agent_set_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
@@ -148,7 +167,7 @@ struct Machine {
 // The completion value of `source` as text, with the run checked to have finished.
 std::string Eval(Machine & m, const std::string & source, bool strict = false) {
   Ran r = m.Run(source, strict);
-  EXPECT_EQ(r.result, GRCORE_OK) << source;
+  EXPECT_EQ(r.result, GRCORE_OK) << source << (r.result == GRCORE_ERR_GUEST ? " threw: " + m.ThrownText(r.thrown) : "");
   EXPECT_EQ(r.outcome, GRCORE_OUTCOME_FINISHED) << source << " reason " << static_cast<int>(r.reason);
   return r.text;
 }
@@ -304,10 +323,95 @@ TEST(Run, TheConversionFastPaths) {
   EXPECT_EQ(Eval(m, "'3' * '4';"), "12");
   EXPECT_EQ(Eval(m, "+true + +null;"), "1");
   EXPECT_EQ(Eval(m, "'' + (+undefined);"), "NaN");
-  // An object operand declines before anything observable: the run ends unsupported and no guest code ran.
-  Ran r = m.Run("var seen = 0; var o = {valueOf: function() { seen = 1; return 2; }}; o + 1;");
-  EXPECT_NE(r.result, GRCORE_OK);
-  EXPECT_EQ(r.reason, GLECMA_REASON_UNSUPPORTED);
+  // An object operand takes the general path, the image's routine: its valueOf runs.
+  EXPECT_EQ(Eval(m, "var seen = 0; var o = {valueOf: function() { seen = 1; return 2; }}; (o + 1) + ':' + seen;"), "3:1");
+}
+
+// The operators over objects: each converts in the order of its clause, through the routines of the image.
+TEST(Run, TheOperatorsOverObjectsConvertInOrder) {
+  Machine m;
+  const std::string setup =
+      "var log = ''; var a = {valueOf: function() { log += 'a'; return 6; }}; "
+      "var b = {valueOf: function() { log += 'b'; return 3; }}; ";
+  EXPECT_EQ(Eval(m, setup + "(a - b) + log;"), "3ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a * b) + ':' + log;"), "18:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a / b) + ':' + log;"), "2:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a % b) + ':' + log;"), "0:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a ** b) + ':' + log;"), "216:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a & b) + ':' + log;"), "2:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a | b) + ':' + log;"), "7:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a ^ b) + ':' + log;"), "5:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a << b) + ':' + log;"), "48:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a >> b) + ':' + log;"), "0:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a >>> b) + ':' + log;"), "0:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a + b) + ':' + log;"), "9:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a < b) + ':' + log;"), "false:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a > b) + ':' + log;"), "true:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a <= b) + ':' + log;"), "false:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a >= b) + ':' + log;"), "true:ab");
+  EXPECT_EQ(Eval(m, "log = ''; (a < 7) + ':' + log;"), "true:a");
+  EXPECT_EQ(Eval(m, "log = ''; (a + 1) + ':' + log;"), "7:a");
+  EXPECT_EQ(Eval(m, "log = ''; (a - 1) + ':' + log;"), "5:a");
+  // A string on one side makes + concatenate; the default hint asks valueOf first.
+  EXPECT_EQ(Eval(m, "'x' + a;"), "x6");
+  // Unary operators convert with the number hint.
+  EXPECT_EQ(Eval(m, "-a;"), "-6");
+  EXPECT_EQ(Eval(m, "+a;"), "6");
+  EXPECT_EQ(Eval(m, "~a;"), "-7");
+  EXPECT_EQ(Eval(m, "var c = a; c++; c;"), "7");
+  EXPECT_EQ(Eval(m, "var d = a; --d;"), "5");
+}
+
+TEST(Run, TypeofAScriptFunctionIsFunction) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "var o = {valueOf: function() { return 2; }}; typeof o.valueOf;"), "function");
+  EXPECT_EQ(Eval(m, "var k = 'valueOf'; typeof o[k];"), "function");
+  EXPECT_EQ(Eval(m, "o.valueOf();"), "2");
+}
+
+TEST(Run, LooseEqualityOfAnObjectConvertsItOnlyAgainstAPrimitive) {
+  Machine m;
+  const std::string setup = "var n = 0; var o = {valueOf: function() { n++; return 2; }}; ";
+  EXPECT_EQ(Eval(m, setup + "o == 2;"), "true");
+  EXPECT_EQ(Eval(m, "o != 2;"), "false");
+  EXPECT_EQ(Eval(m, "o == '2';"), "true");
+  EXPECT_EQ(Eval(m, "n = 0; (o == null) + ':' + n;"), "false:0");
+  EXPECT_EQ(Eval(m, "n = 0; (o == o) + ':' + n;"), "true:0");
+  EXPECT_EQ(Eval(m, "n = 0; (o == {}) + ':' + n;"), "false:0");
+  EXPECT_EQ(Eval(m, "n = 0; (3 == o) + ':' + n;"), "false:1");
+}
+
+TEST(Run, AnObjectKeyIsConvertedByTheStringHintAfterTheBase) {
+  Machine m;
+  const std::string setup =
+      "var k = {toString: function() { return 'kk'; }, valueOf: function() { return 'v'; }}; var t = {}; ";
+  EXPECT_EQ(Eval(m, setup + "t[k] = 5; t.kk;"), "5");
+  EXPECT_EQ(Eval(m, "t[k];"), "5");
+  EXPECT_EQ(Eval(m, "k in t;"), "true");
+  EXPECT_EQ(Eval(m, "delete t[k]; 'kk' in t;"), "false");
+  EXPECT_EQ(Eval(m, "var u = {[k]: 7}; u.kk;"), "7");
+  EXPECT_EQ(Eval(m, "var z = {}; z[{toString: function() { return 'q'; }}] = 1; z.q;"), "1");
+}
+
+TEST(Run, InstanceOfFollowsThePrototypeChainThroughTheImage) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "function F() {} var f = new F(); f instanceof F;"), "true");
+  EXPECT_EQ(Eval(m, "({}) instanceof F;"), "false");
+  EXPECT_EQ(Eval(m, "1 instanceof F;"), "false");
+  EXPECT_EQ(Eval(m, "try { f instanceof 1; } catch (e) { 'threw'; }"), "threw");
+}
+
+TEST(Run, ASpreadCopiesTheOwnEnumerablePropertiesOfAnObject) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "var s = {a: 1, b: 2}; var t = {...s}; t.a + ':' + t.b;"), "1:2");
+  EXPECT_EQ(Eval(m, "var g = {get x() { return 5; }}; var h = {...g}; h.x;"), "5");
+  EXPECT_EQ(Eval(m, "var w = {...null, ...undefined, q: 1}; w.q;"), "1");
+}
+
+TEST(Run, AnExceptionOfAConversionPropagates) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "try { ({valueOf: function() { throw 'boom'; }}) * 2; } catch (e) { e; }"), "boom");
+  EXPECT_EQ(Eval(m, "try { ({}) + 1 + ({toString: null, valueOf: null}); } catch (e) { 'type'; }"), "type");
 }
 
 TEST(Run, ConstructorsAndObjects) {
