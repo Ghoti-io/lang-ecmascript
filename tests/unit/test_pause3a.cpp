@@ -258,7 +258,6 @@ GLECMA_FrameDescription describe_unit_at_entry(uint32_t visibility, bool privile
   EXPECT_EQ(grcore_run(w.ctx, glecma_agent_entry, w.agent, &outcome), GRCORE_OK);
   EXPECT_FALSE(g_described.empty());
   GLECMA_FrameDescription d = g_described.empty() ? GLECMA_FrameDescription{} : g_described.front();
-  glecma_unit_release(s.u);
   return d;
 }
 
