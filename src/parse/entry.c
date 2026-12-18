@@ -122,6 +122,7 @@ GLECMA_Result parser_execute(const ParseJob * job, GLECMA_Failure * failure,
   p->pending_rule = GLECMA_RULE_COVER_INITIALIZED_NAME;
   p->body_simple = true; // a Script has no parameters
   p->params_simple = true;
+  p->params_has_expr = false;
   p->flags = job->flags;
   p->outer_private = outer;
   p->outer_private_count = job->outer_private_count;

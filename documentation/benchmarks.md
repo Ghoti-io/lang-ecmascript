@@ -917,3 +917,27 @@ compile (every function and inner function) at about 10.8 microseconds a functio
 from its constant at its first call at about 9.8 microseconds. A script that calls few of its functions therefore pays
 the compile of those alone. The figures were taken on a loaded host (spread 3 to 18 percent) and are to be taken
 again on an idle one with the full gate set.
+
+### Story 5 of the third milestone: the remaining expressions and statements
+
+The pinned interpreter set (`bench/interp.c`) was run on the tree before the story (8d68314) and after, in the same image
+on the same host class, twice each in alternation (the host was shared with other work; spread up to 30 percent on one
+run):
+
+| Case | Before (two runs) | After (two runs) |
+| --- | --- | --- |
+| Integer loop, no pauses | 14.22 and 15.37 ns an instruction | 14.17 and 15.04 ns |
+| Paused at every 1000th, 100th, 10th poll | 30.86, 31.27, 32.48 and 32.39, 33.01, 34.55 ns | 29.68, 29.73, 30.96 and 31.53, 31.52, 33.11 ns |
+| Double loop, no pauses | 14.61 and 15.33 ns | 13.88 and 14.75 ns |
+| Compile on first call, a function | 10.27 and 10.79 us | 9.90 and 10.55 us |
+| Calibration | 1.18 and 1.24 ns a step | 1.13 and 1.33 ns |
+
+The loops and compiles agree within the host's noise: the story added no cost to the dispatch loop's path. The new
+cases of `bench/interp.c` (`story 5 ...`) time one loop each of a construct against the plain form it replaces, 200,000
+iterations, in the bare interpreter world (an iterator is written in the script). After, on the first of the two runs:
+the figures are nanoseconds an iteration of the loop, the script's whole run divided by its iterations: plain property reads
+4,790 ns for sixteen instructions an iteration, an object pattern with a default 6,660 ns (22
+instructions), an object rest 16,800 ns (194, the copy of the rest), a call with a default and a rest 7,590 ns (29), a
+tagged template 4,890 ns (17), a for-of over four values from a script iterator 10,700 ns (60.5) and a BigInt add 3,900
+ns (14). They are to be taken again on an idle host with the full
+gate set.

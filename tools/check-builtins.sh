@@ -1,7 +1,10 @@
 #!/bin/sh
 #
 # Runs each script of tests/data/builtins/ on the execution host (tests/t262/t262_exec.c) in both modes and fails
-# unless every one passes: the minimal intrinsics' own behavior, which the test262 score reaches only in bulk.
+# unless every one passes: the minimal intrinsics' own behavior, which the test262 score reaches only in bulk. Each
+# script runs again paused at every poll and at every seventh, resuming at once (GLECMA_TEST_PAUSE_EVERY): a poll lands
+# inside a getter, a coercion, an iterator step, a callback passed to a built-in and a routine reached by a delegate,
+# and the answer must not change.
 #
 # Usage: check-builtins.sh <t262_exec binary> <root>
 
@@ -19,12 +22,20 @@ for f in tests/data/builtins/*.js; do
     if head -n 1 "$f" | grep -q '^// flags: async'; then
       flags=async
     fi
-    printf '%s\t%s/%s\t-\t%s\t-\n' "$mode" "$ROOT" "$f" "$flags" | "$EXEC" > "$out"
-    if [ "$(cat "$out")" != "PASS" ]; then
-      printf 'check-builtins: %s [%s]: %s\n' "$f" "$mode" "$(cat "$out")" >&2
-      exit 1
+    # A script that runs a nested script ($262.evalScript, createRealm) is in an opaque host operation, which declares a C
+    # segment and cannot pause (documentation/design.md, "Host operations"), so it is not paused.
+    everys="0 1 7"
+    if grep -q '\$262' "$f"; then
+      everys=0
     fi
-    count=$((count + 1))
+    for every in $everys; do
+      printf '%s\t%s/%s\t-\t%s\t-\n' "$mode" "$ROOT" "$f" "$flags" | GLECMA_TEST_PAUSE_EVERY=$every "$EXEC" > "$out"
+      if [ "$(cat "$out")" != "PASS" ]; then
+        printf 'check-builtins: %s [%s, paused every %s]: %s\n' "$f" "$mode" "$every" "$(cat "$out")" >&2
+        exit 1
+      fi
+      count=$((count + 1))
+    done
   done
 done
 [ "$count" -gt 0 ] || { printf 'check-builtins: no script; this gate is measuring nothing\n' >&2; exit 1; }

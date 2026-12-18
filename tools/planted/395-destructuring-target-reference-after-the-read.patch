@@ -1,0 +1,17 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -1629,13 +1629,13 @@
+         kreg = (uint32_t)reg;
+       }
+       PatTarget t;
+-      pat_begin(f, value, mode, &t);
+       uint32_t v = alloc_slot(f);
+       if (is_name) {
+         emit4(f, GLECMA_OP_GetNamed, v, src, name, new_site(f, GLECMA_OP_GetNamed));
+       } else {
+         emit4(f, GLECMA_OP_GetKeyed, v, src, kreg, new_site(f, GLECMA_OP_GetKeyed));
+       }
++      pat_begin(f, value, mode, &t);
+       if (rest && (glecma_node_flags(child) & GLECMA_NODEF_COMPUTED) == 0) {
+         if (is_name) {
+           load_string(f, excluded + (uint32_t)i, f->unit->names[name].units, f->unit->names[name].length);

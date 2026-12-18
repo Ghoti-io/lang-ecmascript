@@ -341,6 +341,8 @@ typedef struct Parser {
   uint32_t label_chain;  ///< Labels directly before the statement about to be read.
   bool last_labelled_fn; ///< The statement just read was a labelled function.
   bool params_simple;    ///< The parameter list last read was a simple list.
+  bool params_has_expr;  ///< The parameter list last read holds an expression (a default or a computed key, clause 15.1.5).
+  bool expr_seen;        ///< An initializer or a computed key was read since the parameter list began.
   bool last_body_strict; ///< The function body last read ended in strict code.
   bool body_simple;      ///< The parameters of the function whose body is read were.
   PrivDecl * priv_decls;

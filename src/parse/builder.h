@@ -121,6 +121,7 @@ typedef struct GLECMA_BSpec {
 #define GLECMA_BSCOPE_FIELD_INIT 9u   ///< A class field's initializer.
 #define GLECMA_BSCOPE_WITH 10u        ///< A `with` statement's object environment.
 #define GLECMA_BSCOPE_MODULE 11u      ///< The top level of a Module.
+#define GLECMA_BSCOPE_BODY 12u        ///< The body of a function whose parameter list holds an expression: its own var and lexical environment (clause 10.2.11 steps 27-30).
 ///@}
 
 /** @name Declaration kinds (`what` of a declare event) */

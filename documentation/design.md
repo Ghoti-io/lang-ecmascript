@@ -3965,8 +3965,41 @@ type, `>>>`, division or remainder by zero, a negative exponent and a result ove
 
 **Annex B.3.4.** A catch parameter that is a pattern does not let a block-level function of the same name hoist past it.
 
-**Assignment to an unresolvable name** in strict code checks the global binding (`CheckGlobalBinding`) before the
-right-hand side runs, so a right-hand side that creates the global does not make the assignment legal.
+**Assignment to an unresolvable name** in strict code resolves the reference (`CheckGlobalBinding`, which answers whether
+the global object has the binding) before the right-hand side runs; the right-hand side then runs, and only after it
+does an unresolvable reference throw the ReferenceError (clause 13.15.2, then PutValue), so a right-hand side that
+creates the global does not make the assignment legal and its side effects still happen. The answer is kept in a slot and
+tested after the right-hand side.
+
+**Parameter scope.** A function whose parameter list holds an expression (a default, a computed key in a pattern, or any
+initializer) has a second scope for its body, so a closure made in the list sees the parameters and never the body's
+`var`s (clause 10.2.11 step 28). The parser reports it as a scope of its own kind (`GLECMA_BSCOPE_BODY`) around the
+block of the body; a function without such a list has none and its body is the function scope. Every `var` and every
+function declaration of the body is declared in the body scope (the scope's `var_scope`); a `var` with the name of a
+parameter, or of `arguments`, starts from the parameter's value. The body's lexical declarations share that one scope:
+the spec's third environment, for lexical declarations of sloppy functions, is observable only through direct `eval`,
+which is not built (the ledger names it), and a story that builds it can split the scope at `GLECMA_BSCOPE_BODY`. A
+plain `var arguments` makes the function need the arguments object as if it had been referred to (clause 10.2.11 steps
+15 to 22).
+
+**Call expressions as assignment targets** (Annex B.3.8, sloppy code only) are early errors in strict code and, in
+sloppy code, a ReferenceError at run time after the call has been made and before the right-hand side or the update's
+operand is read (`INVALID_ASSIGNMENT_TARGET`).
+
+**The per-iteration environment of `for (let ...)`** is copied once before the first test as well as before each
+iteration (clause 14.7.4.2 step 4), so a closure made in the initializer holds the first iteration's bindings.
+
+**A finish that allocates.** No finish of a story-5 instruction allocates: `GetIterator`, `IteratorStep`,
+`IteratorClose`, `ArraySpread`, `ForInPrepare`, `ForInNext`, `CopyDataProperties` and `CheckGlobalBinding` store words
+or slots a routine answered and break, so none re-pushes a step-finish record, and no test of that rule is owed for them.
+The refusal sweeps of the story-5 programs (`Lazy.EveryAllocationOfTheStory5ProgramsRefusedInTurn`) would see one that
+began to allocate, as a lost value, a step run twice or a catchable error. Only `IntrinsicGetMethod`'s TypeError
+allocates in a finish, and it was there before the story.
+
+**A refused allocation while the built-in image is read.** The image is read the first time a routine is delegated. A
+refusal there is a refused allocation like any other (the step runs again, or the run ends with the memory unwind, never
+catchable); it was once remembered as an image that cannot be read, which ended the run as unsupported and never read the
+image again. Registering a routine again replaces it, so a retry after a partial read is safe.
 
 ## Kernels
 

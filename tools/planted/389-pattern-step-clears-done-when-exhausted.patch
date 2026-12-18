@@ -1,0 +1,12 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -1521,8 +1521,8 @@
+   emit1(f, GLECMA_OP_LoadTrue, done);
+   int64_t lead[GLECMA_OPERANDS_MAX] = {v, iter, next};
+   jump_with(f, GLECMA_OP_IteratorStep, lead, skip);
++  bind_label(f, skip);
+   emit1(f, GLECMA_OP_LoadFalse, done);
+-  bind_label(f, skip);
+ }
+ 
+ /* An array pattern (clauses 13.15.5.5 and 8.6.3): the iterator of the value, each element in turn, and the iterator

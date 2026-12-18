@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_bigint.c
++++ b/src/interp/kernel_bigint.c
+@@ -348,7 +348,7 @@
+   bool job_op = op == BOP_MUL || op == BOP_DIV || op == BOP_MOD || op == BOP_EXP;
+   GMATH_Int shift = b;
+   if (op == BOP_SHR && b.count != 0) {
+-    shift.negative = !b.negative; /* a right shift is a left shift by the negation */
++    shift.negative = b.negative; /* a right shift is a left shift by the negation */
+   }
+   if (op == BOP_DIV || op == BOP_MOD) {
+     if (b.count == 0) {

@@ -1,0 +1,13 @@
+--- a/src/interp/story5.inc
++++ b/src/interp/story5.inc
+@@ -96,9 +96,7 @@
+     if (s == GLECMA_OK) {
+       s = freeze_object(r, raw);
+     }
+-    if (s == GLECMA_OK) {
+-      s = freeze_object(r, value);
+-    }
++
+     if (s == GLECMA_OK) {
+       s = glecma_evaluation_set_template(agent, evaluation, r->unit->ordinal, site_index, r->unit->site_count, value,
+           NULL);

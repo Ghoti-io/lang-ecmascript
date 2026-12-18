@@ -95,6 +95,11 @@ bool glecma_scope_is_function_like(uint32_t kind) {
   }
 }
 
+/* A scope that holds var declarations and top-level functions: a function-like scope or a body scope. */
+static bool is_var_scope_kind(uint32_t kind) {
+  return glecma_scope_is_function_like(kind) || kind == GLECMA_BSCOPE_BODY;
+}
+
 static bool is_arrow(uint32_t kind) {
   return kind == GLECMA_BSCOPE_ARROW;
 }
@@ -418,12 +423,20 @@ static void annex_b(State * s) {
     if ((d.flags & GLECMA_DF_BLOCK_FUNCTION) == 0) {
       continue;
     }
-    uint32_t fs = a->scopes[d.scope].function;
+    uint32_t fs = a->scopes[d.scope].var_scope;
     if (a->scopes[d.scope].kind == GLECMA_BSCOPE_CLASS) {
       continue;
     }
     bool ok = true;
     uint32_t top = glecma_analysis_find(a, fs, d.symbol);
+    if (a->scopes[fs].kind == GLECMA_BSCOPE_BODY) {
+      /* The parameters are in the function's own scope: the name must not be one (B.3.2.1). */
+      uint32_t fn_scope = a->scopes[fs].function;
+      uint32_t p = glecma_analysis_find(a, fn_scope, d.symbol);
+      if (p != GLECMA_NO_DECL && ((a->decls[p].flags & GLECMA_DF_PARAM) != 0 || a->decls[p].kind == GLECMA_ADECL_ARGUMENTS)) {
+        ok = false;
+      }
+    }
     if (top != GLECMA_NO_DECL) {
       const GLECMA_Decl * t = &a->decls[top];
       if ((t->flags & GLECMA_DF_PARAM) != 0 || is_lexical(t->kind, t->flags) || t->kind == GLECMA_ADECL_ARGUMENTS) {
@@ -449,6 +462,36 @@ static void annex_b(State * s) {
       /* The function expression's own name: the var shadows it. */
       a->decls[top].kind = GLECMA_BDECL_VAR;
       a->decls[top].flags = GLECMA_DF_VAR_SCOPED | GLECMA_DF_ANNEX_B_VAR;
+    }
+  }
+}
+
+/* Clause 10.2.11 steps 15 to 22: a `var arguments` does not stop the arguments object being made, and the var takes the
+ * object as its first value, as it does a parameter's value (steps 27.f.i, 28). So a function whose var scope holds a
+ * plain `var arguments` uses the arguments object; when the body has its own scope the object lives in the function's
+ * scope and the body's var starts from it. A function declaration or a lexical declaration of the name replaces it
+ * (it is then made only where the parameter list holds an expression, and read only there). */
+static void arguments_vars(State * s) {
+  GLECMA_Analysis * a = s->a;
+  const uint32_t count = a->scope_count;
+  for (uint32_t i = 0; i < count; i++) {
+    const GLECMA_ScopeInfo * sc = &a->scopes[i];
+    if (sc->kind == GLECMA_BSCOPE_FUNCTION) {
+      uint32_t d = glecma_analysis_find(a, i, s->arguments_symbol);
+      if (d != GLECMA_NO_DECL && a->decls[d].kind == GLECMA_BDECL_VAR && (a->decls[d].flags & GLECMA_DF_PARAM) == 0) {
+        a->scopes[i].flags |= GLECMA_SF_ARGUMENTS;
+      }
+    } else if (sc->kind == GLECMA_BSCOPE_BODY && sc->parent != GLECMA_NO_SCOPE &&
+        a->scopes[sc->parent].kind == GLECMA_BSCOPE_FUNCTION) {
+      uint32_t d = glecma_analysis_find(a, i, s->arguments_symbol);
+      if (d != GLECMA_NO_DECL && a->decls[d].kind == GLECMA_BDECL_VAR &&
+          glecma_analysis_find(a, sc->parent, s->arguments_symbol) == GLECMA_NO_DECL) {
+        if (declare(s, sc->parent, s->arguments_symbol, GLECMA_ADECL_ARGUMENTS, GLECMA_DF_VAR_SCOPED,
+                a->scopes[sc->parent].start) == GLECMA_NO_DECL) {
+          return;
+        }
+        a->scopes[sc->parent].flags |= GLECMA_SF_ARGUMENTS;
+      }
     }
   }
 }
@@ -509,6 +552,7 @@ GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_All
       sc->kind = e->what;
       sc->parent = s->stack_count == 0 ? GLECMA_NO_SCOPE : s->stack[s->stack_count - 1u];
       sc->function = glecma_scope_is_function_like(e->what) ? id : (sc->parent == GLECMA_NO_SCOPE ? id : a->scopes[sc->parent].function);
+      sc->var_scope = is_var_scope_kind(e->what) ? id : (sc->parent == GLECMA_NO_SCOPE ? id : a->scopes[sc->parent].var_scope);
       sc->start = e->start;
       sc->end = e->end;
       s->stack[s->stack_count++] = id;
@@ -541,11 +585,11 @@ GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_All
       uint32_t e_what = e->what;
       switch (e->what) {
       case GLECMA_BDECL_VAR:
-        target = a->scopes[cur].function;
+        target = a->scopes[cur].var_scope;
         flags = GLECMA_DF_VAR_SCOPED;
         break;
       case GLECMA_BDECL_FUNCTION:
-        if (glecma_scope_is_function_like(a->scopes[cur].kind)) {
+        if (is_var_scope_kind(a->scopes[cur].kind)) {
           flags = GLECMA_DF_VAR_SCOPED | GLECMA_DF_FUNCTION_VALUE;
         } else {
           flags = GLECMA_DF_BLOCK_FUNCTION;
@@ -611,6 +655,7 @@ GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_All
     declare_outer(s, &outer[i]);
   }
   annex_b(s);
+  arguments_vars(s);
   for (uint32_t i = 0; i < s->ref_count && !s->failed; i++) {
     resolve(s, s->refs[i].scope, s->refs[i].symbol, s->refs[i].what);
   }

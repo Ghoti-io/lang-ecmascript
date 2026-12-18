@@ -91,6 +91,7 @@ PExpr parse_binding_element(Parser * p, uint32_t decl) {
     return target;
   }
   parser_next(p);
+  p->expr_seen = true;
   bool saved_in = p->no_in;
   p->no_in = false;
   PExpr initial = parse_assignment(p, 0);
@@ -163,6 +164,7 @@ static PExpr binding_object(Parser * p, uint32_t decl) {
     parse_property_key(p, &key, false);
     size_t inner = p->kids_len;
     uint32_t flags = key.computed ? GLECMA_NODEF_COMPUTED : 0u;
+    p->expr_seen = p->expr_seen || key.computed;
     size_t end;
     if (p->tok.kind == GLECMA_TOK_COLON) {
       parser_next(p);
@@ -192,6 +194,7 @@ static PExpr binding_object(Parser * p, uint32_t decl) {
       GLECMA_BNode value = target;
       if (p->tok.kind == GLECMA_TOK_ASSIGN) {
         parser_next(p);
+        p->expr_seen = true;
         bool saved_in = p->no_in;
         p->no_in = false;
         PExpr initial = parse_assignment(p, 0);

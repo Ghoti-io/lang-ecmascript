@@ -1264,6 +1264,13 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
           unit = routine_unit(r->in, routine, &number);
         }
         r->S = grcore_stack_slots(r->stack, r->frame);
+        if (loaded == GLECMA_ERR_LIMIT || loaded == GLECMA_ERR_OOM) {
+          // A refused allocation is not an image that cannot be read: the step runs again (registering a routine again
+          // replaces it), or the run ends with the memory unwind.
+          r->in->image_tried = false;
+          *out_result = loaded;
+          return P_REFUSED;
+        }
       }
       if (unit == NULL) {
         *out_result = GLECMA_ERR_UNSUPPORTED;
@@ -3757,7 +3764,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_DeleteGlobal: {
     bool load = in->opcode == GLECMA_OP_LoadGlobal || in->opcode == GLECMA_OP_LoadGlobalForTypeof;
     bool del = in->opcode == GLECMA_OP_DeleteGlobal;
-    uint32_t name = (uint32_t)in->operands[(load || del) ? 1 : 0];
+    uint32_t name = (uint32_t)in->operands[(load || del || in->opcode == GLECMA_OP_CheckGlobalBinding) ? 1 : 0];
     s = global_env(r, &env);
     if (s == GLECMA_OK) {
       s = name_atom(r, name, &atom);
@@ -3802,19 +3809,11 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       } else if (in->opcode == GLECMA_OP_CheckGlobalBinding) {
         s = glecma_env_has_binding(agent, env, atom, &o, NULL);
         if (s == GLECMA_OK && o.completion == GLECMA_DONE) {
-          if (o.boolean) {
-            s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
-            p = s == GLECMA_OK ? P_DONE : P_REFUSED;
-            result = s;
-            dst = UINT32_MAX;
-            break;
-          }
-          s = glecma_outcome_prepare(agent, &o, NULL);
-          if (s == GLECMA_OK) {
-            char text[96];
-            name_text(r, name, text, sizeof(text));
-            s = glecma_throw_code(agent, &o, GLECMA_ERROR_CODE_NOT_DEFINED, text, NULL);
-          }
+          s = glecma_handle_new(agent, glecma_value_from_bool(o.boolean), &value, NULL);
+          p = s == GLECMA_OK ? P_DONE : P_REFUSED;
+          result = s;
+          dst = (uint32_t)in->operands[0];
+          break;
         } else if (s == GLECMA_OK) {
           return decline(r);
         }

@@ -1,0 +1,15 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -1767,9 +1767,11 @@
+       // after the right-hand side has run.
+       resolved = alloc_slot(f);
+       resolved_slot = true;
++    }
++    int32_t v = tk == GLECMA_NODE_IDENTIFIER ? named_expr(f, value, -1, name, name_length) : expr(f, value, -1);
++    if (resolved_slot) {
+       emit2(f, GLECMA_OP_CheckGlobalBinding, resolved, name_index_node(f, target));
+     }
+-    int32_t v = tk == GLECMA_NODE_IDENTIFIER ? named_expr(f, value, -1, name, name_length) : expr(f, value, -1);
+     if (resolved_slot) {
+       uint32_t found = new_label(f);
+       jump_to(f, GLECMA_OP_JumpIfTrue, resolved, found);

@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -3078,7 +3078,7 @@
+   if (ctx != NULL && kind == FIN_CONTINUE && ctx == target->close_fin) {
+     ctx = ctx->outer; /* a continue goes on with the iterator: only the loop's own closing is skipped */
+   }
+-  if (ctx != NULL && kind != FIN_RETURN && ctx->serial <= target->serial) {
++  if (ctx != NULL && kind != FIN_RETURN && ctx->serial <= target->serial + 1u) {
+     ctx = NULL; /* the target is inside the innermost finally block, or it is not between */
+   }
+   if (ctx == NULL) {

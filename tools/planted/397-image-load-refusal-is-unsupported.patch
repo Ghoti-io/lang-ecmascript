@@ -1,0 +1,12 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1267,8 +1267,7 @@
+         if (loaded == GLECMA_ERR_LIMIT || loaded == GLECMA_ERR_OOM) {
+           // A refused allocation is not an image that cannot be read: the step runs again (registering a routine again
+           // replaces it), or the run ends with the memory unwind.
+-          r->in->image_tried = false;
+-          *out_result = loaded;
++          *out_result = GLECMA_ERR_UNSUPPORTED;
+           return P_REFUSED;
+         }
+       }

@@ -163,6 +163,7 @@ struct Fn {
   Fn * outer;
   GLECMA_Unit * unit;
   uint32_t scope; /* The analysis function scope. */
+  uint32_t var_scope; /* Where its vars live: `scope`, or the body's own scope when the parameter list holds an expression. */
   uint32_t kind;  /* The unit's kind. */
   bool strict;
   bool arrow;
@@ -1332,6 +1333,17 @@ static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, boo
     }
     return;
   }
+  case GLECMA_NODE_CALL_EXPRESSION: {
+    /* A call as the target of an assignment, an update or a for-in or for-of head (Annex B.3.6, web compatibility; the
+     * parser refuses it in strict code): the call runs, then the reference is invalid, a ReferenceError at run time,
+     * before anything on the right is evaluated and before the call's value is read. What follows is unreachable. */
+    (void)expr(f, target, -1);
+    emit2(f, GLECMA_OP_ThrowError, 24 /* INVALID_ASSIGNMENT_TARGET */, name_index_text(f, (const uint16_t[]){'c', 'a', 'l', 'l'}, 4));
+    ref->kind = REF_KEYED;
+    ref->obj = 0;
+    ref->key = 0;
+    return;
+  }
   default:
     unbuilt(f->c, "a destructuring assignment target");
     return;
@@ -1732,7 +1744,7 @@ static int32_t assignment_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
     f->next_slot = mark;
     return (int32_t)to;
   }
-  if (tk != GLECMA_NODE_IDENTIFIER && tk != GLECMA_NODE_MEMBER_EXPRESSION) {
+  if (tk != GLECMA_NODE_IDENTIFIER && tk != GLECMA_NODE_MEMBER_EXPRESSION && tk != GLECMA_NODE_CALL_EXPRESSION) {
     unbuilt(f->c, "a destructuring assignment");
     return 0;
   }
@@ -1747,12 +1759,23 @@ static int32_t assignment_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
     (void)glecma_node_text(target, 0, &name, &name_length);
   }
   if (op == GLECMA_OP_NONE) {
+    bool resolved_slot = false;
+    uint32_t resolved = 0;
     if (ref.kind == REF_NAME && ref.decl == GLECMA_NO_DECL && f->strict && !simple_node(value)) {
       // The reference is resolved before the right-hand side runs (clause 13.15.2): in strict code an unresolvable one
-      // stays unresolvable for PutValue, even if the right-hand side creates the global.
-      emit1(f, GLECMA_OP_CheckGlobalBinding, name_index_node(f, target));
+      // stays unresolvable for PutValue, even if the right-hand side creates the global, and the ReferenceError comes
+      // after the right-hand side has run.
+      resolved = alloc_slot(f);
+      resolved_slot = true;
+      emit2(f, GLECMA_OP_CheckGlobalBinding, resolved, name_index_node(f, target));
     }
     int32_t v = tk == GLECMA_NODE_IDENTIFIER ? named_expr(f, value, -1, name, name_length) : expr(f, value, -1);
+    if (resolved_slot) {
+      uint32_t found = new_label(f);
+      jump_to(f, GLECMA_OP_JumpIfTrue, resolved, found);
+      emit2(f, GLECMA_OP_ThrowError, 0 /* NOT_DEFINED */, name_index_node(f, target));
+      bind_label(f, found);
+    }
     ref_put(f, &ref, target, (uint32_t)v);
     if (dst >= 0 && (uint32_t)dst != (uint32_t)v) {
       emit2(f, GLECMA_OP_Mov, dst, v);
@@ -1795,7 +1818,7 @@ static int32_t assignment_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
 static int32_t update_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   const GLECMA_Node * target = glecma_node_child(n, 0);
   uint32_t tk = kind_of(target);
-  if (tk != GLECMA_NODE_IDENTIFIER && tk != GLECMA_NODE_MEMBER_EXPRESSION) {
+  if (tk != GLECMA_NODE_IDENTIFIER && tk != GLECMA_NODE_MEMBER_EXPRESSION && tk != GLECMA_NODE_CALL_EXPRESSION) {
     unbuilt(f->c, "an update of a pattern");
     return 0;
   }
@@ -3250,6 +3273,11 @@ static void for_statement(Fn * f, const GLECMA_Node * n, const GLECMA_Node ** la
   begin_region(f);
   bool per_iteration = framed && fr.has_env && init != NULL && kind_of(init) == GLECMA_NODE_VARIABLE_DECLARATION &&
       (glecma_node_flags(init) & GLECMA_NODEF_VAR) == 0;
+  if (per_iteration) {
+    /* CreatePerIterationEnvironment runs once before the first test too (14.7.4.2 step 4): a closure made in the
+     * head's initialization keeps the environment the initialization wrote, not the first iteration's copy. */
+    emit0(f, GLECMA_OP_CopyScope);
+  }
   Target t;
   push_target(f, &t, TARGET_LOOP, labels, label_count);
   t.env_depth = outer_depth;
@@ -3687,7 +3715,7 @@ static void annex_b_copy(Fn * f, const GLECMA_Node * n) {
   if (block_decl == GLECMA_NO_DECL || (c->an->decls[block_decl].flags & GLECMA_DF_ANNEX_B) == 0) {
     return;
   }
-  uint32_t var_decl = glecma_analysis_find(c->an, f->scope, symbol);
+  uint32_t var_decl = glecma_analysis_find(c->an, f->var_scope, symbol);
   if (var_decl == GLECMA_NO_DECL) {
     return;
   }
@@ -3956,6 +3984,7 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
   f.c = c;
   f.outer = outer;
   f.scope = scope;
+  f.var_scope = scope;
   f.kind = unit_kind;
   f.wide_jumps = wide;
   f.arrow = unit_kind == GLECMA_FNKIND_ARROW;
@@ -4010,8 +4039,15 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
   }
   /* A sloppy function with a simple parameter list that names `arguments` gets a mapped arguments object. */
   uint32_t arguments_decl = f.arrow ? GLECMA_NO_DECL : glecma_analysis_find(c->an, scope, glecma_analysis_symbol(c->an, (const uint16_t[]){'a','r','g','u','m','e','n','t','s'}, 9));
-  if (arguments_decl != GLECMA_NO_DECL && c->an->decls[arguments_decl].kind != GLECMA_ADECL_ARGUMENTS) {
-    arguments_decl = GLECMA_NO_DECL; /* a parameter or a var named arguments shadows it */
+  if (arguments_decl != GLECMA_NO_DECL && c->an->decls[arguments_decl].kind != GLECMA_ADECL_ARGUMENTS &&
+      !(c->an->decls[arguments_decl].kind == GLECMA_BDECL_VAR && (c->an->decls[arguments_decl].flags & GLECMA_DF_PARAM) == 0)) {
+    /* A parameter, a function or a lexical declaration named arguments replaces it (a plain var does not: it takes
+     * the object as its first value, clause 10.2.11 step 22 and 28). */
+    arguments_decl = GLECMA_NO_DECL;
+  }
+  uint32_t body_scope = expression_body || body == NULL ? GLECMA_NO_SCOPE : find_scope(c, GLECMA_BSCOPE_BODY, glecma_node_start(body));
+  if (body_scope != GLECMA_NO_SCOPE) {
+    f.var_scope = body_scope;
   }
   f.has_arguments_object = arguments_decl != GLECMA_NO_DECL;
   f.mapped_arguments = f.has_arguments_object && !f.strict && simple;
@@ -4116,11 +4152,40 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
     set_position(&f, body, GLECMA_LOCATION_RETURN);
     emit1(&f, GLECMA_OP_Return, v);
   } else {
-    hoist_functions(&f, body, 0, scope);
+    Frame body_frame;
+    if (body_scope != GLECMA_NO_SCOPE && !failed(c)) {
+      /* The parameter list holds an expression: the body's vars, functions and lexical declarations are in an
+       * environment of their own, made once the parameters are all initialized (clause 10.2.11 steps 27 to 30). A var
+       * that is also a parameter's name (or `arguments`) starts from that binding's value; a function overrides it. */
+      frame_begin(&f, &body_frame, body_scope, true);
+      frame_initialize_slots(&f, &body_frame);
+      begin_region(&f);
+      const GLECMA_ScopeInfo * bs = &c->an->scopes[body_scope];
+      for (uint32_t i = 0; i < bs->decl_count && !failed(c); i++) {
+        uint32_t id = c->an->decl_order[bs->decl_first + i];
+        const GLECMA_Decl * d = &c->an->decls[id];
+        if (d->kind != GLECMA_BDECL_VAR || (d->flags & GLECMA_DF_FUNCTION_VALUE) != 0) {
+          continue;
+        }
+        uint32_t outer_decl = glecma_analysis_find(c->an, scope, d->symbol);
+        if (outer_decl == GLECMA_NO_DECL || (c->an->decls[outer_decl].kind != GLECMA_BDECL_PARAM &&
+                c->an->decls[outer_decl].kind != GLECMA_ADECL_ARGUMENTS)) {
+          continue;
+        }
+        uint32_t mark = f.next_slot;
+        int32_t v = load_decl(&f, outer_decl, -1, d->symbol);
+        store_decl(&f, id, (uint32_t)v, true, d->symbol);
+        f.next_slot = mark;
+      }
+    }
+    hoist_functions(&f, body, 0, f.var_scope);
     stmt_list(&f, body, 0);
     uint32_t t = alloc_slot(&f);
     emit1(&f, GLECMA_OP_LoadUndefined, t);
     emit1(&f, GLECMA_OP_Return, t);
+    if (body_scope != GLECMA_NO_SCOPE && !failed(c)) {
+      frame_end(&f, &body_frame, false);
+    }
   }
   frame_end(&f, &fr, false);
   bool ok = finish_unit(&f);
@@ -4365,6 +4430,7 @@ static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, At
   f.c = c;
   f.script = true;
   f.scope = 0;
+  f.var_scope = 0;
   f.kind = c->eval ? GLECMA_UNITKIND_EVAL : GLECMA_UNITKIND_SCRIPT;
   f.wide_jumps = wide;
   f.strict = glecma_tree_strict(c->tree);

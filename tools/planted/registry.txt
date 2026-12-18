@@ -401,3 +401,15 @@
 383|sloppy-set-throws|An assignment to a read-only property throws in sloppy code|383-sloppy-set-throws.patch|check-builtins
 384|parenthesized-chain-loses-this|A parenthesized optional chain that ends in a member calls it without its object as this|384-parenthesized-chain-loses-this.patch|check-builtins
 385|eval-script-ignores-its-realm|evalScript runs a script in the current realm, not the one of the $262 it was called on|385-eval-script-ignores-its-realm.patch|check-builtins
+386|for-of-break-skips-the-iterator-close|A break out of a for-of loop does not close the iterator: the loop's own finally context is skipped|386-for-of-break-skips-the-iterator-close.patch|check-builtins
+387|for-of-throw-does-not-close-the-iterator|A throw out of a for-of body leaves the iterator open: the throw arm of the closing finalizer drops the IteratorClose|387-for-of-throw-does-not-close-the-iterator.patch|check-builtins
+388|pattern-step-leaves-done-false|An array pattern sets its iterator-done flag only after a step succeeds, so a next() that throws leaves the iterator open and it is closed|388-pattern-step-leaves-done-false.patch|check-builtins
+389|pattern-step-clears-done-when-exhausted|An array pattern clears its iterator-done flag also when the step finds the iterator finished, so an exhausted iterator is closed|389-pattern-step-clears-done-when-exhausted.patch|check-builtins
+390|bigint-right-shift-is-a-left-shift|A BigInt right shift is performed as a left shift by the same count|390-bigint-right-shift-is-a-left-shift.patch|check-builtins
+391|bigint-mixed-with-number-is-not-refused|An arithmetic operator on a BigInt and a Number is no longer a TypeError when only one operand is a BigInt|391-bigint-mixed-with-number-is-not-refused.patch|check-builtins
+392|template-object-not-frozen|The template object is not frozen|392-template-object-not-frozen.patch|check-builtins
+393|template-raw-array-not-frozen|The raw array of the template object is not frozen|393-template-raw-array-not-frozen.patch|check-builtins
+394|template-object-not-cached-per-site|A site makes a new template object each time it is evaluated: the object is never stored in the evaluation record|394-template-object-not-cached-per-site.patch|check-builtins
+395|destructuring-target-reference-after-the-read|An object pattern evaluates an assignment target's reference after it has read the source property, not before|395-destructuring-target-reference-after-the-read.patch|check-builtins
+396|check-global-binding-after-the-right-hand-side|A strict assignment to an unresolvable name resolves it after the right-hand side has run, so a right-hand side that creates the global makes the assignment legal|396-check-global-binding-after-the-right-hand-side.patch|check-builtins
+397|image-load-refusal-is-unsupported|A refused allocation while the built-in image is read is remembered as an image that cannot be read: the delegate ends the run as unsupported and never reads the image again|397-image-load-refusal-is-unsupported.patch|check-lazy

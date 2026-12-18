@@ -621,6 +621,7 @@ PExpr parse_arrow_ident(Parser * p, size_t start, bool is_async,
   const Retro outer = parser_retro_enter(p);
   parser_note_binding(p, ident);
   p->params_simple = true;
+  p->params_has_expr = false;
   uint32_t saved_flags = p->flags;
   bool saved_no_in = p->no_in;
   parser_event(p, GLECMA_BEV_SCOPE_ENTER, GLECMA_BSCOPE_ARROW, NULL, start,

@@ -88,3 +88,26 @@ function p4(a, ...r) { return r.length; }
 check(p4() === 0 && p4(1) === 0 && p4(1, 2, 3) === 2 && p4.length === 1, "a rest parameter");
 var p5 = (...r) => r.length;
 check(p5(1, 2, 3) === 3, "a rest parameter of an arrow function");
+
+// An assignment pattern's target that is not a pattern is evaluated to a reference before the value is read
+// (clauses 13.15.5.5 and 13.15.5.6: the target's reference, then the source's property, then the default, then the put).
+log = [];
+function at(n, v) { log.push(n); return v; }
+var tgt3 = { set t(v) { log.push("put " + v); } };
+({ a: at("target", tgt3).t = at("default", 1) } = { get a() { log.push("get a"); return undefined; } });
+check(log.join() === "target,get a,default,put 1", "an object pattern's target reference comes first: " + log.join());
+log = [];
+[at("target", tgt3).t = at("default", 2)] = { [Symbol.iterator]() { return { next() { log.push("next"); return { value: undefined, done: false }; }, return() { log.push("return"); return {}; } }; } };
+check(log.join() === "target,next,default,put 2,return", "an array pattern's target reference comes first: " + log.join());
+
+// A strict assignment to an unresolvable name is a ReferenceError even when the right-hand side creates the binding
+// (the reference was resolved first, clause 13.15.2); a sloppy one creates it.
+var global = Function("return this")();
+var strictAssign = Function("g", "'use strict'; unresolved_a = (g.unresolved_a = 1, 2);");
+try { strictAssign(global); check(false, "no error"); } catch (e) { check(e instanceof ReferenceError, "a strict unresolvable assignment: " + e); }
+check(global.unresolved_a === 1, "the right-hand side ran, and its binding stands");
+var sloppyAssign = Function("g", "unresolved_b = (g.unresolved_b = 1, 2); return unresolved_b;");
+check(sloppyAssign(global) === 2, "a sloppy assignment writes the property the right-hand side made");
+var order = [];
+try { Function("o", "'use strict'; unresolved_c = o.push('rhs');")(order); } catch (e) { order.push(e.constructor === ReferenceError ? "ReferenceError" : "other"); }
+check(order.join() === "rhs,ReferenceError", "the right-hand side is evaluated before the error: " + order.join());

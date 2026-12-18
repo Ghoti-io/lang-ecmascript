@@ -92,6 +92,7 @@ typedef struct GLECMA_ScopeInfo {
   uint32_t kind;     ///< A GLECMA_BSCOPE_ value.
   uint32_t parent;   ///< ::GLECMA_NO_SCOPE for the root.
   uint32_t function; ///< The nearest function-like scope, this one when it is one.
+  uint32_t var_scope; ///< The nearest scope that holds `var` declarations: function-like, or a function's own body scope.
   size_t start;
   size_t end;
   uint32_t flags;    ///< GLECMA_SF_ flags; meaningful on function-like scopes.

@@ -1,0 +1,11 @@
+--- a/src/interp/story5.inc
++++ b/src/interp/story5.inc
+@@ -290,7 +290,7 @@
+         p = throw_row(r, GLECMA_ERROR_CODE_SYMBOL_TO_NUMBER, NULL, &result);
+       }
+     }
+-    if (p == P_DONE && !(big[0] && big[1])) {
++    if (p == P_DONE && !(big[0] || big[1])) {
+       p = throw_row(r, GLECMA_ERROR_CODE_BIGINT_MIXED_TYPES, NULL, &result);
+     } else if (p == P_DONE && op == GLECMA_OP_ShiftRightUnsigned) {
+       p = throw_row(r, GLECMA_ERROR_CODE_BIGINT_UNSIGNED_SHIFT, NULL, &result);

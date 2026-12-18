@@ -1,0 +1,10 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -1518,7 +1518,6 @@
+     emit1(f, GLECMA_OP_LoadUndefined, v);
+   }
+   jump_to(f, GLECMA_OP_JumpIfTrue, done, skip);
+-  emit1(f, GLECMA_OP_LoadTrue, done);
+   int64_t lead[GLECMA_OPERANDS_MAX] = {v, iter, next};
+   jump_with(f, GLECMA_OP_IteratorStep, lead, skip);
+   emit1(f, GLECMA_OP_LoadFalse, done);

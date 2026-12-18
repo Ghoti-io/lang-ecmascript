@@ -86,6 +86,7 @@ struct Watcher {
   uint64_t every = 0;
   uint64_t seen = 0;
   uint64_t unwind_at = 0; // the poll to vote the end at, 0 for none
+  uint64_t pause_at = 0;  // the one poll to pause at, 0 for none
   std::vector<GLECMA_PollIdentity> identities;
 };
 
@@ -99,6 +100,8 @@ void watcher_poll(GRCORE_Context * context, void * value, GRCORE_PollCall * call
   }
   if (w->unwind_at != 0 && w->seen == w->unwind_at) {
     (void)grcore_pollcall_vote(call, GRCORE_VERDICT_UNWIND);
+  } else if (w->pause_at != 0 && w->seen == w->pause_at) {
+    (void)grcore_pollcall_vote(call, GRCORE_VERDICT_PAUSE);
   } else if (w->every != 0 && w->seen % w->every == 0) {
     (void)grcore_pollcall_vote(call, GRCORE_VERDICT_PAUSE);
   }
@@ -157,6 +160,9 @@ struct Seen {
   GLECMA_Result compiled = GLECMA_OK;
   std::string compile_message;
   uint64_t group_refusals = 0;
+  uint64_t polls_seen = 0;       // the polls the watcher saw
+  GRCORE_UnwindReason unwind = GRCORE_UNWIND_NONE;
+  size_t frames_left = 0;        // the guest frames left on the stack when the run ended
 };
 
 struct Options {
@@ -164,6 +170,9 @@ struct Options {
   const GLECMA_Limits * limits = nullptr;
   uint64_t pause_every = 0;
   uint64_t unwind_at = 0;
+  uint64_t pause_at = 0;                // pause once, at this poll
+  GLECMA_FaultKind fault = GLECMA_FAULT_NONE; // refuse the fault_at-th allocation of the run
+  uint64_t fault_at = 0;
   uint64_t group_headroom = UINT64_MAX; // a group memory limit that far above what the script's start has charged
   bool free_tree_and_source = false;    // the tree and the caller's source reference are gone before the run
   bool trace = false;
@@ -175,7 +184,11 @@ struct Options {
 // group's limit).
 Seen run(const std::string & source, const Options & o = Options()) {
   Seen out;
-  World w(steady());
+  WorldConfig config = steady();
+  if (o.fault != GLECMA_FAULT_NONE) {
+    config.reserve = 0; // nothing behind the budget, so its refusal is a refusal
+  }
+  World w(config);
   Scope scope(w.agent);
   GLECMA_Handle realm = GLECMA_NO_HANDLE;
   EXPECT_EQ(glecma_realm_create(w.agent, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
@@ -210,9 +223,10 @@ Seen run(const std::string & source, const Options & o = Options()) {
   Watcher watcher;
   watcher.every = o.pause_every;
   watcher.unwind_at = o.unwind_at;
+  watcher.pause_at = o.pause_at;
   FrameTrace local;
   FrameTrace * trace = o.frames != nullptr ? o.frames : &local;
-  if (o.pause_every != 0 || o.unwind_at != 0 || o.trace || o.frames != nullptr) {
+  if (o.pause_every != 0 || o.unwind_at != 0 || o.pause_at != 0 || o.trace || o.frames != nullptr) {
     EXPECT_EQ(glecma_interp_setup(w.agent, nullptr), GLECMA_OK);
     GRCORE_RequestKind kind;
     GRCORE_Port * port = nullptr;
@@ -228,15 +242,28 @@ Seen run(const std::string & source, const Options & o = Options()) {
   if (o.group_headroom != UINT64_MAX) {
     EXPECT_EQ(grcore_group_set_memory_limit(w.group, grcore_group_memory_in_use(w.group) + o.group_headroom), GRCORE_OK);
   }
+  if (o.fault != GLECMA_FAULT_NONE) {
+    EXPECT_EQ(glecma_agent_set_alloc_fault(w.agent, o.fault, o.fault_at), GLECMA_OK);
+  }
+  uint64_t memory_limit = grcore_context_memory_limit(w.ctx);
   out.result = grcore_run(w.ctx, glecma_agent_entry, w.agent, &out.outcome);
   while (out.result == GRCORE_OK && out.outcome == GRCORE_OUTCOME_PAUSED) {
     out.pauses++;
+    if (o.fault != GLECMA_FAULT_NONE) {
+      grcore_context_set_memory_bytes(w.ctx, memory_limit); // the host's answer to a pause for memory: more of it
+    }
     if (o.group_headroom != UINT64_MAX) {
       EXPECT_EQ(grcore_group_set_memory_limit(w.group, GRCORE_UNLIMITED), GRCORE_OK);
     }
     out.result = grcore_resume(w.ctx, &out.outcome);
   }
+  if (o.fault != GLECMA_FAULT_NONE) {
+    (void)glecma_agent_set_alloc_fault(w.agent, GLECMA_FAULT_NONE, 0);
+  }
   out.group_refusals = grcore_group_memory_refusals(w.group);
+  out.polls_seen = watcher.seen;
+  out.unwind = grcore_context_unwind_reason(w.ctx);
+  out.frames_left = grcore_stack_frame_count(grcore_context_stack(w.ctx));
   GLECMA_Value value = glecma_agent_root(w.agent, GLECMA_ROOT_RUN_RESULT);
   GLECMA_Value thrown = glecma_agent_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION);
   out.threw = out.result == GRCORE_ERR_GUEST;
@@ -373,6 +400,114 @@ TEST(Lazy, TheStory5ProgramsGiveTheirValuesWhateverTheyArePausedAt) {
         EXPECT_FALSE(s.threw);
         EXPECT_EQ(s.text, c.value);
       }
+    }
+  }
+}
+
+// The programs of story 5 for the sweeps below, each with the value it must give. Every group of the story's
+// instructions is here, with the polls of the program falling inside a getter, a coercion (valueOf, toString), a
+// default's call, an iterator step of an iterator written in the script (so a poll lands in its next) and the closing
+// of an iterator; none needs a built-in object the world of this suite does not make.
+const struct Story5Program {
+  const char * source;
+  const char * value;
+} kStory5Programs[] = {
+    // GetTemplateObject: one frozen object per site, the raw strings, a substitution coerced by a counting toString
+    {"var n = 0; var o = { toString() { n++; return 'T'; } }; function tag(s, a, b) { return s.raw[0] + a + s[1] + b + n; } "
+     "tag`x${o}y${2}`;",
+        "xTy21"},
+    {"function t(s) { return s; } function f() { return t`q`; } f() === f() && t`q` !== f() ? 'cached' : 'not';", "cached"},
+    // CreateRestArray and the parameter scope of a list with an expression and a closure over a parameter
+    {"function f(a, b = () => a, ...r) { var a = 3; return b() * 100 + a * 10 + r.length; } f(7, undefined, 1, 2);", "732"},
+    {"function f(a, b = arguments.length) { return a * 10 + b; } f(4);", "41"},
+    // GetIterator, IteratorStep, the done flag, the rest array and a default in an array pattern; a getter in an object
+    // pattern with a default and an object rest
+    {"var it = { [Symbol.iterator]() { var i = 0; return { next() { i++; return i > 4 ? { done: true } : { value: i, "
+     "done: false }; } }; } }; var [a, b = 9, ...c] = it; var n = 0; var o = { get g() { n++; return undefined; }, k: 1, "
+     "m: 2 }; var { g = 5, ...rest } = o; a * 100 + b * 10 + c.length + g + n + rest.k + rest.m;",
+        "131"},
+    // ArraySpread and the spread argument list over an iterator whose next is a script function
+    {"var it = { [Symbol.iterator]() { var i = 0; return { next() { i++; return { value: i, done: i > 3 }; } }; } }; "
+     "function s() { return arguments.length * 10 + arguments[2]; } s(...it, ...it) + [...it, ...it].length;",
+        "69"},
+    // IteratorClose on a break, on a throw (the body's error kept), and not on a finished iterator
+    {"var c = 0; function mk(n) { return { [Symbol.iterator]() { var i = 0; return { next() { i++; return { value: i, "
+     "done: i > n }; }, return() { c += 10; return {}; } }; } }; } for (var v of mk(5)) { if (v == 2) break; } "
+     "var m = 0; try { for (var v of mk(5)) { throw 1; } } catch (e) { m = e; } for (var v of mk(2)) { } var [x] = mk(1); "
+     "var [y, z] = mk(1); c * 10 + m;",
+        "301"},
+    // ForInPrepare and ForInNext with an inherited key, a shadowed key and a key deleted during the walk
+    {"var p = { a: 1, b: 2 }; function P() { } P.prototype = p; var o = new P(); o.b = 3; o.c = 4; var k = ''; for (var q in o) { k += q; "
+     "if (q == 'b') delete o.c; } k;",
+        "ba"},
+    // BigInt operators through a valueOf, comparison and mixing refused
+    {"var o = { valueOf() { return 3n; } }; var r = (o * 2n + 1n) ** 3n >> 1n === 171n; var e = 0; try { 1n + 1; } "
+     "catch (x) { e = 1; } r && e && 7n / 2n === 3n && -7n % 3n === -1n && (1n << 70n) > (1n << 69n) && 2n < 3;",
+        "true"},
+    // CheckGlobalBinding: the right-hand side runs, the ReferenceError comes after it, and a name it creates stays
+    {"'use strict'; var r = ''; try { uq = (r += 'a', 1); } catch (e) { r += 'E'; } r + (typeof uq);", "aEundefined"},
+    // a call as an assignment target: the call runs, then the ReferenceError
+    {"var r = 0; function f() { r++; return 1; } try { f() = (r += 100); } catch (e) { r += 10; } r;", "11"},
+};
+
+// Pausing once, at each poll in turn, leaves every answer unchanged: the resume lands at every dispatch step of every
+// program, including inside a getter, a coercion, an iterator step and the closing of an iterator.
+TEST(Lazy, ThePauseAtEachPollOfTheStory5ProgramsLeavesTheAnswerUnchanged) {
+  for (const auto & program : kStory5Programs) {
+    Options base;
+    base.trace = true;
+    Seen b = run(program.source, base);
+    ASSERT_EQ(b.compiled, GLECMA_OK) << program.source;
+    ASSERT_FALSE(b.threw) << program.source;
+    ASSERT_EQ(b.text, program.value) << program.source;
+    ASSERT_GE(b.polls_seen, 1u) << program.source;
+    for (uint32_t mode : {GLECMA_COMPILE_EAGER, GLECMA_COMPILE_LAZY}) {
+      for (uint64_t k = 1; k <= b.polls_seen; k++) {
+        Options o;
+        o.mode = mode;
+        o.pause_at = k;
+        Seen s = run(program.source, o);
+        EXPECT_EQ(s.text, b.text) << "paused at poll " << k << " of " << b.polls_seen << ": " << program.source;
+        EXPECT_EQ(s.pauses, 1u) << "paused at poll " << k << ": " << program.source;
+        EXPECT_EQ(s.stats.instructions, b.stats.instructions) << "paused at poll " << k << ": " << program.source;
+      }
+    }
+  }
+}
+
+// Every allocation of every program of story 5 refused in turn, as a budget refusal and as an out-of-memory refusal:
+// each run ends with the right answer (a budget refusal pauses for memory and the step runs again, losing no value) or
+// with the memory unwind, nothing left on the stack and nothing a script could catch. The sweep goes on until a refusal
+// number is past the run's last allocation, so it covers all of them. No finish of a story-5 instruction allocates (they
+// store words and slots); this sweep is what sees a finish that began to: a lost value, a step run twice, or a catchable
+// error where memory ran out.
+TEST(Lazy, EveryAllocationOfTheStory5ProgramsRefusedInTurn) {
+  for (const auto & program : kStory5Programs) {
+    for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
+      uint64_t unwound = 0, paused = 0;
+      bool past = false;
+      for (uint64_t n = 1; n <= 20000 && !past; n++) {
+        Options o;
+        o.fault = kind;
+        o.fault_at = n;
+        Seen s = run(program.source, o);
+        SCOPED_TRACE("kind " + std::to_string(kind) + " allocation " + std::to_string(n) + ": " + program.source);
+        if (s.result == GRCORE_OK) {
+          EXPECT_EQ(s.text, program.value);
+          if (s.pauses == 0) {
+            past = true;
+          } else {
+            paused++;
+          }
+        } else {
+          EXPECT_FALSE(s.threw) << "an allocation failure is never a catchable error";
+          EXPECT_EQ(s.unwind, GRCORE_UNWIND_OUT_OF_MEMORY) << "result " << s.result << " outcome " << s.outcome;
+          EXPECT_EQ(s.frames_left, 0u);
+          unwound++;
+        }
+      }
+      EXPECT_TRUE(past) << "the sweep never got past the allocations of: " << program.source;
+      EXPECT_GT(unwound + paused, 0u) << program.source;
     }
   }
 }

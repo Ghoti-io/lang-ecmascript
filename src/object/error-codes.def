@@ -59,6 +59,7 @@ GLECMA_ECODE(ASSIGN_NOT_INITIALIZED, 0x427, REFERENCE, "Cannot assign to a bindi
 GLECMA_ECODE(BINDING_MISSING, 0x428, REFERENCE, "The binding does not exist")
 GLECMA_ECODE(THIS_BEFORE_SUPER, 0x429, REFERENCE, "Must call super constructor before accessing this")
 GLECMA_ECODE(SUPER_CALLED_TWICE, 0x42A, REFERENCE, "Super constructor may only be called once")
+GLECMA_ECODE(INVALID_ASSIGNMENT_TARGET, 0x42B, REFERENCE, "Invalid left-hand side in assignment")
 GLECMA_ECODE(PRIVATE_ADD_REFUSED, 0x440, TYPE, "Cannot add a private element to this object")
 GLECMA_ECODE(PRIVATE_ADD_TWICE, 0x441, TYPE, "Cannot initialize a private element twice on the same object")
 GLECMA_ECODE(PRIVATE_MISSING, 0x442, TYPE, "The object has no such private element")

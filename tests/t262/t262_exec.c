@@ -40,6 +40,8 @@
  * The pair's script is the harness files and the test concatenated (as test262's own harness runs them), in a fresh
  * world and a fresh realm. `GLECMA_TEST_COMPILE_MODE=eager` compiles every function with the script; the default
  * compiles each on its first call. `--torture` runs the collector at every allocation of the heap.
+ * `GLECMA_TEST_PAUSE_EVERY=N` makes the run pause at every Nth poll and resume at once, so a poll that falls inside a
+ * getter, a coercion, an iterator step or a callback passed to a built-in is paused at and the answer must not change.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -64,6 +66,8 @@
 #include <ghoti.io/runtime-core/b/context.h>
 #include <ghoti.io/runtime-core/b/group.h>
 #include <ghoti.io/runtime-core/b/options.h>
+#include <ghoti.io/runtime-core/b/key.h>
+#include <ghoti.io/runtime-core/b/poll.h>
 #include <ghoti.io/runtime-core/b/run.h>
 #include <ghoti.io/runtime-heap/heap.h>
 #include <ghoti.io/runtime-heap/options.h>
@@ -436,6 +440,42 @@ static void thrown_message(GLECMA_Agent * agent, GLECMA_Value v, char * out, siz
   }
 }
 
+// ---- Pausing at the polls ---------------------------------------------------------------------------------------
+
+static uint64_t pause_every = 0;
+static uint64_t polls_seen = 0;
+
+static void pause_poll(GRCORE_Context * context, void * value, GRCORE_PollCall * call) {
+  (void)context;
+  (void)value;
+  polls_seen++;
+  if (pause_every != 0 && polls_seen % pause_every == 0) {
+    (void)grcore_pollcall_vote(call, GRCORE_VERDICT_PAUSE);
+  }
+}
+
+static const GRCORE_Key pause_key = GRCORE_KEY_INIT("t262 pause", GRCORE_CARDINALITY_ONE, GRCORE_PHASE_DECIDE, NULL,
+    pause_poll, NULL, NULL, NULL, NULL);
+
+// Registers the key that pauses a run, when the environment asks for it.
+static bool pause_install(GLECMA_Agent * agent, GRCORE_Context * context) {
+  const char * every = getenv("GLECMA_TEST_PAUSE_EVERY");
+  pause_every = every != NULL ? strtoull(every, NULL, 10) : 0;
+  polls_seen = 0;
+  if (pause_every == 0) {
+    return true;
+  }
+  GRCORE_RequestKind kind;
+  GRCORE_Port * port = NULL;
+  if (glecma_interp_setup(agent, NULL) != GLECMA_OK || grcore_context_request_kind(context, &pause_key, &kind) != GRCORE_OK ||
+      grcore_context_port(context, &port) != GRCORE_OK ||
+      grcore_context_register(context, &pause_key, &polls_seen) != GRCORE_OK || grcore_port_post(port, kind) != GRCORE_OK) {
+    return false;
+  }
+  grcore_port_release(port);
+  return true;
+}
+
 // ---- One pair ---------------------------------------------------------------------------------------------------
 
 static char * read_file(const char * path, size_t * length) {
@@ -628,6 +668,10 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
   }
   {
     GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
+    if (!pause_install(agent, w.ctx)) {
+      answer("FAIL", "the pause key could not be registered");
+      goto done;
+    }
     GRCORE_Result r = grcore_run(w.ctx, glecma_agent_entry, agent, &outcome);
     uint64_t pauses = 0;
     while (r == GRCORE_OK && outcome == GRCORE_OUTCOME_PAUSED && pauses++ < 1000000) {

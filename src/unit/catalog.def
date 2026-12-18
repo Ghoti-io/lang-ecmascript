@@ -94,9 +94,11 @@ GLECMA_OP(DeclareGlobals, 25, CORE, OPS1(SCOPE), 5, STEPS0(), THROW | ALLOC, GLO
 /* ---- Global and dynamic names ---------------------------------------------- */
 GLECMA_OP(LoadGlobal, 26, CORE, OPS3(W, NAME, FB), 2, STEPS1("GetValue of a global reference: [[Get]] (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
 GLECMA_OP(LoadGlobalForTypeof, 27, CORE, OPS3(W, NAME, FB), 2, STEPS1("typeof of a global reference: [[Get]] (clause 13.5.3.1)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
-/* The strict-mode check of an assignment to a name no scope declares, made before the right-hand side runs: the global
- * object must have the binding now, or it is a ReferenceError (clause 13.15.2 ResolveBinding, then PutValue). */
-GLECMA_OP(CheckGlobalBinding, 222, CORE, OPS1(NAME), 2, STEPS0(), THROW | ALLOC, GLOBAL | REALM, AGENT, NONE, NONE, NONE, NEXT)
+/* ResolveBinding (clause 9.4.2) of a name no scope declares, for an assignment in strict code, made before the
+ * right-hand side runs: answers whether the global object has the binding now. The reference is unresolvable for good
+ * if it has not (a right-hand side that creates the binding does not change that), and PutValue (clause 6.2.5.6) throws
+ * the ReferenceError after the right-hand side has run. */
+GLECMA_OP(CheckGlobalBinding, 222, CORE, OPS2(W, NAME), 2, STEPS0(), THROW | ALLOC, GLOBAL | REALM, AGENT, NONE, NONE, NONE, NEXT)
 GLECMA_OP(StoreGlobal, 28, CORE, OPS3(NAME, R, FB), 2, STEPS1("PutValue of a global reference: [[Set]] (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
 GLECMA_OP(DeleteGlobal, 29, CORE, OPS2(W, NAME), 2, STEPS1("delete of a global binding (clause 13.5.1.2)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
 GLECMA_OP(LoadName, 30, CORE, OPS3(W, NAME, FB), 2, STEPS1("ResolveBinding and GetValue through with and eval scopes (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)

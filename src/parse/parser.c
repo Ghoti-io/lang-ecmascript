@@ -625,10 +625,16 @@ void parser_event(Parser * p, uint32_t type, uint32_t what,
   event.start = start;
   event.end = end;
   // The early errors see the scopes and declarations as the builder does.
+  // The body scope of a function with parameter expressions is the compiler's: for the early errors the body and the
+  // parameters are one scope (a lexical declaration of a parameter's name is an error whatever the list holds).
   if (type == GLECMA_BEV_SCOPE_ENTER) {
-    early_scope_enter(p, what);
+    if (what != GLECMA_BSCOPE_BODY) {
+      early_scope_enter(p, what);
+    }
   } else if (type == GLECMA_BEV_SCOPE_LEAVE) {
-    early_scope_leave(p, what);
+    if (what != GLECMA_BSCOPE_BODY) {
+      early_scope_leave(p, what);
+    }
   } else if (type == GLECMA_BEV_DECLARE) {
     early_declare(p, what, name, start);
   }

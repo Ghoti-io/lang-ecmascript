@@ -97,17 +97,27 @@ GLECMA_BNode parse_function_params(Parser * p, uint32_t decl_kind, uint32_t fn,
   size_t start = p->tok.start.offset;
   size_t mark = p->kids_len;
   parser_expect(p, GLECMA_TOK_LPAREN);
+  // Whether the list holds an expression (a default or a computed key): then the body has its own environment.
+  const bool saved_expr = p->expr_seen;
+  p->expr_seen = false;
   bool simple = parameter_elements(p, decl_kind, fn, GLECMA_TOK_RPAREN);
+  const bool has_expr = p->expr_seen;
+  p->expr_seen = saved_expr;
   size_t end = p->tok.end.offset;
   parser_next(p);
   p->params_simple = simple;
+  p->params_has_expr = has_expr;
   *out_end = end;
   return parser_make(p, GLECMA_NODE_PARAMETER_LIST, 0, 0, start, end, mark);
 }
 
 GLECMA_BNode parse_formal_parameters(Parser * p, uint32_t decl_kind) {
   size_t mark = p->kids_len;
+  const bool saved_expr = p->expr_seen;
+  p->expr_seen = false;
   bool simple = parameter_elements(p, decl_kind, 0, GLECMA_TOK_EOF);
+  p->params_has_expr = p->expr_seen;
+  p->expr_seen = saved_expr;
   p->params_simple = simple;
   return parser_make(p, GLECMA_NODE_PARAMETER_LIST, 0, 0, 0,
       glecma_source_units(p->source), mark);
@@ -124,12 +134,22 @@ GLECMA_BNode parse_function_body(Parser * p, size_t * out_end,
     parser_fail_result(p, began);
   }
   const bool outer_strict = (p->flags & PF_STRICT) != 0;
+  // A parameter list with an expression gives the body its own scope for the vars and lexical declarations, so
+  // that a closure made in the list does not see them (clause 10.2.11 steps 27 to 30). Read before the body can
+  // read another list.
+  const bool own_scope = p->params_has_expr;
   parser_next(p);
   size_t mark = p->kids_len;
   bool strict = outer_strict;
   size_t unused = 0;
+  if (own_scope) {
+    parser_event(p, GLECMA_BEV_SCOPE_ENTER, GLECMA_BSCOPE_BODY, NULL, start, start);
+  }
   parse_statement_list(p, GLECMA_TOK_RBRACE, true, &unused, &strict);
   size_t end = p->tok.end.offset;
+  if (own_scope) {
+    parser_event(p, GLECMA_BEV_SCOPE_LEAVE, GLECMA_BSCOPE_BODY, NULL, start, end);
+  }
   if (strict != outer_strict) {
     // Read what follows the brace in the strictness of the code around.
     parser_set_strict(p, outer_strict);

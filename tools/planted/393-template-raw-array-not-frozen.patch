@@ -1,0 +1,13 @@
+--- a/src/interp/story5.inc
++++ b/src/interp/story5.inc
+@@ -93,9 +93,7 @@
+     if (s == GLECMA_OK) {
+       s = define_named_data(r, value, "raw", raw, false, false, false);
+     }
+-    if (s == GLECMA_OK) {
+-      s = freeze_object(r, raw);
+-    }
++
+     if (s == GLECMA_OK) {
+       s = freeze_object(r, value);
+     }

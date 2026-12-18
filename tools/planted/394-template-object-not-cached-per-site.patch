@@ -1,0 +1,14 @@
+--- a/src/interp/story5.inc
++++ b/src/interp/story5.inc
+@@ -99,10 +99,7 @@
+     if (s == GLECMA_OK) {
+       s = freeze_object(r, value);
+     }
+-    if (s == GLECMA_OK) {
+-      s = glecma_evaluation_set_template(agent, evaluation, r->unit->ordinal, site_index, r->unit->site_count, value,
+-          NULL);
+-    }
++
+   }
+   r->S = grcore_stack_slots(r->stack, r->frame);
+   Performed p = s == GLECMA_OK ? P_DONE : P_REFUSED;

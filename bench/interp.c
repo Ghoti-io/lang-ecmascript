@@ -302,6 +302,94 @@ static void measure_first_call(void) {
   free(text);
 }
 
+/* The cost of the constructs of story 5 of the third milestone against the plain forms they replace: a script of one loop
+ * is compiled and run, timed from the run's start to its end, and reported as nanoseconds an iteration and an
+ * instruction. The scripts use nothing but what the bare interpreter world has (an iterator is written in the script). */
+static void measure_script(const char * label, const char * text, int64_t n) {
+  double ns[MEASURE_REPEATS];
+  uint64_t instructions = 0;
+  for (int r = 0; r < repeats(); r++) {
+    MeasureWorld w;
+    GLECMA_Agent * agent = NULL;
+    measure_world_open(&w, UINT64_C(1) << 40);
+    if (glecma_agent_attach(w.ctx, NULL, &agent) != GLECMA_OK || glecma_scope_open(agent, NULL) != GLECMA_OK) {
+      measure_setup_failed("an agent");
+    }
+    GLECMA_Source * source = NULL;
+    GLECMA_Tree * tree = NULL;
+    GLECMA_Unit * unit = NULL;
+    GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
+    if (glecma_source_create_utf8(text, strlen(text), NULL, NULL, NULL, &source) != GLECMA_OK ||
+        glecma_parse(source, &options, NULL, NULL, &tree) != GLECMA_OK ||
+        glecma_compile_mode(tree, GLECMA_COMPILE_LAZY, NULL, NULL, NULL, NULL, &unit) != GLECMA_OK) {
+      measure_setup_failed("a story 5 script's compile");
+    }
+    GLECMA_Handle realm, record;
+    if (glecma_realm_create(agent, GLECMA_REALM_HOST_HELD, NULL, &realm, NULL) != GLECMA_OK ||
+        glecma_realm_set_current(agent, realm, NULL) != GLECMA_OK ||
+        glecma_unit_record_bind(agent, realm, unit->identity, unit->ordinal, &record, NULL) != GLECMA_OK ||
+        glecma_unit_record_install(agent, record, unit, NULL) != GLECMA_OK || glecma_interp_setup(agent, NULL) != GLECMA_OK ||
+        glecma_run_prepare_script(agent, record, GLECMA_NO_HANDLE, NULL) != GLECMA_OK) {
+      measure_setup_failed("a story 5 script's record");
+    }
+    GRCORE_Outcome outcome;
+    double start = measure_now_ns();
+    GRCORE_Result result = grcore_run(w.ctx, glecma_agent_entry, agent, &outcome);
+    while (result == GRCORE_OK && outcome == GRCORE_OUTCOME_PAUSED) {
+      result = grcore_resume(w.ctx, &outcome);
+    }
+    ns[r] = measure_now_ns() - start;
+    GLECMA_Value v = glecma_agent_root(agent, GLECMA_ROOT_RUN_RESULT);
+    if (result != GRCORE_OK || !glecma_value_is_number(v) || glecma_number_value(v) != (double)n) {
+      measure_setup_failed("a story 5 script's answer");
+    }
+    instructions = glecma_interp_stats(agent).instructions;
+    glecma_unit_release(unit);
+    glecma_tree_destroy(tree);
+    glecma_source_release(source);
+    glecma_scope_close(agent);
+    measure_world_close(&w);
+  }
+  MeasureFigure f = measure_figure(ns, repeats(), (double)n);
+  printf("story 5 %-34s %6.1f ns an iteration, %5.1f instructions an iteration, %.2f ns an instruction (median %.1f ns, "
+         "spread %.1f%%)\n",
+      label, f.best, (double)instructions / (double)n, f.best / ((double)instructions / (double)n), f.median, f.spread);
+}
+
+static void measure_story5(void) {
+  int64_t n = smoke ? 1000 : 200000;
+  char text[1024];
+  struct {
+    const char * label;
+    const char * body;
+  } cases[] = {
+      {"plain property reads", "var o = { a: 1, b: 2 }; var s = 0; for (var i = 0; i < N; i++) { s += o.a + o.b; } s = i;"},
+      {"object pattern with a default",
+          "var o = { a: 1 }; var s = 0; for (var i = 0; i < N; i++) { var { a, b = 2 } = o; s += a + b; } s = i;"},
+      {"object rest", "var o = { a: 1, b: 2, c: 3 }; var s = 0; for (var i = 0; i < N; i++) { var { a, ...r } = o; s += r.b; } s = i;"},
+      {"call with a default and a rest",
+          "function f(a, b = 1, ...r) { return a + b + r.length; } var s = 0; for (var i = 0; i < N; i++) { s += f(1, 2, 3); } s = i;"},
+      {"tagged template",
+          "function t(s, v) { return v; } var s = 0; for (var i = 0; i < N; i++) { s += t`a${1}b`; } s = i;"},
+      {"for-of over a script iterator",
+          "var it = { [Symbol.iterator]() { var k = 0; return { next() { k++; return { value: k, done: k > 4 }; } }; } }; "
+          "var s = 0; for (var i = 0; i < N / 4; i++) { for (var v of it) { s += v; } } s = i * 4;"},
+      {"BigInt add", "var x = 1n, s = 0; for (var i = 0; i < N; i++) { x = x + 1n; } s = i;"},
+  };
+  for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+    char * out = text;
+    for (const char * c = cases[k].body; *c != '\0' && out < text + sizeof(text) - 24; c++) {
+      if (c[0] == 'N' && (c[1] == ';' || c[1] == ' ' || c[1] == ')') && (c == cases[k].body || c[-1] == ' ' || c[-1] == '<')) {
+        out += snprintf(out, 24, "%lld", (long long)n);
+      } else {
+        *out++ = *c;
+      }
+    }
+    *out = '\0';
+    measure_script(cases[k].label, text, n);
+  }
+}
+
 int main(int argc, char ** argv) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--smoke") == 0) {
@@ -332,6 +420,7 @@ int main(int argc, char ** argv) {
     double_loop = true;
     measure_loop(1000, 0);
     measure_first_call();
+    measure_story5();
   } else {
     measure_loop(1000000, 0);
     measure_loop(1000000, 1000);
@@ -340,6 +429,7 @@ int main(int argc, char ** argv) {
     double_loop = true;
     measure_loop(1000000, 0);
     measure_first_call();
+    measure_story5();
   }
   printf("(sink %llx)\n", (unsigned long long)sink);
   return 0;
