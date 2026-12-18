@@ -113,6 +113,14 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_unit_record_view(const GLECMA_Agent * a
     GLECMA_UnitRecordView * out);
 
 /**
+ * @brief The stream dispatch reads for a frame: the record's own (the per-context, per-unit stream
+ *   a patch replaces), or the unit's bytes when the value is no record or the record has none.
+ *   Plain C, no GC point; the pointer is good until the next GC point or patch.
+ */
+GLECMA_INTERNAL_API const uint8_t * glecma_unit_record_stream(const GLECMA_Agent * agent, GLECMA_Value record,
+    const GLECMA_Unit * unit);
+
+/**
  * @brief The heap string of a string constant of the record's unit, made on
  *   first use and then the same one. A GC point.
  */

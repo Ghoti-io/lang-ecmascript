@@ -172,11 +172,32 @@ twice; a pause at a throw point also marks the step as a throw in progress.
 Fuel is the instruction cost, accumulated per straight-line run in a counter
 and flushed to the context before every poll, call, return and exit.
 
+**Calls and delegates.** An instruction's dispatch step is the zero-based
+index of the invocation it is making (`step_count` in the catalog, which the
+verifier checks the frame's step against). A frame waiting for its callee sits
+at step zero with the callee's frame, or a continuation record, above it:
+the waiting is implicit, so the step the poll identity carries is always a
+step the catalog names. A script callee returns by popping its frame and
+delivering the value to the frame below, which finishes the instruction. A
+native that cannot finish at once returns `GLECMA_PENDING` after making a call
+request (`glecma_interp_request_call`); the loop takes the request, pushes a
+boundary record above the caller and the callee's frame above that, and a
+return, or an exception, is delivered to the record's registered continuation.
+A step that is rebuilt (RC-43) names its value with a step-finish record
+(`glecma_interp_finish_pending`), which the loop resumes and finishes once, so
+no earlier step of the instruction runs again. A native's call and a nested
+re-entry (`glecma_interp_reenter`) each hold a core activation; a nested run
+cannot pause, so a pause there becomes a limit unwind, which the activations
+above it see (`unwinding`) and return through. A native call costs one fixed
+unit of fuel and takes a charge-and-poll, whose pause, if the context voted
+one, is deferred to the next guest poll (RC-4).
+
 **Memory.** A step's allocation that the budget refuses leaves the frame at the
 start of the step, takes the allocation poll, and runs the instruction again on
-a resume. An allocation refused for any other reason, or one that fails with
-nothing refused, ends the run with core's out-of-memory unwind: memory
-exhaustion is never catchable.
+a resume (RC-5). An allocation refused inside a host function's C frame, or in
+a continuation (which has no step to start again from), ends the run with
+core's out-of-memory unwind after the native returns; so does one that fails
+with nothing refused. Memory exhaustion is never catchable.
 
 **Not yet built** (the places a later story fills): conversions and the
 non-number operand cases of the arithmetic and comparison instructions,

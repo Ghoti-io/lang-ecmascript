@@ -73,6 +73,7 @@ typedef enum {
   GLECMA_DONE = 0,     ///< Completed in C, with the answer.
   GLECMA_THREW = 1,    ///< Threw; the value is in the pending-exception root slot.
   GLECMA_DELEGATE = 2, ///< Delegated the remainder (see the file notes).
+  GLECMA_PENDING = 3,  ///< A resumable native only: it made a call request (interp/interp.h) and returned at once.
 } GLECMA_Completion;
 
 /**

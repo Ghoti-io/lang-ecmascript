@@ -507,6 +507,16 @@ GLECMA_Result glecma_unit_record_view(const GLECMA_Agent * agent, GLECMA_Handle 
   return GLECMA_OK;
 }
 
+const uint8_t * glecma_unit_record_stream(const GLECMA_Agent * agent, GLECMA_Value record, const GLECMA_Unit * unit) {
+  if (glecma_value_is_object(record)) {
+    const UnitRecord * r = glecma_value_cell(record);
+    if (grheap_type_of(agent->heap, r) == &record_type && r->instructions != NULL) {
+      return r->instructions;
+    }
+  }
+  return unit->bytes;
+}
+
 GLECMA_Result glecma_unit_record_string(GLECMA_Agent * agent, GLECMA_Handle handle, uint32_t constant,
     GLECMA_Handle * out, GLECMA_Failure * failure) {
   const UnitRecord * record = cell_of_type(agent, handle, &record_type);

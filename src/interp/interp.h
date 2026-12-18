@@ -45,10 +45,13 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "agent/agent.h"
+#include "object/methods.h"
 #include "unit/frame.h"
 #include "unit/records.h"
 #include "unit/unit.h"
 
+#include <ghoti.io/runtime-core/a/call_request.h>
+#include <ghoti.io/runtime-core/a/continuation.h>
 #include <ghoti.io/runtime-core/b/run.h>
 
 #ifdef __cplusplus
@@ -74,6 +77,14 @@ typedef struct GLECMA_InterpStats {
   uint64_t native_calls;
   uint64_t max_c_segments;   ///< The most declared conservative C segments seen at a poll.
   uint64_t c_segments_total; ///< Their sum over every poll.
+  uint64_t activations_native;  ///< Activation records opened for a native call.
+  uint64_t activations_reentry; ///< Activation records opened for a re-entry.
+  uint64_t boundary_frames;     ///< Continuation records pushed for a native that returned PENDING.
+  uint64_t continuations_run;   ///< Continuations run (returned or raised).
+  uint64_t step_finishes;       ///< Step-finish records (RC-43) delivered.
+  uint64_t runtime_polls;       ///< Charge-and-poll calls.
+  uint64_t deferred_pauses;     ///< Of them, those that left a pause owed to the next guest poll.
+  uint64_t allocation_retries;  ///< Steps retried after an allocation poll.
 } GLECMA_InterpStats;
 
 /** @brief The kinds of poll the loop takes, the index of ::GLECMA_InterpStats::polls. */
@@ -103,13 +114,14 @@ GLECMA_INTERNAL_API GLECMA_InterpStats glecma_interp_stats(const GLECMA_Agent * 
 GLECMA_INTERNAL_API GLECMA_EngineReason glecma_interp_reason(const GLECMA_Agent * agent);
 
 /**
- * @brief Registers a unit as the self-hosted routine a delegate in the
- *   routine form names. The unit's parameters are the routine's arguments; its
- *   return value is the operation's final value. Story 3a's image replaces
- *   the table; until then the test host fills it.
+ * @brief Registers a unit as the self-hosted routine a delegate in the routine form names. The unit's
+ *   parameters are the routine's arguments; its return value is the operation's final value. The unit's
+ *   record is bound (and numbered) in `realm`, so the routine's frames carry a record number in their
+ *   poll identity as any frame does. Story 3a's image replaces the table; until then the test host
+ *   fills it.
  */
-GLECMA_INTERNAL_API GLECMA_Result glecma_interp_register_routine(GLECMA_Agent * agent, uint32_t routine,
-    GLECMA_Unit * unit, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_register_routine(GLECMA_Agent * agent, GLECMA_Handle realm,
+    uint32_t routine, GLECMA_Unit * unit, GLECMA_Failure * failure);
 
 /**
  * @brief Prepares a run of the unit a record holds: pushes the bottom frame
@@ -123,17 +135,93 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_run_prepare_script(GLECMA_Agent * agent
     GLECMA_Handle this_value, GLECMA_Failure * failure);
 
 /**
+ * @brief The finish of the instruction a frame waits at, for a frame whose callee has already returned
+ *   (a frame rebuilt at that dispatch step): delivers `value` at dispatch step `step` and leaves the
+ *   frame at the next instruction. The loop's own return from a callee uses the same function. A
+ *   rebuilt frame normally goes through runtime-core's step-finish record instead (RC-43: see
+ *   ::glecma_interp_finish_pending), which keeps the delivery across a pause.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_finish(GLECMA_Agent * agent, GRCORE_FrameRef frame,
+    uint32_t step, GLECMA_Value value);
+
+/**
+ * @brief Names the dispatch step a rebuilt frame finishes and the value it finishes with, as a
+ *   step-finish record above the frame (runtime-core's `grcore_continuation_push_delivered`): the next
+ *   dispatch of the context finds the record, delivers the value to the instruction's finish at
+ *   `step` exactly once, and goes on. `raised` delivers `value` as an exception at the operation.
+ *   `frame` must be the top frame.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_finish_pending(GLECMA_Agent * agent, GRCORE_FrameRef frame,
+    uint32_t step, GLECMA_Value value, bool raised, GLECMA_Failure * failure);
+
+/**
  * @brief Prepares a call of a script function: the bottom frame, with the
  *   arguments of the slot array (or none for ::GLECMA_NO_HANDLE).
  */
-/** @brief The finish of the instruction a frame waits at (its dispatch step 1): delivers `value`
- *  as the callee's answer and leaves the frame at the next instruction. For a frame rebuilt at that
- *  step, as for the loop's own return from a callee. */
-GLECMA_INTERNAL_API GLECMA_Result glecma_interp_finish(GLECMA_Agent * agent, GRCORE_FrameRef frame,
-    GLECMA_Value value);
-
 GLECMA_INTERNAL_API GLECMA_Result glecma_run_prepare_call(GLECMA_Agent * agent, GLECMA_Handle function,
     GLECMA_Handle this_value, GLECMA_Handle arguments, GLECMA_Failure * failure);
+
+/* ---- Resumable natives: boundary frames and continuation delivery ---------------------------- */
+
+/**
+ * @brief What a continuation is given: the status of the callee it waited for, the value it
+ *   returned or the exception it raised, and the values the native saved when it returned
+ *   ::GLECMA_PENDING. The handles are in a scope the loop opened for the continuation.
+ */
+typedef struct GLECMA_Resume {
+  uint64_t callback;       ///< The callback id the native registered.
+  uint32_t continuation;   ///< The continuation index the native named.
+  uint32_t step;           ///< The dispatch step of the operation that called the native.
+  GRCORE_CalleeStatus status; ///< ::GRCORE_CALLEE_RETURNED or ::GRCORE_CALLEE_RAISED.
+  GLECMA_Handle delivered; ///< The callee's value, or the exception it raised.
+  GLECMA_Handle saved;     ///< A slot array of the saved values (undefined for none).
+  uint32_t saved_count;
+} GLECMA_Resume;
+
+/** @brief A continuation: answers as a native does (DONE, THREW, or PENDING again). It is run
+ *  once. After ::GRCORE_CALLEE_RAISED, an answer of DONE handles the exception and THREW raises
+ *  one (the same or another) at the operation. */
+typedef GLECMA_Result (*GLECMA_ContinuationFn)(GLECMA_Agent * agent, const GLECMA_Resume * resume,
+    GLECMA_Outcome * out, GLECMA_Failure * failure);
+
+/** @brief Registers a continuation under a callback id (non-zero, not
+ *  ::GRCORE_CONTINUATION_STEP_FINISH); the same id and function again is a no-op. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_register_continuation(GLECMA_Agent * agent, uint64_t callback,
+    GLECMA_ContinuationFn fn, GLECMA_Failure * failure);
+
+/**
+ * @brief A resumable native's request for a guest call: it asks for `callee` (a script function or a
+ *   native) to be called with the slot array `arguments` and for the continuation `callback` /
+ *   `continuation` to be run with the result and the values of the slot array `saved`; it answers
+ *   with `out` set to ::GLECMA_PENDING and returns at once, touching nothing else. A callee that is
+ *   not callable fails the call as a TypeError.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_request_call(GLECMA_Agent * agent, GLECMA_Handle callee,
+    GLECMA_Handle arguments, uint64_t callback, uint32_t continuation, GLECMA_Handle saved, GLECMA_Outcome * out,
+    GLECMA_Failure * failure);
+
+/* ---- Work the loop cannot leave: the charge-and-poll wrapper, and re-entry --------------------- */
+
+/**
+ * @brief The one charge-and-poll wrapper over `grcore_runtime_poll`, for work proportional to data in
+ *   a kernel, a helper or a native: charges `work` fuel units and polls. A pause verdict is deferred
+ *   to the next poll of a guest frame (RC-4) and never returns here; only an unwind does.
+ * @return ::GLECMA_OK to go on; ::GLECMA_ERR_LIMIT when the run is unwinding (the caller returns it
+ *   to the loop at once, touching nothing more).
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_charge_and_poll(GLECMA_Agent * agent, uint64_t work);
+
+/**
+ * @brief An opaque native calling back into script (a re-entry): opens a nested activation that
+ *   declares the C segment `[segment_lo, segment_hi)` the caller's raw values may live in (both NULL
+ *   for none), runs `callee` to completion in a loop of its own and closes the activation. The
+ *   nested run draws on the parent's budgets and cannot pause to the host: a pause verdict inside it
+ *   unwinds the run. `out` is DONE with the value, or THREW.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_LIMIT when the run is unwinding (nothing more may be done).
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_reenter(GLECMA_Agent * agent, GLECMA_Handle callee,
+    GLECMA_Handle this_value, GLECMA_Handle arguments, const void * segment_lo, const void * segment_hi,
+    GLECMA_Outcome * out, GLECMA_Failure * failure);
 
 /** @brief The engine's entry function for `grcore_run`; `state` is the agent. */
 GLECMA_INTERNAL_API GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state);

@@ -511,7 +511,7 @@ TEST(Interp, ARebuiltFrameAtAStepTakesItsValueThroughFinish) {
   top[GLECMA_FRAME_UNIT] = 0;
   ASSERT_EQ(grcore_stack_pop(stack), GRCORE_OK);
   uint64_t before = native_calls();
-  ASSERT_EQ(glecma_interp_finish(a, grcore_stack_top(stack), glecma_number(7)), GLECMA_OK);
+  ASSERT_EQ(glecma_interp_finish_pending(a, grcore_stack_top(stack), 0, glecma_number(7), false, nullptr), GLECMA_OK);
   p.every = 1000000;
   while (outcome == GRCORE_OUTCOME_PAUSED) {
     ASSERT_EQ(grcore_resume(r.w.ctx, &outcome), GRCORE_OK);
