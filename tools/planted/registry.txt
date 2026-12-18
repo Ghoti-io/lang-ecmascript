@@ -364,3 +364,6 @@
 346|selfhost-second-caller|A source file of the engine names the tokenizer's built-in mode|346-selfhost-second-caller.patch|check-selfhost
 347|dialect-has-a-closure|A function of the dialect returns an arrow function|347-dialect-has-a-closure.patch|check-selfhost
 348|delegate-without-routine|A delegate's routine is missing from the image: its name is not the one the delegate names|348-delegate-without-routine.patch|check-delegates
+349|reentry-second-caller|A helper of the interpreter runs the dispatch loop itself, outside the run entry and the nested-activation entry|349-reentry-second-caller.patch|check-reentry
+350|native-declares-a-c-segment|Every native's activation declares a C segment, so the host-C-frame statistic is not zero|350-native-declares-a-c-segment.patch|test-quiet
+351|routine-delete-ignores-configurable|The image's delete routine removes a non-configurable property, so it disagrees with the path in C|351-routine-delete-ignores-configurable.patch|test-quiet

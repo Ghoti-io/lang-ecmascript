@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -187,7 +187,7 @@
+   if (desc === undefined) {
+     return true;
+   }
+-  if (desc.configurable) {
++  if (true) {
+     %Ordinary("RemoveOwnProperty", O, P);
+     return true;
+   }

@@ -868,6 +868,9 @@ TEST(Interp, ANativeReentersScriptInANestedActivation) {
     GLECMA_InterpStats st = glecma_interp_stats(a);
     EXPECT_EQ(st.activations_reentry, 1u);
     EXPECT_EQ(st.loop_depth_max, 2u);  // the run's loop, and the nested one
+    // The one declared C segment is the opaque test native's own (it passed its stack words to the re-entry): the
+    // host-C-frame statistic is one at the nested loop's polls, and the native's activation adds none.
+    EXPECT_EQ(st.max_c_segments, 1u);
     if (throws) {
       EXPECT_EQ(res, GRCORE_ERR_GUEST);  // the callee threw its argument (1); nothing catches it
       EXPECT_EQ(glecma_number_value(r.pending()), 1.0);

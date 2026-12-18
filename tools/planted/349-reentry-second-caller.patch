@@ -1,0 +1,14 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1187,6 +1187,11 @@
+ }
+ 
+ static Flow do_return(Run * r, GLECMA_Value value);
++static Flow run_frames(Run * r);
++static Flow smuggled_loop(Run * r)
++{
++  return run_frames(r);
++}
+ static Performed throw_kind(Run * r, GLECMA_ErrorKind kind, const char * message, GLECMA_Result * result);
+ 
+ /* The finish of the instruction a frame waits at: `value` is what the callee returned (or a getter's value),

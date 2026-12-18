@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1077,7 +1077,7 @@
+         GRCORE_CSegment opaque_segment = {(uintptr_t)opaque_words, (uintptr_t)opaque_words + sizeof(opaque_words)};
+         bool opaque = host_op != NULL && host_op->kind == GLECMA_HOST_OPERATION_OPAQUE;
+         GRCORE_Result entered = grcore_activation_enter(r->stack, GRCORE_ACTIVATION_NATIVE, r->in->engine, opaque,
+-            opaque ? &opaque_segment : NULL, &act);
++            &opaque_segment, &act);
+         if (entered != GRCORE_OK) {
+           *out_result = glecma_result_from_grcore(entered);
+           return P_REFUSED;
