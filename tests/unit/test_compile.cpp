@@ -217,7 +217,6 @@ TEST(CompileEntry, ConstructsNoStoryHasLoweredYetAreRefusedByName) {
       {"function f() { eval('1'); }", "a direct eval"},
       {"var [a] = [1];", "a destructuring declaration"},
       {"for (var k in o) {}", "a for-in or for-of statement"},
-      {"try { 1; } finally { 2; }", "a finally clause"},
   };
   for (const Row & row : rows) {
     Compiled out;

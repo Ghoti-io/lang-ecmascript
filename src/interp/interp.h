@@ -170,6 +170,31 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_interp_finish_pending(GLECMA_Agent * ag
     uint32_t step, GLECMA_Value value, bool raised, GLECMA_Failure * failure);
 
 /**
+ * @brief The uncaught exception of a run that ended with runtime-core's `GRCORE_ERR_GUEST`: the thrown value in a
+ *   new handle of the top scope, and, when `failure` is not NULL, the failure record of the run.
+ *
+ * No result is appended to ::GLECMA_Result for an uncaught exception. `grcore_run` and `grcore_resume` answer
+ * `GRCORE_ERR_GUEST`, the thrown value stays in the agent's pending-exception root (the agent is the engine's keyed
+ * per-context state), and this call reads it. The record's `result` is the number of `GRCORE_ERR_GUEST` (a number,
+ * not a ::GLECMA_Result: both enums have a nine, and a variable of one never holds the other), its `message` says
+ * so, and its `location` is the throw site: the line, column and source offset of the instruction that threw (a
+ * callee's exception delivered to its caller, and a rethrow at the end of a finally, keep the first site).
+ *
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for no pending exception.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_run_uncaught(GLECMA_Agent * agent, GLECMA_Handle * out_value,
+    GLECMA_Failure * failure);
+
+/** @brief The throw site of the uncaught exception as its unit record's number and its instruction offset in that
+ *  unit; false when no exception is pending. */
+GLECMA_INTERNAL_API bool glecma_run_uncaught_site(const GLECMA_Agent * agent, uint32_t * out_record,
+    uint32_t * out_offset);
+
+/** @brief Ends the uncaught state the host has read: the pending exception is dropped, so the next run may be
+ *  prepared. Preparing a run while the exception is pending is refused with ::GLECMA_ERR_INVALID. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_run_clear_uncaught(GLECMA_Agent * agent);
+
+/**
  * @brief Prepares a call of a script function: the bottom frame, with the
  *   arguments of the slot array (or none for ::GLECMA_NO_HANDLE).
  */

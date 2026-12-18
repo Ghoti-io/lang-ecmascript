@@ -376,3 +376,10 @@
 358|group-refusal-not-retried|A compile the group's allocator refused is not retried: the run ends in memory|358-group-refusal-not-retried.patch|check-lazy
 359|eager-depth-unchecked|The eager mode compiles a function past the nesting cap instead of leaving it uncompiled with the cap|359-eager-depth-unchecked.patch|check-lazy
 360|unit-forgets-its-script|A unit does not keep a reference to its script, so a function of it cannot be compiled later|360-unit-forgets-its-script.patch|check-lazy
+361|result-mixing-cast|A wrapper converts a runtime-core result to this library's with an explicit cast, so no compiler objects and GRCORE_ERR_GUEST becomes GLECMA_ERR_SYNTAX|361-result-mixing-cast.patch|check-result-mixing
+362|throw-charges-fuel|Throw and rethrow cost fuel again, though they are throw points|362-throw-charges-fuel.patch|check-exceptions
+363|finally-skipped-on-return|A return does not run the finally blocks it leaves|363-finally-skipped-on-return.patch|check-exceptions
+364|finally-completion-value-kept|A normal completion of a finalizer replaces the statement's completion value|364-finally-completion-value-kept.patch|check-exceptions
+365|catch-keeps-throw-site|A catch clause leaves the throw site standing, so the next throw reports the old one|365-catch-keeps-throw-site.patch|check-exceptions
+366|pending-exception-allows-prepare|A run can be prepared while an uncaught exception is pending|366-pending-exception-allows-prepare.patch|check-exceptions
+367|rethrow-takes-a-new-site|A rethrow after a finally records the rethrow instruction as the throw site|367-rethrow-takes-a-new-site.patch|check-exceptions

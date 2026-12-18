@@ -1,0 +1,9 @@
+--- a/tests/mixing/planted_to_glecma.c
++++ b/tests/mixing/planted_to_glecma.c
+@@ -26,5 +26,5 @@
+ 
+ GLECMA_Result glecma_mixing_planted(GRCORE_Result result);
+ GLECMA_Result glecma_mixing_planted(GRCORE_Result result) {
+-  return result;
++  return (GLECMA_Result)result;
+ }

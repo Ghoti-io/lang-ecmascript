@@ -72,6 +72,7 @@ typedef struct Compiler Compiler;
 typedef struct Fn Fn;
 typedef struct Frame Frame;
 typedef struct Target Target;
+typedef struct FinCtx FinCtx;
 
 enum {
   HOME_NONE = 0,
@@ -126,6 +127,31 @@ struct Target {
   const GLECMA_Node * labels[8];
   uint32_t label_count;
   bool labelled_only; /* A TARGET_BLOCK: only a labelled break reaches it. */
+  uint32_t serial;    /* The order of nesting among the targets and the finally blocks of the function. */
+};
+
+/* A way out of a try block that runs its finally block first: a break or continue to a target, or a return. */
+typedef struct FinExit {
+  uint32_t kind; /* FIN_BREAK, FIN_CONTINUE or FIN_RETURN. */
+  Target * target;
+  const GLECMA_Node * node; /* The first return statement that left this way: where the carried-on return is. */
+} FinExit;
+
+#define FIN_BREAK 0u
+#define FIN_CONTINUE 1u
+#define FIN_RETURN 2u
+
+/* A try statement with a finally block, while its protected blocks are being compiled. The completion is a number in
+ * `sel`: 0 normal, 1 a throw (the exception is in `val`), and 2 + i the i'th exit recorded; a return's value is
+ * in `val` too. After the finalizer the code dispatches on it. */
+struct FinCtx {
+  FinCtx * outer;
+  uint32_t serial;
+  uint32_t env_depth; /* The environments live at the try statement: where the finalizer runs. */
+  uint32_t sel, val;  /* Slots. */
+  uint32_t entry;     /* The label of the finalizer's code. */
+  FinExit * exits;
+  uint32_t exit_count, exit_capacity;
 };
 
 struct Fn {
@@ -148,6 +174,8 @@ struct Fn {
   Fixup * fixups;
   uint32_t fixup_count, fixup_capacity;
   Target * targets;
+  FinCtx * fin;    /* The innermost finally block whose protected blocks are being compiled. */
+  uint32_t serial; /* The next nesting serial. */
   uint32_t * name_of_symbol; /* symbol -> unit name index + 1 */
   uint32_t name_of_symbol_count;
   /* A pending location for the next instruction. */
@@ -2618,8 +2646,50 @@ static void jump_out(Fn * f, uint32_t depth, uint32_t label) {
   jump_to(f, GLECMA_OP_Jump, 0, label);
 }
 
+/* Leaves by a break, a continue (`target`) or a return (the value in slot `src`), through the finally blocks between
+ * here and where the exit lands: each is entered with the exit recorded, and runs its finalizer, which then carries the
+ * exit on to the next (emit_dispatch). With none between, the exit is the plain jump or return. */
+static void emit_exit(Fn * f, uint32_t kind, Target * target, uint32_t src, const GLECMA_Node * node) {
+  FinCtx * ctx = f->fin;
+  if (ctx != NULL && kind != FIN_RETURN && ctx->serial <= target->serial) {
+    ctx = NULL; /* the target is inside the innermost finally block, or it is not between */
+  }
+  if (ctx == NULL) {
+    if (kind == FIN_RETURN) {
+      set_position(f, node, GLECMA_LOCATION_RETURN);
+      emit1(f, GLECMA_OP_Return, src);
+    } else if (kind == FIN_CONTINUE) {
+      jump_out(f, target->cont_depth, target->cont);
+    } else {
+      jump_out(f, target->env_depth, target->brk);
+    }
+    return;
+  }
+  uint32_t index = 0;
+  while (index < ctx->exit_count && !(ctx->exits[index].kind == kind && ctx->exits[index].target == target)) {
+    index++;
+  }
+  if (index == ctx->exit_count) {
+    if (!glecma_vec_reserve(f->c->allocator, &ctx->exits, &ctx->exit_capacity, ctx->exit_count, 1u,
+            sizeof(FinExit))) {
+      fail_oom(f->c);
+      return;
+    }
+    ctx->exits[ctx->exit_count].kind = kind;
+    ctx->exits[ctx->exit_count].target = target;
+    ctx->exits[ctx->exit_count].node = node;
+    ctx->exit_count++;
+  }
+  if (kind == FIN_RETURN) {
+    emit2(f, GLECMA_OP_Mov, ctx->val, src);
+  }
+  emit2(f, GLECMA_OP_LoadInt, ctx->sel, (int64_t)(2u + index));
+  jump_out(f, ctx->env_depth, ctx->entry);
+}
+
 static void push_target(Fn * f, Target * t, uint32_t kind, const GLECMA_Node ** labels, uint32_t label_count) {
   t->outer = f->targets;
+  t->serial = f->serial++;
   t->kind = kind;
   t->brk = new_label(f);
   t->cont = kind == TARGET_LOOP ? new_label(f) : NO_LABEL;
@@ -2797,18 +2867,32 @@ static void for_statement(Fn * f, const GLECMA_Node * n, const GLECMA_Node ** la
   f->next_slot = slots;
 }
 
-static void try_statement(Fn * f, const GLECMA_Node * n) {
-  Compiler * c = f->c;
-  const GLECMA_Node * block = glecma_node_child(n, 0);
-  const GLECMA_Node * handler = glecma_node_child(n, 1);
-  const GLECMA_Node * finalizer = glecma_node_child(n, 2);
-  if (finalizer != NULL) {
-    unbuilt(c, "a finally clause");
-    return;
+/* A handler of the unit reserved at the start of the range it protects, so that the table stays sorted by start with an
+ * outer range before the ranges it holds (the verifier's rule); `end` and `target` are written when they are known. */
+static GLECMA_Handler * reserve_handler(Fn * f, uint32_t * index, uint32_t kind, uint32_t slot) {
+  GLECMA_Handler * h = glecma_unit_add_handler(f->unit);
+  if (h == NULL) {
+    fail_oom(f->c);
+    return NULL;
   }
-  completion_undefined(f);
+  *index = f->unit->handler_count - 1u;
+  h->start = f->unit->code_size;
+  h->end = h->target = 0;
+  h->slot = slot;
+  h->kind = (uint8_t)kind;
+  h->flags = 0;
+  return h;
+}
+
+/* The protected block and the catch clause of a try statement (the finally block, when there is one, wraps this). */
+static void try_catch_part(Fn * f, const GLECMA_Node * block, const GLECMA_Node * handler) {
+  Compiler * c = f->c;
   uint32_t slots = f->next_slot;
   uint32_t exception = alloc_slot(f);
+  uint32_t hi = 0;
+  if (reserve_handler(f, &hi, GLECMA_HANDLER_CATCH, exception) == NULL) {
+    return;
+  }
   uint32_t start = f->unit->code_size;
   stmt_with_labels(f, block, NULL, 0);
   uint32_t end = f->unit->code_size;
@@ -2817,28 +2901,19 @@ static void try_statement(Fn * f, const GLECMA_Node * n) {
   uint32_t target = f->unit->code_size;
   if (end == start) {
     /* Nothing in the block can throw: the handler is never entered. */
+    f->unit->handler_count--;
     f->next_slot = slots;
     bind_label(f, after);
     return;
   }
-  GLECMA_Handler * h = glecma_unit_add_handler(f->unit);
-  if (h == NULL) {
-    fail_oom(c);
-    return;
-  }
-  h->start = start;
+  GLECMA_Handler * h = &f->unit->handlers[hi];
   h->end = end;
   h->target = target;
-  h->slot = exception;
-  h->kind = GLECMA_HANDLER_CATCH;
-  h->flags = 0;
   const GLECMA_Node * param = glecma_node_child(handler, 0);
   const GLECMA_Node * body = glecma_node_child(handler, 1);
   uint32_t scope = find_scope(c, GLECMA_BSCOPE_CATCH, glecma_node_start(handler));
   Frame fr;
   bool framed = scope != GLECMA_NO_SCOPE;
-  uint32_t depth_before = f->env_depth;
-  (void)depth_before;
   if (framed) {
     frame_begin(f, &fr, scope, true);
   }
@@ -2861,6 +2936,86 @@ static void try_statement(Fn * f, const GLECMA_Node * n) {
     frame_end(f, &fr, !failed(c));
   }
   bind_label(f, after);
+  f->next_slot = slots;
+}
+
+static void try_statement(Fn * f, const GLECMA_Node * n) {
+  Compiler * c = f->c;
+  const GLECMA_Node * block = glecma_node_child(n, 0);
+  const GLECMA_Node * handler = glecma_node_child(n, 1);
+  const GLECMA_Node * finalizer = glecma_node_child(n, 2);
+  completion_undefined(f);
+  if (finalizer == NULL) {
+    try_catch_part(f, block, handler);
+    return;
+  }
+  /* try B [catch C] finally F (clause 14.15.3): B and C run under a handler of kind finally that stores the exception
+   * and sets the completion to 1; every other way out of them (falling off the end, a break, a continue, a return)
+   * sets the completion and goes to F; F runs; then the completion says where to go on. An abrupt completion of F
+   * itself replaces the pending one, which is what leaving F by a jump does. */
+  uint32_t slots = f->next_slot;
+  FinCtx fin;
+  memset(&fin, 0, sizeof(fin));
+  fin.outer = f->fin;
+  fin.serial = f->serial++;
+  fin.env_depth = f->env_depth;
+  fin.sel = alloc_slot(f);
+  fin.val = alloc_slot(f);
+  fin.entry = new_label(f);
+  uint32_t hi = 0;
+  if (reserve_handler(f, &hi, GLECMA_HANDLER_FINALLY, fin.val) == NULL) {
+    return;
+  }
+  uint32_t start = f->unit->code_size;
+  f->fin = &fin;
+  if (handler != NULL) {
+    try_catch_part(f, block, handler);
+  } else {
+    stmt_with_labels(f, block, NULL, 0);
+  }
+  f->fin = fin.outer;
+  uint32_t end = f->unit->code_size;
+  bool protects = end != start;
+  emit2(f, GLECMA_OP_LoadInt, fin.sel, 0);
+  jump_to(f, GLECMA_OP_Jump, 0, fin.entry);
+  if (protects) {
+    GLECMA_Handler * h = &f->unit->handlers[hi];
+    h->end = end;
+    h->target = f->unit->code_size;
+    emit2(f, GLECMA_OP_LoadInt, fin.sel, 1);
+  } else {
+    f->unit->handler_count--;
+  }
+  bind_label(f, fin.entry);
+  uint32_t saved = 0;
+  if (f->script) {
+    /* The finalizer's own completion value is dropped when it completes normally. */
+    saved = alloc_slot(f);
+    emit2(f, GLECMA_OP_Mov, saved, f->completion);
+  }
+  begin_region(f);
+  stmt_with_labels(f, finalizer, NULL, 0);
+  if (f->script) {
+    emit2(f, GLECMA_OP_Mov, f->completion, saved);
+  }
+  if (!failed(c)) {
+    uint32_t test = alloc_slot(f);
+    uint32_t skip = new_label(f);
+    if (protects) {
+      emit4(f, GLECMA_OP_StrictEqualImm, test, fin.sel, 1, new_site(f, GLECMA_OP_StrictEqualImm));
+      jump_to(f, GLECMA_OP_JumpIfFalse, test, skip);
+      emit1(f, GLECMA_OP_Rethrow, fin.val);
+      bind_label(f, skip);
+    }
+    for (uint32_t i = 0; i < fin.exit_count && !failed(c); i++) {
+      uint32_t next = new_label(f);
+      emit4(f, GLECMA_OP_StrictEqualImm, test, fin.sel, (int64_t)(2u + i), new_site(f, GLECMA_OP_StrictEqualImm));
+      jump_to(f, GLECMA_OP_JumpIfFalse, test, next);
+      emit_exit(f, fin.exits[i].kind, fin.exits[i].target, fin.val, fin.exits[i].node);
+      bind_label(f, next);
+    }
+  }
+  gcu_allocator_free(c->allocator, fin.exits);
   f->next_slot = slots;
 }
 
@@ -3010,8 +3165,7 @@ static void stmt_with_labels(Fn * f, const GLECMA_Node * n, const GLECMA_Node **
     } else {
       r = (uint32_t)expr(f, a, -1);
     }
-    set_position(f, n, GLECMA_LOCATION_RETURN);
-    emit1(f, GLECMA_OP_Return, r);
+    emit_exit(f, FIN_RETURN, NULL, r, n);
     break;
   }
   case GLECMA_NODE_THROW_STATEMENT: {
@@ -3030,11 +3184,7 @@ static void stmt_with_labels(Fn * f, const GLECMA_Node * n, const GLECMA_Node **
       break;
     }
     set_position(f, n, GLECMA_LOCATION_STATEMENT);
-    if (cont) {
-      jump_out(f, t->cont_depth, t->cont);
-    } else {
-      jump_out(f, t->env_depth, t->brk);
-    }
+    emit_exit(f, cont ? FIN_CONTINUE : FIN_BREAK, t, 0, NULL);
     break;
   }
   case GLECMA_NODE_LABELLED_STATEMENT: {

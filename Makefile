@@ -283,7 +283,7 @@ LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
 
 # One test binary's run is bounded (tools/run-gtest-full.sh, GTEST_FULL_TIMEOUT,
 # 1800 s unless set); Valgrind runs the slow tests too, at many times the speed.
@@ -427,7 +427,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-elements check-storage check-calls check-stamps check-aliasing check-labels check-edges
 .PHONY: check-libm check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
-.PHONY: check-kernels check-image check-selfhost check-delegates check-reentry check-lazy
+.PHONY: check-exceptions check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
 .PHONY: check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle
 .PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
@@ -575,12 +575,19 @@ check-selfhost: ## Fail if the internal dialect is reachable from anywhere but t
 check-delegates: ## Fail if a delegate has no routine in the image, or a routine is no delegate's
 	@python3 tools/check-delegates.py
 
+check-result-mixing: ## Fail unless a GLECMA_Result and a GRCORE_Result cannot be converted into each other without a diagnostic, in both compilers
+	@tools/check-result-mixing.sh $(INCLUDE)
+
 check-reentry: ## Fail if the dispatch loop is reached from anywhere but the run entry and the nested-activation entry
 	@python3 tools/check-reentry.py
 
 check-lazy: $(APP_DIR)/testLazy$(EXE_EXTENSION) ## Fail if the eager and the lazy compile disagree, a cap is not a RangeError, or a compile is not polled
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLazy$(EXE_EXTENSION) >/dev/null || { LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLazy$(EXE_EXTENSION) 2>&1 | tail -40; exit 1; }
 	@printf 'check-lazy: the lazy compile agrees with the eager one\n'
+
+check-exceptions: $(APP_DIR)/testRun$(EXE_EXTENSION) ## Fail if finally, the uncaught result or the throw site misbehaves
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testRun$(EXE_EXTENSION) --gtest_filter='Run.Finally*:Run.An*:Run.TheThrowSite*:Run.Throw*:Run.Memory*:Run.Exceptions*' >/dev/null || { LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testRun$(EXE_EXTENSION) --gtest_filter='Run.Finally*:Run.An*:Run.TheThrowSite*:Run.Throw*:Run.Memory*:Run.Exceptions*' 2>&1 | tail -40; exit 1; }
+	@printf 'check-exceptions: finally, the uncaught result and the throw site behave\n'
 
 check-kernels: $(APP_DIR)/testKernels$(EXE_EXTENSION) ## Fail if a kernel polls under no entry, an entry has no row, or a row fails its adversarial operand
 	@python3 tools/check-kernels.py

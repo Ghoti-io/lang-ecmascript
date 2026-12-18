@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -395,7 +395,7 @@
+   if (grcore_context_state(agent->context) == GRCORE_CONTEXT_RUNNING) {
+     return bad_prepare(failure, "The context is running");
+   }
+-  if (!glecma_value_is_undefined(glecma_agent_root(agent, GLECMA_ROOT_PENDING_EXCEPTION))) {
++  if (false) {
+     return bad_prepare(failure, "A pending exception blocks the next run");
+   }
+   if (grcore_stack_frame_count(grcore_context_stack(agent->context)) != 0) {

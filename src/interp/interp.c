@@ -104,6 +104,10 @@ struct GLECMA_Interp {
   uint32_t test_kernel_count, test_kernel_capacity;
   uint32_t loop_depth; ///< Loops running now.
   bool unwinding; ///< A nested run ended unwound: the natives above it return, then the unwind goes on.
+  bool site_set;  ///< The pending exception's throw site is recorded in `site` (cleared when a catch takes it).
+  GLECMA_Location site;      ///< Where the pending exception was thrown: its line, column and source offset.
+  uint32_t site_record;      ///< The unit record number of the unit that threw it.
+  uint32_t site_offset;      ///< The instruction offset in that unit.
 };
 
 /* The dispatch step's top bit says the poll of the operation has been taken
@@ -400,6 +404,7 @@ static GLECMA_Result prepare_check(GLECMA_Agent * agent, GLECMA_Failure * failur
   (void)grcore_context_clear_request(agent->context, agent->interp->guest_kind);
   (void)grcore_context_clear_request(agent->context, agent->interp->limit_kind);
   agent->interp->unwinding = false;
+  agent->interp->site_set = false;
   return GLECMA_OK;
 }
 
@@ -417,6 +422,40 @@ GLECMA_Result glecma_run_prepare_script(GLECMA_Agent * agent, GLECMA_Handle reco
   glecma_agent_set_root(agent, GLECMA_ROOT_RUN_RESULT, GLECMA_UNDEFINED);
   return push_frame(agent, view.unit, GLECMA_NO_HANDLE, this_value, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, record, 0, &frame,
       failure);
+}
+
+GLECMA_Result glecma_run_uncaught(GLECMA_Agent * agent, GLECMA_Handle * out_value, GLECMA_Failure * failure) {
+  GLECMA_Value v = glecma_agent_root(agent, GLECMA_ROOT_PENDING_EXCEPTION);
+  if (agent->interp == NULL || glecma_value_is_undefined(v)) {
+    return bad_prepare(failure, "No uncaught exception is pending");
+  }
+  GLECMA_Handle h = GLECMA_NO_HANDLE;
+  GLECMA_Result r = glecma_handle_new(agent, v, &h, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  if (failure != NULL) {
+    glecma_failure_set(failure, GLECMA_OK, "An uncaught exception ended the run", &agent->interp->site, NULL, 0, NULL);
+    failure->result = (uint32_t)GRCORE_ERR_GUEST;
+  }
+  if (out_value != NULL) {
+    *out_value = h;
+  }
+  return GLECMA_OK;
+}
+
+bool glecma_run_uncaught_site(const GLECMA_Agent * agent, uint32_t * out_record, uint32_t * out_offset) {
+  if (agent->interp == NULL || !agent->interp->site_set ||
+      glecma_value_is_undefined(glecma_agent_root(agent, GLECMA_ROOT_PENDING_EXCEPTION))) {
+    return false;
+  }
+  *out_record = agent->interp->site_record;
+  *out_offset = agent->interp->site_offset;
+  return true;
+}
+
+GLECMA_Result glecma_run_clear_uncaught(GLECMA_Agent * agent) {
+  return glecma_agent_set_root(agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
 }
 
 /* The record of a script function: its evaluation names the realm and the
@@ -924,7 +963,27 @@ static void restore_env(Run * r, uint32_t pc, uint32_t target);
 static Flow throw_top(Run * r);
 static Flow run_frames(Run * r);
 
+/* The throw site of the exception now pending, recorded once where it is thrown: a throw that only carries it on
+ * (a callee's exception delivered to its caller, a rethrow at the end of a finally) keeps the first site. */
+static void note_throw_site(Run * r, uint32_t pc) {
+  GLECMA_Interp * in = r->in;
+  if (in->site_set) {
+    return;
+  }
+  in->site_set = true;
+  memset(&in->site, 0, sizeof(in->site));
+  in->site_record = (uint32_t)r->S[GLECMA_FRAME_NUMBER];
+  in->site_offset = pc;
+  const GLECMA_Position * position = glecma_unit_position(r->unit, pc);
+  if (position != NULL) {
+    in->site.offset = (size_t)position->source_offset;
+    in->site.line = position->line;
+    in->site.column = position->column;
+  }
+}
+
 static Flow begin_throw(Run * r, uint32_t pc) {
+  note_throw_site(r, pc);
   save_op(r, pc, STEP_THROWING);
   Flow f = take_poll(r, GLECMA_POLLED_THROW);
   if (f != F_NEXT) {
@@ -946,12 +1005,17 @@ static Flow throw_current(Run * r) {
     run_load(r);
     uint32_t pc = cur_pc(r);
     const GLECMA_Handler * h = glecma_unit_handler(r->unit, pc);
-    if (h != NULL && h->kind != GLECMA_HANDLER_CATCH) {
-      // A finally or an iterator-close handler needs the completion machinery of story 4 (try/finally)
-      // and story 5 (iterator closing); the nearest enclosing catch may still catch.
+    if (h != NULL && h->kind != GLECMA_HANDLER_CATCH && h->kind != GLECMA_HANDLER_FINALLY) {
+      // An iterator-close handler needs the iteration protocol's statements (story 5); the nearest enclosing catch
+      // may still catch.
       return engine_limit(r, GLECMA_REASON_UNSUPPORTED);
     }
     if (h != NULL) {
+      // A catch handler takes the exception for good; a finally handler only holds it while its block runs, and its
+      // rethrow carries the site on.
+      if (h->kind == GLECMA_HANDLER_CATCH) {
+        r->in->site_set = false;
+      }
       restore_env(r, pc, h->target);
       SLOT(r, h->slot) = glecma_agent_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION);
       (void)glecma_agent_set_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
@@ -3740,7 +3804,11 @@ static Flow step_frame(Run * r) {
     return do_return(r, SLOT(r, in.operands[0]));
   case GLECMA_OP_Throw:
   case GLECMA_OP_Rethrow:
-    r->fuel += info->cost;
+    // A throw point, not work: the poll in begin_throw is the instruction's whole cost, so no fuel is charged. A
+    // throw statement starts a new site; a rethrow carries the exception's own.
+    if (in.opcode == GLECMA_OP_Throw) {
+      r->in->site_set = false;
+    }
     (void)glecma_agent_set_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION, SLOT(r, in.operands[0]));
     r->instr++;
     return begin_throw(r, pc);

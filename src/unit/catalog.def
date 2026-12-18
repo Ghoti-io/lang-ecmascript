@@ -270,8 +270,8 @@ GLECMA_OP(Switch, 138, CORE, OPS2(RAW_R, KTABLE), 1, STEPS0(), NONE, NONE, NONE,
 GLECMA_OP(Return, 139, CORE, OPS1(R), 1, STEPS0(), NONE, FRAME, FRAME, RETURN, NONE, NONE, END)
 
 /* ---- Exceptions -------------------------------------------------------------- */
-GLECMA_OP(Throw, 140, CORE, OPS1(R), 5, STEPS0(), THROW, NONE, AGENT, NONE, NONE, NONE, END)
-GLECMA_OP(Rethrow, 141, CORE, OPS1(R), 5, STEPS0(), THROW, NONE, AGENT, NONE, NONE, NONE, END)
+GLECMA_OP(Throw, 140, CORE, OPS1(R), 0, STEPS0(), THROW, NONE, AGENT, NONE, NONE, NONE, END)
+GLECMA_OP(Rethrow, 141, CORE, OPS1(R), 0, STEPS0(), THROW, NONE, AGENT, NONE, NONE, NONE, END)
 /* A named error the engine raises: a code of the checked-in error table. */
 GLECMA_OP(ThrowError, 142, CORE, OPS2(ERRCODE, NAME), 5, STEPS0(), THROW | ALLOC, REALM, AGENT, NONE, NONE, NONE, END)
 

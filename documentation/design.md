@@ -156,6 +156,24 @@ in the agent's run result slot; an uncaught exception unwinds the run with
 defines no run, resume, abandon or pause result of its own: those are
 runtime-core's.
 
+**An uncaught exception** is not a `GLECMA_Result`. Nothing is appended to the enum for it: `grcore_run` and
+`grcore_resume` answer runtime-core's `GRCORE_ERR_GUEST`, the thrown value is the agent's pending exception (the agent is
+the engine's keyed per-context state, registered under the engine's key, and the pending exception is one of its six root
+slots), and `glecma_run_uncaught` hands it to the host as a handle together with a failure record whose `result` is the
+number of `GRCORE_ERR_GUEST` and whose `location` is the throw site: the line, column and source offset of the
+instruction that threw. The site is the exception's own, taken where it was thrown: a callee's exception delivered to
+its caller keeps it, and so does the rethrow at the end of a `finally`; a catch clause takes the exception for good,
+so a later throw has a site of its own. Preparing another run while the exception is pending is refused with
+`GLECMA_ERR_INVALID` and pushes nothing; the host drops it with `glecma_run_clear_uncaught` once it has read it.
+`GLECMA_ERR_SYNTAX` and `GRCORE_ERR_GUEST` are both nine, so the two enums are never held in one variable (the headers say
+so): the failure record's `result` is a `uint32_t`, the conversion from a runtime-core result is by name, and
+`make check-result-mixing` compiles a clean converter and two planted wrappers (one per direction) in C and C++ with
+GCC and with clang, each with its enum-conversion diagnostics as errors, and requires every planted wrapper to be
+refused. M5 widens the gate to the public headers when the host API publishes them.
+
+`throw` and `rethrow` are throw-point polls: the instruction charges no fuel (its catalog cost is 0), and the poll it
+takes is how a pause or a terminate request reaches a loop that does nothing but throw.
+
 **A frame** has the header of `unit/frame.h` (six value slots, then the
 operation word, the argument word, the unit record's number and a counted
 reference to the unit), then the unit's slots. The descriptor classifies the
@@ -3666,11 +3684,29 @@ does. No finish needs the step-finish record re-pushed, so the rule stands untes
 finish that allocates and can be retried adds the test. The compile-on-call retry is at the call instruction and loses
 nothing, because the instruction starts again from its start.
 
+### try, catch and finally
+
+A `try` with a catch clause protects its block with one handler of kind catch whose slot receives the exception. A `try`
+with a finally block wraps the rest in a handler of kind finally, and keeps two slots: a completion selector and a value.
+The selector is 0 for falling off the end, 1 for a throw (the handler stores the exception in the value slot and sets 1),
+and 2 + i for the i'th other way out the statement's blocks were seen to leave by: a `break` or `continue` to a target
+outside, or a `return` (which stores its value in the value slot). Each such exit sets the selector, pops the
+environments down to the try statement's depth and jumps to the finalizer, which is compiled once. After it, the code
+tests the selector in turn: 1 is `Rethrow` of the value, and each exit is carried on from where the try statement is,
+through the next finally block outward if there is one (its own selector, with a return's value moved across) and
+otherwise as the plain jump or return. A `break`, `continue`, `return` or `throw` in the finalizer replaces the pending
+completion because it leaves by a jump, and the finalizer is compiled outside the statement's own finally context, so
+its exits do not run it again. The completion value of a script's `try` statement is the block's or the catch clause's;
+the finalizer's is dropped when it completes normally (the value is saved and restored around it). The unit's handler
+table is sorted by start with an outer range before the ranges it holds, so a statement reserves its handler's row
+before it compiles the block (a nested `try` inside a block was out of order before); an empty block drops it again.
+Memory exhaustion is not an exception and runs neither a catch clause nor a finalizer: the run is unwound.
+
 ### What the compiler does not lower yet
 
 A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": classes,
 generators and async functions, `with`, direct `eval`, destructuring, rest and default parameters, `for-in` and
-`for-of`, `try`/`finally`, `super`, import and export, spread arguments and private names. This is an interim answer,
+`for-of`, `super`, import and export, spread arguments and private names. This is an interim answer,
 never a public one; each construct is lowered by the story that builds its instructions and the test of the refusal
 moves to the instruction's own test then. The recursion of the compiler is bounded by `native_stack_bytes`: the check
 compares the stack used with the limit before it descends, a deeper program is `GLECMA_ERR_LIMIT` naming the field, and
@@ -3696,7 +3732,7 @@ declines. Number to string is `math`'s shortest decimal; string to number is the
 engine reason "unsupported"; never public, never catchable, never reported as a pass) is the construct that arrives with
 a later story: arrays and template objects (no Array object exists before the built-ins), regular expression literals,
 BigInt operators, a primitive receiver of a property access or spread (wrapper objects), classes, generators, async
-functions, `try`/`finally` and `for-in`.
+functions and `for-in`.
 
 A word read before a point that can collect (an allocation, a conversion) is read again from its handle after it; the
 collection-and-relocation arm of `tests/unit/test_run.cpp` found two places where it was not.
@@ -3852,8 +3888,10 @@ can be checked against ECMA-262 rather than against this library's habits:
   never raw pointers into the heap.
 - **Results.** A failure of the API itself (a bad argument, an exhausted
   allocator, an exceeded limit) is a `GLECMA_Result`. An exception thrown by
-  script is not a library failure: it will be reported by a result appended
-  for it, with the thrown value available to the host as a handle. A script's
+  script is not a library failure and has no `GLECMA_Result` of its own: the run
+  answers runtime-core's `GRCORE_ERR_GUEST`, and the thrown value is available to
+  the host as a handle with the throw site in a failure record
+  (see "The interpreter"). A script's
   syntax or early error is `GLECMA_ERR_SYNTAX`, so that "this is not valid
   ECMAScript" is distinct from ill-formed text (`GLECMA_ERR_CORRUPT`) and from
   a caller's mistake (`GLECMA_ERR_INVALID`).

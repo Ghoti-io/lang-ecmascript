@@ -176,7 +176,9 @@ TEST(Catalog, EveryRowIsReachableByItsNumberAndNoPrefixIsAnInstruction) {
     }
     rows++;
     EXPECT_TRUE(names.insert(info->name).second) << info->name;
-    EXPECT_GE(info->cost + (op == GLECMA_OP_Break ? 1 : 0), 1) << info->name << " is free";
+    // Only a Break (it is the poll that follows a loop) and a throw (a throw-point poll, no fuel) cost nothing.
+    bool free_op = op == GLECMA_OP_Break || op == GLECMA_OP_Throw || op == GLECMA_OP_Rethrow;
+    EXPECT_GE(info->cost + (free_op ? 1 : 0), 1) << info->name << " is free";
     // An instruction that can run script states its steps, and one with steps can run script.
     EXPECT_EQ((info->effects & GLECMA_EFFECT_RUN) != 0, info->step_count != 0) << info->name;
     // A site has a slot kind and a feedback operand, and nothing else has either.

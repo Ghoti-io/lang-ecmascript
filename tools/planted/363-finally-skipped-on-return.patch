@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -2651,7 +2651,7 @@
+  * exit on to the next (emit_dispatch). With none between, the exit is the plain jump or return. */
+ static void emit_exit(Fn * f, uint32_t kind, Target * target, uint32_t src, const GLECMA_Node * node) {
+   FinCtx * ctx = f->fin;
+-  if (ctx != NULL && kind != FIN_RETURN && ctx->serial <= target->serial) {
++  if (ctx != NULL && (kind == FIN_RETURN || ctx->serial <= target->serial)) {
+     ctx = NULL; /* the target is inside the innermost finally block, or it is not between */
+   }
+   if (ctx == NULL) {

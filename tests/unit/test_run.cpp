@@ -121,6 +121,7 @@ struct Machine {
   // A fault kind and count refuse that allocation of the run (as in test_interp's sweep); a pause for memory is answered
   // with the limit the world started with.
   uint64_t pauses = 0;
+  bool keep_pending = false; // leave the uncaught exception in the agent for the test to read
   Ran Run(const std::string & source, bool strict = false, GLECMA_FaultKind fault = GLECMA_FAULT_NONE, uint64_t fault_at = 0) {
     Ran out;
     Parsed p = Parse(source, strict);
@@ -159,7 +160,9 @@ struct Machine {
     EXPECT_EQ(glecma_interp_stats(w.agent).max_c_segments, 0u) << source;
     out.value = glecma_agent_root(w.agent, GLECMA_ROOT_RUN_RESULT);
     out.thrown = glecma_agent_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION);
-    (void)glecma_agent_set_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
+    if (!keep_pending) {
+      (void)glecma_agent_set_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
+    }
     out.text = Describe(out.value);
     return out;
   }
@@ -266,6 +269,165 @@ TEST(Run, ExceptionsAndTheEnvironmentTheyUnwindTo) {
       "11");
   Ran r = m.Run("throw 'uncaught';");
   EXPECT_EQ(r.result, GRCORE_ERR_GUEST);
+}
+
+// try/finally (clause 14.15): every way out of the protected blocks runs the finalizer once, an abrupt completion of
+// the finalizer replaces the pending one, and the completion value of the statement is the block's.
+TEST(Run, FinallyRunsOnEveryWayOut) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "var r = ''; try { r += 'a'; } finally { r += 'b'; } r;"), "ab");
+  EXPECT_EQ(Eval(m, "var r = ''; try { try { throw 1; } finally { r += 'f'; } } catch (e) { r += e; } r;"), "f1");
+  EXPECT_EQ(Eval(m, "var r = ''; try { throw 'x'; } catch (e) { r += e; } finally { r += 'f'; } r;"), "xf");
+  EXPECT_EQ(Eval(m, "var r = ''; try { try { throw 'x'; } catch (e) { throw e + 'y'; } finally { r += 'f'; } } "
+                    "catch (e2) { r += e2; } r;"),
+      "fxy");
+  // A return runs the finalizer first, and the finalizer's own return replaces it.
+  EXPECT_EQ(Eval(m, "var r = 0; function f() { try { return 1; } finally { r += 10; } } f() + r;"), "11");
+  EXPECT_EQ(Eval(m, "function f() { try { return 1; } finally { return 2; } } f();"), "2");
+  EXPECT_EQ(Eval(m, "function f() { try { throw 1; } finally { return 2; } } f();"), "2");
+  EXPECT_EQ(Eval(m, "function f() { try { return 1; } finally { throw 'late'; } } var r; try { f(); } "
+                    "catch (e) { r = e; } r;"),
+      "late");
+  EXPECT_EQ(Eval(m, "function f() { try { throw 1; } catch (e) { return e + 1; } finally { r = 'done'; } } "
+                    "var r; f() + r;"),
+      "2done");
+  // Loops: break and continue through finally blocks, the count of finalizers run.
+  EXPECT_EQ(Eval(m, "var r = 0; for (var i = 0; i < 4; i++) { try { if (i == 1) continue; if (i == 3) break; r += 1; } "
+                    "finally { r += 10; } } r;"),
+      "42");
+  EXPECT_EQ(Eval(m, "var r = ''; a: { try { r += '1'; break a; } finally { r += '2'; } r += 'never'; } r;"), "12");
+  // Nested finalizers run inside out, and an exit carries through each.
+  EXPECT_EQ(Eval(m, "var r = ''; function f() { try { try { return 'v'; } finally { r += 'a'; } } finally { r += 'b'; } } "
+                    "f() + r;"),
+      "vab");
+  EXPECT_EQ(Eval(m, "var r = ''; o: for (var i = 0; i < 3; i++) { for (var j = 0; j < 3; j++) { try { try { "
+                    "if (j == 1) continue o; r += j; } finally { r += 'x'; } } finally { r += 'y'; } } } r;"),
+      "0xy" "xy" "0xy" "xy" "0xy" "xy");
+  // The environment a break leaves is popped before the finalizer runs.
+  EXPECT_EQ(Eval(m, "var r = 0; for (var i = 0; i < 2; i++) { let q = i; var g = function() { return q; }; "
+                    "try { break; } finally { r = g() + 5; } } r;"),
+      "5");
+  // The completion value of the statement is the block's (or the catch clause's), never the finalizer's.
+  EXPECT_EQ(Eval(m, "try { 2; } finally { 3; }"), "2");
+  EXPECT_EQ(Eval(m, "try { throw 1; } catch (e) { 4; } finally { 5; }"), "4");
+  // A nested try inside a try block: the handler table stays sorted by start.
+  EXPECT_EQ(Eval(m, "var r = ''; try { try { throw 1; } catch (e) { r += 'i'; throw 2; } } catch (e2) { r += e2; } r;"),
+      "i2");
+  EXPECT_EQ(Eval(m, "var r = ''; try { try { throw 1; } finally { try { throw 3; } catch (z) { r += z; } } } "
+                    "catch (e) { r += e; } r;"),
+      "31");
+}
+
+// An uncaught exception is not a GLECMA_Result: the run answers runtime-core's GRCORE_ERR_GUEST, the thrown value is the
+// agent's pending exception, the failure record carries the throw site, and no run can be prepared until the host
+// has dropped it.
+TEST(Run, AnUncaughtExceptionIsTheGuestResultAndBlocksTheNextRun) {
+  Machine m;
+  m.keep_pending = true;
+  Ran r = m.Run("var a = 1;\nfunction f() {\n  throw 'boom';\n}\nvar b = 2;\nf();\n");
+  ASSERT_EQ(r.result, GRCORE_ERR_GUEST);
+  GLECMA_Handle thrown = GLECMA_NO_HANDLE;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  ASSERT_EQ(glecma_run_uncaught(m.w.agent, &thrown, &failure), GLECMA_OK);
+  EXPECT_EQ(Machine::Describe(get(m.w.agent, thrown)), "boom");
+  // The record's result is the runtime-core number, and its location is the throw site (line 3 of the text), not the
+  // call (line 6).
+  EXPECT_EQ(failure.result, static_cast<uint32_t>(GRCORE_ERR_GUEST));
+  EXPECT_EQ(failure.location.line, 3u);
+  uint32_t record = 0, offset = 0;
+  EXPECT_TRUE(glecma_run_uncaught_site(m.w.agent, &record, &offset));
+  // Preparing another run while the exception is pending is refused, and nothing is pushed.
+  Parsed p = Parse("1;", false);
+  GLECMA_Unit * unit = nullptr;
+  ASSERT_EQ(glecma_test_compile(p.tree, nullptr, nullptr, nullptr, nullptr, &unit), GLECMA_OK);
+  m.units.push_back(unit);
+  GLECMA_Handle rec = GLECMA_NO_HANDLE;
+  Identity id{};
+  std::memcpy(id.data(), unit->identity, id.size());
+  ASSERT_EQ(glecma_unit_record_bind(m.w.agent, m.realm, id.data(), unit->ordinal, &rec, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_unit_record_install(m.w.agent, rec, unit, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_run_prepare_script(m.w.agent, rec, GLECMA_NO_HANDLE, nullptr), GLECMA_ERR_INVALID);
+  EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
+  ASSERT_EQ(glecma_run_clear_uncaught(m.w.agent), GLECMA_OK);
+  EXPECT_FALSE(glecma_run_uncaught_site(m.w.agent, &record, &offset));
+  EXPECT_EQ(glecma_run_uncaught(m.w.agent, &thrown, nullptr), GLECMA_ERR_INVALID);
+  EXPECT_EQ(glecma_run_prepare_script(m.w.agent, rec, GLECMA_NO_HANDLE, nullptr), GLECMA_OK);
+}
+
+// A site is where the exception was first thrown: through a finally, which holds it and rethrows it, and through the
+// frames of the calls it unwinds.
+TEST(Run, TheThrowSiteSurvivesAFinallyAndTheFramesItUnwinds) {
+  Machine m;
+  m.keep_pending = true;
+  Ran r = m.Run("function g() {\n  try {\n    throw 1;\n  } finally {\n    var x = 2;\n  }\n}\n\ng();\n");
+  ASSERT_EQ(r.result, GRCORE_ERR_GUEST);
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  ASSERT_EQ(glecma_run_uncaught(m.w.agent, nullptr, &failure), GLECMA_OK);
+  EXPECT_EQ(failure.location.line, 3u);
+  EXPECT_EQ(failure.location.column, 4u);
+  ASSERT_EQ(glecma_run_clear_uncaught(m.w.agent), GLECMA_OK);
+  // A catch takes the exception: a later throw has its own site, whether it is a throw statement or an error the
+  // engine raises (a call of a number).
+  ASSERT_EQ(glecma_run_clear_uncaught(m.w.agent), GLECMA_OK);
+  r = m.Run("try {\n  throw 1;\n} catch (e) {\n}\nthrow 2;\n");
+  ASSERT_EQ(r.result, GRCORE_ERR_GUEST);
+  ASSERT_EQ(glecma_run_uncaught(m.w.agent, nullptr, &failure), GLECMA_OK);
+  EXPECT_EQ(failure.location.line, 5u);
+  ASSERT_EQ(glecma_run_clear_uncaught(m.w.agent), GLECMA_OK);
+  r = m.Run("try {\n  throw 1;\n} catch (e) {\n}\nvar u = 1;\nu();\n");
+  ASSERT_EQ(r.result, GRCORE_ERR_GUEST);
+  ASSERT_EQ(glecma_run_uncaught(m.w.agent, nullptr, &failure), GLECMA_OK);
+  EXPECT_EQ(failure.location.line, 6u);
+}
+
+// Throw and rethrow are throw points, not work: no fuel is charged for them (the poll they take is the cost).
+TEST(Run, ThrowAndRethrowChargeNoFuel) {
+  EXPECT_EQ(glecma_op_info(GLECMA_OP_Throw)->cost, 0u);
+  EXPECT_EQ(glecma_op_info(GLECMA_OP_Rethrow)->cost, 0u);
+}
+
+// Memory exhaustion is never catchable and runs no finalizer (clause 14.15 is about completions, and a refused
+// allocation is not one: the run is unwound, not thrown through). Every allocation of the protected block is refused in
+// turn: when the run is unwound inside the block, neither the catch clause nor the finalizer has run.
+TEST(Run, MemoryExhaustionIsNeverCatchableNorFinalized) {
+  const std::string program =
+      "var ended = 0, caught = 0, fin = 0;\n"
+      "try {\n"
+      "  var o = {a: 1}; var s = 'x' + 1 + o.a; var f = function() { return o; }; var p = {b: f, c: o.a + 1};\n"
+      "  ended = 1;\n"
+      "} catch (e) { caught = 1; } finally { fin = 1; }\n";
+  uint64_t unwound_inside = 0;
+  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
+    for (uint64_t n = 1; n <= 400; n++) {
+      WorldConfig c;
+      c.reserve = 0;
+      Machine m(c);
+      Ran r = m.Run(program, false, kind, n);
+      if (r.result == GRCORE_OK) {
+        continue;
+      }
+      EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
+      GLECMA_Handle global = GLECMA_NO_HANDLE;
+      ASSERT_EQ(glecma_realm_global_object(m.w.agent, m.realm, &global, nullptr), GLECMA_OK);
+      auto read = [&](const char * name) {
+        bool found = false;
+        GLECMA_PropertyDescriptor d{};
+        GLECMA_Handle key = name_key(m.w.agent, name);
+        if (glecma_object_get_own_property(m.w.agent, global, key, &found, &d, nullptr) != GLECMA_OK || !found ||
+            d.value == GLECMA_NO_HANDLE) {
+          return 0.0;
+        }
+        GLECMA_Value v = get(m.w.agent, d.value);
+        return glecma_value_is_number(v) ? glecma_number_value(v) : 0.0;
+      };
+      if (read("ended") == 0.0) {
+        unwound_inside++;
+        EXPECT_EQ(read("caught"), 0.0) << "kind " << kind << " n " << n;
+        EXPECT_EQ(read("fin"), 0.0) << "kind " << kind << " n " << n;
+      }
+    }
+  }
+  EXPECT_GT(unwound_inside, 0u);
 }
 
 // Every allocation of a run that uses the instructions of this story refused in turn, as a budget refusal and as an

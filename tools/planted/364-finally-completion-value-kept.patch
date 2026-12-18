@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -2996,7 +2996,7 @@
+   begin_region(f);
+   stmt_with_labels(f, finalizer, NULL, 0);
+   if (f->script) {
+-    emit2(f, GLECMA_OP_Mov, f->completion, saved);
++    (void)saved;
+   }
+   if (!failed(c)) {
+     uint32_t test = alloc_slot(f);

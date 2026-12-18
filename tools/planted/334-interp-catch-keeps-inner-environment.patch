@@ -1,9 +1,9 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -787,7 +787,7 @@
-       return engine_limit(r, GLECMA_REASON_UNSUPPORTED);
-     }
-     if (h != NULL) {
+@@ -1016,7 +1016,7 @@
+       if (h->kind == GLECMA_HANDLER_CATCH) {
+         r->in->site_set = false;
+       }
 -      restore_env(r, pc, h->target);
 +      (void)restore_env;
        SLOT(r, h->slot) = glecma_agent_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION);
