@@ -205,6 +205,15 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_throw_error(GLECMA_Agent * agent, GLECM
  *  kind. */
 GLECMA_INTERNAL_API bool glecma_error_kind(const GLECMA_Agent * agent, GLECMA_Value v, GLECMA_ErrorKind * out_kind);
 
+/**
+ * @brief The source text of a function with no source of its own, a built-in of the image or a native: the
+ *   NativeFunction form of the specification, `function <name>() { [native code] }`, for the string `name` (the
+ *   empty string for none). The name is the function's own `name`; the text never shows the image's source.
+ *   A handle in the top scope; a GC point.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_native_function_to_string(GLECMA_Agent * agent, GLECMA_Handle name,
+    GLECMA_Handle * out_text, GLECMA_Failure * failure);
+
 #ifdef __cplusplus
 }
 #endif

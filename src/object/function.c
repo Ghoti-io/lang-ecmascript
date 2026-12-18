@@ -585,3 +585,22 @@ GLECMA_Result glecma_error_new(GLECMA_Agent * agent, GLECMA_ErrorKind kind, cons
   *out_error = error;
   return glecma_object_ok(failure);
 }
+
+GLECMA_Result glecma_native_function_to_string(GLECMA_Agent * agent, GLECMA_Handle name, GLECMA_Handle * out_text,
+    GLECMA_Failure * failure) {
+  static const uint8_t head[] = "function ";
+  static const uint8_t tail[] = "() { [native code] }";
+  GLECMA_Handle h = GLECMA_NO_HANDLE, t = GLECMA_NO_HANDLE, joined = GLECMA_NO_HANDLE;
+  GLECMA_Result s = glecma_string_from_latin1(agent, head, sizeof(head) - 1, &h, failure);
+  if (s == GLECMA_OK && name != GLECMA_NO_HANDLE) {
+    s = glecma_string_concat(agent, h, name, &joined, failure);
+    h = joined;
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_string_from_latin1(agent, tail, sizeof(tail) - 1, &t, failure);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_string_concat(agent, h, t, out_text, failure);
+  }
+  return s;
+}

@@ -58,9 +58,9 @@ struct PrivRig {
   }
 
   // Seals `s` as a privileged built-in unit and installs it; returns its record.
-  GLECMA_Handle install(Asm & s) {
+  GLECMA_Handle install(Asm & s, uint32_t visibility = GLECMA_VISIBILITY_PRIVATE_HELPER) {
     s.u->privileged = 1;
-    s.u->visibility = GLECMA_VISIBILITY_PRIVATE_HELPER;
+    s.u->visibility = visibility;
     EXPECT_EQ(glecma_unit_add_set(s.u, GLECMA_SET_PRIVILEGED, GLECMA_PRIVILEGED_VERSION), GLECMA_OK);
     EXPECT_EQ(s.seal(GLECMA_ORIGIN_IMAGE), GLECMA_OK) << glecma_verify_rule_name(s.error.rule);
     GLECMA_Handle record = GLECMA_NO_HANDLE;

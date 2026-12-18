@@ -23,6 +23,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "unit/frame.h"
+#include "unit/unit.h"
 
 #include <ghoti.io/runtime-core/a/continuation.h>
 
@@ -66,5 +67,27 @@ bool glecma_frame_poll_identity(const GRCORE_Stack * stack, GRCORE_FrameRef fram
   out->step = callback.in_callback != 0 ? callback.step : glecma_frame_operation_step(operation);
   out->poll_index = callback.poll_index;
   out->continuation = callback.continuation;
+  return true;
+}
+
+bool glecma_frame_describe(const GRCORE_Stack * stack, GRCORE_FrameRef frame, GLECMA_FrameDescription * out) {
+  uint64_t arguments, operation, function, unit_word, number;
+  if (stack == NULL || out == NULL || grcore_stack_slot_get(stack, frame, GLECMA_FRAME_ARGUMENTS, &arguments) != GRCORE_OK ||
+      glecma_frame_kind(arguments) != GLECMA_FRAME_SCRIPT ||
+      grcore_stack_slot_get(stack, frame, GLECMA_FRAME_OPERATION, &operation) != GRCORE_OK ||
+      grcore_stack_slot_get(stack, frame, GLECMA_FRAME_FUNCTION, &function) != GRCORE_OK ||
+      grcore_stack_slot_get(stack, frame, GLECMA_FRAME_NUMBER, &number) != GRCORE_OK ||
+      grcore_stack_slot_get(stack, frame, GLECMA_FRAME_UNIT, &unit_word) != GRCORE_OK) {
+    return false;
+  }
+  const GLECMA_Unit * unit = (const GLECMA_Unit *)(uintptr_t)unit_word;
+  out->function = function;
+  out->record = number;
+  out->offset = glecma_frame_operation_offset(operation);
+  const bool builtin = unit != NULL && unit->privileged != 0;
+  out->shown = !(builtin && unit->visibility != GLECMA_VISIBILITY_PUBLIC_BUILTIN);
+  out->native = builtin && unit->visibility == GLECMA_VISIBILITY_PUBLIC_BUILTIN;
+  out->has_location = !builtin;
+  out->breakable = !builtin;
   return true;
 }

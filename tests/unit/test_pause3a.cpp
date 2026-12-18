@@ -36,12 +36,14 @@
 #include "object/function.h"
 #include "object/host.h"
 #include "string/str.h"
+#include "unit/frame.h"
 
 #include <ghoti.io/runtime-core/a/activation.h>
 #include <ghoti.io/runtime-core/a/continuation.h>
 #include <ghoti.io/runtime-core/b/poll.h>
 #include <ghoti.io/runtime-core/b/request.h>
 
+#include <cstring>
 #include <vector>
 
 using namespace glecma_test;
@@ -203,6 +205,99 @@ TEST(Pause3a, ADelegateToARoutineIsPausedAtItsPollsAndAnswersTheSame) {
       EXPECT_TRUE(other) << "a pause was taken in a frame other than the caller's";
     }
   }
+}
+
+/* ---- How a frame is shown ----------------------------------------------------------------------------------- */
+
+namespace {
+
+// A key that records, at every poll, how the frame on top is described.
+std::vector<GLECMA_FrameDescription> g_described;
+
+void describer_poll(GRCORE_Context * context, void *, GRCORE_PollCall *) {
+  GRCORE_Stack * stack = grcore_context_stack(context);
+  GLECMA_FrameDescription d{};
+  if (glecma_frame_describe(stack, grcore_stack_top(stack), &d)) {
+    g_described.push_back(d);
+  }
+}
+
+const GRCORE_Key describer_key = GRCORE_KEY_INIT("test describer 3a", GRCORE_CARDINALITY_ONE, GRCORE_PHASE_OBSERVE,
+    nullptr, describer_poll, nullptr, nullptr, nullptr, nullptr);
+
+GLECMA_FrameDescription describe_unit_at_entry(uint32_t visibility, bool privileged) {
+  g_described.clear();
+  World w;
+  Scope scope(w.agent);
+  GLECMA_Handle realm = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_realm_create(w.agent, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_realm_set_current(w.agent, realm, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_interp_setup(w.agent, nullptr), GLECMA_OK);
+  GRCORE_RequestKind kind;
+  GRCORE_Port * port = nullptr;
+  EXPECT_EQ(grcore_context_request_kind(w.ctx, &describer_key, &kind), GRCORE_OK);
+  EXPECT_EQ(grcore_context_port(w.ctx, &port), GRCORE_OK);
+  EXPECT_EQ(grcore_context_register(w.ctx, &describer_key, &g_described), GRCORE_OK);
+  EXPECT_EQ(grcore_port_post(port, kind), GRCORE_OK);
+  grcore_port_release(port);
+  Asm s;
+  s.emit(GLECMA_OP_Entry);
+  s.emit(GLECMA_OP_LoadInt, {0, 1});
+  s.emit(GLECMA_OP_Return, {0});
+  if (privileged) {
+    s.u->privileged = 1;
+    s.u->visibility = visibility;
+    EXPECT_EQ(glecma_unit_add_set(s.u, GLECMA_SET_PRIVILEGED, GLECMA_PRIVILEGED_VERSION), GLECMA_OK);
+  }
+  EXPECT_EQ(s.seal(privileged ? GLECMA_ORIGIN_IMAGE : GLECMA_ORIGIN_COMPILER), GLECMA_OK);
+  GLECMA_Handle record = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_unit_record_bind(w.agent, realm, s.u->identity, s.u->ordinal, &record, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_unit_record_install(w.agent, record, s.u, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_run_prepare_script(w.agent, record, GLECMA_NO_HANDLE, nullptr), GLECMA_OK);
+  GRCORE_Outcome outcome;
+  EXPECT_EQ(grcore_run(w.ctx, glecma_agent_entry, w.agent, &outcome), GRCORE_OK);
+  EXPECT_FALSE(g_described.empty());
+  GLECMA_FrameDescription d = g_described.empty() ? GLECMA_FrameDescription{} : g_described.front();
+  glecma_unit_release(s.u);
+  return d;
+}
+
+}  // namespace
+
+TEST(FrameDescription, AUserFrameShowsItsLocationABuiltInOneNativeFrameAndAHelperNone) {
+  GLECMA_FrameDescription user = describe_unit_at_entry(0, false);
+  EXPECT_TRUE(user.shown);
+  EXPECT_FALSE(user.native);
+  EXPECT_TRUE(user.has_location);
+  EXPECT_TRUE(user.breakable);
+  GLECMA_FrameDescription pub = describe_unit_at_entry(GLECMA_VISIBILITY_PUBLIC_BUILTIN, true);
+  EXPECT_TRUE(pub.shown);
+  EXPECT_TRUE(pub.native) << "a public built-in is reported as a native function";
+  EXPECT_FALSE(pub.has_location) << "and has no location";
+  EXPECT_FALSE(pub.breakable);
+  GLECMA_FrameDescription helper = describe_unit_at_entry(GLECMA_VISIBILITY_PRIVATE_HELPER, true);
+  EXPECT_FALSE(helper.shown) << "a private helper is not shown";
+  EXPECT_FALSE(helper.has_location);
+  EXPECT_FALSE(helper.breakable);
+}
+
+TEST(FrameDescription, ABuiltInsToStringIsTheNativeFunctionForm) {
+  World w;
+  Scope scope(w.agent);
+  GLECMA_Handle name = GLECMA_NO_HANDLE, text = GLECMA_NO_HANDLE, expected = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_string_from_latin1(w.agent, reinterpret_cast<const uint8_t *>("hasOwnProperty"), 14, &name, nullptr),
+      GLECMA_OK);
+  ASSERT_EQ(glecma_native_function_to_string(w.agent, name, &text, nullptr), GLECMA_OK);
+  const char * want = "function hasOwnProperty() { [native code] }";
+  ASSERT_EQ(glecma_string_from_latin1(w.agent, reinterpret_cast<const uint8_t *>(want), std::strlen(want), &expected,
+                nullptr),
+      GLECMA_OK);
+  bool equal = false;
+  ASSERT_EQ(glecma_string_equal(w.agent, text, expected, &equal), GLECMA_OK);
+  EXPECT_TRUE(equal);
+  ASSERT_EQ(glecma_native_function_to_string(w.agent, GLECMA_NO_HANDLE, &text, nullptr), GLECMA_OK);
+
+
 }
 
 /* ---- CallHostOperation -------------------------------------------------------------------------------------- */

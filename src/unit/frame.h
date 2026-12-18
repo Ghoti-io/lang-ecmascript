@@ -115,6 +115,26 @@ typedef struct GLECMA_PollIdentity {
 GLECMA_INTERNAL_API bool glecma_frame_poll_identity(const GRCORE_Stack * stack, GRCORE_FrameRef frame,
     GLECMA_PollIdentity * out);
 
+/**
+ * @brief How a frame is shown to a stack trace, an error's stack or a debugger. A frame of a user unit shows its
+ *   function and its location. A frame of a public built-in shows as one frame with the function's name, native
+ *   true and no location, and the offset inside it is never reported. A frame of a private helper is not shown at
+ *   all: the frame that called it is the frame the reader sees.
+ */
+typedef struct GLECMA_FrameDescription {
+  bool shown;        ///< False for a private helper (and for a frame that is no script frame).
+  bool native;       ///< True for a public built-in: it is reported as a native function.
+  bool has_location; ///< False for every built-in: a location of the image's text is never reported.
+  bool breakable;    ///< Whether a location of the frame may be a breakpoint: false in every built-in unit.
+  uint64_t function; ///< The frame's function value (the name is that object's own `name`), or undefined's word.
+  uint64_t record;   ///< The frame's unit record number, for the location of a shown frame with one.
+  uint32_t offset;   ///< The offset of the operation in progress, meaningful when `has_location`.
+} GLECMA_FrameDescription;
+
+/** @brief Describes a script frame; false, writing nothing, for any other frame. */
+GLECMA_INTERNAL_API bool glecma_frame_describe(const GRCORE_Stack * stack, GRCORE_FrameRef frame,
+    GLECMA_FrameDescription * out);
+
 #ifdef __cplusplus
 }
 #endif
