@@ -32,6 +32,7 @@
 #include "agent/agent_internal.h"
 #include "core/core_internal.h"
 #include "interp/interp.h"
+#include "key/key.h"
 #include "object/function.h"
 #include "string/str.h"
 #include "unit/catalog.h"
@@ -191,5 +192,19 @@ GLECMA_KernelStatus glecma_kernel_error_create(GLECMA_KernelCall * call) {
   }
   call->failure = glecma_error_create(call->agent, (GLECMA_ErrorKind)which,
       glecma_value_is_object(proto) ? call->args[0] : GLECMA_NO_HANDLE, &call->result, NULL);
+  return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+}
+
+/* symbol_new(description): a new symbol (clause 20.4.1.1 step 4 and 5), described by a string, or by nothing for any
+ * other operand (the dialect passes undefined, or the string the description was converted to). A refusal (the agent's symbol
+ * limit or memory) is the allocation poll's, which ends the run as any refusal does. */
+GLECMA_KernelStatus glecma_kernel_symbol_new(GLECMA_KernelCall * call) {
+  GLECMA_Value d = GLECMA_UNDEFINED;
+  if (call->argc != 1 || glecma_handle_get(call->agent, call->args[0], &d) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  call->failure = glecma_symbol_new(call->agent, glecma_value_is_string(d) ? call->args[0] : GLECMA_NO_HANDLE,
+      &call->result, &f);
   return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
 }

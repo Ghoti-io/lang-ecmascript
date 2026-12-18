@@ -41,6 +41,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 /* The tokens of builtins.def that name no intrinsic. */
@@ -494,13 +495,63 @@ static GLECMA_Result install_values(GLECMA_Agent * agent, GLECMA_Handle realm, G
   return r;
 }
 
+// The prototype objects the wrappers and the constructors above need, each an ordinary object whose prototype is
+// %Object.prototype%. (%String.prototype% and %Array.prototype% are exotic objects: made with their types.)
+static const GLECMA_Intrinsic plain_prototypes[] = {
+    GLECMA_INTRINSIC_BOOLEAN_PROTOTYPE,
+    GLECMA_INTRINSIC_NUMBER_PROTOTYPE,
+    GLECMA_INTRINSIC_SYMBOL_PROTOTYPE,
+};
+
+static GLECMA_Result install_prototypes(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
+  GLECMA_Handle parent;
+  GLECMA_Result r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, &parent, NULL, failure);
+  for (size_t i = 0; r == GLECMA_OK && i < sizeof(plain_prototypes) / sizeof(plain_prototypes[0]); i++) {
+    GLECMA_Handle o;
+    r = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, parent, &o, failure);
+    if (r == GLECMA_OK) {
+      r = glecma_realm_set_intrinsic(agent, realm, plain_prototypes[i], o);
+    }
+  }
+  return r;
+}
+
+// The well-known symbols the table lists, as non-writable, non-enumerable, non-configurable properties of Symbol.
+static const char * const well_known_names[] = {"iterator", "asyncIterator", "hasInstance", "toPrimitive",
+    "unscopables", "toStringTag", "species"};
+
+static GLECMA_Result install_symbols(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
+  GLECMA_Handle symbol;
+  GLECMA_Result r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_SYMBOL, &symbol, NULL, failure);
+  for (size_t i = 0; r == GLECMA_OK && i < sizeof(well_known_names) / sizeof(well_known_names[0]); i++) {
+    char description[40];
+    snprintf(description, sizeof(description), "Symbol.%s", well_known_names[i]);
+    GLECMA_Handle value = GLECMA_NO_HANDLE;
+    for (uint32_t w = 0; w < (uint32_t)GLECMA_WELL_KNOWN_COUNT && value == GLECMA_NO_HANDLE; w++) {
+      if (strcmp(glecma_well_known_description((GLECMA_WellKnown)w), description) == 0) {
+        r = glecma_symbol_well_known(agent, (GLECMA_WellKnown)w, &value, failure);
+      }
+    }
+    if (r == GLECMA_OK && value == GLECMA_NO_HANDLE) {
+      return GLECMA_ERR_INTERNAL;
+    }
+    if (r == GLECMA_OK) {
+      r = define_named(agent, symbol, well_known_names[i], value, false, false, false, failure);
+    }
+  }
+  return r;
+}
+
 GLECMA_Result glecma_builtins_install(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
   GLECMA_Result r = glecma_scope_open(agent, failure);
   if (r != GLECMA_OK) {
     return r;
   }
+  r = install_prototypes(agent, realm, failure);
   GLECMA_Handle global;
-  r = glecma_realm_global_object(agent, realm, &global, failure);
+  if (r == GLECMA_OK) {
+    r = glecma_realm_global_object(agent, realm, &global, failure);
+  }
   for (uint32_t i = 0; r == GLECMA_OK && i < ROW_COUNT; i++) {
     r = glecma_scope_open(agent, failure);
     if (r != GLECMA_OK) {
@@ -511,6 +562,9 @@ GLECMA_Result glecma_builtins_install(GLECMA_Agent * agent, GLECMA_Handle realm,
   }
   if (r == GLECMA_OK) {
     r = install_values(agent, realm, global, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = install_symbols(agent, realm, failure);
   }
   (void)glecma_scope_close(agent);
   return r;

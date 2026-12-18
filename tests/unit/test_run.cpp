@@ -449,7 +449,9 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(12), static_cast<uint32_t>(GLECMA_ERROR_CODE_NO_SUCH_BINDING));
   EXPECT_EQ(glecma_error_code_of_name(13), static_cast<uint32_t>(GLECMA_ERROR_CODE_GETTER_NOT_FUNCTION));
   EXPECT_EQ(glecma_error_code_of_name(15), static_cast<uint32_t>(GLECMA_ERROR_CODE_DESCRIPTOR_MIXED));
-  EXPECT_EQ(glecma_error_code_of_name(16), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(16), static_cast<uint32_t>(GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER));
+  EXPECT_EQ(glecma_error_code_of_name(17), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_RADIX));
+  EXPECT_EQ(glecma_error_code_of_name(18), 0u);
 }
 
 // A machine whose engine options hold the given caps (0: the default).

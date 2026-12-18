@@ -37,7 +37,7 @@
 %BigInt%	BIG_INT	table	-	M4 s4
 %BigInt64Array%	BIG_INT_64_ARRAY	table	-	M4 s11
 %BigUint64Array%	BIG_UINT_64_ARRAY	table	-	M4 s11
-%Boolean%	BOOLEAN	table	-	M4 s2
+%Boolean%	BOOLEAN	table	-	M2
 %DataView%	DATA_VIEW	table	-	M4 s11
 %Date%	DATE	table	-	M4 s12
 %decodeURI%	DECODE_URI	table	-	M4 s2
@@ -66,7 +66,7 @@
 %Map%	MAP	table	-	M4 s9
 %MapIteratorPrototype%	MAP_ITERATOR_PROTOTYPE	table	-	M4 s9
 %Math%	MATH	table	-	M4 s4
-%Number%	NUMBER	table	-	M4 s4
+%Number%	NUMBER	table	-	M2
 %Object%	OBJECT	table	-	M2
 %parseFloat%	PARSE_FLOAT	table	-	M4 s4
 %parseInt%	PARSE_INT	table	-	M4 s4
@@ -82,7 +82,7 @@
 %SharedArrayBuffer%	SHARED_ARRAY_BUFFER	table	-	M4 s13
 %String%	STRING	table	-	M4 s5
 %StringIteratorPrototype%	STRING_ITERATOR_PROTOTYPE	table	-	M4 s5
-%Symbol%	SYMBOL	table	-	M4 s2
+%Symbol%	SYMBOL	table	-	M2
 %SyntaxError%	SYNTAX_ERROR	table	-	M2
 %ThrowTypeError%	THROW_TYPE_ERROR	table	-	M4 s2
 %TypedArray%	TYPED_ARRAY	table	-	M4 s11
@@ -104,7 +104,7 @@
 %AsyncFunction.prototype%	ASYNC_FUNCTION_PROTOTYPE	named	-	M4 s8
 %AsyncGeneratorFunction.prototype%	ASYNC_GENERATOR_FUNCTION_PROTOTYPE	named	-	M4 s7
 %BigInt.prototype%	BIG_INT_PROTOTYPE	named	-	M4 s4
-%Boolean.prototype%	BOOLEAN_PROTOTYPE	named	-	M4 s2
+%Boolean.prototype%	BOOLEAN_PROTOTYPE	named	-	M2
 %DataView.prototype%	DATA_VIEW_PROTOTYPE	named	-	M4 s11
 %Date.prototype%	DATE_PROTOTYPE	named	-	M4 s12
 %Error.prototype%	ERROR_PROTOTYPE	named	-	M2
@@ -114,7 +114,7 @@
 %GeneratorFunction.prototype%	GENERATOR_FUNCTION_PROTOTYPE	named	-	M4 s7
 %Iterator.prototype%	ITERATOR_PROTOTYPE	named	-	M4 s7
 %Map.prototype%	MAP_PROTOTYPE	named	-	M4 s9
-%Number.prototype%	NUMBER_PROTOTYPE	named	-	M4 s4
+%Number.prototype%	NUMBER_PROTOTYPE	named	-	M2
 %Object.prototype%	OBJECT_PROTOTYPE	named	-	M2
 %Promise.prototype%	PROMISE_PROTOTYPE	named	-	M4 s8
 %RangeError.prototype%	RANGE_ERROR_PROTOTYPE	named	-	M2
@@ -123,7 +123,7 @@
 %Set.prototype%	SET_PROTOTYPE	named	-	M4 s9
 %SharedArrayBuffer.prototype%	SHARED_ARRAY_BUFFER_PROTOTYPE	named	-	M4 s13
 %String.prototype%	STRING_PROTOTYPE	named	-	M4 s5
-%Symbol.prototype%	SYMBOL_PROTOTYPE	named	-	M4 s2
+%Symbol.prototype%	SYMBOL_PROTOTYPE	named	-	M2
 %SyntaxError.prototype%	SYNTAX_ERROR_PROTOTYPE	named	-	M2
 %TypeError.prototype%	TYPE_ERROR_PROTOTYPE	named	-	M2
 %TypedArray.prototype%	TYPED_ARRAY_PROTOTYPE	named	-	M4 s11

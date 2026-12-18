@@ -5,3 +5,4 @@ string_concat	string_pair	1000000	200
 string_compare	string_pair	1000000	200
 string_equal	string_pair	1000000	200
 error_create	string_pair	1000	200
+symbol_new	string_pair	1000	200

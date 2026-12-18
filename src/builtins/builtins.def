@@ -70,3 +70,12 @@ GLECMA_BUILTIN(FUNCTION_PROTOTYPE_APPLY, NATIVE, FUNCTION_PROTOTYPE, "apply", "a
 GLECMA_BUILTIN(FUNCTION_PROTOTYPE_TO_STRING, UNIT, FUNCTION_PROTOTYPE, "toString", "toString", 0, builtin_function_to_string, NONE, NONE, 0)
 GLECMA_BUILTIN(FUNCTION_PROTOTYPE_HAS_INSTANCE, UNIT, FUNCTION_PROTOTYPE, "@@hasInstance", "[Symbol.hasInstance]", 1,
     builtin_function_has_instance, NONE, NONE, 0)
+
+/* ---- Boolean, Number and Symbol (clauses 20.3, 21.1 and 20.4) ------------------------------------------------- */
+GLECMA_BUILTIN(BOOLEAN, CTOR, BOOLEAN, "Boolean", "Boolean", 1, builtin_boolean, BOOLEAN_PROTOTYPE, NONE, 0)
+GLECMA_BUILTIN(BOOLEAN_PROTOTYPE_TO_STRING, UNIT, BOOLEAN_PROTOTYPE, "toString", "toString", 0, builtin_boolean_to_string, NONE, NONE, 0)
+GLECMA_BUILTIN(BOOLEAN_PROTOTYPE_VALUE_OF, UNIT, BOOLEAN_PROTOTYPE, "valueOf", "valueOf", 0, builtin_boolean_value_of, NONE, NONE, 0)
+GLECMA_BUILTIN(NUMBER, CTOR, NUMBER, "Number", "Number", 1, builtin_number, NUMBER_PROTOTYPE, NONE, 0)
+GLECMA_BUILTIN(NUMBER_PROTOTYPE_TO_STRING, UNIT, NUMBER_PROTOTYPE, "toString", "toString", 1, builtin_number_to_string, NONE, NONE, 0)
+GLECMA_BUILTIN(NUMBER_PROTOTYPE_VALUE_OF, UNIT, NUMBER_PROTOTYPE, "valueOf", "valueOf", 0, builtin_number_value_of, NONE, NONE, 0)
+GLECMA_BUILTIN(SYMBOL, CTOR, SYMBOL, "Symbol", "Symbol", 0, builtin_symbol, SYMBOL_PROTOTYPE, NONE, 0)

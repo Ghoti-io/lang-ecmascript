@@ -48,6 +48,7 @@
 #include "object/function.h"
 #include "object/host.h"
 #include "object/islots.h"
+#include "object/wrapper.h"
 #include "object/object_internal.h"
 #include "object/methods.h"
 #include "realm/realm.h"
@@ -625,7 +626,7 @@ static GLECMA_Result frame_this(GLECMA_Agent * agent, const GLECMA_Unit * unit, 
     return GLECMA_OK;
   }
   if (!glecma_value_is_undefined(tv) && !glecma_value_is_null(tv)) {
-    return GLECMA_ERR_UNSUPPORTED; // a primitive this needs its wrapper object
+    return glecma_to_object_value(agent, this_value, out_this, NULL); // a primitive this is its wrapper (clause 10.2.1.2)
   }
   GLECMA_Handle realm, genv;
   GLECMA_Result s = glecma_realm_current(agent, &realm, NULL);
@@ -2020,11 +2021,27 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     uint32_t base = (uint32_t)in->operands[get ? 1 : 0];
     uint32_t name = (uint32_t)in->operands[get ? 2 : 1];
     GLECMA_Value bv = SLOT(r, base);
+    GLECMA_Handle primitive = GLECMA_NO_HANDLE; // the receiver of a read of a primitive's property
     if (!glecma_value_is_object(bv)) {
-      (void)glecma_scope_close(agent);
-      return unsupported(r); // primitive receivers arrive with story 3's conversions
+      if (!get) {
+        (void)glecma_scope_close(agent);
+        return unsupported(r); // a write to a primitive's property
+      }
+      if (glecma_value_is_undefined(bv) || glecma_value_is_null(bv)) {
+        p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result);
+        dst = UINT32_MAX;
+        break;
+      }
     }
     s = glecma_handle_new(agent, bv, &h1, NULL);
+    if (s == GLECMA_OK && !glecma_value_is_object(bv)) {
+      primitive = h1;
+      s = glecma_to_object_value(agent, primitive, &h1, NULL);
+      if (s == GLECMA_ERR_UNSUPPORTED) {
+        (void)glecma_scope_close(agent);
+        return unsupported(r); // a String's wrapper
+      }
+    }
     if (s == GLECMA_OK) {
       const GLECMA_UString * n = &r->unit->names[name];
       s = glecma_atom_from_utf16(agent, n->units, n->length, &key, NULL);
@@ -2036,7 +2053,9 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       s = glecma_outcome_prepare(agent, &o, NULL);
     }
     if (s == GLECMA_OK) {
-      s = get ? glecma_op_get(agent, h1, key, &o, NULL) : glecma_op_set(agent, h1, key, h2, true, &o, NULL);
+      s = primitive != GLECMA_NO_HANDLE ? glecma_obj_get(agent, h1, key, primitive, &o, NULL)
+          : get                         ? glecma_op_get(agent, h1, key, &o, NULL)
+                                        : glecma_op_set(agent, h1, key, h2, true, &o, NULL);
     }
     r->S = grcore_stack_slots(r->stack, r->frame);
     if (s != GLECMA_OK) {

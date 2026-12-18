@@ -249,10 +249,14 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     GLECMA_Value v = SLOT(r, in->operands[1]);
     if (glecma_value_is_undefined(v) || glecma_value_is_null(v)) {
       p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result);
-    } else if (!glecma_value_is_object(v)) {
-      return decline(r); // a wrapper object for a primitive: the built-in wrappers arrive with the constructors
     } else {
       s = glecma_handle_new(agent, v, &value, NULL);
+      if (s == GLECMA_OK && !glecma_value_is_object(v)) {
+        s = glecma_to_object_value(agent, value, &value, NULL);
+        if (s == GLECMA_ERR_UNSUPPORTED) {
+          return decline(r); // a String's wrapper
+        }
+      }
     }
     break;
   }

@@ -641,6 +641,19 @@ TABLE_MEMBERS = {
     "Symbol": {"prototype", "iterator", "asyncIterator", "hasInstance", "toPrimitive", "unscopables", "toStringTag",
                "species"},
     "Promise": {"prototype", "resolve"},
+    "Error": {"prototype"}, "TypeError": {"prototype"}, "ReferenceError": {"prototype"}, "RangeError": {"prototype"},
+    "SyntaxError": {"prototype"}, "EvalError": {"prototype"}, "URIError": {"prototype"},
+}
+# The members of the table's prototype objects (X.prototype.<member>) that are in the table.
+PROTOTYPE_MEMBERS = {
+    "Object": {"hasOwnProperty", "toString", "valueOf", "constructor"},
+    "Function": {"call", "apply", "bind", "toString", "constructor"},
+    "Array": {"push", "join", "constructor"},
+    "String": {"valueOf", "toString", "constructor"}, "Number": {"valueOf", "toString", "constructor"},
+    "Boolean": {"valueOf", "toString", "constructor"}, "BigInt": {"valueOf", "toString", "constructor"},
+    "Symbol": {"constructor"},
+    "Promise": {"then", "constructor"},
+    "Error": {"toString", "name", "message", "constructor"},
 }
 NAME_PATTERN = re.compile(r"^(?:threw \w+: )?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[[^\]]*\])*) is not (?:a function|defined|a constructor)")
 
@@ -666,13 +679,15 @@ def classify_answer(answer):
         root = parts[0]
         if root in TABLE_ROOTS:
             member = parts[1] if len(parts) > 1 else None
+            in_prototype = member == "prototype" and len(parts) > 2
+            if in_prototype and parts[2] not in PROTOTYPE_MEMBERS.get(root, ("constructor",)) and \
+                    not root.endswith("Error"):
+                return "pending", "outside the table: %s" % m.group(1)
             if member is None or member in TABLE_MEMBERS.get(root, ()) or root in ("$262",):
                 return "fail", "M3 defect: %s not built yet" % m.group(1)
-            # Array.prototype.<x>, String.prototype.<x> and the like: a member the table lacks.
-            if member == "prototype" and len(parts) > 2:
-                return "fail", "outside the table: %s" % m.group(1)
-            return "fail", "outside the table: %s" % m.group(1)
-        return "fail", "outside the table: %s" % m.group(1)
+        # A name the table does not list: the test needs a built-in that is M4's, so the pair is pending for it and the
+        # table is not widened to make it pass.
+        return "pending", "outside the table: %s" % m.group(1)
     return "fail", "M3 defect: " + detail[:100]
 
 

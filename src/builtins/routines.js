@@ -862,7 +862,7 @@ function builtin_error_to_string(thisv) {
 // The Object constructor (clause 20.1.1.1).
 function builtin_object(thisv, newTarget, callee, data, args, value) {
   if (newTarget !== undefined && newTarget !== callee) {
-    return %Routine("proto_object", newTarget);
+    return %Routine("proto_object", newTarget, %Get("%Object.prototype%"));
   }
   if (value === undefined || value === null) {
     return {};
@@ -870,10 +870,10 @@ function builtin_object(thisv, newTarget, callee, data, args, value) {
   return %ToObject(value);
 }
 
-// OrdinaryCreateFromConstructor (clause 10.1.13) of a plain object, for a subclass of Object.
-function _routine_proto_object(newTarget) {
+// OrdinaryCreateFromConstructor (clause 10.1.13) of a plain object, with the intrinsic prototype `fallback`.
+function _routine_proto_object(newTarget, fallback) {
   const O = {};
-  %InternalMethod("SetPrototypeOf", O, %Routine("proto_from_ctor", newTarget, %Get("%Object.prototype%")));
+  %InternalMethod("SetPrototypeOf", O, %Routine("proto_from_ctor", newTarget, fallback));
   return O;
 }
 
@@ -964,4 +964,112 @@ function builtin_function_has_instance(thisv, newTarget, callee, data, args, V) 
       return true;
     }
   }
+}
+
+// The Boolean constructor (clause 20.3.1.1).
+function builtin_boolean(thisv, newTarget, callee, data, args, value) {
+  const b = !!value;
+  if (newTarget === undefined) {
+    return b;
+  }
+  const O = %Routine("proto_object", newTarget, %Get("%Boolean.prototype%"));
+  %SetSlot(O, 7, 0, b);
+  return O;
+}
+
+// thisBooleanValue (clause 20.3.3.3.1) and Boolean.prototype.valueOf.
+function builtin_boolean_value_of(thisv) {
+  if (typeof thisv === "boolean") {
+    return thisv;
+  }
+  if (thisv !== null && typeof thisv === "object") {
+    const b = %GetSlot(thisv, 7, 0);
+    if (b !== undefined) {
+      return b;
+    }
+  }
+  %Throw("INCOMPATIBLE_RECEIVER");
+}
+
+// Boolean.prototype.toString (clause 20.3.3.2).
+function builtin_boolean_to_string(thisv) {
+  let b = thisv;
+  if (typeof b !== "boolean") {
+    b = undefined;
+    if (thisv !== null && typeof thisv === "object") {
+      b = %GetSlot(thisv, 7, 0);
+    }
+    if (b === undefined) {
+      %Throw("INCOMPATIBLE_RECEIVER");
+    }
+  }
+  return b ? "true" : "false";
+}
+
+// The Number constructor (clause 21.1.1.1): no argument is +0; a BigInt argument converts without ToNumber.
+function builtin_number(thisv, newTarget, callee, data, args, value) {
+  let n = 0;
+  if (%Ordinary("ListLength", args) !== 0) {
+    const prim = %ToPrimitive(value, 1);
+    if (typeof prim === "bigint") {
+      %Unsupported();
+    }
+    n = +prim;
+  }
+  if (newTarget === undefined) {
+    return n;
+  }
+  const O = %Routine("proto_object", newTarget, %Get("%Number.prototype%"));
+  %SetSlot(O, 7, 1, n);
+  return O;
+}
+
+// thisNumberValue (clause 21.1.3.7.1) and Number.prototype.valueOf.
+function builtin_number_value_of(thisv) {
+  if (typeof thisv === "number") {
+    return thisv;
+  }
+  if (thisv !== null && typeof thisv === "object") {
+    const n = %GetSlot(thisv, 7, 1);
+    if (n !== undefined) {
+      return n;
+    }
+  }
+  %Throw("INCOMPATIBLE_RECEIVER");
+}
+
+// Number.prototype.toString (clause 21.1.3.6): radix 10 only; another radix needs the digit generation of M4's
+// number conversions, and ends the run as unsupported until then.
+function builtin_number_to_string(thisv, newTarget, callee, data, args, radix) {
+  let n = thisv;
+  if (typeof n !== "number") {
+    n = undefined;
+    if (thisv !== null && typeof thisv === "object") {
+      n = %GetSlot(thisv, 7, 1);
+    }
+    if (n === undefined) {
+      %Throw("INCOMPATIBLE_RECEIVER");
+    }
+  }
+  if (radix !== undefined) {
+    const r = +radix;
+    if (r !== 10) {
+      if (!(r >= 2 && r <= 36)) {
+        %Throw("INVALID_RADIX");
+      }
+      %Unsupported();
+    }
+  }
+  return `${n}`;
+}
+
+// The Symbol function (clause 20.4.1.1): not a constructor; the description is converted to a string.
+function builtin_symbol(thisv, newTarget, callee, data, args, description) {
+  if (newTarget !== undefined) {
+    %Throw("NOT_CONSTRUCTOR");
+  }
+  if (description === undefined) {
+    return %symbol_new(undefined);
+  }
+  return %symbol_new(`${description}`);
 }
