@@ -339,3 +339,6 @@
 323|poll-identity-reads-a-record-as-a-frame|A boundary frame's slots are read as a script frame's header|323-poll-identity-reads-a-record-as-a-frame.patch|test-quiet
 # Milestone 3 story 2 (interpreter, polls, runs) registers 324 onward.
 324|engine-registers-despite-mismatch|The engine registers with a context although a dependency is not the version built against|324-engine-registers-despite-mismatch.patch|test-quiet
+325|interp-backedge-poll-omitted|The loop takes no poll at a back-edge jump|325-interp-backedge-poll-omitted.patch|test-quiet
+326|interp-this-not-a-root|A frame's `this` slot is reported to the collector as raw bits, so a collection neither keeps nor moves what it holds|326-interp-this-not-a-root.patch|test-torture
+327|interp-fuel-never-charged|The loop counts the fuel of its instructions but never charges the context|327-interp-fuel-never-charged.patch|test-quiet

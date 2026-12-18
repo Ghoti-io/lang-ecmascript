@@ -1,0 +1,11 @@
+--- a/src/engine/engine.c
++++ b/src/engine/engine.c
+@@ -61,7 +61,7 @@
+       frame->slot_count < GLECMA_FRAME_HEADER_SLOTS) {
+     return GRCORE_SLOT_RAW;
+   }
+-  if (index < GLECMA_FRAME_OPERATION) {
++  if (index < GLECMA_FRAME_THIS) {
+     return GRCORE_SLOT_VALUE;
+   }
+   if (index < GLECMA_FRAME_HEADER_SLOTS) {

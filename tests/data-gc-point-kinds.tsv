@@ -5,3 +5,8 @@
 # listed in the commit that declares it). The interpreter adds polls, frame
 # pushes, calls out of guest code and nested-activation entries.
 allocation	the heap's allocation slow path, from the first heap type (the engine's C code declares no other point yet)
+poll	a poll the heap's handler sees: the interpreter's polls take the slow path whenever a request is pending (milestone 3 story 2)
+engine_poll	a poll the interpreter declares before it asks the context, so a collection runs at every poll whatever the context's fast path says (story 2)
+frame_push	a frame push, declared after the guest stack grew and before the frame is filled (story 2)
+call_out	a call out of guest code into a native function (story 2)
+nested_activation	an activation record entered for a native call (story 2)

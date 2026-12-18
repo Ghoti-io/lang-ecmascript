@@ -160,6 +160,8 @@ struct GLECMA_Agent {
   uint32_t error_type;
   /** The registered native entries (see glecma_native_register). */
   GLECMA_NativeRow * natives;
+  /** The interpreter's state (interp/interp.c); NULL until the first run is prepared. */
+  struct GLECMA_Interp * interp;
   uint32_t native_count;
   uint32_t native_capacity;
   /** The counters of the last image restored into this agent, until settled. */

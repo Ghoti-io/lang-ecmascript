@@ -63,6 +63,8 @@ typedef enum {
   GLECMA_FRAME_UNIT_RECORD, ///< Value: the unit record.
   GLECMA_FRAME_OPERATION,   ///< Raw: the offset of the operation in progress, and its dispatch step.
   GLECMA_FRAME_ARGUMENTS,   ///< Raw: the frame's kind and the argument count.
+  GLECMA_FRAME_NUMBER,      ///< Raw: the unit record's number, the `function` of every poll identity.
+  GLECMA_FRAME_UNIT,        ///< Raw: the frame's own counted reference to its code unit (a pointer).
   GLECMA_FRAME_HEADER_SLOTS
 } GLECMA_FrameSlot;
 

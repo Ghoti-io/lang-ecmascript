@@ -138,6 +138,58 @@ without agreeing which goes first. The ownership and running-state checks are
 applied before the lookup as well as by runtime-core, so a second call
 refuses what the first would have refused.
 
+
+## The interpreter
+
+The interpreter runs verified bytecode on runtime-core's guest-stack frames,
+one frame per script call, in one loop for the whole run. Nothing in the
+engine re-enters the loop: a C routine completes, throws, or answers a
+delegate (a callee to call, or a routine to run), and the loop pushes the
+callee's frame and, when it returns, delivers the value to the instruction at
+its recorded dispatch step.
+
+**A run.** `glecma_run_prepare_script` or `glecma_run_prepare_call` pushes the
+bottom frame on the idle stack (the stack is the request), and the host calls
+`grcore_run` with `glecma_agent_entry`. The value the bottom frame returns is
+in the agent's run result slot; an uncaught exception unwinds the run with
+`GRCORE_ERR_GUEST` and stays in the pending-exception slot. The library
+defines no run, resume, abandon or pause result of its own: those are
+runtime-core's.
+
+**A frame** has the header of `unit/frame.h` (six value slots, then the
+operation word, the argument word, the unit record's number and a counted
+reference to the unit), then the unit's slots. The descriptor classifies the
+header and each unit slot as the unit's slot table says, names the engine's
+value codec (without it a moving collector never updates a frame slot), and
+releases a frame's unit reference when the unwinder abandons the frame. The
+poll identity of a frame is its record's number, the operation's offset and the
+step of the header.
+
+**Polls.** The entry poll, the back-edge poll and the throw point take a poll
+with the frame's identity. A pause at one marks the operation's step with a
+"polled" bit, so the resume continues past the poll instead of taking it
+twice; a pause at a throw point also marks the step as a throw in progress.
+Fuel is the instruction cost, accumulated per straight-line run in a counter
+and flushed to the context before every poll, call, return and exit.
+
+**Memory.** A step's allocation that the budget refuses leaves the frame at the
+start of the step, takes the allocation poll, and runs the instruction again on
+a resume. An allocation refused for any other reason, or one that fails with
+nothing refused, ends the run with core's out-of-memory unwind: memory
+exhaustion is never catchable.
+
+**Not yet built** (the places a later story fills): conversions and the
+non-number operand cases of the arithmetic and comparison instructions,
+`[[Construct]]`, finally and iterator-close handlers, scopes of the descriptor,
+the break and step polls (story 9), functions that are not yet compiled, and
+the remaining instructions. A run that reaches one ends with a limit unwind
+whose engine reason is `GLECMA_REASON_UNSUPPORTED`; it is never public and
+never catchable.
+
+**The anonymous-code placeholder** is `<anonymous>`: the descriptor's
+function-name callback answers it for every frame until the compiler story
+gives a unit a name.
+
 ## Source text
 
 Every parse starts from a `GLECMA_Source`: an immutable copy of the text the

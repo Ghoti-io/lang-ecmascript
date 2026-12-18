@@ -30,9 +30,15 @@
 
 #include "core/core_internal.h"
 #include "engine/engine.h"
+#include "interp/interp.h"
+#include "unit/frame.h"
+#include "unit/unit.h"
 #include "value/value.h"
 
 #include <ghoti.io/runtime-core/a/collector.h>
+#include <ghoti.io/runtime-core/a/continuation.h>
+#include <ghoti.io/runtime-core/a/frame.h>
+#include <ghoti.io/runtime-core/a/stack.h>
 #include <ghoti.io/runtime-core/libver.h>
 #include <ghoti.io/runtime-heap/core.h>
 #include <ghoti.io/runtime-heap/libver.h>
@@ -40,16 +46,72 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Every callback is NULL because the engine has no interpreter frames to describe:
-// runtime-core reads a NULL callback as "nothing to say" (every slot raw, no
-// location, hexadecimal inspection, no scopes, no roots beyond VALUE slots),
-// never as an error. The conservative decoder is the value word's: the
-// address is the low 48 bits, with no tag test, so a reference word
-// in a frame slot decodes to its cell and a Number may decode to a live
-// address and retain it (the rate is measured in documentation/design.md).
-static const GRCORE_EngineDescriptor glecma_descriptor =
-    GRCORE_ENGINE_DESCRIPTOR_INIT(GLECMA_ENGINE_NAME, NULL, NULL, NULL,
-        {NULL, NULL, NULL}, {GLECMA_VALUE_ADDRESS_MASK, 0, 0}, NULL, NULL, NULL, NULL);
+// The frame callbacks. A script frame's header is documented in unit/frame.h:
+// the first six slots are values, then the raw operation, argument, record
+// number and unit-pointer words, then the unit's own slots, each a value or
+// raw as the unit's slot table says. A frame of any other kind (a boundary
+// record) is runtime-core's, and its slots are raw to this engine.
+static GRCORE_SlotKind glecma_slot_kind(const GRCORE_AbstractFrame * frame, size_t index) {
+  if (frame == NULL || frame->context == NULL) {
+    return GRCORE_SLOT_RAW;
+  }
+  const GRCORE_Stack * stack = grcore_context_stack(frame->context);
+  GRCORE_FrameKind kind;
+  if (grcore_stack_frame_kind(stack, frame->frame, &kind) != GRCORE_OK || kind != GRCORE_FRAME_GUEST ||
+      frame->slot_count < GLECMA_FRAME_HEADER_SLOTS) {
+    return GRCORE_SLOT_RAW;
+  }
+  if (index < GLECMA_FRAME_OPERATION) {
+    return GRCORE_SLOT_VALUE;
+  }
+  if (index < GLECMA_FRAME_HEADER_SLOTS) {
+    return GRCORE_SLOT_RAW;
+  }
+  uint64_t word = 0;
+  if (grcore_stack_slot_get(stack, frame->frame, GLECMA_FRAME_UNIT, &word) != GRCORE_OK || word == 0) {
+    return GRCORE_SLOT_RAW;
+  }
+  const GLECMA_Unit * unit = (const GLECMA_Unit *)(uintptr_t)word;
+  size_t i = index - GLECMA_FRAME_HEADER_SLOTS;
+  return i < unit->slot_count && unit->slot_types[i] == GLECMA_SLOT_VALUE ? GRCORE_SLOT_VALUE : GRCORE_SLOT_RAW;
+}
+
+// The unwinder pops a frame it abandons: the frame's counted hold on its unit
+// goes with it. The word is cleared so a second release cannot happen.
+static void glecma_frame_unwind(GRCORE_Context * context, const GRCORE_AbstractFrame * frame) {
+  GRCORE_Stack * stack = grcore_context_stack(context);
+  GRCORE_FrameKind kind;
+  if (grcore_stack_frame_kind(stack, frame->frame, &kind) != GRCORE_OK || kind != GRCORE_FRAME_GUEST ||
+      frame->slot_count < GLECMA_FRAME_HEADER_SLOTS) {
+    return;
+  }
+  uint64_t * slots = grcore_stack_slots(stack, frame->frame);
+  if (slots != NULL && slots[GLECMA_FRAME_UNIT] != 0) {
+    GLECMA_Unit * unit = (GLECMA_Unit *)(uintptr_t)slots[GLECMA_FRAME_UNIT];
+    slots[GLECMA_FRAME_UNIT] = 0;
+    glecma_unit_release(unit);
+  }
+}
+
+// A frame of code with no name of its own (a script, an eval, a module body,
+// an arrow with no name) is shown as the placeholder in interp/interp.h.
+static const char * glecma_function_name(const GRCORE_Context * context, uint64_t function) {
+  (void)context;
+  (void)function;
+  return GLECMA_ANONYMOUS_CODE_NAME;
+}
+
+static const GRCORE_EngineDescriptor glecma_descriptor = {
+    .size = sizeof(GRCORE_EngineDescriptor),
+    .name = GLECMA_ENGINE_NAME,
+    .slot_kind = glecma_slot_kind,
+    .decoder = {GLECMA_VALUE_ADDRESS_MASK, 0, 0},
+    .unwind = glecma_frame_unwind,
+    .function_name = glecma_function_name,
+    // Frame slots are read and rewritten with the engine's own value codec, whatever
+    // the heap's default is; without it a moving collector never updates a slot.
+    .codec = &glecma_value_codec,
+};
 
 const GRCORE_EngineDescriptor * glecma_engine_descriptor(void) {
   return &glecma_descriptor;

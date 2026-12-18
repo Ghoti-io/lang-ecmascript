@@ -32,6 +32,7 @@
 #include "realm/realm.h"
 #include "core/core_internal.h"
 #include "engine/engine.h"
+#include "interp/interp.h"
 
 #include <ghoti.io/runtime-core/b/budget.h>
 #include <ghoti.io/runtime-core/b/masking.h>
@@ -374,6 +375,7 @@ static GLECMA_Result attach(GRCORE_Context * context, GLECMA_Failure * failure, 
 static void agent_destroy(GRCORE_Context * context, void * value) {
   GLECMA_Agent * agent = value;
   (void)grcore_context_remove_root_source(context, &agent_root_source, agent);
+  glecma_interp_release(agent);
   glecma_agent_handles_release(agent);
   glecma_agent_types_release(agent);
   gcu_allocator_free(agent->allocator, agent->natives);

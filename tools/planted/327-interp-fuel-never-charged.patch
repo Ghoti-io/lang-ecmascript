@@ -1,0 +1,10 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -409,7 +409,6 @@
+ static void flush_fuel(Run * r) {
+   if (r->fuel != 0) {
+     r->in->stats.fuel_charged += r->fuel;
+-    (void)grcore_context_charge_fuel(r->context, r->fuel);
+     r->fuel = 0;
+   }
+ }
