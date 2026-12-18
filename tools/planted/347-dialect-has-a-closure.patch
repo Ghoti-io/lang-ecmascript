@@ -1,0 +1,8 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -1,4 +1,5 @@
+ "use strict";
++function _closure(a) { return (b) => a; }
+ 
+ // The internal dialect: the built-in image's routines, compiled ahead of time by tools/mkimage.c (see
+ // documentation/design.md, "The internal dialect"). `%Name(...)` is one privileged instruction or one kernel call;

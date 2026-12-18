@@ -94,6 +94,9 @@ typedef enum {
 /** @brief A routine id's name; NULL outside the list. */
 GLECMA_INTERNAL_API const char * glecma_routine_name(uint32_t routine);
 
+/** @brief The routine id of a name in object/delegates.def, or ::GLECMA_ROUTINE_NONE. */
+GLECMA_INTERNAL_API uint32_t glecma_routine_by_name(const char * name);
+
 /** @brief SET_INTEGRITY_LEVEL_AT's `step`: where key i resumes. */
 #define GLECMA_INTEGRITY_STEP_READ 0u     ///< From the key's [[GetOwnProperty]] (frozen) or its define (sealed).
 #define GLECMA_INTEGRITY_STEP_DATA 1u     ///< Frozen: define { [[Configurable]]: false, [[Writable]]: false }.

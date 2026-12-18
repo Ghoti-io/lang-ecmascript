@@ -270,11 +270,20 @@ endif
 INCLUDE += $(RHEAP_CFLAGS)
 
 SOURCES := $(shell find src -type f -name '*.c')
-LIBOBJECTS := $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
+CORE_OBJECTS := $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
+
+# The built-in image: the internal dialect (src/builtins/routines.js) compiled by glecma-mkimage, which is linked
+# from the library's objects without the image, into generated C that every build variant compiles in.
+IMAGE_DIALECT := src/builtins/routines.js
+IMAGE_MANIFEST := src/builtins/image.manifest
+IMAGE_OPTIONS ?=
+IMAGE_C := $(GEN_DIR)/builtins/image_data.c
+MKIMAGE := $(APP_DIR)/glecma-mkimage$(EXE_EXTENSION)
+LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-intrinsics check-catalog check-kernels check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
 
 # One test binary's run is bounded (tools/run-gtest-full.sh, GTEST_FULL_TIMEOUT,
 # 1800 s unless set); Valgrind runs the slow tests too, at many times the speed.
@@ -346,6 +355,19 @@ $(OBJ_DIR)/%.o: src/%.c $(FLAGS_STAMP) | $(LIBVER_GEN)
 	@mkdir -p $(@D)
 	$(CC) $(LIB_CFLAGS) $(INCLUDE) -c $< -MMD -MP -MF $(@:.o=.d) -o $@
 
+$(MKIMAGE): tools/mkimage.c $(CORE_OBJECTS) $(FLAGS_STAMP) | $(LIBVER_GEN)
+	@mkdir -p $(@D)
+	$(CC) $(LIB_CFLAGS) $(INCLUDE) -o $@ tools/mkimage.c $(CORE_OBJECTS) $(LDFLAGS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
+
+$(IMAGE_C): $(MKIMAGE) $(IMAGE_DIALECT) $(IMAGE_MANIFEST)
+	@mkdir -p $(@D)
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(MKIMAGE) --dialect $(IMAGE_DIALECT) --manifest $(IMAGE_MANIFEST) --out $@.tmp $(addprefix --enable ,$(IMAGE_OPTIONS))
+	@mv $@.tmp $@
+
+$(OBJ_DIR)/builtins/image_data.o: $(IMAGE_C) $(FLAGS_STAMP)
+	@mkdir -p $(@D)
+	$(CC) $(LIB_CFLAGS) $(INCLUDE) -c $< -MMD -MP -MF $(@:.o=.d) -o $@
+
 $(APP_DIR)/$(TARGET): $(LIBOBJECTS)
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -shared -o $@ $^ $(LDFLAGS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) $(OS_SPECIFIC_LIBRARY_NAME_FLAG)
@@ -405,7 +427,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-elements check-storage check-calls check-stamps check-aliasing check-labels check-edges
 .PHONY: check-libm check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-limit-names check-options check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
-.PHONY: check-kernels
+.PHONY: check-kernels check-image check-selfhost check-delegates
 .PHONY: check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle
 .PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
@@ -543,6 +565,15 @@ check-clauses: ## Fail if the clause concordance is stale, or a cited clause is 
 
 check-intrinsics: ## Fail if the intrinsics list, the generated enum and the 17th edition's table disagree
 	@python3 tools/check-intrinsics.py
+
+check-image: $(MKIMAGE) $(IMAGE_C) ## Fail if the image is not reproducible, or a conditional unit is in a build without its option
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" sh tools/check-image.sh $(MKIMAGE) "$$PWD" $(IMAGE_C)
+
+check-selfhost: ## Fail if the internal dialect is reachable from anywhere but the image tool
+	@python3 tools/check-selfhost.py
+
+check-delegates: ## Fail if a delegate has no routine in the image, or a routine is no delegate's
+	@python3 tools/check-delegates.py
 
 check-kernels: $(APP_DIR)/testKernels$(EXE_EXTENSION) ## Fail if a kernel polls under no entry, an entry has no row, or a row fails its adversarial operand
 	@python3 tools/check-kernels.py
@@ -768,7 +799,7 @@ ASAN_BUILD_DIR := ./build/$(BUILD)-asan
 ASAN_OBJ_DIR := $(ASAN_BUILD_DIR)/objects
 ASAN_FLAGS_STAMP := $(ASAN_OBJ_DIR)/.flags
 ASAN_APP_DIR := $(ASAN_BUILD_DIR)/apps
-ASAN_LIBOBJECTS := $(patsubst src/%.c,$(ASAN_OBJ_DIR)/%.o,$(SOURCES))
+ASAN_LIBOBJECTS := $(patsubst src/%.c,$(ASAN_OBJ_DIR)/%.o,$(SOURCES)) $(ASAN_OBJ_DIR)/builtins/image_data.o
 ASAN_DEPFILES := $(ASAN_LIBOBJECTS:.o=.d) \
     $(foreach pair,$(TEST_PAIRS),$(ASAN_OBJ_DIR)/tests/$(basename $(notdir $(word 1,$(subst |, ,$(pair))))).d)
 -include $(ASAN_DEPFILES)
@@ -782,6 +813,10 @@ ifeq ($(UNAME_S), Linux)
 endif
 
 $(ASAN_OBJ_DIR)/%.o: src/%.c $(ASAN_FLAGS_STAMP) | $(LIBVER_GEN)
+	@mkdir -p $(@D)
+	$(CC) $(ASAN_CFLAGS) $(INCLUDE) -c $< -MMD -MP -MF $(@:.o=.d) -o $@
+
+$(ASAN_OBJ_DIR)/builtins/image_data.o: $(IMAGE_C) $(ASAN_FLAGS_STAMP)
 	@mkdir -p $(@D)
 	$(CC) $(ASAN_CFLAGS) $(INCLUDE) -c $< -MMD -MP -MF $(@:.o=.d) -o $@
 
@@ -834,7 +869,7 @@ TSAN_BUILD_DIR := ./build/$(BUILD)-tsan
 TSAN_OBJ_DIR := $(TSAN_BUILD_DIR)/objects
 TSAN_FLAGS_STAMP := $(TSAN_OBJ_DIR)/.flags
 TSAN_APP_DIR := $(TSAN_BUILD_DIR)/apps
-TSAN_LIBOBJECTS := $(patsubst src/%.c,$(TSAN_OBJ_DIR)/%.o,$(SOURCES))
+TSAN_LIBOBJECTS := $(patsubst src/%.c,$(TSAN_OBJ_DIR)/%.o,$(SOURCES)) $(TSAN_OBJ_DIR)/builtins/image_data.o
 TSAN_DEPFILES := $(TSAN_LIBOBJECTS:.o=.d) \
     $(foreach pair,$(TEST_PAIRS),$(TSAN_OBJ_DIR)/tests/$(basename $(notdir $(word 1,$(subst |, ,$(pair))))).d)
 -include $(TSAN_DEPFILES)
@@ -848,6 +883,10 @@ ifeq ($(UNAME_S), Linux)
 endif
 
 $(TSAN_OBJ_DIR)/%.o: src/%.c $(TSAN_FLAGS_STAMP) | $(LIBVER_GEN)
+	@mkdir -p $(@D)
+	$(CC) $(TSAN_CFLAGS) $(INCLUDE) -c $< -MMD -MP -MF $(@:.o=.d) -o $@
+
+$(TSAN_OBJ_DIR)/builtins/image_data.o: $(IMAGE_C) $(TSAN_FLAGS_STAMP)
 	@mkdir -p $(@D)
 	$(CC) $(TSAN_CFLAGS) $(INCLUDE) -c $< -MMD -MP -MF $(@:.o=.d) -o $@
 
@@ -982,11 +1021,15 @@ FUZZ_DIR := $(BUILD_DIR)/fuzz
 FUZZ_OBJ_DIR := $(FUZZ_DIR)/objects
 FUZZ_FLAGS_STAMP := $(FUZZ_OBJ_DIR)/.flags
 FUZZ_APP_DIR := $(FUZZ_DIR)/apps
-FUZZ_OBJECTS := $(patsubst src/%.c,$(FUZZ_OBJ_DIR)/%.o,$(SOURCES))
+FUZZ_OBJECTS := $(patsubst src/%.c,$(FUZZ_OBJ_DIR)/%.o,$(SOURCES)) $(FUZZ_OBJ_DIR)/builtins/image_data.o
 FUZZ_CORPUS := tests/fuzz/corpus
 FUZZ_TIME ?= 5
 
 $(FUZZ_OBJ_DIR)/%.o: src/%.c $(FUZZ_FLAGS_STAMP) | $(LIBVER_GEN)
+	@mkdir -p $(@D)
+	$(FUZZ_CC) $(FUZZ_LIB_FLAGS) -std=c17 -fvisibility=hidden -DGLECMA_BUILD $(INCLUDE) -c $< -o $@
+
+$(FUZZ_OBJ_DIR)/builtins/image_data.o: $(IMAGE_C) $(FUZZ_FLAGS_STAMP)
 	@mkdir -p $(@D)
 	$(FUZZ_CC) $(FUZZ_LIB_FLAGS) -std=c17 -fvisibility=hidden -DGLECMA_BUILD $(INCLUDE) -c $< -o $@
 

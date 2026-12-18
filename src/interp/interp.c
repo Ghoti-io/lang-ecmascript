@@ -36,6 +36,7 @@
 #include "engine/engine.h"
 #include "env/env.h"
 #include "interp/convert.h"
+#include "builtins/image.h"
 #include "interp/kernel.h"
 #include "unit/records.h"
 #include "heap/heap.h"
@@ -97,6 +98,7 @@ struct GLECMA_Interp {
   ContinuationRow * continuations;
   uint32_t continuation_count, continuation_capacity;
   TestKernelRow * test_kernels; ///< Kernels a test registered (numbers from GLECMA_KERNEL_TEST_BASE).
+  bool image_tried;             ///< The built-in image was read into this agent (or tried to be).
   uint32_t test_kernel_count, test_kernel_capacity;
   uint32_t loop_depth; ///< Loops running now.
   bool unwinding; ///< A nested run ended unwound: the natives above it return, then the unwind goes on.
@@ -210,7 +212,10 @@ GLECMA_EngineReason glecma_interp_reason(const GLECMA_Agent * agent) {
 
 GLECMA_Result glecma_interp_register_routine(GLECMA_Agent * agent, GLECMA_Handle realm, uint32_t routine,
     GLECMA_Unit * unit, GLECMA_Failure * failure) {
-  GLECMA_Result r = glecma_interp_setup(agent, failure);
+  // The engine is already registered when a run reads the image (the context refuses a registration while it
+  // runs); a host that registers a routine first sets the engine up here.
+  GLECMA_Result r = agent->interp != NULL && agent->interp->keys_registered ? GLECMA_OK
+                                                                           : glecma_interp_setup(agent, failure);
   if (r != GLECMA_OK) {
     return r;
   }
@@ -1012,6 +1017,19 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
     uint32_t number = 0;
     if (routine != GLECMA_ROUTINE_NONE) {
       unit = routine_unit(r->in, routine, &number);
+      if (unit == NULL && !r->in->image_tried) {
+        // The built-in image is read into an agent the first time one of its routines is delegated.
+        r->in->image_tried = true;
+        GLECMA_Handle realm = GLECMA_NO_HANDLE;
+        GLECMA_Result loaded = glecma_realm_current(agent, &realm, NULL);
+        if (loaded == GLECMA_OK && realm != GLECMA_NO_HANDLE) {
+          loaded = glecma_builtin_image_register(agent, realm, NULL);
+        }
+        if (loaded == GLECMA_OK) {
+          unit = routine_unit(r->in, routine, &number);
+        }
+        r->S = grcore_stack_slots(r->stack, r->frame);
+      }
       if (unit == NULL) {
         *out_result = GLECMA_ERR_UNSUPPORTED;
         return P_REFUSED;
@@ -1175,6 +1193,9 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_IntrinsicHasProperty:
   case GLECMA_OP_IntrinsicOwnKeys:
   case GLECMA_OP_IntrinsicCall:
+  case GLECMA_OP_IntrinsicInternalMethod:
+  case GLECMA_OP_IntrinsicOrdinary:
+  case GLECMA_OP_IntrinsicRoutine:
     SLOT(r, in.operands[0]) = value;
     break;
   case GLECMA_OP_IntrinsicGetMethod: {
@@ -1500,6 +1521,13 @@ static Flow do_return(Run * r, GLECMA_Value value) {
 }
 
 static Flow unsupported(Run * r) {
+  // Where a run ended with the unsupported reason: the gates and the tests name the instruction that declined.
+  GLECMA_Instruction at;
+  r->in->stats.unsupported_opcode = UINT32_MAX;
+  if (r->unit != NULL && glecma_decode(r->code, r->unit->code_size, cur_pc(r), &at)) {
+    r->in->stats.unsupported_opcode = at.opcode;
+    r->in->stats.unsupported_offset = cur_pc(r);
+  }
   return engine_limit(r, GLECMA_REASON_UNSUPPORTED);
 }
 
@@ -3437,8 +3465,12 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_DefineMethod: case GLECMA_OP_SetFunctionName:
     return function_property_op(r, &in, pc);
   default:
-    if (in.opcode >= GLECMA_OP_IntrinsicToObject && in.opcode <= GLECMA_OP_IntrinsicThrow) {
+    if ((in.opcode >= GLECMA_OP_IntrinsicToObject && in.opcode <= GLECMA_OP_IntrinsicThrow) ||
+        in.opcode == GLECMA_OP_IntrinsicWellKnown || in.opcode == GLECMA_OP_IntrinsicRoutine) {
       return intrinsic_op(r, &in, pc);
+    }
+    if (in.opcode == GLECMA_OP_IntrinsicInternalMethod || in.opcode == GLECMA_OP_IntrinsicOrdinary) {
+      return internal_op(r, &in, pc);
     }
     return unsupported(r);
   }

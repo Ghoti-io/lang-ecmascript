@@ -49,6 +49,15 @@ static const char * const routine_names[GLECMA_ROUTINE_COUNT] = {
 #undef GLECMA_DELEGATE
 };
 
+uint32_t glecma_routine_by_name(const char * name) {
+  for (uint32_t i = 1; i < GLECMA_ROUTINE_COUNT; i++) {
+    if (strcmp(routine_names[i], name) == 0) {
+      return i;
+    }
+  }
+  return GLECMA_ROUTINE_NONE;
+}
+
 const char * glecma_routine_name(uint32_t routine) {
   return routine < GLECMA_ROUTINE_COUNT ? routine_names[routine] : NULL;
 }

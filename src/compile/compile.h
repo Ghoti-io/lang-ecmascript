@@ -67,6 +67,21 @@ extern "C" {
 GLECMA_INTERNAL_API GLECMA_Result glecma_compile(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
     const GLECMA_FeatureSet * features, const GLECMA_Limits * limits, GLECMA_Failure * failure, GLECMA_Unit ** out);
 
+/**
+ * @brief Compiles the built-in dialect: a Script parsed with ::GLECMA_PARSE_INTERNAL_BUILTIN, whose top-level
+ *   functions are the image's routines, each a unit of the privileged set, with no feature set, no locations
+ *   and the origin of the image. `%Name(arguments)` is one privileged instruction or one kernel call.
+ *
+ * ::glecma_mkimage's one caller (tools/mkimage.c) and the tests that show what the mode refuses are the only
+ * others: the result is a root unit with a privileged function unit for each top-level function, in order, so
+ * the function's unit is the root's constant at the same position. A function whose name begins with an
+ * underscore is a private helper; the others are public built-ins. A routine has no function, so a name it
+ * does not declare, a nested function or a closure is refused (::GLECMA_ERR_INVALID, the message naming it).
+ * A tree parsed outside the built-in mode holds no intrinsic name, so ::glecma_compile never reaches this.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_compile_builtin(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
+    const GLECMA_Limits * limits, GLECMA_Failure * failure, GLECMA_Unit ** out);
+
 #ifdef __cplusplus
 }
 #endif

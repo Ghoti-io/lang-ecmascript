@@ -1,0 +1,3 @@
+# The image's conditional functions: `<function name> build_option=<OPTION>`. A function named here is part of the
+# image only in a build that gives glecma-mkimage `--enable <OPTION>`; the others are always part of it.
+# (None yet: the options a build has are named here when a built-in needs one.)

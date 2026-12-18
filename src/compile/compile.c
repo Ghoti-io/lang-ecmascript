@@ -42,7 +42,10 @@
 #include "compile/literal.h"
 #include "compile/vec.h"
 #include "core/core_internal.h"
+#include "interp/kernel.h"
 #include "parse/builder.h"
+#include "object/methods.h"
+#include "realm/realm.h"
 #include "unit/catalog.h"
 #include "source/source_internal.h"
 #include "unit/identity.h"
@@ -159,6 +162,7 @@ struct Fn {
   const GLECMA_Node * params; /* The parameter list, or NULL. */
   uint32_t param_total;
   uint32_t completion;  /* A script's completion value. */
+  uint32_t raw_slot;    /* The built-in mode's one raw slot, where a kernel leaves its status; 0 when there is none. */
 };
 
 struct Compiler {
@@ -182,6 +186,7 @@ struct Compiler {
   uint32_t ordinals;
   uint32_t verify_rule;   /* The verifier's rule when a unit did not seal. */
   uint32_t verify_offset;
+  bool builtin;           /* The built-in mode: the dialect of the image (glecma_compile_builtin). */
 };
 
 /* ---- Failure ---------------------------------------------------------------------------------- */
@@ -265,12 +270,15 @@ static void set_position(Fn * f, const GLECMA_Node * node, uint32_t kind) {
     return;
   }
   f->pos_pending = true;
-  f->pos_kind = kind;
+  f->pos_kind = f->c->builtin ? GLECMA_LOCATION_NONE : kind;
   f->pos_source = glecma_node_start(node);
 }
 
 static void add_position(Fn * f, uint32_t offset) {
   GLECMA_Unit * u = f->unit;
+  if (f->c->builtin && u->position_count != 0) {
+    return; /* A built-in has the one entry the table needs, of no kind: nothing of it can be broken on. */
+  }
   if (u->position_count != 0 && u->positions[u->position_count - 1u].offset >= offset) {
     return; /* One entry per offset; the first wins. */
   }
@@ -283,12 +291,33 @@ static void add_position(Fn * f, uint32_t offset) {
   loc.offset = f->pos_source;
   loc.line = 1;
   loc.column = 0;
-  glecma_source_location(glecma_tree_source(f->c->tree), f->pos_source, &loc);
+  if (f->c->builtin) {
+    f->pos_source = 0; /* the image says nothing of where its source was */
+  } else {
+    glecma_source_location(glecma_tree_source(f->c->tree), f->pos_source, &loc);
+  }
   p->offset = offset;
   p->line = (uint32_t)loc.line;
   p->column = (uint32_t)loc.column;
   p->kind = f->pos_kind;
   p->source_offset = f->pos_source;
+}
+
+/* The built-in dialect's routines run in frames with no function and no environment: what needs either, or the
+ * global object, cannot be written in them. */
+static bool builtin_forbidden(uint32_t opcode) {
+  switch (opcode) {
+  case GLECMA_OP_LoadEnv: case GLECMA_OP_LoadEnvChecked: case GLECMA_OP_StoreEnv: case GLECMA_OP_StoreEnvChecked:
+  case GLECMA_OP_InitEnv: case GLECMA_OP_PushScope: case GLECMA_OP_CopyScope: case GLECMA_OP_LoadGlobal:
+  case GLECMA_OP_LoadGlobalForTypeof: case GLECMA_OP_StoreGlobal: case GLECMA_OP_DeleteGlobal:
+  case GLECMA_OP_LoadName: case GLECMA_OP_LoadNameForTypeof: case GLECMA_OP_LoadNameForCall:
+  case GLECMA_OP_ResolveName: case GLECMA_OP_StoreResolved: case GLECMA_OP_DeleteName: case GLECMA_OP_EnterWith:
+  case GLECMA_OP_CreateClosure: case GLECMA_OP_CreateClass: case GLECMA_OP_LoadCallee: case GLECMA_OP_RegExpLiteral:
+  case GLECMA_OP_ImportCall: case GLECMA_OP_ImportMeta:
+    return true;
+  default:
+    return false;
+  }
 }
 
 /* ---- Emitting --------------------------------------------------------------------------------- */
@@ -304,6 +333,10 @@ static uint32_t emit_at(Fn * f, uint32_t opcode, const int64_t * operands, uint3
   GLECMA_Unit * u = f->unit;
   const GLECMA_OpInfo * info = glecma_op_info(opcode);
   uint32_t offset = u->code_size;
+  if (f->c->builtin && !f->script && builtin_forbidden(opcode)) {
+    fail(f->c, GLECMA_ERR_INVALID, "the built-in dialect has no globals, closures or environments");
+    return 0;
+  }
   if (f->pos_pending) {
     f->pos_pending = false;
     add_position(f, offset);
@@ -1578,12 +1611,21 @@ static int32_t member_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   return (int32_t)to;
 }
 
+static int32_t intrinsic_call(Fn * f, const GLECMA_Node * n, int32_t dst);
+
 static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_new) {
   Compiler * c = f->c;
   const GLECMA_Node * callee = glecma_node_child(n, 0);
   size_t total = glecma_node_child_count(n);
   uint32_t argc = (uint32_t)(total - 1u);
   uint32_t ck = kind_of(callee);
+  if (ck == GLECMA_NODE_INTRINSIC_NAME || (is_new && kind_of(callee) == GLECMA_NODE_INTRINSIC_NAME)) {
+    if (!c->builtin || is_new) {
+      fail(c, GLECMA_ERR_INTERNAL, "an intrinsic name outside the built-in mode");
+      return 0;
+    }
+    return intrinsic_call(f, n, dst);
+  }
   if (ck == GLECMA_NODE_SUPER) {
     unbuilt(c, "a super call");
     return 0;
@@ -1666,6 +1708,265 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
     set_position(f, n, GLECMA_LOCATION_CALL);
     uint32_t op = with_this ? GLECMA_OP_CallWithThis : GLECMA_OP_Call;
     emit5(f, op, to, fn_reg, first, count, new_site(f, op));
+  }
+  f->next_slot = mark;
+  return (int32_t)to;
+}
+
+/* ---- The built-in dialect's intrinsics ------------------------------------------------------- */
+
+/* `%Name(arguments)` in the built-in mode is one privileged instruction. The pattern says how the arguments map to
+ * the instruction's operands:
+ *   the first character is `W` when the instruction writes a value (its result is the expression's) and `-`
+ *   when it writes none (the expression is undefined);
+ *   then one character per operand written as an argument: `v` a value, `i` an id (a number literal, or a string
+ *   literal naming one: an intrinsic of the realm's list, an error of errors.def, a kernel), `f` the flags of
+ *   DefinePropertyOrThrow (a number literal);
+ *   a trailing `*` takes every remaining argument into the instruction's range. */
+typedef struct IntrinsicForm {
+  const char * name;
+  uint32_t opcode;
+  const char * pattern;
+} IntrinsicForm;
+
+static const IntrinsicForm intrinsic_forms[] = {
+  {"ToObject", GLECMA_OP_IntrinsicToObject, "Wv"},
+  {"ToLength", GLECMA_OP_IntrinsicToLength, "Wv"},
+  {"ToPropertyKey", GLECMA_OP_IntrinsicToPropertyKey, "Wv"},
+  {"ToPrimitive", GLECMA_OP_IntrinsicToPrimitive, "Wvi"},
+  {"GetMethod", GLECMA_OP_IntrinsicGetMethod, "Wvv"},
+  {"CreateDataPropertyOrThrow", GLECMA_OP_IntrinsicCreateDataPropertyOrThrow, "-vvv"},
+  {"DefinePropertyOrThrow", GLECMA_OP_IntrinsicDefinePropertyOrThrow, "-vvvf"},
+  {"DeletePropertyOrThrow", GLECMA_OP_IntrinsicDeletePropertyOrThrow, "-vv"},
+  {"HasProperty", GLECMA_OP_IntrinsicHasProperty, "Wvv"},
+  {"OwnKeys", GLECMA_OP_IntrinsicOwnKeys, "Wv"},
+  {"HasBrand", GLECMA_OP_IntrinsicHasBrand, "Wvi"},
+  {"GetSlot", GLECMA_OP_IntrinsicGetSlot, "Wvii"},
+  {"SetSlot", GLECMA_OP_IntrinsicSetSlot, "-viiv"},
+  {"Call", GLECMA_OP_IntrinsicCall, "Wv*"},
+  {"Construct", GLECMA_OP_IntrinsicConstruct, "Wvvv"},
+  {"TailCall", GLECMA_OP_IntrinsicTailCall, "-v*"},
+  {"Get", GLECMA_OP_IntrinsicGet, "Wi"},
+  {"WellKnown", GLECMA_OP_IntrinsicWellKnown, "Wi"},
+  {"InternalMethod", GLECMA_OP_IntrinsicInternalMethod, "Wi*"},
+  {"Ordinary", GLECMA_OP_IntrinsicOrdinary, "Wi*"},
+  {"Routine", GLECMA_OP_IntrinsicRoutine, "Wi*"},
+  {"CurrentRealm", GLECMA_OP_IntrinsicCurrentRealm, "W"},
+  {"FunctionRealm", GLECMA_OP_IntrinsicFunctionRealm, "Wv"},
+  {"ResumeGenerator", GLECMA_OP_IntrinsicResumeGenerator, "Wviv"},
+  {"EnqueueJob", GLECMA_OP_IntrinsicEnqueueJob, "-v*"},
+  {"CallHook", GLECMA_OP_IntrinsicCallHook, "Wi*"},
+  {"Throw", GLECMA_OP_IntrinsicThrow, "-i*"},
+  {"CallHostOperation", GLECMA_OP_CallHostOperation, "Wiv*"},
+};
+
+/* The id a string literal names, in the list the instruction's operand draws on. */
+static bool named_id(Compiler * c, uint32_t opcode, uint32_t which, const GLECMA_Node * n, int64_t * out) {
+  const uint16_t * units;
+  size_t length;
+  if (kind_of(n) != GLECMA_NODE_STRING_LITERAL || !text_of(n, 0, &units, &length) || length > 63) {
+    return false;
+  }
+  char name[64];
+  for (size_t i = 0; i < length; i++) {
+    if (units[i] > 126) {
+      return false;
+    }
+    name[i] = (char)units[i];
+  }
+  name[length] = 0;
+  if (opcode == GLECMA_OP_IntrinsicGet) {
+    for (int i = 0; i < GLECMA_INTRINSIC_COUNT; i++) {
+      if (strcmp(glecma_intrinsic_name((GLECMA_Intrinsic)i), name) == 0) {
+        *out = i;
+        return true;
+      }
+    }
+    return false;
+  }
+  if (opcode == GLECMA_OP_IntrinsicInternalMethod || opcode == GLECMA_OP_IntrinsicOrdinary ||
+      opcode == GLECMA_OP_IntrinsicRoutine) {
+    static const char * const methods[] = {
+#define GLECMA_IMETHOD(id, name, arity) name,
+#include "interp/internal-ops.def"
+#undef GLECMA_IMETHOD
+    };
+    static const char * const ordinary[] = {
+#define GLECMA_IORDINARY(id, name, arity) name,
+#include "interp/internal-ops.def"
+#undef GLECMA_IORDINARY
+    };
+    static const char * const routines[] = {
+#define GLECMA_DELEGATE(id, name, arity, producers) name,
+#include "object/delegates.def"
+#undef GLECMA_DELEGATE
+    };
+    const char * const * list = opcode == GLECMA_OP_IntrinsicInternalMethod ? methods
+                                : opcode == GLECMA_OP_IntrinsicOrdinary     ? ordinary
+                                                                            : routines;
+    size_t n = opcode == GLECMA_OP_IntrinsicInternalMethod ? sizeof(methods) / sizeof(methods[0])
+               : opcode == GLECMA_OP_IntrinsicOrdinary     ? sizeof(ordinary) / sizeof(ordinary[0])
+                                                           : sizeof(routines) / sizeof(routines[0]);
+    for (size_t i = 0; i < n; i++) {
+      if (strcmp(list[i], name) == 0) {
+        *out = (int64_t)i + (opcode == GLECMA_OP_IntrinsicRoutine ? 1 : 0); /* routine ids start after NONE */
+        return true;
+      }
+    }
+    return false;
+  }
+  if (opcode == GLECMA_OP_IntrinsicWellKnown) {
+    static const char * const symbols[] = {
+#define GLECMA_WELL_KNOWN(id, name) name,
+#include "key/wellknown.def"
+#undef GLECMA_WELL_KNOWN
+    };
+    for (size_t i = 0; i < sizeof(symbols) / sizeof(symbols[0]); i++) {
+      if (strcmp(symbols[i], name) == 0) {
+        *out = (int64_t)i;
+        return true;
+      }
+    }
+    return false;
+  }
+  if (opcode == GLECMA_OP_IntrinsicThrow) {
+    static const char * const errors[] = {
+#define GLECMA_ERROR(id, ctor, msg) #id,
+#include "unit/errors.def"
+#undef GLECMA_ERROR
+    };
+    for (size_t i = 0; i < sizeof(errors) / sizeof(errors[0]); i++) {
+      if (strcmp(errors[i], name) == 0) {
+        *out = (int64_t)i;
+        return true;
+      }
+    }
+    return false;
+  }
+  (void)c;
+  (void)which;
+  return false;
+}
+
+static int32_t intrinsic_call(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  Compiler * c = f->c;
+  const GLECMA_Node * callee = glecma_node_child(n, 0);
+  const uint16_t * units;
+  size_t length;
+  char name[48];
+  if (!text_of(callee, 0, &units, &length) || length > sizeof(name) - 1u) {
+    fail(c, GLECMA_ERR_INVALID, "an intrinsic name that is not one");
+    return 0;
+  }
+  size_t k = 0;
+  for (size_t i = (length > 0 && units[0] == '%') ? 1u : 0u; i < length; i++) {
+    name[k++] = units[i] < 127 ? (char)units[i] : '?';
+  }
+  name[k] = 0;
+  const IntrinsicForm * form = NULL;
+  for (size_t i = 0; i < sizeof(intrinsic_forms) / sizeof(intrinsic_forms[0]); i++) {
+    if (strcmp(intrinsic_forms[i].name, name) == 0) {
+      form = &intrinsic_forms[i];
+      break;
+    }
+  }
+  uint32_t opcode = 0;
+  int64_t kernel_id = -1;
+  const char * pattern = NULL;
+  if (form != NULL) {
+    opcode = form->opcode;
+    pattern = form->pattern;
+  } else {
+    uint32_t kernel = glecma_kernel_find(name);
+    if (kernel == UINT32_MAX) {
+      fail(c, GLECMA_ERR_INVALID, "an intrinsic name that names no instruction and no kernel");
+      return 0;
+    }
+    opcode = GLECMA_OP_KernelCall;
+    kernel_id = (int64_t)kernel;
+    pattern = "Wi*";
+  }
+  size_t total = glecma_node_child_count(n);
+  uint32_t argc = (uint32_t)(total - 1u);
+  bool has_dst = pattern[0] == 'W';
+  size_t fixed = strlen(pattern) - 1u;
+  bool rest = fixed > 0 && pattern[fixed] == '*';
+  if (rest) {
+    fixed--;
+  }
+  if (kernel_id >= 0) {
+    fixed = 0; /* the kernel's id is the name; every argument is the kernel's */
+  }
+  if (argc < fixed || (!rest && kernel_id < 0 && argc != fixed)) {
+    fail(c, GLECMA_ERR_INVALID, "an intrinsic called with the wrong number of arguments");
+    return 0;
+  }
+  for (size_t i = 1; i < total; i++) {
+    if (kind_of(glecma_node_child(n, i)) == GLECMA_NODE_SPREAD_ELEMENT) {
+      fail(c, GLECMA_ERR_INVALID, "an intrinsic called with a spread argument");
+      return 0;
+    }
+  }
+  uint32_t to = temp_dst(f, dst);
+  uint32_t mark = f->next_slot;
+  int64_t ops[8];
+  uint32_t count = 0;
+  uint32_t value_slot[8];
+  uint32_t value_arg[8];
+  uint32_t values = 0;
+  if (kernel_id >= 0) {
+    ops[count++] = 0; /* the status slot, below */
+    ops[count++] = to;
+    ops[count++] = kernel_id;
+  } else if (has_dst) {
+    ops[count++] = to;
+  }
+  for (size_t i = 0; i < fixed; i++) {
+    const GLECMA_Node * a = glecma_node_child(n, i + 1u);
+    char ch = pattern[i + 1u];
+    if (ch == 'v') {
+      uint32_t slot = alloc_slot(f);
+      value_slot[values] = slot;
+      value_arg[values++] = (uint32_t)i + 1u;
+      ops[count++] = slot;
+    } else {
+      int64_t id;
+      if (!int32_literal(c, a, &id) && !named_id(c, opcode, (uint32_t)i, a, &id)) {
+        fail(c, GLECMA_ERR_INVALID, "an intrinsic's id is not a number or a name it knows");
+        return 0;
+      }
+      ops[count++] = id;
+    }
+  }
+  uint32_t first = 0, range_count = 0;
+  uint32_t first_arg = (uint32_t)fixed + 1u;
+  if (rest || kernel_id >= 0) {
+    range_count = argc - (uint32_t)fixed;
+    first = alloc_slots(f, range_count);
+  }
+  if (kernel_id >= 0) {
+    if (f->raw_slot == 0) {
+      fail(c, GLECMA_ERR_INVALID, "a kernel call outside a routine");
+      return 0;
+    }
+    ops[0] = f->raw_slot;
+  }
+  for (uint32_t i = 0; i < values && !failed(c); i++) {
+    (void)expr(f, glecma_node_child(n, value_arg[i]), (int32_t)value_slot[i]);
+  }
+  for (uint32_t i = 0; i < range_count && !failed(c); i++) {
+    (void)expr(f, glecma_node_child(n, first_arg + i), (int32_t)(first + i));
+  }
+  if (rest || kernel_id >= 0) {
+    ops[count++] = first;
+    ops[count++] = range_count;
+  }
+  if (!failed(c)) {
+    uint32_t at = emit_at(f, opcode, ops, 0);
+    (void)at;
+    if (!has_dst && kernel_id < 0) {
+      emit1(f, GLECMA_OP_LoadUndefined, to);
+    }
   }
   f->next_slot = mark;
   return (int32_t)to;
@@ -2777,7 +3078,21 @@ static void unit_header(Fn * f, uint32_t kind, size_t start, size_t end, uint32_
   u->source_start = start;
   u->source_end = end;
   memcpy(u->identity, c->identity, sizeof(u->identity));
-  if (c->features != NULL) {
+  if (c->builtin) {
+    /* A built-in unit is privileged and has a visibility and no feature set. A function whose name begins with an
+     * underscore is a private helper, which no frame shows; the others are public built-ins. */
+    u->privileged = 1;
+    u->visibility = GLECMA_VISIBILITY_PRIVATE_HELPER;
+    const GLECMA_Node * id = f->script || f->function_node == NULL ? NULL : glecma_node_child(f->function_node, 0);
+    const uint16_t * units;
+    size_t length;
+    if (id != NULL && text_of(id, 0, &units, &length) && length > 0 && units[0] != '_') {
+      u->visibility = GLECMA_VISIBILITY_PUBLIC_BUILTIN;
+    }
+    if (glecma_unit_add_set(u, GLECMA_SET_PRIVILEGED, GLECMA_PRIVILEGED_VERSION) != GLECMA_OK) {
+      fail_oom(c);
+    }
+  } else if (c->features != NULL) {
     u->features = *c->features;
     u->features.size = (uint32_t)sizeof(u->features);
   }
@@ -2798,8 +3113,11 @@ static bool finish_unit(Fn * f) {
     fail_oom(c);
     return false;
   }
+  if (f->raw_slot != 0) {
+    u->slot_types[f->raw_slot] = GLECMA_SLOT_RAW;
+  }
   GLECMA_VerifyError ve = {GLECMA_VERIFY_OK, 0};
-  GLECMA_SealOptions options = {GLECMA_ORIGIN_COMPILER, &c->limits, &ve};
+  GLECMA_SealOptions options = {c->builtin ? GLECMA_ORIGIN_IMAGE : GLECMA_ORIGIN_COMPILER, &c->limits, &ve};
   GLECMA_Failure failure = {0};
   failure.size = (uint32_t)sizeof(failure);
   GLECMA_Result r = glecma_unit_seal(u, &options, &failure);
@@ -2922,6 +3240,9 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
    * only as many arguments as there are parameters. */
   f.next_slot = f.param_total + (((u->flags & GLECMA_UNIT_USES_ARGUMENTS) != 0) ? 1u : 0u);
   f.max_slot = f.next_slot;
+  if (c->builtin) {
+    f.raw_slot = alloc_slot(&f); /* above the parameters and below every local, so no value shares it */
+  }
   set_position(&f, node, GLECMA_LOCATION_STATEMENT);
   emit0(&f, GLECMA_OP_Entry);
   Frame fr;
@@ -3121,8 +3442,9 @@ static void compile_ordinals(Compiler * c) {
   c->ordinals = next;
 }
 
-GLECMA_Result glecma_compile(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
-    const GLECMA_FeatureSet * features, const GLECMA_Limits * limits, GLECMA_Failure * failure, GLECMA_Unit ** out) {
+static GLECMA_Result compile_tree(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
+    const GLECMA_FeatureSet * features, const GLECMA_Limits * limits, GLECMA_Failure * failure, GLECMA_Unit ** out,
+    bool builtin) {
   if (tree == NULL || out == NULL) {
     glecma_failure_set(failure, GLECMA_ERR_INVALID, "a NULL tree or output", NULL, NULL, 0, NULL);
     return GLECMA_ERR_INVALID;
@@ -3147,6 +3469,7 @@ GLECMA_Result glecma_compile(const GLECMA_Tree * tree, const GLECMA_Allocator * 
     glecma_failure_set(failure, GLECMA_ERR_INVALID, "the tree is not a Script", NULL, NULL, 0, NULL);
     return GLECMA_ERR_INVALID;
   }
+  c.builtin = builtin;
   c.tree = tree;
   c.allocator = allocator;
   c.features = features;
@@ -3200,4 +3523,14 @@ GLECMA_Result glecma_compile(const GLECMA_Tree * tree, const GLECMA_Allocator * 
   glecma_failure_set(failure, GLECMA_OK, NULL, NULL, NULL, 0, NULL);
   *out = att.unit;
   return GLECMA_OK;
+}
+
+GLECMA_Result glecma_compile(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
+    const GLECMA_FeatureSet * features, const GLECMA_Limits * limits, GLECMA_Failure * failure, GLECMA_Unit ** out) {
+  return compile_tree(tree, allocator, features, limits, failure, out, false);
+}
+
+GLECMA_Result glecma_compile_builtin(const GLECMA_Tree * tree, const GLECMA_Allocator * allocator,
+    const GLECMA_Limits * limits, GLECMA_Failure * failure, GLECMA_Unit ** out) {
+  return compile_tree(tree, allocator, NULL, limits, failure, out, true);
 }

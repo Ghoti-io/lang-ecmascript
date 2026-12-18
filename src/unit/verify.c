@@ -37,6 +37,8 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "core/core_internal.h"
+#include "key/key.h"
+#include "object/methods.h"
 #include "realm/realm.h"
 #include "unit/unit.h"
 
@@ -47,6 +49,20 @@ enum {
 #define GLECMA_ERROR(id, constructor, message) +1
 #include "unit/errors.def"
 #undef GLECMA_ERROR
+};
+
+enum {
+  INTERNAL_METHOD_COUNT = 0
+#define GLECMA_IMETHOD(id, name, arity) +1
+#include "interp/internal-ops.def"
+#undef GLECMA_IMETHOD
+};
+
+enum {
+  ORDINARY_OP_COUNT = 0
+#define GLECMA_IORDINARY(id, name, arity) +1
+#include "interp/internal-ops.def"
+#undef GLECMA_IORDINARY
 };
 
 enum {
@@ -327,6 +343,14 @@ static int64_t small_limit(uint32_t opcode, uint32_t operand) {
       return operand == 1 ? BRAND_COUNT - 1 : 255;
     case GLECMA_OP_IntrinsicGet:
       return GLECMA_INTRINSIC_COUNT - 1;
+    case GLECMA_OP_IntrinsicWellKnown:
+      return GLECMA_WELL_KNOWN_COUNT - 1;
+    case GLECMA_OP_IntrinsicInternalMethod:
+      return INTERNAL_METHOD_COUNT - 1;
+    case GLECMA_OP_IntrinsicOrdinary:
+      return ORDINARY_OP_COUNT - 1;
+    case GLECMA_OP_IntrinsicRoutine:
+      return GLECMA_ROUTINE_COUNT - 1;
     default:
       return 65535; /* Host operations, kernels and hooks: their lists' ids. */
   }

@@ -25,8 +25,11 @@
  * image-origin seal lets the verifier accept.
  */
 
+#include "../driver.h"
 #include "../privileged_rig.h"
 
+#include "builtins/image.h"
+#include "key/key.h"
 #include "object/function.h"
 
 #include <cmath>
@@ -170,17 +173,96 @@ TEST(Intrinsics, GetMethodAnswersUndefinedForAbsentAndThrowsForANonFunction) {
   }
 }
 
-TEST(Intrinsics, ToPrimitiveOfAnObjectWithoutItsRoutineEndsWithTheUnsupportedReason) {
-  PrivRig r;
+namespace {
+
+// An object whose valueOf is the test native (1000 plus its argument count), or with no method at all.
+GLECMA_Handle ObjectWithValueOf(GLECMA_Agent * a, bool with_method) {
+  static const GLECMA_Native entry = {sizeof(GLECMA_Native), 0, "valueOf", counting_native};
+  GLECMA_Handle object = new_object(a);
+  if (with_method) {
+    GLECMA_Handle fn = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_native_function_new(a, &entry, GLECMA_NO_HANDLE, &fn, nullptr), GLECMA_OK);
+    EXPECT_TRUE(define(a, object, name_key(a, "valueOf"), data_desc(fn)));
+  }
+  return object;
+}
+
+GRCORE_Result RunConversion(PrivRig & r, uint32_t opcode, int64_t hint, bool with_method) {
+  GLECMA_Handle object = ObjectWithValueOf(r.w.agent, with_method);
   Asm s;
   s.emit(GLECMA_OP_Entry);
-  s.emit(GLECMA_OP_NewObject, {0, site(s, GLECMA_SITE_LITERAL)});
-  s.emit(GLECMA_OP_IntrinsicToPrimitive, {1, 0, 0});
+  s.emit(GLECMA_OP_LoadThis, {0});
+  if (opcode == GLECMA_OP_IntrinsicToPrimitive) {
+    s.emit(opcode, {1, 0, hint});
+  } else {
+    s.emit(opcode, {1, 0});
+  }
   s.emit(GLECMA_OP_Return, {1});
   GLECMA_Handle record = r.install(s);
   GRCORE_Outcome outcome;
-  EXPECT_EQ(r.run(record, &outcome), GRCORE_ERR_LIMIT);
-  EXPECT_EQ(glecma_interp_reason(r.w.agent), GLECMA_REASON_UNSUPPORTED);
+  GRCORE_Result result = r.run(record, &outcome, object);
+  if (result == GRCORE_ERR_LIMIT) {
+    GLECMA_InterpStats st = glecma_interp_stats(r.w.agent);
+    ADD_FAILURE() << "ended with reason " << glecma_interp_reason(r.w.agent) << " at opcode " << st.unsupported_opcode
+                  << " offset " << st.unsupported_offset;
+  }
+  return result;
+}
+
+}  // namespace
+
+TEST(Intrinsics, TheImageLoadsAndRegistersItsRoutines) {
+  PrivRig r;
+  GLECMA_Failure failure = {};
+  failure.size = sizeof(failure);
+  ASSERT_EQ(glecma_builtin_image_register(r.w.agent, r.realm, &failure), GLECMA_OK)
+      << (failure.message != nullptr ? failure.message : "");
+}
+
+TEST(Intrinsics, ToPrimitiveOfAnObjectRunsTheImagesRoutine) {
+  for (int64_t hint : {0, 1, 2}) {
+    PrivRig r;
+    ASSERT_EQ(RunConversion(r, GLECMA_OP_IntrinsicToPrimitive, hint, true), GRCORE_OK) << hint;
+    EXPECT_EQ(glecma_number_value(r.result()), 1000.0) << hint;
+    EXPECT_GT(glecma_interp_stats(r.w.agent).delegates, 0u);
+  }
+}
+
+TEST(Intrinsics, ToPrimitiveOfAnObjectWithNoMethodThrowsATypeError) {
+  PrivRig r;
+  ASSERT_EQ(RunConversion(r, GLECMA_OP_IntrinsicToPrimitive, 1, false), GRCORE_ERR_GUEST);
+  GLECMA_ErrorKind kind = GLECMA_ERROR_PLAIN;
+  EXPECT_TRUE(glecma_error_kind(r.w.agent, r.pending(), &kind));
+  EXPECT_EQ(kind, GLECMA_ERROR_TYPE);
+}
+
+TEST(Intrinsics, ToLengthAndToPropertyKeyOfAnObjectRunTheImagesRoutines) {
+  {
+    PrivRig r;
+    ASSERT_EQ(RunConversion(r, GLECMA_OP_IntrinsicToLength, 0, true), GRCORE_OK);
+    EXPECT_EQ(glecma_number_value(r.result()), 1000.0);
+  }
+  {
+    PrivRig r;
+    ASSERT_EQ(RunConversion(r, GLECMA_OP_IntrinsicToPropertyKey, 0, true), GRCORE_OK);
+    EXPECT_TRUE(glecma_value_is_string(r.result()));
+  }
+}
+
+TEST(Intrinsics, WellKnownAnswersTheAgentsSymbol) {
+  PrivRig r;
+  Asm s;
+  s.emit(GLECMA_OP_Entry);
+  s.emit(GLECMA_OP_IntrinsicWellKnown, {0, GLECMA_WELL_KNOWN_ITERATOR});
+  s.emit(GLECMA_OP_Return, {0});
+  GLECMA_Handle record = r.install(s);
+  GRCORE_Outcome outcome;
+  ASSERT_EQ(r.run(record, &outcome), GRCORE_OK);
+  GLECMA_Handle expected = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_symbol_well_known(r.w.agent, GLECMA_WELL_KNOWN_ITERATOR, &expected, nullptr), GLECMA_OK);
+  GLECMA_Value want = GLECMA_UNDEFINED;
+  ASSERT_EQ(glecma_handle_get(r.w.agent, expected, &want), GLECMA_OK);
+  EXPECT_EQ(r.result(), want);
 }
 
 int main(int argc, char ** argv) {

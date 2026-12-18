@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -38,7 +38,7 @@
+ }
+ 
+ // ToLength of an object (clause 7.1.20): ToNumber, then the integer in [0, 2**53 - 1].
+-function _routine_to_length(value) {
++function _routine_to_lengths(value) {
+   const n = +%ToPrimitive(value, 1);
+   if (n !== n || n <= 0) {
+     return 0;

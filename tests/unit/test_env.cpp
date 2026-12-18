@@ -543,10 +543,13 @@ GLECMA_Handle unscopables_key(Fx & f) {
 // binding object, run on an object that answers in C and on one whose methods
 // delegate (each alone, and all together): the answers, the thrown kinds and
 // the object left behind agree.
-TEST(Environments, EveryOperationAnswersTheSameWhenTheBindingObjectDelegates) {
+static void every_operation_answers_the_same(bool image) {
   World w;
   Scope scope(w.agent);
   Fx f(w);
+  if (image) {
+    f.d.use_image(w.ctx);
+  }
   GLECMA_Agent * a = w.agent;
   Driver & d = f.d;
   auto plain = [&](Fx &, GLECMA_Handle x) { // p = 1 (configurable, writable), no z
@@ -731,7 +734,19 @@ TEST(Environments, EveryOperationAnswersTheSameWhenTheBindingObjectDelegates) {
   }
   // The routine was reached: the delegating runs did go through ENV_OP.
   EXPECT_GT(d.routine_calls[GLECMA_ROUTINE_ENV_OP], 20u);
+  if (image) {
+    EXPECT_GT(d.image_calls[GLECMA_ROUTINE_ENV_OP], 20u);
+  }
   EXPECT_GE(stages_reached.size(), 5u) << "most masks reached the routine";
+}
+
+TEST(Environments, EveryOperationAnswersTheSameWhenTheBindingObjectDelegates) {
+  every_operation_answers_the_same(false);
+}
+
+// The same runs with ENV_OP performed by the image's routine, run in the interpreter.
+TEST(Environments, EveryOperationAnswersTheSameWithTheImagesEnvOp) {
+  every_operation_answers_the_same(true);
 }
 
 // A throw inside a later stage of a delegated operation is the operation's, and

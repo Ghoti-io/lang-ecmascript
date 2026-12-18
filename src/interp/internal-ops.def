@@ -1,0 +1,65 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * The operations the routines of the image use on an object that script can see and script cannot spell
+ * (documentation/design.md, "The internal dialect"):
+ *
+ *   GLECMA_IMETHOD(id, name, arity)    an internal method, dispatched through the object's type: the instruction
+ *                                      IntrinsicInternalMethod. The arguments are the object, then the key, the
+ *                                      value, the receiver or the descriptor the method takes. A descriptor is an
+ *                                      object with no prototype and an own data property for each field it has; it
+ *                                      is what [[GetOwnProperty]] answers (or undefined) and what [[DefineOwnProperty]]
+ *                                      is given. [[OwnPropertyKeys]] answers a list, read by ListLength and ListGet.
+ *   GLECMA_IORDINARY(id, name, arity)  a step of the ordinary algorithms that dispatches nothing: IntrinsicOrdinary.
+ *
+ * A name is what the dialect writes: %InternalMethod("GetOwnProperty", O, P), %Ordinary("ListLength", keys). The
+ * rows are only appended: the number is the row's place.
+ */
+#ifndef GLECMA_IMETHOD
+#define GLECMA_IMETHOD(id, name, arity)
+#endif
+#ifndef GLECMA_IORDINARY
+#define GLECMA_IORDINARY(id, name, arity)
+#endif
+
+GLECMA_IMETHOD(GET_PROTOTYPE_OF, "GetPrototypeOf", 1)
+GLECMA_IMETHOD(SET_PROTOTYPE_OF, "SetPrototypeOf", 2)
+GLECMA_IMETHOD(IS_EXTENSIBLE, "IsExtensible", 1)
+GLECMA_IMETHOD(PREVENT_EXTENSIONS, "PreventExtensions", 1)
+GLECMA_IMETHOD(GET_OWN_PROPERTY, "GetOwnProperty", 2)
+GLECMA_IMETHOD(DEFINE_OWN_PROPERTY, "DefineOwnProperty", 3)
+GLECMA_IMETHOD(HAS_PROPERTY, "HasProperty", 2)
+GLECMA_IMETHOD(GET, "Get", 3)
+GLECMA_IMETHOD(SET, "Set", 4)
+GLECMA_IMETHOD(DELETE, "Delete", 2)
+GLECMA_IMETHOD(OWN_PROPERTY_KEYS, "OwnPropertyKeys", 1)
+
+GLECMA_IORDINARY(VALIDATE_AND_APPLY, "ValidateAndApply", 5)
+GLECMA_IORDINARY(REMOVE_OWN_PROPERTY, "RemoveOwnProperty", 2)
+GLECMA_IORDINARY(LIST_LENGTH, "ListLength", 1)
+GLECMA_IORDINARY(LIST_GET, "ListGet", 2)
+GLECMA_IORDINARY(DESCRIPTOR, "Descriptor", 4)
+GLECMA_IORDINARY(IS_ORDINARY_OBJECT, "IsOrdinaryObject", 1)
+GLECMA_IORDINARY(ENV_BINDING_OBJECT, "EnvBindingObject", 1)
+GLECMA_IORDINARY(ENV_IS_WITH, "EnvIsWith", 1)
+
+#undef GLECMA_IMETHOD
+#undef GLECMA_IORDINARY

@@ -280,10 +280,13 @@ void count_watch(void *, GLECMA_Agent *, const GLECMA_WatchAccess *) {
   watch_hook_calls()++;
 }
 
-void run_sequences(uint32_t mask, int sequences, int steps, uint64_t & invariant_checks) {
+void run_sequences(uint32_t mask, int sequences, int steps, uint64_t & invariant_checks, bool image = false) {
   World w;
   Scope outer(w.agent);
   Driver d(w.agent);
+  if (image) {
+    d.use_image(w.ctx);
+  }
   GLECMA_InternalHooks hooks{};
   hooks.size = sizeof(hooks);
   hooks.watch = count_watch;
@@ -334,6 +337,27 @@ TEST(DelegateDifferential, EachDelegatingPathAgreesWithThePathInC) {
   for (uint32_t mask : masks) {
     SCOPED_TRACE("mask " + std::to_string(mask));
     run_sequences(mask, sequences, steps, checks);
+    if (HasFailure()) {
+      return;
+    }
+  }
+  EXPECT_GT(checks, 0u);
+}
+
+// The same sequences with every routine delegate performed by the image's routine, run in the interpreter: the
+// routines written in the dialect agree with the ordinary algorithms in C.
+TEST(DelegateDifferential, TheImagesRoutinesAgreeWithThePathInC) {
+  int sequences = tortured() ? 1 : 4;
+  int steps = tortured() ? 25 : 100;
+  std::vector<uint32_t> masks;
+  for (int m = 0; m < X_CALL; m++) {
+    masks.push_back(1u << m);
+  }
+  masks.push_back((1u << X_CALL) - 1u);
+  uint64_t checks = 0;
+  for (uint32_t mask : masks) {
+    SCOPED_TRACE("mask " + std::to_string(mask));
+    run_sequences(mask, sequences, steps, checks, true);
     if (HasFailure()) {
       return;
     }

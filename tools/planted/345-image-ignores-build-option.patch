@@ -1,0 +1,11 @@
+--- a/tools/mkimage.c
++++ b/tools/mkimage.c
+@@ -194,7 +194,7 @@
+         if (strcmp(fns[i].name, name) == 0) {
+           found = 1;
+           snprintf(fns[i].option, sizeof(fns[i].option), "%s", option);
+-          fns[i].keep = 0;
++          fns[i].keep = 1;
+           for (int k = 0; k < enabled_count; k++) {
+             if (strcmp(enabled[k], option) == 0) {
+               fns[i].keep = 1;

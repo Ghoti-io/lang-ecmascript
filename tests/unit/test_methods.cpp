@@ -107,10 +107,13 @@ TEST(Methods, RegistrationRefusesAnIncompleteTableOrAnotherTableForAnIdentity) {
 // Every entry of the test exotic type is reached through dispatch, and each
 // routine id is returned by the C routine its row names and performed by
 // the driver, with the arity its row gives (the driver checks it).
-TEST(Routines, EveryIdIsReturnedAndPerformed) {
+static void every_id_is_returned_and_performed(bool image) {
   World w;
   Scope scope(w.agent);
   Driver d(w.agent);
+  if (image) {
+    d.use_image(w.ctx);
+  }
   GLECMA_Agent * a = w.agent;
   GLECMA_Handle k = name_key(a, "p");
   GLECMA_Handle v = num(a, 5);
@@ -250,6 +253,9 @@ TEST(Routines, EveryIdIsReturnedAndPerformed) {
   // The ids an instruction of the interpreter returns are the interpreter's tests'.
   for (const RoutineRow & row : routine_table()) {
     EXPECT_GT(d.routine_calls[row.id], 0u) << "routine " << row.name << " was never reached by any case";
+    if (image) {
+      EXPECT_GT(d.image_calls[row.id], 0u) << "routine " << row.name << " was never performed by the image";
+    }
   }
   // The two entries no case above passes through, reached as themselves.
   d.delegate_mask = 0;
@@ -259,6 +265,15 @@ TEST(Routines, EveryIdIsReturnedAndPerformed) {
   for (int m = 0; m < X_CALL; m++) {
     EXPECT_GT(d.exotic_entries[m], 0u) << exotic_name(m) << " was never reached through dispatch";
   }
+}
+
+TEST(Routines, EveryIdIsReturnedAndPerformed) {
+  every_id_is_returned_and_performed(false);
+}
+
+// The same cases with each routine performed by the image's routine, run in the interpreter.
+TEST(Routines, EveryIdIsPerformedByTheImagesRoutine) {
+  every_id_is_returned_and_performed(true);
 }
 
 /* ---- The Ordinary methods (clause 10.1) ---------------------------------------------------------- */

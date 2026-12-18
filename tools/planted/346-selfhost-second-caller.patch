@@ -1,0 +1,11 @@
+--- a/src/interp/kernel.c
++++ b/src/interp/kernel.c
+@@ -28,6 +28,8 @@
+ #include <ghoti.io/lang-ecmascript/macros.h>
+ 
+ #include "interp/kernel.h"
++#include "parse/parse_internal.h"
++#define GLECMA_SMUGGLED_BUILTIN GLECMA_PARSE_INTERNAL_BUILTIN
+ 
+ #include "agent/agent_internal.h"
+ #include "core/core_internal.h"

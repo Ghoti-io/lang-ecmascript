@@ -30,6 +30,14 @@
 #include "object_helpers.h"
 
 #include "call/call.h"
+#include "agent/agent_internal.h"
+#include "compile/compile.h"
+#include "interp/interp.h"
+#include "realm/realm.h"
+#include "unit/records.h"
+#include "parse_test_support.h"
+#include <ghoti.io/runtime-core/b/context.h>
+#include <ghoti.io/runtime-core/b/run.h>
 #include "env/env.h"
 #include "heap/heap.h"
 #include "object/function.h"
@@ -225,6 +233,52 @@ struct Driver {
   uint64_t exotic_entries[X_COUNT] = {};
   uint64_t steps = 0;
   GLECMA_Native routine_entries[GLECMA_ROUTINE_COUNT] = {};
+  // When set, a routine delegate is performed by the image's routine, run in the interpreter, rather than by the
+  // native that stands for the reference semantics in C (the differential then tests the image's routines).
+  GRCORE_Context * image_ctx = nullptr;
+  GLECMA_Handle image_realm = GLECMA_NO_HANDLE;
+  uint64_t image_calls[GLECMA_ROUTINE_COUNT] = {}; // routines the image performed, by id
+
+  // Performs routine delegates by the image's routines from now on; call it in a scope that outlives the use.
+  void use_image(GRCORE_Context * ctx) {
+    image_ctx = ctx;
+    EXPECT_EQ(glecma_realm_create(agent, GLECMA_REALM_HOST_HELD, nullptr, &image_realm, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_set_current(agent, image_realm, nullptr), GLECMA_OK);
+  }
+
+  // Runs the image's routine `routine` over the arguments in `args` (a slots array) and makes `out` the outcome
+  // the C routine's native would have answered: DONE with the value, or THREW.
+  void run_image(uint32_t routine, GLECMA_Handle args, GLECMA_Outcome * out) {
+    const RoutineRow * row = routine_row(routine);
+    std::string text = std::string("%Routine(\"") + row->name + "\"";
+    for (uint32_t i = 0; i < row->arity; i++) {
+      text += ", %Ordinary(\"ListGet\", this, " + std::to_string(i) + ")";
+    }
+    text += ");";
+    Parsed p = Parse(text, false, GLECMA_PARSE_INTERNAL_BUILTIN);
+    EXPECT_EQ(p.result, GLECMA_OK) << text;
+    GLECMA_Unit * unit = nullptr;
+    GLECMA_Failure f = GLECMA_FAILURE_INIT;
+    EXPECT_EQ(glecma_compile_builtin(p.tree, nullptr, nullptr, &f, &unit), GLECMA_OK) << (f.message ? f.message : "");
+    GLECMA_Handle record = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_unit_record_bind(agent, image_realm, unit->identity, unit->ordinal, &record, &f), GLECMA_OK) << (f.message ? f.message : "");
+    EXPECT_EQ(glecma_unit_record_install(agent, record, unit, nullptr), GLECMA_OK);
+    glecma_agent_set_root(agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED); // an earlier THREW's, unread
+    EXPECT_EQ(glecma_run_prepare_script(agent, record, args, &f), GLECMA_OK) << (f.message ? f.message : "");
+    GRCORE_Outcome outcome;
+    GRCORE_Result rr = grcore_run(image_ctx, glecma_agent_entry, agent, &outcome);
+    glecma_unit_release(unit);
+    EXPECT_EQ(glecma_outcome_prepare(agent, out, nullptr), GLECMA_OK);
+    if (rr == GRCORE_ERR_GUEST) {
+      out->completion = GLECMA_THREW;
+      return;
+    }
+    EXPECT_EQ(rr, GRCORE_OK) << row->name << " reason " << glecma_interp_reason(agent);
+    out->completion = GLECMA_DONE;
+    GLECMA_Value v = glecma_agent_root(agent, GLECMA_ROOT_RUN_RESULT);
+    EXPECT_EQ(glecma_handle_new(agent, v, &out->value, nullptr), GLECMA_OK);
+  }
+
   GLECMA_Native exotic_entries_native[X_COUNT] = {};
 
   // Must be made inside a scope that outlives it: its functions are held there.
@@ -315,8 +369,14 @@ struct Driver {
           EXPECT_EQ(list_length(agent, o.arguments), row->arity) << "routine " << row->name << "'s arguments";
         }
         GLECMA_Handle undefined = hold(agent, GLECMA_UNDEFINED);
-        EXPECT_EQ(glecma_obj_call(agent, routine_fn[o.routine], undefined, o.arguments, &next, &f), GLECMA_OK)
-            << (f.message ? f.message : "");
+        // Inside a run (a native the image's routine called), the C reference answers: it is the reference.
+        if (image_ctx != nullptr && grcore_context_state(agent->context) != GRCORE_CONTEXT_RUNNING) {
+          image_calls[o.routine]++;
+          run_image(o.routine, o.arguments, &next);
+        } else {
+          EXPECT_EQ(glecma_obj_call(agent, routine_fn[o.routine], undefined, o.arguments, &next, &f), GLECMA_OK)
+              << (f.message ? f.message : "");
+        }
       }
       o = next;
       converted = true;

@@ -177,6 +177,9 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     break;
   }
+  case GLECMA_OP_IntrinsicWellKnown:
+    s = glecma_symbol_well_known(agent, (GLECMA_WellKnown)in->operands[1], &value, NULL);
+    break;
   case GLECMA_OP_IntrinsicHasBrand: {
     bool has = has_brand(agent, SLOT(r, in->operands[1]), (uint32_t)in->operands[2]);
     s = glecma_handle_new(agent, glecma_value_from_bool(has), &value, NULL);
@@ -476,6 +479,23 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
     break;
   }
+  case GLECMA_OP_IntrinsicRoutine: {
+    // A routine of the image by id, the arguments from the range: the delegate of a routine that another routine
+    // finishes with.
+    uint32_t routine = (uint32_t)in->operands[1], first = (uint32_t)in->operands[2], count = (uint32_t)in->operands[3];
+    if (count > 8 || routine == 0 || routine >= GLECMA_ROUTINE_COUNT) {
+      (void)glecma_scope_close(agent);
+      return engine_limit(r, GLECMA_REASON_INTERNAL);
+    }
+    GLECMA_Handle argv[8];
+    for (uint32_t i = 0; s == GLECMA_OK && i < count; i++) {
+      s = glecma_handle_new(agent, SLOT(r, first + i), &argv[i], NULL);
+    }
+    if (s == GLECMA_OK) {
+      p = intrinsic_delegate_routine(r, pc, routine, argv, count, &value, &result);
+    }
+    break;
+  }
   default:
     // IntrinsicConstruct and IntrinsicResumeGenerator: a constructor call with an explicit new target and a
     // generator's resumption belong to the constructors' and generators' stories.
@@ -483,6 +503,278 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     (void)glecma_scope_close(agent);
     return unsupported(r);
   }
+  if (s != GLECMA_OK && p == P_DONE) {
+    result = s;
+    p = P_REFUSED;
+  }
+  return finish_op(r, in, pc, p, value, result, dst, refusals_before);
+}
+
+/* ---- The internal methods and the ordinary operations of the routines (src/interp/internal-ops.def) ------- */
+
+typedef struct InternalOpRow {
+  const char * name;
+  uint32_t arity;
+} InternalOpRow;
+
+static const InternalOpRow internal_method_rows[] = {
+#define GLECMA_IMETHOD(id, name, arity) {name, arity},
+#include "interp/internal-ops.def"
+#undef GLECMA_IMETHOD
+};
+
+static const InternalOpRow ordinary_op_rows[] = {
+#define GLECMA_IORDINARY(id, name, arity) {name, arity},
+#include "interp/internal-ops.def"
+#undef GLECMA_IORDINARY
+};
+
+enum {
+#define GLECMA_IMETHOD(id, name, arity) IM_##id,
+#include "interp/internal-ops.def"
+#undef GLECMA_IMETHOD
+  IM_COUNT
+};
+
+enum {
+#define GLECMA_IORDINARY(id, name, arity) IO_##id,
+#include "interp/internal-ops.def"
+#undef GLECMA_IORDINARY
+  IO_COUNT
+};
+
+/* A descriptor an engine routine passes as an object (own data properties, no prototype), read back without
+ * running script: undefined is no descriptor. */
+static GLECMA_Result desc_from_object(GLECMA_Agent * agent, GLECMA_Value v, bool * found, GLECMA_PropertyDescriptor * d) {
+  static const struct {
+    const char * name;
+    uint32_t bit;
+  } fields[] = {{"value", GLECMA_DESC_VALUE}, {"writable", GLECMA_DESC_WRITABLE}, {"get", GLECMA_DESC_GET},
+      {"set", GLECMA_DESC_SET}, {"enumerable", GLECMA_DESC_ENUMERABLE}, {"configurable", GLECMA_DESC_CONFIGURABLE}};
+  memset(d, 0, sizeof(*d));
+  d->value = d->get = d->set = GLECMA_NO_HANDLE;
+  *found = !glecma_value_is_undefined(v);
+  if (!*found) {
+    return GLECMA_OK;
+  }
+  GLECMA_Handle object = GLECMA_NO_HANDLE;
+  GLECMA_Result s = glecma_handle_new(agent, v, &object, NULL);
+  for (size_t i = 0; s == GLECMA_OK && i < sizeof(fields) / sizeof(fields[0]); i++) {
+    GLECMA_Handle key = GLECMA_NO_HANDLE;
+    s = glecma_key_from_latin1(agent, (const uint8_t *)fields[i].name, strlen(fields[i].name), &key, NULL);
+    bool has = false;
+    GLECMA_PropertyDescriptor field;
+    memset(&field, 0, sizeof(field));
+    if (s == GLECMA_OK) {
+      s = glecma_object_get_own_property(agent, object, key, &has, &field, NULL);
+    }
+    if (s != GLECMA_OK || !has) {
+      continue;
+    }
+    GLECMA_Value w = GLECMA_UNDEFINED;
+    (void)glecma_handle_get(agent, field.value, &w);
+    d->fields |= fields[i].bit;
+    switch (fields[i].bit) {
+    case GLECMA_DESC_VALUE: d->value = field.value; break;
+    case GLECMA_DESC_GET: d->get = field.value; break;
+    case GLECMA_DESC_SET: d->set = field.value; break;
+    case GLECMA_DESC_WRITABLE: d->writable = w == GLECMA_TRUE; break;
+    case GLECMA_DESC_ENUMERABLE: d->enumerable = w == GLECMA_TRUE; break;
+    default: d->configurable = w == GLECMA_TRUE; break;
+    }
+  }
+  return s;
+}
+
+static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
+  GLECMA_Agent * agent = r->agent;
+  uint64_t refusals_before = grcore_context_memory_refusals(r->context);
+  GLECMA_Result s = glecma_scope_open(agent, NULL);
+  if (s != GLECMA_OK) {
+    return allocation_refused(r, s, refusals_before);
+  }
+  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+  GLECMA_Handle value = GLECMA_NO_HANDLE, a[5] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE,
+      GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  GLECMA_Value w[5];
+  GLECMA_Result result = GLECMA_OK;
+  Performed p = P_DONE;
+  const uint32_t dst = (uint32_t)in->operands[0];
+  const bool dispatched = in->opcode == GLECMA_OP_IntrinsicInternalMethod;
+  const uint32_t id = (uint32_t)in->operands[1], first = (uint32_t)in->operands[2], count = (uint32_t)in->operands[3];
+  const uint32_t rows = dispatched ? (uint32_t)(sizeof(internal_method_rows) / sizeof(internal_method_rows[0]))
+                                   : (uint32_t)(sizeof(ordinary_op_rows) / sizeof(ordinary_op_rows[0]));
+  const InternalOpRow * row = id < rows ? (dispatched ? &internal_method_rows[id] : &ordinary_op_rows[id]) : NULL;
+  if (row == NULL || row->arity != count || count > 5) {
+    (void)glecma_scope_close(agent);
+    return engine_limit(r, GLECMA_REASON_INTERNAL);
+  }
+  for (uint32_t i = 0; s == GLECMA_OK && i < count; i++) {
+    w[i] = SLOT(r, first + i);
+    s = glecma_handle_new(agent, w[i], &a[i], NULL);
+  }
+  GLECMA_ConvStatus st = GLECMA_CONV_DONE;
+  GLECMA_Handle key = GLECMA_NO_HANDLE;
+  if (s == GLECMA_OK && dispatched) {
+    if (!glecma_value_is_object(w[0])) {
+      p = throw_kind(r, GLECMA_ERROR_TYPE, "not an object", &result);
+      goto finish;
+    }
+    if (count > 1 && (id == IM_GET_OWN_PROPERTY || id == IM_DEFINE_OWN_PROPERTY || id == IM_HAS_PROPERTY ||
+                         id == IM_GET || id == IM_SET || id == IM_DELETE)) {
+      s = glecma_fast_to_property_key(agent, w[1], &key, &st, NULL);
+      if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
+        (void)glecma_scope_close(agent);
+        return engine_limit(r, GLECMA_REASON_INTERNAL); // the dialect converts a key first
+      }
+    }
+  }
+  if (s != GLECMA_OK) {
+    goto finish;
+  }
+  if (dispatched) {
+    s = glecma_outcome_prepare(agent, &o, NULL);
+    GLECMA_PropertyDescriptor d;
+    memset(&d, 0, sizeof(d));
+    d.value = d.get = d.set = GLECMA_NO_HANDLE;
+    bool found = false;
+    if (s == GLECMA_OK) {
+      switch (id) {
+      case IM_GET_PROTOTYPE_OF: s = glecma_obj_get_prototype_of(agent, a[0], &o, NULL); break;
+      case IM_SET_PROTOTYPE_OF: s = glecma_obj_set_prototype_of(agent, a[0], a[1], &o, NULL); break;
+      case IM_IS_EXTENSIBLE: s = glecma_obj_is_extensible(agent, a[0], &o, NULL); break;
+      case IM_PREVENT_EXTENSIONS: s = glecma_obj_prevent_extensions(agent, a[0], &o, NULL); break;
+      case IM_GET_OWN_PROPERTY: s = glecma_obj_get_own_property(agent, a[0], key, &d, &o, NULL); break;
+      case IM_DEFINE_OWN_PROPERTY:
+        s = desc_from_object(agent, w[2], &found, &d);
+        if (s == GLECMA_OK) {
+          s = glecma_obj_define_own_property(agent, a[0], key, &d, &o, NULL);
+        }
+        break;
+      case IM_HAS_PROPERTY: s = glecma_obj_has_property(agent, a[0], key, &o, NULL); break;
+      case IM_GET: s = glecma_obj_get(agent, a[0], key, a[2], &o, NULL); break;
+      case IM_SET: s = glecma_obj_set(agent, a[0], key, a[2], a[3], &o, NULL); break;
+      case IM_DELETE: s = glecma_obj_delete(agent, a[0], key, &o, NULL); break;
+      default: s = glecma_obj_own_property_keys(agent, a[0], &o, NULL); break;
+      }
+    }
+    refresh(r);
+    if (s == GLECMA_OK && o.completion == GLECMA_DONE && id != IM_GET_PROTOTYPE_OF && id != IM_GET &&
+        id != IM_OWN_PROPERTY_KEYS) {
+      if (id == IM_GET_OWN_PROPERTY) {
+        // The descriptor an ordinary [[GetOwnProperty]] found, as the object a routine reads.
+        s = glecma_from_property_descriptor(agent, o.boolean ? &d : NULL, GLECMA_NO_HANDLE, &value, NULL);
+      } else {
+        s = glecma_handle_new(agent, glecma_value_from_bool(o.boolean), &value, NULL);
+      }
+      p = s == GLECMA_OK ? P_DONE : P_REFUSED;
+      result = s;
+      goto finish;
+    }
+    p = settle_outcome(r, pc, s, &o, &value, &result);
+    goto finish;
+  }
+  switch (id) {
+  case IO_VALIDATE_AND_APPLY: {
+    // (O, P, extensible, descriptor, current descriptor or undefined)
+    GLECMA_PropertyDescriptor d, current;
+    bool has_d = false, has_current = false;
+    s = glecma_fast_to_property_key(agent, w[1], &key, &st, NULL);
+    if (s == GLECMA_OK && st == GLECMA_CONV_DONE) {
+      s = desc_from_object(agent, w[3], &has_d, &d);
+    }
+    if (s == GLECMA_OK && st == GLECMA_CONV_DONE) {
+      s = desc_from_object(agent, w[4], &has_current, &current);
+    }
+    if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
+      (void)glecma_scope_close(agent);
+      return engine_limit(r, GLECMA_REASON_INTERNAL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_outcome_prepare(agent, &o, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_validate_and_apply(agent, a[0], key, w[2] == GLECMA_TRUE, &d, has_current ? &current : NULL, &o,
+          NULL);
+    }
+    refresh(r);
+    if (s == GLECMA_OK && o.completion == GLECMA_DONE) {
+      s = glecma_handle_new(agent, glecma_value_from_bool(o.boolean), &value, NULL);
+      result = s;
+      p = s == GLECMA_OK ? P_DONE : P_REFUSED;
+    } else {
+      p = settle_outcome(r, pc, s, &o, &value, &result);
+    }
+    break;
+  }
+  case IO_REMOVE_OWN_PROPERTY:
+    s = glecma_fast_to_property_key(agent, w[1], &key, &st, NULL);
+    if (s == GLECMA_OK && st == GLECMA_CONV_DONE) {
+      s = glecma_object_remove_own_property(agent, a[0], key, NULL);
+    } else if (s == GLECMA_OK) {
+      (void)glecma_scope_close(agent);
+      return engine_limit(r, GLECMA_REASON_INTERNAL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
+    }
+    break;
+  case IO_LIST_LENGTH: {
+    uint32_t n = 0;
+    s = glecma_slots_length(agent, a[0], &n);
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, glecma_number((double)n), &value, NULL);
+    }
+    break;
+  }
+  case IO_LIST_GET: {
+    GLECMA_Value v = GLECMA_UNDEFINED;
+    s = glecma_slots_get(agent, a[0], (uint32_t)glecma_number_value(w[1]), &v);
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, v, &value, NULL);
+    }
+    break;
+  }
+  case IO_DESCRIPTOR: {
+    // (value, get, set, flags): flags bits 0-2 are the values of writable, enumerable, configurable; bits 3-5
+    // say which of them are present; 6, 7 and 8 say that the value, the getter and the setter are.
+    uint32_t f = (uint32_t)glecma_number_value(w[3]);
+    GLECMA_PropertyDescriptor d;
+    memset(&d, 0, sizeof(d));
+    d.value = a[0];
+    d.get = a[1];
+    d.set = a[2];
+    d.writable = (f & 1u) != 0;
+    d.enumerable = (f & 2u) != 0;
+    d.configurable = (f & 4u) != 0;
+    d.fields = ((f & 8u) != 0 ? GLECMA_DESC_WRITABLE : 0u) | ((f & 16u) != 0 ? GLECMA_DESC_ENUMERABLE : 0u) |
+               ((f & 32u) != 0 ? GLECMA_DESC_CONFIGURABLE : 0u) | ((f & 64u) != 0 ? GLECMA_DESC_VALUE : 0u) |
+               ((f & 128u) != 0 ? GLECMA_DESC_GET : 0u) | ((f & 256u) != 0 ? GLECMA_DESC_SET : 0u);
+    s = glecma_from_property_descriptor(agent, &d, GLECMA_NO_HANDLE, &value, NULL);
+    break;
+  }
+  case IO_IS_ORDINARY_OBJECT:
+    s = glecma_handle_new(agent, glecma_value_from_bool(glecma_value_is_ordinary_object(agent, w[0])), &value, NULL);
+    break;
+  case IO_ENV_BINDING_OBJECT:
+  case IO_ENV_IS_WITH: {
+    GLECMA_Handle object = GLECMA_NO_HANDLE;
+    bool with = false;
+    s = glecma_env_binding_object(agent, a[0], &object, &with, NULL);
+    if (s == GLECMA_OK) {
+      if (id == IO_ENV_BINDING_OBJECT) {
+        value = object;
+      } else {
+        s = glecma_handle_new(agent, glecma_value_from_bool(with), &value, NULL);
+      }
+    }
+    break;
+  }
+  default:
+    (void)glecma_scope_close(agent);
+    return engine_limit(r, GLECMA_REASON_INTERNAL);
+  }
+finish:
   if (s != GLECMA_OK && p == P_DONE) {
     result = s;
     p = P_REFUSED;

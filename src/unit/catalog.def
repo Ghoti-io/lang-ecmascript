@@ -336,6 +336,14 @@ GLECMA_OP(IntrinsicResumeGenerator, 211, PRIVILEGED, OPS4(W, R, ID, R), 5, STEPS
 GLECMA_OP(IntrinsicEnqueueJob, 212, PRIVILEGED, OPS3(R, RANGE, COUNT), 4, STEPS0(), ALLOC | THROW, AGENT, AGENT, NONE, NONE, NONE, NEXT)
 GLECMA_OP(IntrinsicCallHook, 213, PRIVILEGED, OPS4(W, ID, RANGE, COUNT), 5, STEPS1("a host hook"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
 GLECMA_OP(IntrinsicThrow, 214, PRIVILEGED, OPS3(ERRCODE, RANGE, COUNT), 5, STEPS0(), THROW | ALLOC, REALM, AGENT, NONE, NONE, NONE, END)
+/* A well-known symbol of the agent (Symbol.iterator and the others): an id of key/wellknown.def. */
+GLECMA_OP(IntrinsicWellKnown, 217, PRIVILEGED, OPS2(W, ID), 1, STEPS0(), ALLOC, AGENT, NONE, NONE, NONE, NONE, NEXT)
+/* An internal method of an object, dispatched through its type, and a step of the ordinary algorithms that is
+ * not one: ids of interp/internal-ops.def; the arguments are the range. */
+GLECMA_OP(IntrinsicInternalMethod, 218, PRIVILEGED, OPS4(W, ID, RANGE, COUNT), 5, STEPS1("an internal method (clause 6.1.7.2)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicOrdinary, 219, PRIVILEGED, OPS4(W, ID, RANGE, COUNT), 4, STEPS1("ValidateAndApplyPropertyDescriptor (clause 10.1.6.3)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
+/* The routine of a delegate, called by name: the arguments are the range. */
+GLECMA_OP(IntrinsicRoutine, 220, PRIVILEGED, OPS4(W, ID, RANGE, COUNT), 5, STEPS1("a routine of the image"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
 /* A host type's operation that is not an internal method: the operation,
  * the receiver and the arguments from RANGE. */
 GLECMA_OP(CallHostOperation, 215, PRIVILEGED, OPS5(W, ID, R, RANGE, COUNT), 5, STEPS1("the host operation (host type registration)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)

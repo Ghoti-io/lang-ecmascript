@@ -180,3 +180,7 @@
 215 CallHostOperation
 216 KernelCall
 155 InitGlobal
+217 IntrinsicWellKnown
+218 IntrinsicInternalMethod
+219 IntrinsicOrdinary
+220 IntrinsicRoutine
