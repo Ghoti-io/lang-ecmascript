@@ -42,6 +42,8 @@
 #include "string/str.h"
 #include "key/key.h"
 #include "object/function.h"
+#include "object/host.h"
+#include "object/object_internal.h"
 #include "object/methods.h"
 #include "realm/realm.h"
 #include "value/equal.h"
@@ -1145,6 +1147,9 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
   }
 }
 
+static Flow do_return(Run * r, GLECMA_Value value);
+static Performed throw_kind(Run * r, GLECMA_ErrorKind kind, const char * message, GLECMA_Result * result);
+
 /* The finish of the instruction a frame waits at: `value` is what the callee returned (or a getter's value),
  * delivered at dispatch step `step`. The frame on top is the instruction's. The rebuilt-frame entry (RC-43)
  * ends here too. */
@@ -1164,7 +1169,39 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_LoadGlobalForTypeof:
   case GLECMA_OP_LoadEnv:
   case GLECMA_OP_LoadEnvChecked:
+  case GLECMA_OP_IntrinsicToLength:
+  case GLECMA_OP_IntrinsicToPropertyKey:
+  case GLECMA_OP_IntrinsicToPrimitive:
+  case GLECMA_OP_IntrinsicHasProperty:
+  case GLECMA_OP_IntrinsicOwnKeys:
+  case GLECMA_OP_IntrinsicCall:
     SLOT(r, in.operands[0]) = value;
+    break;
+  case GLECMA_OP_IntrinsicGetMethod: {
+    // GetMethod (clause 7.3.11): the value a delegated [[Get]] answered, undefined or null for no method, and a
+    // TypeError for anything that is not callable.
+    GLECMA_Value v = value;
+    if (glecma_value_is_undefined(v) || glecma_value_is_null(v)) {
+      v = GLECMA_UNDEFINED;
+    } else if (!glecma_is_callable(r->agent, v)) {
+      GLECMA_Result s = glecma_scope_open(r->agent, NULL);
+      GLECMA_Result result = GLECMA_OK;
+      if (s != GLECMA_OK) {
+        return end_out_of_memory(r);
+      }
+      Performed p = throw_kind(r, GLECMA_ERROR_TYPE, "not a function", &result);
+      (void)glecma_scope_close(r->agent);
+      return p == P_THREW ? throw_top(r) : end_out_of_memory(r);
+    }
+    SLOT(r, in.operands[0]) = v;
+    break;
+  }
+  case GLECMA_OP_IntrinsicTailCall:
+    r->instr++;
+    return do_return(r, value); // the call's value is this unit's
+  case GLECMA_OP_IntrinsicCreateDataPropertyOrThrow:
+  case GLECMA_OP_IntrinsicDefinePropertyOrThrow:
+  case GLECMA_OP_IntrinsicDeletePropertyOrThrow:
     break;
   case GLECMA_OP_SetNamed:
   case GLECMA_OP_SetKeyed:
@@ -3182,6 +3219,8 @@ static inline void decode_fast(const uint8_t * bytes, uint32_t pc, GLECMA_Instru
 
 /* Executes the instruction the top frame is at, or continues what a pause
  * interrupted. */
+#include "interp/intrinsic.inc"
+
 /* KernelCall (status RAW_W, result W, kernel ID, args RANGE, COUNT): script-free work the kernel list names. The
  * operands go to the kernel in handles, the status lands in the raw slot as a plain number and the result in the
  * value slot; a refusal for memory is the allocation poll's retry of the whole instruction, nothing written. */
@@ -3398,6 +3437,9 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_DefineMethod: case GLECMA_OP_SetFunctionName:
     return function_property_op(r, &in, pc);
   default:
+    if (in.opcode >= GLECMA_OP_IntrinsicToObject && in.opcode <= GLECMA_OP_IntrinsicThrow) {
+      return intrinsic_op(r, &in, pc);
+    }
     return unsupported(r);
   }
   r->fuel += info->cost;

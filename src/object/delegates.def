@@ -1,0 +1,90 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * The delegate list: every routine id a delegate in the routine form may name, one row each. The routine is the
+ * remainder of one operation, written in the internal dialect and compiled into the built-in image
+ * (src/builtins/); a C routine that cannot finish an operation without running script returns the id and the
+ * arguments and ends there.
+ *
+ *   GLECMA_DELEGATE(id, name, arity, producers)
+ *
+ * id         The enumerator, GLECMA_ROUTINE_<id>. Append-only: the number is private to a build, but the name is
+ *            what tools and the image's manifest use and is never reused for other work.
+ * name       The routine's name in the image's manifest (src/builtins/image.manifest).
+ * arity      The arguments the routine receives, in the slot array of the delegate.
+ * producers  The C functions that may return it, separated by spaces, as the source spells them; an instruction of
+ *            the interpreter that delegates it is written `interp:<Instruction>`.
+ *
+ * tools/check-delegates.py fails a row whose routine the image lacks, a routine of the image no row names, and an id
+ * a C routine returns that no row lists it for: a delegate the image cannot run would end the run with the
+ * unsupported reason, and that must never happen from an id the engine itself returns.
+ */
+
+GLECMA_DELEGATE(CALL_SETTER, "call_setter", 3,
+    "glecma_ordinary_set")
+GLECMA_DELEGATE(ORDINARY_GET, "ordinary_get", 3,
+    "glecma_ordinary_get")
+GLECMA_DELEGATE(ORDINARY_GET_PARENT, "ordinary_get_parent", 3,
+    "glecma_ordinary_get")
+GLECMA_DELEGATE(ORDINARY_HAS, "ordinary_has", 2,
+    "glecma_ordinary_has_property")
+GLECMA_DELEGATE(ORDINARY_HAS_PARENT, "ordinary_has_parent", 2,
+    "glecma_ordinary_has_property")
+GLECMA_DELEGATE(ORDINARY_SET, "ordinary_set", 4,
+    "glecma_ordinary_set")
+GLECMA_DELEGATE(ORDINARY_SET_PARENT, "ordinary_set_parent", 4,
+    "glecma_ordinary_set")
+GLECMA_DELEGATE(SET_RECEIVER, "set_receiver", 3,
+    "glecma_ordinary_set glecma_ordinary_set_receiver")
+GLECMA_DELEGATE(ORDINARY_DEFINE, "ordinary_define", 3,
+    "glecma_ordinary_define_own_property")
+GLECMA_DELEGATE(ORDINARY_DEFINE_EXTENSIBLE, "ordinary_define_extensible", 4,
+    "glecma_ordinary_define_own_property")
+GLECMA_DELEGATE(ORDINARY_DELETE, "ordinary_delete", 2,
+    "glecma_ordinary_delete_property")
+GLECMA_DELEGATE(SET_OR_THROW, "set_or_throw", 3,
+    "glecma_op_set")
+GLECMA_DELEGATE(CREATE_DATA_PROPERTY_OR_THROW, "create_data_property_or_throw", 3,
+    "glecma_op_create_data_property_or_throw")
+GLECMA_DELEGATE(DEFINE_PROPERTY_OR_THROW, "define_property_or_throw", 3,
+    "glecma_op_define_property_or_throw")
+GLECMA_DELEGATE(DELETE_PROPERTY_OR_THROW, "delete_property_or_throw", 2,
+    "glecma_op_delete_property_or_throw")
+GLECMA_DELEGATE(HAS_OWN_PROPERTY, "has_own_property", 2,
+    "glecma_op_has_own_property")
+GLECMA_DELEGATE(SET_INTEGRITY_LEVEL, "set_integrity_level", 2,
+    "glecma_op_set_integrity_level")
+GLECMA_DELEGATE(SET_INTEGRITY_LEVEL_KEYS, "set_integrity_level_keys", 2,
+    "glecma_op_set_integrity_level")
+GLECMA_DELEGATE(SET_INTEGRITY_LEVEL_AT, "set_integrity_level_at", 5,
+    "glecma_op_set_integrity_level_from")
+GLECMA_DELEGATE(TEST_INTEGRITY_LEVEL, "test_integrity_level", 2,
+    "glecma_op_test_integrity_level")
+GLECMA_DELEGATE(TEST_INTEGRITY_LEVEL_KEYS, "test_integrity_level_keys", 2,
+    "glecma_op_test_integrity_level")
+GLECMA_DELEGATE(TEST_INTEGRITY_LEVEL_AT, "test_integrity_level_at", 4,
+    "glecma_op_test_integrity_level_from")
+GLECMA_DELEGATE(ENV_OP, "env_op", 7,
+    "glecma_env_has_binding glecma_env_set_mutable_binding glecma_env_initialize_binding glecma_env_get_binding_value glecma_env_delete_binding glecma_env_create_mutable_binding glecma_env_has_restricted_global_property glecma_env_can_declare_global_var glecma_env_can_declare_global_function glecma_env_create_global_var_binding glecma_env_create_global_function_binding")
+/* The conversions an operand that is an object needs: the interpreter's instructions delegate them. */
+GLECMA_DELEGATE(TO_PRIMITIVE, "to_primitive", 2, "interp:IntrinsicToPrimitive")
+GLECMA_DELEGATE(TO_LENGTH, "to_length", 1, "interp:IntrinsicToLength")
+GLECMA_DELEGATE(TO_PROPERTY_KEY, "to_property_key", 1, "interp:IntrinsicToPropertyKey")

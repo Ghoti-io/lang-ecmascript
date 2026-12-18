@@ -79,36 +79,15 @@ typedef enum {
 /**
  * @brief The routine ids a delegate in the routine form names: each stands
  *   for the remainder of one operation, listed with its steps in
- *   documentation/design.md. ::GLECMA_ROUTINE_NONE is the call form. The
- *   interpreter's own list of routines takes this one over; until then a
- *   test-only table (tests/driver.h) carries its columns: id, name, arity,
- *   and the C routines that may return it.
+ *   documentation/design.md. ::GLECMA_ROUTINE_NONE is the call form. The list
+ *   is object/delegates.def, which also holds each routine's name, arity and
+ *   the C routines that may return it; the built-in image holds the routines.
  */
 typedef enum {
   GLECMA_ROUTINE_NONE = 0,
-  GLECMA_ROUTINE_CALL_SETTER,                  ///< (setter, receiver, value): call, discard, answer true.
-  GLECMA_ROUTINE_ORDINARY_GET,                 ///< (O, P, Receiver): OrdinaryGet from its first step.
-  GLECMA_ROUTINE_ORDINARY_GET_PARENT,          ///< (O, P, Receiver): OrdinaryGet from "Let parent be".
-  GLECMA_ROUTINE_ORDINARY_HAS,                 ///< (O, P): OrdinaryHasProperty from its first step.
-  GLECMA_ROUTINE_ORDINARY_HAS_PARENT,          ///< (O, P): OrdinaryHasProperty from "Let parent be".
-  GLECMA_ROUTINE_ORDINARY_SET,                 ///< (O, P, V, Receiver): OrdinarySet from its first step.
-  GLECMA_ROUTINE_ORDINARY_SET_PARENT,          ///< (O, P, V, Receiver): OrdinarySetWithOwnDescriptor step 1.a.
-  GLECMA_ROUTINE_SET_RECEIVER,                 ///< (Receiver, P, V): OrdinarySetWithOwnDescriptor from step 2.c.
-  GLECMA_ROUTINE_ORDINARY_DEFINE,              ///< (O, P, Desc): OrdinaryDefineOwnProperty from its first step.
-  GLECMA_ROUTINE_ORDINARY_DEFINE_EXTENSIBLE,   ///< (O, P, Desc, current): from "Let extensible be".
-  GLECMA_ROUTINE_ORDINARY_DELETE,              ///< (O, P): OrdinaryDelete from its first step.
-  GLECMA_ROUTINE_SET_OR_THROW,                 ///< (O, P, V): Set with Throw true.
-  GLECMA_ROUTINE_CREATE_DATA_PROPERTY_OR_THROW, ///< (O, P, V).
-  GLECMA_ROUTINE_DEFINE_PROPERTY_OR_THROW,     ///< (O, P, Desc).
-  GLECMA_ROUTINE_DELETE_PROPERTY_OR_THROW,     ///< (O, P).
-  GLECMA_ROUTINE_HAS_OWN_PROPERTY,             ///< (O, P).
-  GLECMA_ROUTINE_SET_INTEGRITY_LEVEL,          ///< (O, level): from its first step.
-  GLECMA_ROUTINE_SET_INTEGRITY_LEVEL_KEYS,     ///< (O, level): from "Let keys be".
-  GLECMA_ROUTINE_SET_INTEGRITY_LEVEL_AT,       ///< (O, level, keys, i, step): from key i.
-  GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL,         ///< (O, level): from its first step.
-  GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_KEYS,    ///< (O, level): from "Let keys be".
-  GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_AT,      ///< (O, level, keys, i): from key i.
-  GLECMA_ROUTINE_ENV_OP,                       ///< (env, op, N, V, flag, stage, carry): an object or global environment's operation, from the object operation `stage` names (src/env/env.h).
+#define GLECMA_DELEGATE(id, name, arity, producers) GLECMA_ROUTINE_##id,
+#include "object/delegates.def"
+#undef GLECMA_DELEGATE
   GLECMA_ROUTINE_COUNT
 } GLECMA_Routine;
 

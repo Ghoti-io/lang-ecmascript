@@ -44,29 +44,9 @@
 
 static const char * const routine_names[GLECMA_ROUTINE_COUNT] = {
     [GLECMA_ROUTINE_NONE] = "none",
-    [GLECMA_ROUTINE_CALL_SETTER] = "call_setter",
-    [GLECMA_ROUTINE_ORDINARY_GET] = "ordinary_get",
-    [GLECMA_ROUTINE_ORDINARY_GET_PARENT] = "ordinary_get_parent",
-    [GLECMA_ROUTINE_ORDINARY_HAS] = "ordinary_has",
-    [GLECMA_ROUTINE_ORDINARY_HAS_PARENT] = "ordinary_has_parent",
-    [GLECMA_ROUTINE_ORDINARY_SET] = "ordinary_set",
-    [GLECMA_ROUTINE_ORDINARY_SET_PARENT] = "ordinary_set_parent",
-    [GLECMA_ROUTINE_SET_RECEIVER] = "set_receiver",
-    [GLECMA_ROUTINE_ORDINARY_DEFINE] = "ordinary_define",
-    [GLECMA_ROUTINE_ORDINARY_DEFINE_EXTENSIBLE] = "ordinary_define_extensible",
-    [GLECMA_ROUTINE_ORDINARY_DELETE] = "ordinary_delete",
-    [GLECMA_ROUTINE_SET_OR_THROW] = "set_or_throw",
-    [GLECMA_ROUTINE_CREATE_DATA_PROPERTY_OR_THROW] = "create_data_property_or_throw",
-    [GLECMA_ROUTINE_DEFINE_PROPERTY_OR_THROW] = "define_property_or_throw",
-    [GLECMA_ROUTINE_DELETE_PROPERTY_OR_THROW] = "delete_property_or_throw",
-    [GLECMA_ROUTINE_HAS_OWN_PROPERTY] = "has_own_property",
-    [GLECMA_ROUTINE_SET_INTEGRITY_LEVEL] = "set_integrity_level",
-    [GLECMA_ROUTINE_SET_INTEGRITY_LEVEL_KEYS] = "set_integrity_level_keys",
-    [GLECMA_ROUTINE_SET_INTEGRITY_LEVEL_AT] = "set_integrity_level_at",
-    [GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL] = "test_integrity_level",
-    [GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_KEYS] = "test_integrity_level_keys",
-    [GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_AT] = "test_integrity_level_at",
-    [GLECMA_ROUTINE_ENV_OP] = "env_op",
+#define GLECMA_DELEGATE(id, name, arity, producers) [GLECMA_ROUTINE_##id] = name,
+#include "object/delegates.def"
+#undef GLECMA_DELEGATE
 };
 
 const char * glecma_routine_name(uint32_t routine) {

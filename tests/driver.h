@@ -50,40 +50,31 @@ struct RoutineRow {
   const char * returned_by;
 };
 
+// The routines a C routine returns: delegates.def's rows, less the ones an instruction of the interpreter returns
+// (those are tested with the interpreter).
 inline const std::vector<RoutineRow> & routine_table() {
   static const std::vector<RoutineRow> rows = {
-      {GLECMA_ROUTINE_CALL_SETTER, "call_setter", 3, "glecma_ordinary_set"},
-      {GLECMA_ROUTINE_ORDINARY_GET, "ordinary_get", 3, "glecma_ordinary_get"},
-      {GLECMA_ROUTINE_ORDINARY_GET_PARENT, "ordinary_get_parent", 3, "glecma_ordinary_get"},
-      {GLECMA_ROUTINE_ORDINARY_HAS, "ordinary_has", 2, "glecma_ordinary_has_property"},
-      {GLECMA_ROUTINE_ORDINARY_HAS_PARENT, "ordinary_has_parent", 2, "glecma_ordinary_has_property"},
-      {GLECMA_ROUTINE_ORDINARY_SET, "ordinary_set", 4, "glecma_ordinary_set"},
-      {GLECMA_ROUTINE_ORDINARY_SET_PARENT, "ordinary_set_parent", 4, "glecma_ordinary_set"},
-      {GLECMA_ROUTINE_SET_RECEIVER, "set_receiver", 3, "glecma_ordinary_set glecma_ordinary_set_receiver"},
-      {GLECMA_ROUTINE_ORDINARY_DEFINE, "ordinary_define", 3, "glecma_ordinary_define_own_property"},
-      {GLECMA_ROUTINE_ORDINARY_DEFINE_EXTENSIBLE, "ordinary_define_extensible", 4,
-          "glecma_ordinary_define_own_property"},
-      {GLECMA_ROUTINE_ORDINARY_DELETE, "ordinary_delete", 2, "glecma_ordinary_delete_property"},
-      {GLECMA_ROUTINE_SET_OR_THROW, "set_or_throw", 3, "glecma_op_set"},
-      {GLECMA_ROUTINE_CREATE_DATA_PROPERTY_OR_THROW, "create_data_property_or_throw", 3,
-          "glecma_op_create_data_property_or_throw"},
-      {GLECMA_ROUTINE_DEFINE_PROPERTY_OR_THROW, "define_property_or_throw", 3, "glecma_op_define_property_or_throw"},
-      {GLECMA_ROUTINE_DELETE_PROPERTY_OR_THROW, "delete_property_or_throw", 2, "glecma_op_delete_property_or_throw"},
-      {GLECMA_ROUTINE_HAS_OWN_PROPERTY, "has_own_property", 2, "glecma_op_has_own_property"},
-      {GLECMA_ROUTINE_SET_INTEGRITY_LEVEL, "set_integrity_level", 2, "glecma_op_set_integrity_level"},
-      {GLECMA_ROUTINE_SET_INTEGRITY_LEVEL_KEYS, "set_integrity_level_keys", 2, "glecma_op_set_integrity_level"},
-      {GLECMA_ROUTINE_SET_INTEGRITY_LEVEL_AT, "set_integrity_level_at", 5, "glecma_op_set_integrity_level_from"},
-      {GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL, "test_integrity_level", 2, "glecma_op_test_integrity_level"},
-      {GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_KEYS, "test_integrity_level_keys", 2, "glecma_op_test_integrity_level"},
-      {GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_AT, "test_integrity_level_at", 4, "glecma_op_test_integrity_level_from"},
-      {GLECMA_ROUTINE_ENV_OP, "env_op", 7,
-          "glecma_env_has_binding glecma_env_set_mutable_binding glecma_env_initialize_binding "
-          "glecma_env_get_binding_value glecma_env_delete_binding glecma_env_create_mutable_binding "
-          "glecma_env_has_restricted_global_property glecma_env_can_declare_global_var "
-          "glecma_env_can_declare_global_function glecma_env_create_global_var_binding "
-          "glecma_env_create_global_function_binding"},
+#define GLECMA_DELEGATE(id, name, arity, producers) {GLECMA_ROUTINE_##id, name, arity, producers},
+#include "object/delegates.def"
+#undef GLECMA_DELEGATE
   };
-  return rows;
+  static std::vector<RoutineRow> c_rows;
+  if (c_rows.empty()) {
+    for (const RoutineRow & r : rows) {
+      if (std::string(r.returned_by).rfind("interp:", 0) != 0) {
+        c_rows.push_back(r);
+      }
+    }
+  }
+  return c_rows;
+}
+
+inline size_t interpreter_routine_count() {
+  size_t n = 0;
+#define GLECMA_DELEGATE(id, name, arity, producers) n += std::string(producers).rfind("interp:", 0) == 0 ? 1u : 0u;
+#include "object/delegates.def"
+#undef GLECMA_DELEGATE
+  return n;
 }
 
 inline const RoutineRow * routine_row(uint32_t id) {

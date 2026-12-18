@@ -62,7 +62,7 @@ TEST(Routines, TheTableNamesEveryIdOnce) {
     EXPECT_GT(r.arity, 0u);
     EXPECT_NE(std::string(r.returned_by), "");
   }
-  EXPECT_EQ(seen.size(), static_cast<size_t>(GLECMA_ROUTINE_COUNT) - 1u);
+  EXPECT_EQ(seen.size() + interpreter_routine_count(), static_cast<size_t>(GLECMA_ROUTINE_COUNT) - 1u);
   EXPECT_STREQ(glecma_routine_name(GLECMA_ROUTINE_NONE), "none");
   EXPECT_EQ(glecma_routine_name(GLECMA_ROUTINE_COUNT), nullptr);
 }
@@ -247,8 +247,9 @@ TEST(Routines, EveryIdIsReturnedAndPerformed) {
   }
   // An id no case reached is a failure, not a silence: every routine id the
   // table names was returned and performed at least once above.
-  for (int id = 1; id < GLECMA_ROUTINE_COUNT; id++) {
-    EXPECT_GT(d.routine_calls[id], 0u) << "routine id " << id << " was never reached by any case";
+  // The ids an instruction of the interpreter returns are the interpreter's tests'.
+  for (const RoutineRow & row : routine_table()) {
+    EXPECT_GT(d.routine_calls[row.id], 0u) << "routine " << row.name << " was never reached by any case";
   }
   // The two entries no case above passes through, reached as themselves.
   d.delegate_mask = 0;
