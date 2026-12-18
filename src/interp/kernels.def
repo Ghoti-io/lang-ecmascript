@@ -1,0 +1,48 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * The kernel list: every kernel of the engine, one row each (documentation/design.md, "Kernels").
+ *
+ *   GLECMA_KERNEL(id, entry, class, unit, arity, effects, reads, writes)
+ *
+ * id       `<group>_<operation>` in lower snake case. Append-only: a number is private to a build and the name is
+ *          what tools see, but a name is never reused for other work.
+ * entry    The C function that is the kernel: the one place a kernel may poll (tools/check-kernels.py fails a poll
+ *          in any other function, and an entry of a polled or incremental class that never reports work).
+ * class    BOUNDED: at most GLECMA_KERNEL_POLL_INTERVAL work units whatever the operands, so it never polls.
+ *          POLLED: work grows with data; it reports its work to the runtime poll at the engine's interval, which
+ *          can only unwind (a pause it votes is deferred to the next guest poll).
+ *          INCREMENTAL: at most N work units a call, its progress in a heap object, driven by a loop of bytecode
+ *          whose back edge is a real poll (the status MORE).
+ * unit     The target-independent work unit: ELEMENTS, STRING_CODE_UNITS, BYTES, BITS, SOURCE_CODE_UNITS or NONE
+ *          for a kernel with no work to count. Never machine words or limbs.
+ * arity    The operands the instruction names, in the register range.
+ * effects, reads, writes
+ *          The instruction catalog's columns (unit/catalog.def): THROW, ALLOC, and the classes of state.
+ *
+ * Every row has its gate row in tests/data-kernels.tsv (the adversarial operand, the budgets and the figures the
+ * gate asserts); tools/check-kernels.py fails a row with none and a gate row with no kernel.
+ */
+
+/* ---- Strings ---------------------------------------------------------------------------------------------- */
+GLECMA_KERNEL(string_concat, glecma_kernel_string_concat, POLLED, STRING_CODE_UNITS, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_compare, glecma_kernel_string_compare, POLLED, STRING_CODE_UNITS, 2, NONE, NONE, NONE)
+GLECMA_KERNEL(string_equal, glecma_kernel_string_equal, POLLED, STRING_CODE_UNITS, 2, NONE, NONE, NONE)

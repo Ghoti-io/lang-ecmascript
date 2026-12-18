@@ -1,0 +1,10 @@
+--- a/src/interp/kernel.c
++++ b/src/interp/kernel.c
+@@ -124,6 +124,7 @@
+ /* A failure of a string operation, as the kernel's status: the cap is a RangeError, anything else a refusal. */
+ static GLECMA_KernelStatus string_failure(GLECMA_KernelCall * call, GLECMA_Result r, const GLECMA_Failure * f,
+     const GLECMA_StringPoll * poll) {
++  (void)glecma_kernel_work(call, 1);
+   if (poll->aborted) {
+     return GLECMA_KSTATUS_UNWIND;
+   }

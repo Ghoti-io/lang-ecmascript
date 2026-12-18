@@ -150,6 +150,30 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_string_from_utf8(GLECMA_Agent * agent,
 GLECMA_INTERNAL_API GLECMA_Result glecma_string_concat(GLECMA_Agent * agent, GLECMA_Handle a,
     GLECMA_Handle b, GLECMA_Handle * out_handle, GLECMA_Failure * failure);
 
+/** @brief The most code units a string operation handles between two reports of its work to a polling caller:
+ *  the engine's poll interval (documentation/design.md, "Kernels"). */
+#define GLECMA_STRING_WORK_CHUNK 4096u
+
+/** @brief A caller that wants to know how much work a long string operation has done: `work` is called with each
+ *  chunk's code units, between chunks, and answers false to stop (the run is unwinding). */
+typedef struct GLECMA_StringPoll {
+  bool (*work)(void * context, uint64_t units);
+  void * context;
+  bool aborted; ///< Set when `work` answered false; the operation then answered ::GLECMA_ERR_LIMIT.
+} GLECMA_StringPoll;
+
+/** @brief ::glecma_string_concat, reporting its work in chunks. `poll` may be NULL. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_string_concat_polled(GLECMA_Agent * agent, GLECMA_Handle a,
+    GLECMA_Handle b, GLECMA_Handle * out_handle, GLECMA_StringPoll * poll, GLECMA_Failure * failure);
+
+/** @brief ::glecma_string_compare in chunks that report their work; `out_order` is -1, 0 or 1. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_string_compare_polled(GLECMA_Agent * agent, GLECMA_Handle a,
+    GLECMA_Handle b, int * out_order, GLECMA_StringPoll * poll, GLECMA_Failure * failure);
+
+/** @brief ::glecma_string_equal in chunks that report their work. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_string_equal_polled(GLECMA_Agent * agent, GLECMA_Handle a,
+    GLECMA_Handle b, bool * out_equal, GLECMA_StringPoll * poll, GLECMA_Failure * failure);
+
 /**
  * @brief The substring of the units from `start` up to, not including, `end`
  *   (clause 6.1.4's substring), and a handle to it. The whole string is the

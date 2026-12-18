@@ -1,0 +1,6 @@
+# One row per kernel (tools/check-kernels.py): id, the adversarial operand, its size in work units, the fuel scope budget the row runs under.
+# operand: string_pair = the same long Latin-1 string twice (this, this), result of a prior concat for compare.
+id	operand	units	fuel_budget
+string_concat	string_pair	1000000	200
+string_compare	string_pair	1000000	200
+string_equal	string_pair	1000000	200

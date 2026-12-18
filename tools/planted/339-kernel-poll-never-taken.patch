@@ -1,0 +1,11 @@
+--- a/src/interp/kernel.c
++++ b/src/interp/kernel.c
+@@ -87,7 +87,7 @@
+ bool glecma_kernel_work(GLECMA_KernelCall * call, uint64_t units) {
+   call->work_total += units;
+   call->work_pending += units;
+-  while (call->work_pending >= GLECMA_KERNEL_POLL_INTERVAL) {
++  while (0 && call->work_pending >= GLECMA_KERNEL_POLL_INTERVAL) {
+     call->work_pending -= GLECMA_KERNEL_POLL_INTERVAL;
+     if (glecma_charge_and_poll(call->agent, GLECMA_KERNEL_FUEL_PER_POLL) != GLECMA_OK) {
+       return false;

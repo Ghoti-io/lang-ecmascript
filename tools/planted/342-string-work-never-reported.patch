@@ -1,0 +1,11 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -349,7 +349,7 @@
+ 
+ /* Reports `units` of work to a polling caller; false when the caller says the run is unwinding. */
+ static bool report_work(GLECMA_StringPoll * poll, uint64_t units) {
+-  if (poll == NULL || poll->work == NULL || units == 0) {
++  if (1 || poll == NULL || poll->work == NULL || units == 0) {
+     return true;
+   }
+   if (!poll->work(poll->context, units)) {

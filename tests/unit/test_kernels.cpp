@@ -1,0 +1,361 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file
+ *
+ * Kernels: the KernelCall instruction against the kernel list, the poll interval and the fuel a kernel's work
+ * costs, a verdict and a bounded run under a tiny fuel budget, and the statuses a test kernel answers.
+ */
+
+#include "../agent_fixture.h"
+#include "../unit_assembler.h"
+#include "agent/agent_internal.h"
+#include "interp/interp.h"
+#include "interp/kernel.h"
+#include "realm/realm.h"
+#include "unit/frame.h"
+#include "string/str.h"
+#include "unit/records.h"
+#include "value/value.h"
+
+#include <ghoti.io/runtime-core/b/budget.h>
+#include <ghoti.io/runtime-core/b/run.h>
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <fstream>
+#include <sstream>
+#include <cstring>
+#include <string>
+
+using namespace glecma_test;
+
+namespace {
+
+struct KRig {
+  World w;
+  Scope scope;
+  GLECMA_Handle realm = GLECMA_NO_HANDLE;
+  std::vector<GLECMA_Unit *> held;
+
+  explicit KRig(const WorldConfig & c = WorldConfig()) : w(c), scope(w.agent) {
+    EXPECT_EQ(glecma_realm_create(w.agent, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+  }
+  ~KRig() {
+    for (auto * u : held) {
+      glecma_unit_release(u);
+    }
+  }
+
+  // A privileged unit comes from the image only.
+  GLECMA_Handle install(Asm & s) {
+    s.u->privileged = 1;
+    s.u->visibility = GLECMA_VISIBILITY_PRIVATE_HELPER;
+    EXPECT_EQ(glecma_unit_add_set(s.u, GLECMA_SET_PRIVILEGED, GLECMA_PRIVILEGED_VERSION), GLECMA_OK);
+    EXPECT_EQ(s.seal(GLECMA_ORIGIN_IMAGE), GLECMA_OK) << glecma_verify_rule_name(s.error.rule);
+    GLECMA_Handle record = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_unit_record_bind(w.agent, realm, s.u->identity, s.u->ordinal, &record, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_unit_record_install(w.agent, record, s.u, nullptr), GLECMA_OK);
+    return record;
+  }
+
+  GRCORE_Result run(GLECMA_Handle record, GRCORE_Outcome * outcome, GLECMA_Handle this_value) {
+    EXPECT_EQ(glecma_run_prepare_script(w.agent, record, this_value, nullptr), GLECMA_OK);
+    return grcore_run(w.ctx, glecma_agent_entry, w.agent, outcome);
+  }
+  GLECMA_Value result() const {
+    return glecma_agent_root(w.agent, GLECMA_ROOT_RUN_RESULT);
+  }
+};
+
+GLECMA_Handle string_of_a(KRig & r, size_t n) {
+  std::string text(n, 'a');
+  GLECMA_Handle h = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_string_from_latin1(r.w.agent, reinterpret_cast<const uint8_t *>(text.data()), n, &h, nullptr),
+      GLECMA_OK);
+  return h;
+}
+
+// this -> slots 0 and 1; slot 2 = concat(this, this); then compare(slot 2, slot 2) into slot 4; status in the raw
+// slot 3 of each; returns the compare's answer.
+void concat_then_compare(Asm & s) {
+  s.raw(3);
+  s.raw(5);
+  s.emit(GLECMA_OP_Entry);
+  s.emit(GLECMA_OP_LoadThis, {0});
+  s.emit(GLECMA_OP_Mov, {1, 0});
+  s.emit(GLECMA_OP_KernelCall, {3, 2, static_cast<int64_t>(glecma_kernel_find("string_concat")), 0, 2});
+  s.emit(GLECMA_OP_Mov, {6, 2});
+  s.emit(GLECMA_OP_Mov, {7, 2});
+  s.emit(GLECMA_OP_KernelCall, {5, 4, static_cast<int64_t>(glecma_kernel_find("string_compare")), 6, 2});
+  s.emit(GLECMA_OP_Return, {4});
+}
+
+GLECMA_KernelStatus g_status = GLECMA_KSTATUS_DONE;
+
+GLECMA_KernelStatus status_kernel(GLECMA_KernelCall * call) {
+  call->result = GLECMA_NO_HANDLE;
+  return g_status;
+}
+
+}  // namespace
+
+// The list and the two figures the design names.
+TEST(Kernels, TheListHasItsRowsAndTheFiguresAreTheDocumentedOnes) {
+  EXPECT_EQ(GLECMA_KERNEL_POLL_INTERVAL, 4096u);
+  EXPECT_EQ(GLECMA_KERNEL_UNITS_PER_FUEL, 16u);
+  EXPECT_EQ(GLECMA_KERNEL_FUEL_PER_POLL, 256u);
+  ASSERT_GE(glecma_kernel_count(), 3u);
+  for (uint32_t i = 0; i < glecma_kernel_count(); i++) {
+    const GLECMA_KernelInfo * k = glecma_kernel_info(i);
+    ASSERT_NE(k, nullptr);
+    EXPECT_NE(k->fn, nullptr) << k->id;
+    EXPECT_EQ(glecma_kernel_find(k->id), i) << k->id;
+  }
+  EXPECT_EQ(glecma_kernel_find("no_such_kernel"), UINT32_MAX);
+  EXPECT_EQ(glecma_kernel_info(glecma_kernel_count()), nullptr);
+}
+
+// A kernel's work is polled once for every interval of it, whatever the operand: 2 * 100000 units of concat and of
+// compare make forty-eight polls each, and each poll charges the fuel of an interval.
+TEST(Kernels, AStringKernelPollsOncePerIntervalAndChargesTheFuelOfItsWork) {
+  KRig r;
+  Asm s(8);
+  concat_then_compare(s);
+  GLECMA_Handle record = r.install(s);
+  GLECMA_Handle big = string_of_a(r, 100000);
+  GRCORE_Outcome outcome;
+  ASSERT_EQ(r.run(record, &outcome, big), GRCORE_OK);
+  EXPECT_EQ(outcome, GRCORE_OUTCOME_FINISHED);
+  EXPECT_EQ(glecma_number_value(r.result()), 0.0);
+  GLECMA_InterpStats st = glecma_interp_stats(r.w.agent);
+  uint64_t polls = 2u * (200000u / GLECMA_KERNEL_POLL_INTERVAL);
+  EXPECT_EQ(st.runtime_polls, polls);
+  EXPECT_EQ(grcore_context_fuel_used(r.w.ctx) - st.fuel_charged, polls * GLECMA_KERNEL_FUEL_PER_POLL);
+  EXPECT_EQ(glecma_kernel_fuel_for(200000u), (200000u / GLECMA_KERNEL_POLL_INTERVAL) * GLECMA_KERNEL_FUEL_PER_POLL);
+}
+
+// An adversarial operand under a tiny fuel scope gets a verdict, and the fuel past the budget is bounded by one
+// interval's charge: the kernel stops at the first poll that finds the scope's budget gone.
+TEST(Kernels, ATinyFuelScopeEndsTheKernelWithinOneIntervalOfTheBudget) {
+  KRig r;
+  Asm s(8);
+  concat_then_compare(s);
+  GLECMA_Handle record = r.install(s);
+  GLECMA_Handle big = string_of_a(r, 1000000);
+  uint64_t scope = 0;
+  ASSERT_EQ(grcore_context_fuel_scope_open(r.w.ctx, 200, GRCORE_SCOPE_POLICY_UNWIND, &scope), GRCORE_OK);
+  GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
+  GRCORE_Result res = r.run(record, &outcome, big);
+  EXPECT_TRUE(res != GRCORE_OK || outcome != GRCORE_OUTCOME_FINISHED) << "the run was not stopped";
+  uint64_t used = grcore_context_fuel_used(r.w.ctx);
+  EXPECT_LE(used, 200u + GLECMA_KERNEL_FUEL_PER_POLL + 16u);
+  EXPECT_LE(glecma_interp_stats(r.w.agent).runtime_polls, 8u);
+  EXPECT_EQ(glecma_interp_stats(r.w.agent).deferred_pauses, 0u);
+}
+
+// A pause the budget votes during a kernel's poll is deferred to the next guest poll: the kernel finishes its
+// whole work, the poll counts the deferral, and the pause is taken afterwards.
+TEST(Kernels, ACeilingPauseVotedInAKernelIsDeferredNotTaken) {
+  WorldConfig c;
+  c.engine_options = [](GRCORE_Options * o) { ASSERT_EQ(grcore_options_set_fuel(o, 200), GRCORE_OK); };
+  KRig r(c);
+  Asm s(8);
+  concat_then_compare(s);
+  GLECMA_Handle record = r.install(s);
+  GLECMA_Handle big = string_of_a(r, 100000);
+  GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
+  ASSERT_EQ(r.run(record, &outcome, big), GRCORE_OK);
+  GLECMA_InterpStats st = glecma_interp_stats(r.w.agent);
+  EXPECT_EQ(st.runtime_polls, 2u * (200000u / GLECMA_KERNEL_POLL_INTERVAL));
+  EXPECT_GT(st.deferred_pauses, 0u);
+}
+
+// The string cap is the kernel's own throw, and a status of THREW takes the handler path.
+TEST(Kernels, AConcatOverTheCapThrowsARangeError) {
+  KRig r;
+  Asm s(8);
+  concat_then_compare(s);
+  GLECMA_Handle record = r.install(s);
+  uint64_t cap = glecma_agent_option(r.w.agent, GLECMA_OPTION_STRING_UNITS);
+  GLECMA_Handle big = string_of_a(r, static_cast<size_t>(cap / 2u + 1u));
+  GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
+  GRCORE_Result res = r.run(record, &outcome, big);
+  EXPECT_NE(res, GRCORE_OK);
+  EXPECT_FALSE(glecma_value_is_undefined(glecma_agent_root(r.w.agent, GLECMA_ROOT_PENDING_EXCEPTION)));
+}
+
+// Every status of a kernel is the number a Switch on the raw slot branches on; MORE and NOT_APPLICABLE leave the
+// result undefined, and a test kernel is reachable only by a number in the test range.
+TEST(Kernels, TheStatusIsTheRawSlotTheSwitchBranchesOn) {
+  const uint32_t number = GLECMA_KERNEL_TEST_BASE + 1u;
+  for (int status = 0; status <= GLECMA_KSTATUS_NOT_APPLICABLE; status++) {
+    if (status == GLECMA_KSTATUS_THREW || status == GLECMA_KSTATUS_RETRY_MEMORY || status == GLECMA_KSTATUS_UNWIND) {
+      continue;  // each has its own test: they end or retry the instruction
+    }
+    KRig r;
+    GLECMA_KernelInfo info = {"status", status_kernel, "status_kernel", GLECMA_KCLASS_BOUNDED, GLECMA_KUNIT_NONE, 0,
+        0, 0, 0};
+    ASSERT_EQ(glecma_kernel_register_test(r.w.agent, number, &info, nullptr), GLECMA_OK);
+    g_status = static_cast<GLECMA_KernelStatus>(status);
+    Asm s(8);
+    s.raw(3);
+    int l[6];
+    for (int & x : l) {
+      x = s.label();
+    }
+    uint32_t table = s.table({l[0], l[1], l[2], l[3], l[4], l[5]});
+    s.emit(GLECMA_OP_Entry);
+    s.emit(GLECMA_OP_KernelCall, {3, 2, static_cast<int64_t>(number), 0, 0});
+    s.emit(GLECMA_OP_Switch, {3, static_cast<int64_t>(table)});
+    for (int i = 0; i < 6; i++) {
+      s.bind(l[i]);
+      s.emit(GLECMA_OP_LoadInt, {4, 40 + i});
+      s.emit(GLECMA_OP_Return, {4});
+    }
+    GLECMA_Handle record = r.install(s);
+    GRCORE_Outcome outcome = GRCORE_OUTCOME_PAUSED;
+    ASSERT_EQ(r.run(record, &outcome, GLECMA_NO_HANDLE), GRCORE_OK) << status;
+    EXPECT_EQ(glecma_number_value(r.result()), 40.0 + status) << status;
+  }
+  KRig r;
+  EXPECT_EQ(glecma_kernel_register_test(r.w.agent, 5, nullptr, nullptr), GLECMA_ERR_INVALID);
+  EXPECT_EQ(glecma_kernel_lookup(r.w.agent, GLECMA_KERNEL_TEST_BASE + 9u), nullptr);
+}
+
+// ---- The gate rows: tests/data-kernels.tsv -------------------------------------------------------------------
+
+namespace {
+
+struct Row {
+  std::string id, operand;
+  uint64_t units = 0, fuel_budget = 0;
+};
+
+std::vector<Row> rows() {
+  std::vector<Row> out;
+  std::ifstream file("tests/data-kernels.tsv");
+  std::string line;
+  while (std::getline(file, line)) {
+    if (line.empty() || line[0] == '#' || line.rfind("id\t", 0) == 0) {
+      continue;
+    }
+    std::istringstream f(line);
+    Row r;
+    std::string a, b;
+    std::getline(f, r.id, '\t');
+    std::getline(f, r.operand, '\t');
+    std::getline(f, a, '\t');
+    std::getline(f, b, '\t');
+    r.units = std::stoull(a);
+    r.fuel_budget = std::stoull(b);
+    out.push_back(r);
+  }
+  return out;
+}
+
+// The unit of one row: the kernel called with `arity` copies of `this` (a compare or an equal of a string with
+// itself reads every unit), the status switched away and the result returned.
+void row_unit(Asm & s, uint32_t number, uint32_t arity) {
+  s.raw(6);
+  s.emit(GLECMA_OP_Entry);
+  for (uint32_t i = 0; i < arity; i++) {
+    s.emit(GLECMA_OP_LoadThis, {static_cast<int64_t>(i)});
+  }
+  s.emit(GLECMA_OP_KernelCall, {6, 7, static_cast<int64_t>(number), 0, static_cast<int64_t>(arity)});
+  s.emit(GLECMA_OP_Return, {7});
+}
+
+}  // namespace
+
+// Every kernel has a row and every row a kernel (the check-kernels script also gates this on the source tree).
+TEST(Kernels, EveryKernelHasARowAndEveryRowAKernel) {
+  std::vector<Row> r = rows();
+  EXPECT_EQ(r.size(), glecma_kernel_count());
+  for (const Row & row : r) {
+    EXPECT_NE(glecma_kernel_find(row.id.c_str()), UINT32_MAX) << row.id;
+  }
+  for (uint32_t i = 0; i < glecma_kernel_count(); i++) {
+    bool found = false;
+    for (const Row & row : r) {
+      found = found || row.id == glecma_kernel_info(i)->id;
+    }
+    EXPECT_TRUE(found) << glecma_kernel_info(i)->id;
+  }
+}
+
+// Each row, under a tiny fuel scope: a verdict, and the fuel charged past the scope's budget at most one
+// interval's worth, however many units the operand has.
+TEST(Kernels, EveryRowGivesAVerdictUnderATinyFuelScope) {
+  for (const Row & row : rows()) {
+    uint32_t number = glecma_kernel_find(row.id.c_str());
+    ASSERT_NE(number, UINT32_MAX) << row.id;
+    const GLECMA_KernelInfo * info = glecma_kernel_info(number);
+    KRig r;
+    Asm s(8);
+    row_unit(s, number, info->arity);
+    GLECMA_Handle record = r.install(s);
+    GLECMA_Handle big = string_of_a(r, static_cast<size_t>(row.units));
+    uint64_t scope = 0;
+    ASSERT_EQ(grcore_context_fuel_scope_open(r.w.ctx, row.fuel_budget, GRCORE_SCOPE_POLICY_UNWIND, &scope), GRCORE_OK);
+    GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
+    GRCORE_Result res = r.run(record, &outcome, big);
+    uint64_t used = grcore_context_fuel_used(r.w.ctx);
+    if (info->kind == GLECMA_KCLASS_POLLED) {
+      EXPECT_TRUE(res != GRCORE_OK || outcome != GRCORE_OUTCOME_FINISHED) << row.id << ": not stopped";
+      EXPECT_LE(used, row.fuel_budget + GLECMA_KERNEL_FUEL_PER_POLL + 16u) << row.id;
+    }
+    EXPECT_LE(glecma_interp_stats(r.w.agent).runtime_polls, row.fuel_budget / GLECMA_KERNEL_FUEL_PER_POLL + 2u)
+        << row.id;
+  }
+}
+
+// Each row under a memory budget below what is held: a verdict, and nothing allocated (the kernel is refused,
+// changes nothing, and the allocation poll decides).
+TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
+  for (const Row & row : rows()) {
+    uint32_t number = glecma_kernel_find(row.id.c_str());
+    ASSERT_NE(number, UINT32_MAX) << row.id;
+    const GLECMA_KernelInfo * info = glecma_kernel_info(number);
+    if ((info->effects & GLECMA_EFFECT_ALLOC) == 0) {
+      continue;  // a kernel that does not allocate has no memory refusal to take
+    }
+    KRig r;
+    Asm s(8);
+    row_unit(s, number, info->arity);
+    GLECMA_Handle record = r.install(s);
+    GLECMA_Handle big = string_of_a(r, static_cast<size_t>(row.units));
+    uint64_t refusals = grcore_context_memory_refusals(r.w.ctx);
+    ASSERT_EQ(glecma_run_prepare_script(r.w.agent, record, big, nullptr), GLECMA_OK);
+    ASSERT_EQ(grcore_context_set_memory_bytes(r.w.ctx, 4096), GRCORE_OK);
+    GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
+    GRCORE_Result res = grcore_run(r.w.ctx, glecma_agent_entry, r.w.agent, &outcome);
+    EXPECT_TRUE(res != GRCORE_OK || outcome != GRCORE_OUTCOME_FINISHED) << row.id << ": not stopped";
+    EXPECT_GT(grcore_context_memory_refusals(r.w.ctx), refusals) << row.id;
+    EXPECT_EQ(glecma_interp_stats(r.w.agent).runtime_polls, 0u) << row.id << ": work before the refusal";
+  }
+}
+
+int main(int argc, char ** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

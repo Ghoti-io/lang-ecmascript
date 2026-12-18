@@ -353,3 +353,9 @@
 336|arguments-index-never-mapped|No index of a mapped arguments object is taken to be mapped, so it never aliases its parameter|336-arguments-index-never-mapped.patch|test-quiet
 337|compile-recursion-unbounded|The compiler never compares the native stack it used with native_stack_bytes|337-compile-recursion-unbounded.patch|test-quiet
 338|interp-env-hop-off-by-one|A bound environment is looked up one hop further out than the compiler said|338-interp-env-hop-off-by-one.patch|test-quiet
+# Milestone 3 story 3a (builtins) registers 339 onward.
+339|kernel-poll-never-taken|A kernel adds up its work but never takes the runtime poll|339-kernel-poll-never-taken.patch|check-kernels
+340|kernel-gate-row-missing|A kernel has no row in the gate data|340-kernel-gate-row-missing.patch|check-kernels
+341|kernel-polls-under-no-entry|A helper that is no kernel entry takes the runtime poll|341-kernel-polls-under-no-entry.patch|check-kernels
+342|string-work-never-reported|A string operation does its work but never reports it to the poll it was given|342-string-work-never-reported.patch|check-kernels
+343|kernel-unwind-ignored|A kernel carries on after the runtime poll voted to unwind|343-kernel-unwind-ignored.patch|check-kernels

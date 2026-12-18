@@ -3637,6 +3637,54 @@ same way.
 A word read before a point that can collect (an allocation, a conversion) is read again from its handle after it; the
 collection-and-relocation arm of `tests/unit/test_run.cpp` found two places where it was not.
 
+## Kernels
+
+A kernel is script-free C work with a row in `src/interp/kernels.def` (id, entry, class, work unit, arity and the
+catalog's effect columns) and a gate row in `tests/data-kernels.tsv`. A kernel never calls script and never calls an
+internal method that could dispatch to an accessor, a Proxy or a host override; it holds values in handles only; and
+when an allocation is refused it answers "refused, nothing changed" so the instruction takes the allocation poll and
+runs again. `KernelCall` runs one by number and puts its status in a raw slot as a plain number: DONE (0), THREW (1),
+RETRY_MEMORY (2), UNWIND (3), MORE (4) and NOT_APPLICABLE (5). A `Switch` on the raw slot branches on it, and a
+status the code does not handle is a decline the code spells out; the dialect never spells NOT_APPLICABLE.
+
+There are three classes. A BOUNDED kernel does at most one poll interval of work whatever its operands, so it never
+polls. A POLLED kernel's work grows with its operands, so it reports that work to the runtime poll. An INCREMENTAL
+kernel does at most one interval's work a call, keeps its progress in a heap object and answers MORE; a loop of
+bytecode drives it, and the loop's back edge is a real poll.
+
+A work unit is target independent (elements, string code units, bytes, bits or source code units, never machine
+words or limbs), so the fuel a kernel charges is the same on a 32-bit, a big-endian and a 64-bit target.
+
+### The poll interval and the fuel per work unit
+
+The engine fixes a poll interval of 4096 work units and 16 work units per fuel (`src/interp/kernel.h`). A kernel
+reports its work as it goes, and every whole interval it has done takes the runtime poll with 256 fuel; the remainder
+below an interval is part of the instruction's own cost, which is why the fuel is the same whatever the operand's
+alignment. A runtime poll can only vote to unwind: a pause the budget votes there is deferred to the next poll of a
+guest frame (the interpreter counts the deferral), because a native's C frame cannot be paused.
+
+Measured with `bench/kernels.c` (an operand of 1,048,576 code units, nine repeats, the build image, an x86-64 host
+under other load):
+
+| Work | ns per work unit |
+| --- | --- |
+| compare or equal, both Latin-1 (a library `memcmp` a chunk at a time) | 0.035 |
+| compare or equal, any UTF-16 operand (a loop over code units) | 0.44 |
+| concat, both Latin-1 | 0.50 |
+| concat, one or both UTF-16 | 0.98 to 1.10 |
+
+An interval is therefore 0.14 us of the fastest work and 4.5 us of the slowest, and a runtime poll taken in a
+kernel costs about what the loop's own poll does (81 ns over the plain run in `bench/interp.c`). The interval is long
+enough that the poll is under 2 percent of the slowest work and short enough that a pause or an unwind waits at most a
+few microseconds; against the fastest work (a Latin-1 compare) the poll is the larger part of an interval, which
+costs nothing a user can see because that work is over in under a microsecond per interval. The interpreter's own
+instruction costs 14 ns (the loop of `bench/interp.c`, one fuel an instruction), so 16 work units a fuel bills the
+slowest kernel work at about the time an instruction of the same fuel takes (about 17 ns), and bills faster work
+more: fuel bounds the slowest time and never under-bills it by more than a quarter. The kernel gate
+(`make check-kernels`) asserts both figures, that every poll sits under a kernel entry, that every entry has its row,
+and, for every gate row, a verdict under a tiny fuel scope (the fuel charged past the scope's budget is at most one
+interval's) and under a small memory budget.
+
 ## The host API (the design)
 
 The embedding API follows the specification's own structure, so that a host

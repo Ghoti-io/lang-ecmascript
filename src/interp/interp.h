@@ -124,6 +124,16 @@ GLECMA_INTERNAL_API GLECMA_EngineReason glecma_interp_reason(const GLECMA_Agent 
 GLECMA_INTERNAL_API GLECMA_Result glecma_interp_register_routine(GLECMA_Agent * agent, GLECMA_Handle realm,
     uint32_t routine, GLECMA_Unit * unit, GLECMA_Failure * failure);
 
+struct GLECMA_KernelInfo;
+
+/** @brief Registers a test kernel on the agent (see ::glecma_kernel_register_test). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_register_test_kernel(GLECMA_Agent * agent, uint32_t number,
+    const struct GLECMA_KernelInfo * info, GLECMA_Failure * failure);
+
+/** @brief The test kernel of a number on the agent, or NULL. */
+GLECMA_INTERNAL_API const struct GLECMA_KernelInfo * glecma_interp_test_kernel(const GLECMA_Agent * agent,
+    uint32_t number);
+
 /**
  * @brief Prepares a run of the unit a record holds: pushes the bottom frame
  *   (`this` as given, ::GLECMA_NO_HANDLE for undefined; no function) on the

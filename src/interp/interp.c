@@ -36,6 +36,7 @@
 #include "engine/engine.h"
 #include "env/env.h"
 #include "interp/convert.h"
+#include "interp/kernel.h"
 #include "unit/records.h"
 #include "heap/heap.h"
 #include "string/str.h"
@@ -75,6 +76,11 @@ typedef struct {
   GLECMA_ContinuationFn fn;
 } ContinuationRow;
 
+typedef struct {
+  uint32_t number;
+  GLECMA_KernelInfo info;
+} TestKernelRow;
+
 typedef struct GLECMA_Interp GLECMA_Interp;
 struct GLECMA_Interp {
   GRCORE_EngineId engine;
@@ -88,6 +94,8 @@ struct GLECMA_Interp {
   uint32_t routine_count, routine_capacity;
   ContinuationRow * continuations;
   uint32_t continuation_count, continuation_capacity;
+  TestKernelRow * test_kernels; ///< Kernels a test registered (numbers from GLECMA_KERNEL_TEST_BASE).
+  uint32_t test_kernel_count, test_kernel_capacity;
   uint32_t loop_depth; ///< Loops running now.
   bool unwinding; ///< A nested run ended unwound: the natives above it return, then the unwind goes on.
 };
@@ -179,6 +187,7 @@ void glecma_interp_release(GLECMA_Agent * agent) {
   }
   gcu_allocator_free(agent->allocator, interp->routines);
   gcu_allocator_free(agent->allocator, interp->continuations);
+  gcu_allocator_free(agent->allocator, interp->test_kernels);
   gcu_allocator_free(agent->allocator, interp);
   agent->interp = NULL;
 }
@@ -245,6 +254,44 @@ GLECMA_Result glecma_interp_register_routine(GLECMA_Agent * agent, GLECMA_Handle
   interp->routines[interp->routine_count].number = view.number;
   interp->routine_count++;
   return GLECMA_OK;
+}
+
+GLECMA_Result glecma_interp_register_test_kernel(GLECMA_Agent * agent, uint32_t number, const GLECMA_KernelInfo * info,
+    GLECMA_Failure * failure) {
+  GLECMA_Result r = glecma_interp_setup(agent, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_Interp * interp = agent->interp;
+  for (uint32_t i = 0; i < interp->test_kernel_count; i++) {
+    if (interp->test_kernels[i].number == number) {
+      interp->test_kernels[i].info = *info;
+      return GLECMA_OK;
+    }
+  }
+  if (interp->test_kernel_count == interp->test_kernel_capacity) {
+    uint32_t capacity = interp->test_kernel_capacity != 0 ? interp->test_kernel_capacity * 2u : 4u;
+    TestKernelRow * rows = gcu_allocator_realloc(agent->allocator, interp->test_kernels, capacity * sizeof(*rows));
+    if (rows == NULL) {
+      return glecma_agent_alloc_failed(agent->context, grcore_context_memory_refusals(agent->context), failure);
+    }
+    interp->test_kernels = rows;
+    interp->test_kernel_capacity = capacity;
+  }
+  interp->test_kernels[interp->test_kernel_count].number = number;
+  interp->test_kernels[interp->test_kernel_count].info = *info;
+  interp->test_kernel_count++;
+  return GLECMA_OK;
+}
+
+const GLECMA_KernelInfo * glecma_interp_test_kernel(const GLECMA_Agent * agent, uint32_t number) {
+  const GLECMA_Interp * interp = agent->interp;
+  for (uint32_t i = 0; interp != NULL && i < interp->test_kernel_count; i++) {
+    if (interp->test_kernels[i].number == number) {
+      return &interp->test_kernels[i].info;
+    }
+  }
+  return NULL;
 }
 
 /* A declared GC point (RH-17): every raw reference held is invalid afterwards,
@@ -3135,6 +3182,71 @@ static inline void decode_fast(const uint8_t * bytes, uint32_t pc, GLECMA_Instru
 
 /* Executes the instruction the top frame is at, or continues what a pause
  * interrupted. */
+/* KernelCall (status RAW_W, result W, kernel ID, args RANGE, COUNT): script-free work the kernel list names. The
+ * operands go to the kernel in handles, the status lands in the raw slot as a plain number and the result in the
+ * value slot; a refusal for memory is the allocation poll's retry of the whole instruction, nothing written. */
+#define KERNEL_ARGS_MAX 8u
+
+static Flow kernel_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
+  GLECMA_Agent * agent = r->agent;
+  uint64_t refusals_before = grcore_context_memory_refusals(r->context);
+  const GLECMA_KernelInfo * info = glecma_kernel_lookup(agent, (uint32_t)in->operands[2]);
+  uint32_t argc = (uint32_t)in->operands[4];
+  if (info == NULL || info->fn == NULL || argc != info->arity || argc > KERNEL_ARGS_MAX) {
+    return engine_limit(r, GLECMA_REASON_INTERNAL);
+  }
+  GLECMA_Result s = glecma_scope_open(agent, NULL);
+  if (s != GLECMA_OK) {
+    return allocation_refused(r, s, refusals_before);
+  }
+  GLECMA_Handle args[KERNEL_ARGS_MAX];
+  for (uint32_t i = 0; i < argc && s == GLECMA_OK; i++) {
+    s = glecma_handle_new(agent, SLOT(r, in->operands[3] + i), &args[i], NULL);
+  }
+  GLECMA_Handle value = GLECMA_NO_HANDLE;
+  GLECMA_Result result = GLECMA_OK;
+  Performed p = P_DONE;
+  GLECMA_KernelStatus status = GLECMA_KSTATUS_DONE;
+  if (s != GLECMA_OK) {
+    p = P_REFUSED;
+    result = s;
+  } else {
+    GLECMA_KernelCall call = {agent, args, argc, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
+    flush_fuel(r);
+    status = info->fn(&call);
+    value = call.result;
+    switch (status) {
+    case GLECMA_KSTATUS_DONE:
+    case GLECMA_KSTATUS_MORE:
+    case GLECMA_KSTATUS_NOT_APPLICABLE:
+      if (value == GLECMA_NO_HANDLE && glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL) != GLECMA_OK) {
+        p = P_REFUSED;
+        result = GLECMA_ERR_OOM;
+      }
+      break;
+    case GLECMA_KSTATUS_THREW:
+      p = P_THREW;
+      break;
+    case GLECMA_KSTATUS_RETRY_MEMORY:
+      p = P_REFUSED;
+      result = call.failure;
+      break;
+    case GLECMA_KSTATUS_UNWIND:
+      p = P_UNWOUND;
+      break;
+    default:
+      p = P_REFUSED;
+      result = GLECMA_ERR_INTERNAL;
+      break;
+    }
+  }
+  r->S = grcore_stack_slots(r->stack, r->frame);
+  if (p == P_DONE) {
+    SLOT(r, in->operands[0]) = (GLECMA_Value)status;
+  }
+  return finish_op(r, in, pc, p, value, result, (uint32_t)in->operands[1], refusals_before);
+}
+
 static Flow step_frame(Run * r) {
   uint64_t op = r->S[GLECMA_FRAME_OPERATION];
   uint32_t pc = glecma_frame_operation_offset(op);
@@ -3227,6 +3339,17 @@ static Flow step_frame(Run * r) {
     }
     break;
   }
+  case GLECMA_OP_Switch: {
+    // A table of forward offsets indexed by a raw slot; an index past the table falls through.
+    const GLECMA_Constant * table = &r->unit->constants[in.operands[1]];
+    uint64_t index = SLOT(r, in.operands[0]);
+    if (index < table->u.table.count) {
+      next = table->u.table.targets[index];
+    }
+    break;
+  }
+  case GLECMA_OP_KernelCall:
+    return kernel_op(r, &in, pc);
   case GLECMA_OP_Return:
     r->fuel += info->cost;
     return do_return(r, SLOT(r, in.operands[0]));
