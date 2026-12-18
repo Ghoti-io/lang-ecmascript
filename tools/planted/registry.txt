@@ -337,3 +337,5 @@
 321|catalog-column-empty|A catalog row leaves its cost column empty|321-catalog-column-empty.patch|check-catalog
 322|poll-identity-ignores-callback-step|Inside a host callback the poll identity keeps the header's step|322-poll-identity-ignores-callback-step.patch|test-quiet
 323|poll-identity-reads-a-record-as-a-frame|A boundary frame's slots are read as a script frame's header|323-poll-identity-reads-a-record-as-a-frame.patch|test-quiet
+# Milestone 3 story 2 (interpreter, polls, runs) registers 324 onward.
+324|engine-registers-despite-mismatch|The engine registers with a context although a dependency is not the version built against|324-engine-registers-despite-mismatch.patch|test-quiet

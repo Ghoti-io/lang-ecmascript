@@ -131,9 +131,11 @@ typedef enum {
   /** The heap's address range is wider than the value word encodes
    *  (::GLECMA_VALUE_ADDRESS_BITS). ::GLECMA_ERR_UNSUPPORTED. */
   GLECMA_ATTACH_ADDRESS_RANGE,
-  /** A `free` dependency is another version than the one built against.
-   *  ::GLECMA_ERR_UNSUPPORTED. In the list now; nothing produces it until
-   *  the check of a free dependency's version is built with runs. */
+  /** A `free` dependency (runtime-core's engine-facing interface, runtime-heap,
+   *  the collector formats they share) is another version than the one built
+   *  against; the failure record's message names the library. The engine's
+   *  registration with a context makes the same check (engine/engine.h).
+   *  ::GLECMA_ERR_UNSUPPORTED. */
   GLECMA_ATTACH_DEPENDENCY_VERSION,
   /** The engine options stored under the key are not this build's.
    *  ::GLECMA_ERR_INVALID. */

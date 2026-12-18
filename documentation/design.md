@@ -3351,6 +3351,22 @@ hash is the security library's; this library implements none. A source given
 as UTF-8 and the same text given as UTF-16 have different identities. See
 [benchmarks.md](benchmarks.md) for what it costs beside a parse.
 
+## The exact-version check
+
+runtime-core's engine-facing interface (the headers under `a/`) and the
+collector formats it shares with runtime-heap are `free`: a consumer requires
+the exact version it was built against. When the engine registers with a
+context (and when it attaches) it compares what it was compiled against with
+what is loaded: runtime-core's version number, runtime-heap's, and the format
+version of the collector descriptors the context's heap reports. On a
+difference it refuses with `GLECMA_ERR_UNSUPPORTED`, the failure record's
+message naming the library and its `reason` `dependency_version`, and
+registers nothing, so no callback is installed. A test plants a claim that
+differs in each of the three and asserts the refusal and an empty engine
+table; the registration that omits the check is a planted defect that test
+catches. The public `glecma_engine_register` has no failure record, so the
+naming is read through the internal `glecma_engine_register_checked`.
+
 ## Frames and the poll identity
 
 The layout of a frame on runtime-core's guest stack (`src/unit/frame.h`,

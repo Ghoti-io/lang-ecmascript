@@ -5,12 +5,16 @@
 
 #include <ghoti.io/lang-ecmascript/lang-ecmascript.h>
 
+#include "engine/engine.h"
+
 #include <ghoti.io/runtime-core/b/group.h>
+#include <ghoti.io/runtime-heap/core.h>
 #include <ghoti.io/runtime-core/b/options.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 namespace {
 
@@ -159,6 +163,48 @@ TEST(EngineBudget, MemoryBudgetRefusalIsALimitAndChangesNothing) {
 
   EXPECT_EQ(grcore_context_destroy(context), GRCORE_OK);
   EXPECT_EQ(grcore_group_destroy(group), GRCORE_OK);
+}
+
+// The exact-version check: the engine registers only against the versions it
+// was built against, and a mismatch names the library and registers nothing.
+TEST_F(Engine, RegistersAgainstTheVersionsItWasBuiltAgainst) {
+  GLECMA_BuiltAgainst built = glecma_built_against();
+  EXPECT_EQ(built.core_version, grcore_version_number());
+  EXPECT_EQ(built.heap_version, grheap_version_number());
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  GRCORE_EngineId id = kUntouched;
+  ASSERT_EQ(glecma_engine_register_checked(context_, &failure, &id), GLECMA_OK);
+  EXPECT_NE(id, 0u);
+  EXPECT_EQ(failure.result, static_cast<uint32_t>(GLECMA_OK));
+}
+
+TEST_F(Engine, PlantedMismatchesAreRefusedNamingTheLibraryAndRegisterNothing) {
+  struct Case {
+    const char * library;
+    void (*plant)(GLECMA_BuiltAgainst *);
+  } cases[] = {
+      {"runtime-core", [](GLECMA_BuiltAgainst * b) { b->core_version += 1; }},
+      {"runtime-heap", [](GLECMA_BuiltAgainst * b) { b->heap_version += 1; }},
+      {"collector formats", [](GLECMA_BuiltAgainst * b) { b->collector_format += 1; }},
+  };
+  for (const Case & c : cases) {
+    GLECMA_BuiltAgainst claimed = glecma_built_against();
+    c.plant(&claimed);
+    GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+    GRCORE_EngineId id = kUntouched;
+    EXPECT_EQ(glecma_engine_register_against(context_, &claimed, &failure, &id), GLECMA_ERR_UNSUPPORTED)
+        << c.library;
+    EXPECT_EQ(id, kUntouched);
+    EXPECT_EQ(grcore_engine_count(context_), 0u) << "registered despite a mismatch: " << c.library;
+    ASSERT_NE(failure.message, nullptr);
+    EXPECT_NE(std::string(failure.message).find(c.library), std::string::npos) << failure.message;
+    ASSERT_NE(failure.reason, nullptr);
+    EXPECT_STREQ(failure.reason, "dependency_version");
+    EXPECT_EQ(glecma_engine_find(context_, &id), GLECMA_ERR_INVALID);
+  }
+  // The same context then registers against the real versions.
+  GRCORE_EngineId id = kUntouched;
+  EXPECT_EQ(glecma_engine_register(context_, &id), GLECMA_OK);
 }
 
 int main(int argc, char * * argv) {

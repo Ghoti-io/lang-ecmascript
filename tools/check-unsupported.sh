@@ -25,12 +25,13 @@ ROOT="${1:?usage: check-unsupported.sh <root>}"
 cd "$ROOT"
 
 # file: why it may say GLECMA_ERR_UNSUPPORTED
-allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/source/stream.c src/agent/agent.c src/agent/agent.h src/unit/verify.c src/unit/serial.c"
+allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/source/stream.c src/agent/agent.c src/agent/agent.h src/engine/engine.c src/engine/engine.h src/unit/verify.c src/unit/serial.c"
 # (core.c: the name of the result and the conversion of runtime-core's own;
 #  entry.c, lexer.c and lexer.h: a feature set naming a feature the build
 #  lacks; stream.c: seek and size on a callback stream; agent.c and agent.h:
 #  a refused attach to a heap whose mode or address range the engine cannot
-#  use, or a free dependency of another version. verify.c and serial.c: a code
+#  use, or a free dependency of another version; engine.c and engine.h: the same
+#  dependency check at the engine's registration. verify.c and serial.c: a code
 #  unit of a core version, set, feature or build this one does not have, as the
 #  container floor asks.)
 

@@ -31,6 +31,7 @@
 #include "object/function.h"
 #include "realm/realm.h"
 #include "core/core_internal.h"
+#include "engine/engine.h"
 
 #include <ghoti.io/runtime-core/b/budget.h>
 #include <ghoti.io/runtime-core/b/masking.h>
@@ -275,6 +276,14 @@ static GLECMA_Result attach(GRCORE_Context * context, GLECMA_Failure * failure, 
     glecma_failure_set(failure, GLECMA_ERR_INTERNAL, "The heap refused the attach description", NULL,
         NULL, 0, NULL);
     return GLECMA_ERR_INTERNAL;
+  }
+  // A `free` dependency (runtime-core's engine-facing interface, the formats
+  // it shares with the heap) must be the version built against; the engine's
+  // registration makes the same check.
+  GLECMA_BuiltAgainst built = glecma_built_against();
+  GLECMA_Failure named = GLECMA_FAILURE_INIT;
+  if (glecma_engine_check_versions(context, &built, &named) != GLECMA_OK) {
+    return refuse(failure, GLECMA_ERR_UNSUPPORTED, GLECMA_ATTACH_DEPENDENCY_VERSION, named.message);
   }
   uint64_t options[GLECMA_OPTION_COUNT];
   if (!glecma_options_read(grcore_context_options(context), options)) {

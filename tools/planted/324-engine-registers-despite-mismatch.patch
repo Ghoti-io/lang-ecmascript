@@ -1,0 +1,11 @@
+--- a/src/engine/engine.c
++++ b/src/engine/engine.c
+@@ -126,7 +126,7 @@
+   // The check is made before anything is registered: a refusal leaves the
+   // context's engines as they were, and no callback is installed.
+   GLECMA_Result checked = glecma_engine_check_versions(context, claimed, failure);
+-  if (checked != GLECMA_OK) {
++  if (checked != GLECMA_OK && claimed == NULL) {
+     return checked;
+   }
+   GLECMA_Result result = glecma_result_from_grcore(
