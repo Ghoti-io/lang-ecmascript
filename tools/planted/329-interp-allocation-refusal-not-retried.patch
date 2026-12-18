@@ -1,0 +1,10 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -616,6 +616,7 @@
+   if (refusals == refusals_before) {
+     return end_out_of_memory(r);
+   }
++  return end_out_of_memory(r);
+   flush_fuel(r);
+   count_segments(r);
+   r->in->stats.polls[GLECMA_POLLED_ALLOCATION]++;

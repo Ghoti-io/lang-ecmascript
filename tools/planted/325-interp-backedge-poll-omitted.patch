@@ -1,7 +1,7 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -1055,7 +1055,7 @@
-   }
+@@ -1604,7 +1604,7 @@
+   decode_fast(r->code, pc, &in);
    const GLECMA_OpInfo * info = in.info;
    if (info->poll == GLECMA_POLL_ENTRY || info->poll == GLECMA_POLL_BACKEDGE) {
 -    if (!polled) {

@@ -32,6 +32,7 @@
 #include "../agent_fixture.h"
 #include "../object_helpers.h"
 #include "../unit_assembler.h"
+#include "../frame_trace.h"
 
 #include "agent/agent_internal.h"
 #include "interp/interp.h"
@@ -356,6 +357,7 @@ static void script_call_under(const WorldConfig & config) {
   EXPECT_EQ(glecma_number_value(r.result()), 105.0);
   EXPECT_EQ(glecma_interp_stats(a).frames_pushed, 2u);
   EXPECT_EQ(glecma_interp_stats(a).polls[GLECMA_POLLED_ENTRY], 2u);
+  EXPECT_EQ(glecma_interp_stats(a).loop_depth_max, 1u);  // a script call pushes a frame; it never nests a loop
 }
 
 TEST(Interp, AScriptCallPushesAFrameAndDeliversItsValue) {
@@ -469,6 +471,47 @@ TEST(Interp, EveryAllocationOfEveryStepRefusedInTurn) {
   }
   EXPECT_GT(unwound_runs, 0u);
   EXPECT_GT(clean_runs, 0u);
+  (void)paused_runs;
+}
+
+// The allocation poll's retry, taken. A finite budget with no reserve behind it refuses what the run
+// allocates past it; the engine puts the step back, takes the allocation poll, and the run pauses for
+// memory. The host raises the budget and resumes, and the step runs again to the answer the run gives with
+// all the memory it wants. Swept over how much room the run has.
+TEST(Interp, ARefusedAllocationPausesForMemoryAndTheStepRunsAgain) {
+  uint64_t paused_runs = 0, retried = 0, unwound_runs = 0, clean_runs = 0;
+  for (uint64_t room = 0; room <= 6144 + 64; room += 64) {
+    if (room == 6144 + 64) {
+      room = 1u << 20;  // room enough: no refusal at all
+    }
+    WorldConfig c;
+    c.reserve = 0;
+    Rig r(c);
+    Asm s;
+    GLECMA_Handle record = objects_unit(r, s);
+    ASSERT_EQ(glecma_run_prepare_script(r.w.agent, record, GLECMA_NO_HANDLE, nullptr), GLECMA_OK);
+    ASSERT_EQ(grcore_context_set_memory_bytes(r.w.ctx, grcore_context_memory_in_use(r.w.ctx) + room), GRCORE_OK);
+    GRCORE_Outcome outcome;
+    GRCORE_Result res = grcore_run(r.w.ctx, glecma_agent_entry, r.w.agent, &outcome);
+    bool paused = false;
+    while (res == GRCORE_OK && outcome == GRCORE_OUTCOME_PAUSED) {
+      paused = true;
+      ASSERT_EQ(grcore_context_set_memory_bytes(r.w.ctx, GRCORE_UNLIMITED), GRCORE_OK);
+      res = grcore_resume(r.w.ctx, &outcome);
+    }
+    if (res == GRCORE_OK) {
+      EXPECT_EQ(glecma_number_value(r.result()), 5.0) << "room " << room;
+      paused ? paused_runs++ : clean_runs++;
+    } else {
+      EXPECT_EQ(grcore_context_unwind_reason(r.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "room " << room;
+      unwound_runs++;
+    }
+    retried += glecma_interp_stats(r.w.agent).allocation_retries;
+  }
+  EXPECT_GT(paused_runs, 0u);
+  EXPECT_GT(retried, 0u);
+  EXPECT_GT(clean_runs, 0u);
+  (void)unwound_runs;
 }
 
 // A frame rebuilt at a step (as a replay or a deoptimization leaves it) takes
@@ -518,6 +561,468 @@ TEST(Interp, ARebuiltFrameAtAStepTakesItsValueThroughFinish) {
   }
   EXPECT_EQ(glecma_number_value(r.result()), 7.0);
   EXPECT_EQ(native_calls(), before);
+}
+
+/* ---- Resumable natives, boundary frames, re-entry, routines ---------------------------------- */
+
+// A script function `plus100(x) = x + 100`, made from its own unit.
+static GLECMA_Handle make_plus100(Rig & r, uint32_t ordinal, bool throws = false, bool constant = false) {
+  GLECMA_Agent * a = r.w.agent;
+  Asm callee;
+  callee.u->ordinal = ordinal;
+  callee.u->param_count = 1;
+  callee.emit(GLECMA_OP_Entry);
+  if (constant) {
+    callee.emit(GLECMA_OP_LoadInt, {0, 55});
+    callee.emit(GLECMA_OP_Return, {0});
+  } else if (throws) {
+    callee.emit(GLECMA_OP_Throw, {0});
+  } else {
+    callee.emit(GLECMA_OP_AddImm, {0, 0, 100, fb(callee, GLECMA_SITE_ARITHMETIC)});
+    callee.emit(GLECMA_OP_Return, {0});
+  }
+  (void)r.install(callee);
+  Identity id{};
+  std::memcpy(id.data(), callee.u->identity, id.size());
+  GLECMA_Handle evaluation = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_evaluation_new(a, r.realm, id.data(), &evaluation, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_script_function_new(a, evaluation, ordinal, GLECMA_NO_HANDLE, &fn, nullptr), GLECMA_OK);
+  return fn;
+}
+
+static GLECMA_Handle g_callee = GLECMA_NO_HANDLE;
+static uint64_t g_resumer_calls = 0, g_continuations = 0;
+static GRCORE_CalleeStatus g_last_status = GRCORE_CALLEE_RETURNED;
+
+// The resumable native: asks for g_callee(10) and a continuation that adds 7 to what it returns.
+static GLECMA_Result resumer(GLECMA_Agent * agent, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle,
+    GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  g_resumer_calls++;
+  GLECMA_Handle args = GLECMA_NO_HANDLE, saved = GLECMA_NO_HANDLE;
+  GLECMA_Result s = glecma_slots_new(agent, 1, &args, failure);
+  if (s == GLECMA_OK) {
+    s = glecma_slots_set(agent, args, 0, glecma_number(10));
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_slots_new(agent, 1, &saved, failure);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_slots_set(agent, saved, 0, glecma_number(7));
+  }
+  if (s != GLECMA_OK) {
+    return s;
+  }
+  return glecma_interp_request_call(agent, g_callee, args, 77, 0, saved, out, failure);
+}
+
+static GLECMA_Result resumer_continuation(GLECMA_Agent * agent, const GLECMA_Resume * resume, GLECMA_Outcome * out,
+    GLECMA_Failure * failure) {
+  g_continuations++;
+  g_last_status = resume->status;
+  if (resume->status == GRCORE_CALLEE_RAISED) {
+    return glecma_done_value(agent, out, glecma_number(99), failure);  // handles the exception
+  }
+  GLECMA_Value d = get(agent, resume->delivered);
+  GLECMA_Value saved = GLECMA_UNDEFINED;
+  EXPECT_EQ(glecma_slots_get(agent, resume->saved, 0, &saved), GLECMA_OK);
+  return glecma_done_value(agent, out, glecma_number(glecma_number_value(d) + glecma_number_value(saved)), failure);
+}
+
+static void resumable_native_under(uint64_t every, bool throws, const WorldConfig & config) {
+  Rig r(config);
+  GLECMA_Agent * a = r.w.agent;
+  g_callee = make_plus100(r, 1, throws);
+  g_resumer_calls = g_continuations = 0;
+  ASSERT_EQ(glecma_interp_setup(a, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_interp_register_continuation(a, 77, resumer_continuation, nullptr), GLECMA_OK);
+  static const GLECMA_Native entry = {sizeof(GLECMA_Native), 0, "resumer", resumer};
+  GLECMA_Handle native = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_native_function_new(a, &entry, GLECMA_NO_HANDLE, &native, nullptr), GLECMA_OK);
+  Asm s;
+  s.emit(GLECMA_OP_Entry);
+  s.emit(GLECMA_OP_LoadThis, {1});
+  s.emit(GLECMA_OP_Call, {3, 1, 2, 0, fb(s, GLECMA_SITE_CALL)});
+  s.emit(GLECMA_OP_AddImm, {3, 3, 1, fb(s, GLECMA_SITE_ARITHMETIC)});
+  s.emit(GLECMA_OP_Return, {3});
+  GLECMA_Handle record = r.install(s);
+  Pauser p;
+  p.every = every == 0 ? 1 : every;
+  if (every != 0) {
+    install_pauser(r, p);
+  }
+  if (every != 0 && config.torture) {
+    grcore_stack_set_always_move(grcore_context_stack(r.w.ctx), true);
+  }
+  run_to_end(r, record, native);
+  EXPECT_EQ(g_resumer_calls, 1u) << "every " << every;
+  EXPECT_EQ(g_continuations, 1u) << "every " << every;
+  if (throws) {
+    EXPECT_EQ(g_last_status, GRCORE_CALLEE_RAISED);
+    EXPECT_EQ(glecma_number_value(r.result()), 100.0);  // 99 handled, then + 1
+  } else {
+    EXPECT_EQ(g_last_status, GRCORE_CALLEE_RETURNED);
+    EXPECT_EQ(glecma_number_value(r.result()), 118.0);  // 110 + 7, then + 1
+  }
+  EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(r.w.ctx)), 0u);
+  GLECMA_InterpStats st = glecma_interp_stats(a);
+  EXPECT_EQ(st.boundary_frames, 1u);
+  EXPECT_EQ(st.continuations_run, 1u);
+  EXPECT_GE(st.activations_native, 1u);
+}
+
+// A native that returns pending after a call request: the callee runs in a frame above a boundary
+// record, the continuation runs once with the callee's value (or exception), and the answer reaches the
+// calling instruction; whatever the run is cut into.
+TEST(Interp, AResumableNativeIsContinuedThroughABoundaryFrame) {
+  for (uint64_t every : {0u, 1u, 2u, 3u, 5u}) {
+    for (bool throws : {false, true}) {
+      resumable_native_under(every, throws, WorldConfig());
+    }
+  }
+}
+
+TEST(Interp, AResumableNativeSurvivesTortureAndAMovingStack) {
+  WorldConfig c;
+  c.torture = 1;
+  c.relocate = 1;
+  c.mark_torture = 1;
+  for (uint64_t every : {1u, 2u}) {
+    resumable_native_under(every, false, c);
+  }
+}
+
+// The native's activation record names no C segment, and the loop closes it before it takes the request.
+TEST(Interp, EveryNativeCallHoldsAnActivation) {
+  Rig r;
+  GLECMA_Agent * a = r.w.agent;
+  static const GLECMA_Native entry = {sizeof(GLECMA_Native), 0, "getter", counting_native};
+  GLECMA_Handle native = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_native_function_new(a, &entry, GLECMA_NO_HANDLE, &native, nullptr), GLECMA_OK);
+  Asm s;
+  s.emit(GLECMA_OP_Entry);
+  s.emit(GLECMA_OP_LoadThis, {1});
+  s.emit(GLECMA_OP_Call, {3, 1, 2, 0, fb(s, GLECMA_SITE_CALL)});
+  s.emit(GLECMA_OP_Call, {3, 1, 2, 0, fb(s, GLECMA_SITE_CALL)});
+  s.emit(GLECMA_OP_Return, {3});
+  GLECMA_Handle record = r.install(s);
+  run_to_end(r, record, native);
+  EXPECT_EQ(glecma_interp_stats(a).activations_native, 2u);
+  EXPECT_EQ(glecma_number_value(r.result()), 1000.0);
+}
+
+// A getter reached through a delegate is a script function: the caller's earlier step (a counted native
+// call) is not run again when the getter's frame is rebuilt and finished through the step-finish record.
+TEST(Interp, AStepFinishRecordRunsNoEarlierStepAgain) {
+  Rig r;
+  GLECMA_Agent * a = r.w.agent;
+  GLECMA_Handle getter = make_plus100(r, 1, false, true);
+  static const GLECMA_Native entry = {sizeof(GLECMA_Native), 0, "count", counting_native};
+  GLECMA_Handle native = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_native_function_new(a, &entry, GLECMA_NO_HANDLE, &native, nullptr), GLECMA_OK);
+  GLECMA_Handle object = new_object(a);
+  ASSERT_TRUE(define(a, object, name_key(a, "x"), accessor_desc(getter, GLECMA_NO_HANDLE)));
+  ASSERT_TRUE(define(a, object, name_key(a, "f"), data_desc(native)));
+  Asm s;
+  s.emit(GLECMA_OP_Entry);
+  s.emit(GLECMA_OP_LoadThis, {1});
+  s.emit(GLECMA_OP_GetNamed, {2, 1, static_cast<int64_t>(s.name("f")), fb(s, GLECMA_SITE_NAMED)});
+  s.emit(GLECMA_OP_Call, {4, 2, 5, 0, fb(s, GLECMA_SITE_CALL)});  // counted: once
+  s.emit(GLECMA_OP_GetNamed, {3, 1, static_cast<int64_t>(s.name("x")), fb(s, GLECMA_SITE_NAMED)});
+  s.emit(GLECMA_OP_Return, {3});
+  GLECMA_Handle record = r.install(s);
+  Pauser p;
+  p.every = 1;  // every poll pauses; the run is let go on until the getter's frame is on top
+  install_pauser(r, p);
+  uint64_t before = native_calls();
+  ASSERT_EQ(glecma_run_prepare_script(a, record, object, nullptr), GLECMA_OK);
+  GRCORE_Outcome outcome;
+  ASSERT_EQ(grcore_run(r.w.ctx, glecma_agent_entry, a, &outcome), GRCORE_OK) << "reason " << glecma_interp_reason(a);
+  while (outcome == GRCORE_OUTCOME_PAUSED && grcore_stack_frame_count(grcore_context_stack(r.w.ctx)) != 2u) {
+    ASSERT_EQ(grcore_resume(r.w.ctx, &outcome), GRCORE_OK);
+  }
+  ASSERT_EQ(outcome, GRCORE_OUTCOME_PAUSED);
+  GRCORE_Stack * stack = grcore_context_stack(r.w.ctx);
+  ASSERT_EQ(grcore_stack_frame_count(stack), 2u);  // the getter, paused at its entry
+  EXPECT_EQ(native_calls() - before, 1u);
+  uint64_t * top = grcore_stack_slots(stack, grcore_stack_top(stack));
+  glecma_unit_release(reinterpret_cast<GLECMA_Unit *>(static_cast<uintptr_t>(top[GLECMA_FRAME_UNIT])));
+  top[GLECMA_FRAME_UNIT] = 0;
+  ASSERT_EQ(grcore_stack_pop(stack), GRCORE_OK);
+  ASSERT_EQ(glecma_interp_finish_pending(a, grcore_stack_top(stack), 0, glecma_number(7), false, nullptr), GLECMA_OK);
+  p.every = 1000000;
+  while (outcome == GRCORE_OUTCOME_PAUSED) {
+    ASSERT_EQ(grcore_resume(r.w.ctx, &outcome), GRCORE_OK);
+  }
+  EXPECT_EQ(glecma_number_value(r.result()), 7.0);
+  EXPECT_EQ(native_calls() - before, 1u);  // the counted call before the getter did not run again
+  EXPECT_EQ(glecma_interp_stats(a).step_finishes, 1u);
+}
+
+// A native that charges work and polls: a pause the context voted is deferred (RC-4) to the next poll of a
+// guest frame, where the run pauses with a guest frame's identity; the native itself finishes.
+static uint64_t g_charge_calls = 0;
+static GLECMA_Result charging_native(GLECMA_Agent * agent, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle,
+    GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  g_charge_calls++;
+  GLECMA_Result s = glecma_charge_and_poll(agent, 25);
+  if (s != GLECMA_OK) {
+    return s;
+  }
+  EXPECT_TRUE(grcore_context_pause_deferred(agent->context));
+  return glecma_done_value(agent, out, glecma_number(3), failure);
+}
+
+TEST(Interp, APauseVotedInANativeIsTakenAtTheNextGuestPoll) {
+  Rig r;
+  GLECMA_Agent * a = r.w.agent;
+  static const GLECMA_Native entry = {sizeof(GLECMA_Native), 0, "charging", charging_native};
+  GLECMA_Handle native = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_native_function_new(a, &entry, GLECMA_NO_HANDLE, &native, nullptr), GLECMA_OK);
+  Asm s;
+  s.emit(GLECMA_OP_Entry);
+  s.emit(GLECMA_OP_LoadThis, {1});
+  s.emit(GLECMA_OP_Call, {3, 1, 2, 0, fb(s, GLECMA_SITE_CALL)});
+  s.emit(GLECMA_OP_LoadInt, {4, 0});
+  int head = s.label(), done = s.label();
+  s.bind(head);
+  s.emit(GLECMA_OP_LessThanImm, {5, 4, 2, fb(s, GLECMA_SITE_COMPARISON)});
+  s.emit(GLECMA_OP_JumpIfFalse, {5, fb(s, GLECMA_SITE_BRANCH), done});
+  s.emit(GLECMA_OP_AddImm, {4, 4, 1, fb(s, GLECMA_SITE_ARITHMETIC)});
+  s.emit(GLECMA_OP_JumpLoop, {head});
+  s.bind(done);
+  s.emit(GLECMA_OP_Return, {3});
+  GLECMA_Handle record = r.install(s);
+  Pauser p;
+  p.every = 2;  // the guest's entry poll passes; the native's poll is the second
+  install_pauser(r, p);
+  g_charge_calls = 0;
+  ASSERT_EQ(glecma_run_prepare_script(a, record, native, nullptr), GLECMA_OK);
+  GRCORE_Outcome outcome;
+  ASSERT_EQ(grcore_run(r.w.ctx, glecma_agent_entry, a, &outcome), GRCORE_OK);
+  uint64_t pauses = 0;
+  while (outcome == GRCORE_OUTCOME_PAUSED) {
+    pauses++;
+    p.every = 1000000;
+    ASSERT_EQ(grcore_resume(r.w.ctx, &outcome), GRCORE_OK);
+  }
+  EXPECT_EQ(g_charge_calls, 1u);
+  EXPECT_EQ(glecma_number_value(r.result()), 3.0);
+  GLECMA_InterpStats st = glecma_interp_stats(a);
+  EXPECT_EQ(st.runtime_polls, 2u);  // the native's own, and the fixed charge of the call
+  EXPECT_GE(st.deferred_pauses, 1u);
+  EXPECT_EQ(pauses, 1u);
+  // The pause landed on a guest frame's poll (the loop's back edge), not inside the native.
+  ASSERT_FALSE(p.identities.empty());
+  EXPECT_NE(p.identities.back().record, 0u);
+  EXPECT_NE(p.identities.back().offset, 0u);
+}
+
+// A native that re-enters script: a nested loop runs the callee to completion in an activation of its own.
+static GLECMA_Result reenterer(GLECMA_Agent * agent, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle,
+    GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  GLECMA_Handle args = GLECMA_NO_HANDLE;
+  GLECMA_Result s = glecma_slots_new(agent, 1, &args, failure);
+  if (s == GLECMA_OK) {
+    s = glecma_slots_set(agent, args, 0, glecma_number(1));
+  }
+  if (s != GLECMA_OK) {
+    return s;
+  }
+  GLECMA_Outcome inner = GLECMA_OUTCOME_INIT;
+  char lo[16];
+  s = glecma_interp_reenter(agent, g_callee, GLECMA_NO_HANDLE, args, lo, lo + sizeof(lo), &inner, failure);
+  if (s != GLECMA_OK) {
+    return s;
+  }
+  if (inner.completion == GLECMA_THREW) {
+    *out = inner;
+    return GLECMA_OK;
+  }
+  GLECMA_Value v = get(agent, inner.value);
+  return glecma_done_value(agent, out, glecma_number(glecma_number_value(v) * 2), failure);
+}
+
+TEST(Interp, ANativeReentersScriptInANestedActivation) {
+  for (bool throws : {false, true}) {
+    Rig r;
+    GLECMA_Agent * a = r.w.agent;
+    g_callee = make_plus100(r, 1, throws);
+    static const GLECMA_Native entry = {sizeof(GLECMA_Native), 0, "reenter", reenterer};
+    GLECMA_Handle native = GLECMA_NO_HANDLE;
+    ASSERT_EQ(glecma_native_function_new(a, &entry, GLECMA_NO_HANDLE, &native, nullptr), GLECMA_OK);
+    Asm s;
+    s.emit(GLECMA_OP_Entry);
+    s.emit(GLECMA_OP_LoadThis, {1});
+    s.emit(GLECMA_OP_Call, {3, 1, 2, 0, fb(s, GLECMA_SITE_CALL)});
+    s.emit(GLECMA_OP_Return, {3});
+    GLECMA_Handle record = r.install(s);
+    GRCORE_Outcome outcome;
+    GRCORE_Result res = r.run(record, &outcome, native);
+    GLECMA_InterpStats st = glecma_interp_stats(a);
+    EXPECT_EQ(st.activations_reentry, 1u);
+    EXPECT_EQ(st.loop_depth_max, 2u);  // the run's loop, and the nested one
+    if (throws) {
+      EXPECT_EQ(res, GRCORE_ERR_GUEST);  // the callee threw its argument (1); nothing catches it
+      EXPECT_EQ(glecma_number_value(r.pending()), 1.0);
+    } else {
+      ASSERT_EQ(res, GRCORE_OK);
+      EXPECT_EQ(glecma_number_value(r.result()), 202.0);  // (1 + 100) * 2
+    }
+    EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(r.w.ctx)), 0u);
+  }
+}
+
+// A pause voted inside a nested run cannot be taken there: it becomes a limit unwind, and the natives above
+// return through it to the end of the run.
+TEST(Interp, APauseInsideANestedRunUnwindsTheRun) {
+  Rig r;
+  GLECMA_Agent * a = r.w.agent;
+  g_callee = make_plus100(r, 1);
+  static const GLECMA_Native entry = {sizeof(GLECMA_Native), 0, "reenter", reenterer};
+  GLECMA_Handle native = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_native_function_new(a, &entry, GLECMA_NO_HANDLE, &native, nullptr), GLECMA_OK);
+  Asm s;
+  s.emit(GLECMA_OP_Entry);
+  s.emit(GLECMA_OP_LoadThis, {1});
+  s.emit(GLECMA_OP_Call, {3, 1, 2, 0, fb(s, GLECMA_SITE_CALL)});
+  s.emit(GLECMA_OP_Return, {3});
+  GLECMA_Handle record = r.install(s);
+  Pauser p;
+  p.every = 2;  // the outer entry passes; the nested callee's entry poll is asked to pause
+  install_pauser(r, p);
+  GRCORE_Outcome outcome;
+  GRCORE_Result res = r.run(record, &outcome, native);
+  EXPECT_NE(res, GRCORE_OK);
+  EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(r.w.ctx)), 0u);
+  EXPECT_TRUE(glecma_value_is_undefined(r.pending()));
+}
+
+// A delegate in the routine form: the exotic host's [[Get]] answers with a routine the interpreter runs as a
+// frame of its own (the routine unit answers a value computed from its arguments), whatever the run is cut into.
+TEST(Interp, ARoutineDelegateRunsAsAFrame) {
+  for (uint64_t every : {0u, 1u, 2u, 3u}) {
+    Rig r;
+    GLECMA_Agent * a = r.w.agent;
+    Driver d(a);
+    d.routine_get = true;
+    Asm routine;
+    routine.u->ordinal = 9;
+    routine.u->param_count = 3;
+    routine.emit(GLECMA_OP_Entry);
+    routine.emit(GLECMA_OP_LoadInt, {3, 123});
+    routine.emit(GLECMA_OP_Return, {3});
+    ASSERT_EQ(routine.seal(), GLECMA_OK);
+    ASSERT_EQ(glecma_interp_setup(a, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_interp_register_routine(a, r.realm, GLECMA_ROUTINE_ORDINARY_GET, routine.u, nullptr), GLECMA_OK);
+    GLECMA_Handle object = d.new_exotic();
+    Asm s;
+    s.emit(GLECMA_OP_Entry);
+    s.emit(GLECMA_OP_LoadThis, {1});
+    s.emit(GLECMA_OP_GetNamed, {2, 1, static_cast<int64_t>(s.name("x")), fb(s, GLECMA_SITE_NAMED)});
+    s.emit(GLECMA_OP_Return, {2});
+    GLECMA_Handle record = r.install(s);
+    Pauser p;
+    p.every = every == 0 ? 1 : every;
+    if (every != 0) {
+      install_pauser(r, p);
+    }
+    run_to_end(r, record, object);
+    EXPECT_EQ(glecma_number_value(r.result()), 123.0) << "every " << every;
+    EXPECT_EQ(glecma_interp_stats(a).frames_pushed, 2u);
+  }
+}
+
+/* ---- The frame trace: the same words in every configuration ---------------------------------- */
+
+// A run with a loop, a script call, a native call and a property read, observed at every poll: the live
+// slots of every frame, read by the verifier's liveness table, compared raw.
+static void trace_run(const WorldConfig & config, bool moving, bool shuffle, uint64_t seed, FrameTrace * t,
+    double * result) {
+  Rig r(config);
+  GLECMA_Agent * a = r.w.agent;
+  GLECMA_Handle fn = make_plus100(r, 1);
+  static const GLECMA_Native entry = {sizeof(GLECMA_Native), 0, "count", counting_native};
+  GLECMA_Handle native = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_native_function_new(a, &entry, GLECMA_NO_HANDLE, &native, nullptr), GLECMA_OK);
+  GLECMA_Handle object = new_object(a);
+  ASSERT_TRUE(put(a, object, name_key(a, "x"), 77));
+  ASSERT_TRUE(define(a, object, name_key(a, "f"), data_desc(fn)));
+  ASSERT_TRUE(define(a, object, name_key(a, "n"), data_desc(native)));
+  Asm s(12);
+  s.emit(GLECMA_OP_Entry);
+  s.emit(GLECMA_OP_LoadThis, {1});
+  s.emit(GLECMA_OP_LoadInt, {0, 0});
+  s.emit(GLECMA_OP_LoadInt, {4, 0});
+  int head = s.label(), done = s.label();
+  s.bind(head);
+  s.emit(GLECMA_OP_LessThanImm, {2, 0, 4, fb(s, GLECMA_SITE_COMPARISON)});
+  s.emit(GLECMA_OP_JumpIfFalse, {2, fb(s, GLECMA_SITE_BRANCH), done});
+  s.emit(GLECMA_OP_Add, {4, 4, 0, fb(s, GLECMA_SITE_ARITHMETIC)});
+  s.emit(GLECMA_OP_AddImm, {0, 0, 1, fb(s, GLECMA_SITE_ARITHMETIC)});
+  s.emit(GLECMA_OP_JumpLoop, {head});
+  s.bind(done);
+  s.emit(GLECMA_OP_GetNamed, {5, 1, static_cast<int64_t>(s.name("f")), fb(s, GLECMA_SITE_NAMED)});
+  s.emit(GLECMA_OP_Call, {6, 5, 4, 1, fb(s, GLECMA_SITE_CALL)});  // plus100(sum)
+  s.emit(GLECMA_OP_GetNamed, {7, 1, static_cast<int64_t>(s.name("n")), fb(s, GLECMA_SITE_NAMED)});
+  s.emit(GLECMA_OP_Call, {8, 7, 9, 0, fb(s, GLECMA_SITE_CALL)});
+  s.emit(GLECMA_OP_GetNamed, {3, 1, static_cast<int64_t>(s.name("x")), fb(s, GLECMA_SITE_NAMED)});
+  s.emit(GLECMA_OP_Add, {3, 3, 6, fb(s, GLECMA_SITE_ARITHMETIC)});
+  s.emit(GLECMA_OP_Return, {3});
+  GLECMA_Handle record = r.install(s);
+  ASSERT_EQ(frame_trace_attach(a, t), GLECMA_OK);
+  if (shuffle) {
+    ASSERT_EQ(grcore_context_set_phase_shuffle(r.w.ctx, true, seed), GRCORE_OK);
+  }
+  if (moving) {
+    grcore_stack_set_always_move(grcore_context_stack(r.w.ctx), true);
+  }
+  ASSERT_EQ(glecma_run_prepare_script(a, record, object, nullptr), GLECMA_OK);
+  GRCORE_Outcome outcome;
+  ASSERT_EQ(grcore_run(r.w.ctx, glecma_agent_entry, a, &outcome), GRCORE_OK) << "reason " << glecma_interp_reason(a);
+  while (outcome == GRCORE_OUTCOME_PAUSED) {
+    ASSERT_EQ(grcore_resume(r.w.ctx, &outcome), GRCORE_OK);
+  }
+  *result = glecma_number_value(r.result());
+}
+
+TEST(Interp, TheFrameTraceIsTheSameInEveryConfiguration) {
+  FrameTrace plain;
+  double plain_result = 0;
+  trace_run(WorldConfig(), false, false, 0, &plain, &plain_result);
+  EXPECT_EQ(plain_result, 77.0 + 106.0 + 0.0 + 0.0);  // x + plus100(0+1+2+3)
+  EXPECT_GE(plain.polls.size(), 6u);
+  EXPECT_GT(plain.frames_seen, plain.polls.size() - 1);
+  EXPECT_GT(plain.slots_read, 0u);
+  EXPECT_GT(plain.dead_slots_skipped, 0u);  // the liveness table kept something out
+
+  WorldConfig torture;
+  torture.torture = 1;
+  torture.relocate = 1;
+  torture.mark_torture = 1;
+  FrameTrace tortured, moving, shuffled, everything;
+  double result = 0;
+  trace_run(torture, false, false, 0, &tortured, &result);
+  EXPECT_EQ(result, plain_result);
+  trace_run(WorldConfig(), true, false, 0, &moving, &result);
+  EXPECT_EQ(result, plain_result);
+  EXPECT_EQ(FrameTrace::first_difference(plain, tortured), -1);
+  EXPECT_EQ(FrameTrace::first_difference(plain, moving), -1);
+  for (uint64_t seed : {1u, 2u, 3u, 99u}) {
+    FrameTrace sh;
+    trace_run(WorldConfig(), false, true, seed, &sh, &result);
+    EXPECT_EQ(FrameTrace::first_difference(plain, sh), -1) << "seed " << seed;
+  }
+  trace_run(torture, true, true, 7, &everything, &result);
+  EXPECT_EQ(FrameTrace::first_difference(plain, everything), -1);
+  (void)shuffled;
+
+  // The comparison can fail: a trace with one word changed, and one a poll short, are told apart.
+  FrameTrace altered = plain;
+  altered.words[altered.polls[3].first + 2] ^= 1u;
+  EXPECT_EQ(FrameTrace::first_difference(plain, altered), 3);
+  FrameTrace shorter = plain;
+  shorter.polls.pop_back();
+  EXPECT_EQ(FrameTrace::first_difference(plain, shorter), static_cast<long>(shorter.polls.size()));
 }
 
 int main(int argc, char ** argv) {

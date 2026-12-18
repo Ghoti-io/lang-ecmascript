@@ -85,6 +85,7 @@ typedef struct GLECMA_InterpStats {
   uint64_t runtime_polls;       ///< Charge-and-poll calls.
   uint64_t deferred_pauses;     ///< Of them, those that left a pause owed to the next guest poll.
   uint64_t allocation_retries;  ///< Steps retried after an allocation poll.
+  uint64_t loop_depth_max;      ///< The most loops running at once: 1 for a run, one more per nested re-entry.
 } GLECMA_InterpStats;
 
 /** @brief The kinds of poll the loop takes, the index of ::GLECMA_InterpStats::polls. */

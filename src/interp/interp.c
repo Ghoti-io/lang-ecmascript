@@ -81,6 +81,7 @@ struct GLECMA_Interp {
   uint32_t routine_count, routine_capacity;
   ContinuationRow * continuations;
   uint32_t continuation_count, continuation_capacity;
+  uint32_t loop_depth; ///< Loops running now.
   bool unwinding; ///< A nested run ended unwound: the natives above it return, then the unwind goes on.
 };
 
@@ -679,6 +680,7 @@ static void pop_top(Run * r) {
  * then the handler search. The exception is already in the pending slot. */
 static Flow throw_current(Run * r);
 static Flow throw_top(Run * r);
+static Flow run_frames(Run * r);
 
 static Flow begin_throw(Run * r, uint32_t pc) {
   save_op(r, pc, STEP_THROWING);
@@ -1716,7 +1718,20 @@ static Flow exec_frame(Run * r) {
 
 /* The loop: the top frame is a script frame (its instructions run) or a continuation record (the record's
  * delivery runs); everything that changes the top frame comes back here. */
+static Flow run_frames_inner(Run * r);
+
 static Flow run_frames(Run * r) {
+  GLECMA_Interp * in = r->in;
+  in->loop_depth++;
+  if (in->loop_depth > in->stats.loop_depth_max) {
+    in->stats.loop_depth_max = in->loop_depth;
+  }
+  Flow f = run_frames_inner(r);
+  in->loop_depth--;
+  return f;
+}
+
+static Flow run_frames_inner(Run * r) {
   for (;;) {
     Flow f;
     if (top_is_record(r)) {

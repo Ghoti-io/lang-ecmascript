@@ -1,0 +1,10 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -928,7 +928,6 @@
+           return P_REFUSED;
+         }
+         r->in->stats.native_calls++;
+-        r->in->stats.activations_native++;
+         GRCORE_FrameRef top = grcore_stack_top(r->stack);
+         if (!r->nested) {
+           // A record on top refuses: it keeps its own position. A re-entry's native is already inside one.

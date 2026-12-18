@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1604,7 +1604,7 @@
+   decode_fast(r->code, pc, &in);
+   const GLECMA_OpInfo * info = in.info;
+   if (info->poll == GLECMA_POLL_ENTRY || info->poll == GLECMA_POLL_BACKEDGE) {
+-    if (!polled) {
++    if (!polled && info->poll != GLECMA_POLL_ENTRY) {
+       Flow f = take_poll(r, info->poll == GLECMA_POLL_ENTRY ? GLECMA_POLLED_ENTRY : GLECMA_POLLED_BACKEDGE);
+       if (f != F_NEXT) {
+         return f;

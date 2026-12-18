@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1252,7 +1252,7 @@
+     uint64_t refusals_before) {
+   switch (p) {
+   case P_PUSHED:
+-    return F_SWITCH; // the caller waits at its step; the callee's frame is on top
++    return run_frames(r); // the caller waits at its step; the callee's frame is on top
+   case P_DONE:
+   case P_DONE_NATIVE: {
+     Flow f = charge_and_poll(r, 1); // a native's fixed cost; a pause owed is taken at the next guest poll

@@ -342,3 +342,8 @@
 325|interp-backedge-poll-omitted|The loop takes no poll at a back-edge jump|325-interp-backedge-poll-omitted.patch|test-quiet
 326|interp-this-not-a-root|A frame's `this` slot is reported to the collector as raw bits, so a collection neither keeps nor moves what it holds|326-interp-this-not-a-root.patch|test-torture
 327|interp-fuel-never-charged|The loop counts the fuel of its instructions but never charges the context|327-interp-fuel-never-charged.patch|test-quiet
+328|interp-unit-slots-not-roots|A frame's unit slots are reported to the collector as raw bits, so a collection neither keeps nor moves what they hold|328-interp-unit-slots-not-roots.patch|test-torture
+329|interp-allocation-refusal-not-retried|A refused allocation in a step ends the run instead of pausing for memory and running the step again|329-interp-allocation-refusal-not-retried.patch|test-quiet
+330|interp-entry-poll-omitted|The loop takes no poll at a function's entry|330-interp-entry-poll-omitted.patch|test-quiet
+331|interp-call-reenters-the-loop|A script call runs its callee in a loop nested in C instead of a frame the one loop switches to|331-interp-call-reenters-the-loop.patch|test-quiet
+332|interp-native-activation-omitted|A native call enters no activation record|332-interp-native-activation-omitted.patch|test-quiet
