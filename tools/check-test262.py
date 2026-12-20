@@ -698,10 +698,6 @@ BARE_OUTSIDE = re.compile(r"(?<![\w$.])(Math|Date|JSON|RegExp|Map|Set|WeakMap|We
                           r"|reduce|split|replace|charAt|keys|toLowerCase|toUpperCase)\("
                           r"|\b(Proxy|Reflect)\b")
 GENERATOR_OR_ASYNC = re.compile(r"\basync\s+function\b|\bfunction\s*\*|\basync\s*\*|\*\s*[\w$]+\s*\(|\basync\s*\(|\basync\s+[\w$]+\s*=>")
-# A class whose heritage is a built-in constructor: the constructors of the built-ins take no new target yet, and
-# super() into one ends the run with the internal reason.
-BUILTIN_HERITAGE = re.compile(r"\bextends\s+\(?\s*(Object|Function|Array|Boolean|Number|String|Symbol|BigInt|Promise|"
-                              r"[A-Za-z]*Error)\b")
 PARAMETER_SCOPE = re.compile(r"dflt-params-ref|params-dflt|paramsbody|arguments-with-arguments|scope-body-lex-open|"
                              r"scope-param|S13_A15_T4")
 
@@ -709,8 +705,6 @@ PARAMETER_SCOPE = re.compile(r"dflt-params-ref|params-dflt|paramsbody|arguments-
 def failure_cause(root, name, detail):
     """The pending cause of a failing pair that a later story or milestone clears, or None when it is a defect."""
     text = test_text(root, name)
-    if detail.endswith("reason 2") and (BUILTIN_HERITAGE.search(text) or "subclass" in name):
-        return "not built: super() into a built-in constructor, which ends the run with the internal reason 2 (M3 story 6, open)"
     if "tail-call-optimization" in text:
         return "not built: proper tail calls (M3 story 8)"
     if PARAMETER_SCOPE.search(name):

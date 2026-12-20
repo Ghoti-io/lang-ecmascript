@@ -168,6 +168,13 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_set_origin(GLECMA_Agent
 GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_origin(GLECMA_Agent * agent, GLECMA_Handle function,
     GLECMA_Handle * out_record, uint32_t * out_index);
 
+/**
+ * @brief Whether a value is a constructor (clause 7.2.4): a script function made from a plain function or a class
+ *   constructor (its kind is in the constant it was made from, which is known before its first call), or an object
+ *   whose own [[Construct]] says so. Takes handles in the top scope for a script function.
+ */
+GLECMA_INTERNAL_API bool glecma_value_is_constructor(GLECMA_Agent * agent, GLECMA_Value v);
+
 /** @brief A script function's evaluation record, in a new handle, and ordinal. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_info(GLECMA_Agent * agent, GLECMA_Handle function,
     GLECMA_Handle * out_evaluation, uint32_t * out_ordinal, GLECMA_Failure * failure);

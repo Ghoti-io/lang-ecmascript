@@ -3827,32 +3827,6 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
   return finish_op(r, in, pc, p, GLECMA_NO_HANDLE, result, UINT32_MAX, refusals_before);
 }
 
-/* Whether a value is a constructor (clause 7.2.4): a script function made from a plain function or a class constructor
- * (its kind is in the constant it was made from, which is known before its first call), or an object whose own
- * [[Construct]] says so. */
-static bool value_is_constructor(Run * r, GLECMA_Value v) {
-  GLECMA_Agent * agent = r->agent;
-  if (!glecma_value_is_object(v)) {
-    return false;
-  }
-  if (glecma_value_is_script_function(agent, v)) {
-    GLECMA_Handle fh, origin = GLECMA_NO_HANDLE;
-    uint32_t index = UINT32_MAX;
-    GLECMA_UnitRecordView view;
-    if (glecma_handle_new(agent, v, &fh, NULL) != GLECMA_OK ||
-        glecma_script_function_origin(agent, fh, &origin, &index) != GLECMA_OK || origin == GLECMA_NO_HANDLE ||
-        glecma_unit_record_view(agent, origin, &view) != GLECMA_OK || view.unit == NULL ||
-        index >= view.unit->constant_count) {
-      return false;
-    }
-    const GLECMA_Constant * c = &view.unit->constants[index];
-    uint32_t kind = c->type == GLECMA_CONSTANT_UNIT ? c->u.unit->kind
-                    : c->type == GLECMA_CONSTANT_UNCOMPILED ? c->u.uncompiled.kind : 0u;
-    return kind == GLECMA_FNKIND_FUNCTION || kind == GLECMA_FNKIND_CONSTRUCTOR || kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR;
-  }
-  return glecma_is_constructor(agent, v);
-}
-
 /* ---- The story-3 instructions that run in a scope ---------------------------------------------------- */
 
 static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
@@ -3890,7 +3864,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     // ClassDefinitionEvaluation steps 8 and 9 (clause 15.7.14): mode 0, the value of `extends` is null or a constructor;
     // mode 1, its `prototype` is an object or null.
     GLECMA_Value hv = SLOT(r, in->operands[0]);
-    bool ok = glecma_value_is_null(hv) || (in->operands[1] == 0 ? value_is_constructor(r, hv) : glecma_value_is_object(hv));
+    bool ok = glecma_value_is_null(hv) || (in->operands[1] == 0 ? glecma_value_is_constructor(r->agent, hv) : glecma_value_is_object(hv));
     if (!ok) {
       p = throw_row(r, in->operands[1] == 0 ? GLECMA_ERROR_CODE_HERITAGE_NOT_CONSTRUCTOR
                                            : GLECMA_ERROR_CODE_HERITAGE_BAD_PROTOTYPE, NULL, &result);

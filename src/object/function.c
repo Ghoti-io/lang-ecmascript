@@ -815,3 +815,27 @@ GLECMA_Result glecma_native_function_to_string(GLECMA_Agent * agent, GLECMA_Hand
   }
   return s;
 }
+
+bool glecma_value_is_constructor(GLECMA_Agent * agent, GLECMA_Value v) {
+  if (!glecma_value_is_object(v)) {
+    return false;
+  }
+  if (!glecma_value_is_script_function(agent, v)) {
+    return glecma_is_constructor(agent, v);
+  }
+  GLECMA_Handle function, origin = GLECMA_NO_HANDLE;
+  uint32_t index = UINT32_MAX;
+  GLECMA_UnitRecordView view;
+  if (glecma_handle_new(agent, v, &function, NULL) != GLECMA_OK ||
+      glecma_script_function_origin(agent, function, &origin, &index) != GLECMA_OK || origin == GLECMA_NO_HANDLE ||
+      glecma_unit_record_view(agent, origin, &view) != GLECMA_OK || view.unit == NULL ||
+      index >= view.unit->constant_count) {
+    return false;
+  }
+  const GLECMA_Constant * c = &view.unit->constants[index];
+  uint32_t kind = c->type == GLECMA_CONSTANT_UNIT         ? c->u.unit->kind
+                  : c->type == GLECMA_CONSTANT_UNCOMPILED ? c->u.uncompiled.kind
+                                                          : 0u;
+  return kind == GLECMA_FNKIND_FUNCTION || kind == GLECMA_FNKIND_CONSTRUCTOR ||
+         kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR;
+}

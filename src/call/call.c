@@ -107,7 +107,7 @@ GLECMA_Result glecma_obj_construct(GLECMA_Agent * agent, GLECMA_Handle callee, G
   const GLECMA_ObjectMethods * m = glecma_methods_of(agent, glecma_hv(agent, callee));
   GLECMA_Value nt = GLECMA_UNDEFINED;
   if (m == NULL || m->construct == NULL || glecma_handle_get(agent, new_target, &nt) != GLECMA_OK ||
-      !glecma_is_constructor(agent, nt)) {
+      !glecma_value_is_constructor(agent, nt)) {
     return glecma_object_invalid(failure, "The callee or the new target is not a constructor");
   }
   return m->construct(agent, callee, arguments, new_target, out, failure);

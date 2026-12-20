@@ -27,3 +27,20 @@ check(new R1().r === 1 && new R2().t === 2, 'constructor results');
 class GS { get p() { return this._p + 1; } set p(v) { this._p = v; } } var gs = new GS(); gs.p = 4; check(gs.p === 5, 'accessor pair');
 // The default constructor makes an object of the new target's prototype.
 class E0 { } check(Object.getPrototypeOf(new E0()) === E0.prototype, 'default constructor');
+// A class extending a built-in constructor (clause 13.3.7.1): super() constructs the built-in with the class as the
+// new target, so the object is of the built-in's kind and inherits from the class's prototype.
+class SubObject extends Object { m() { return 1; } } var so = new SubObject();
+check(so.m() === 1 && Object.getPrototypeOf(so) === SubObject.prototype, 'extends Object');
+class SubError extends Error {} var se = new SubError('boom');
+check(se instanceof SubError && se instanceof Error && se.message === 'boom', 'extends Error');
+class SubRange extends RangeError {} check(new SubRange('r') instanceof RangeError && new SubRange() instanceof SubRange, 'extends RangeError');
+class SubArray extends Array {} var sa = new SubArray(1, 2);
+check(sa instanceof SubArray && Array.isArray(sa) && sa.length === 2 && sa[1] === 2, 'extends Array');
+class SubString extends String {} var ss = new SubString('ab'); check(ss instanceof SubString && ss.length === 2 && ss[0] === 'a', 'extends String');
+class SubNumber extends Number {} check(new SubNumber(3) instanceof SubNumber && new SubNumber(3).valueOf() === 3, 'extends Number');
+class SubBoolean extends Boolean {} check(new SubBoolean(true) instanceof SubBoolean && new SubBoolean(true).valueOf() === true, 'extends Boolean');
+class SubFunction extends Function {} var sf = new SubFunction('return 7');
+check(sf instanceof SubFunction && sf() === 7, 'extends Function');
+class SubSymbol extends Symbol {} var st = 0; try { new SubSymbol(); } catch (x) { st = x instanceof TypeError; } check(st, 'extends Symbol cannot construct');
+class SubPromise extends Promise {} var sp = new SubPromise(function (res) { res(1); });
+check(sp instanceof SubPromise && sp instanceof Promise, 'extends Promise');
