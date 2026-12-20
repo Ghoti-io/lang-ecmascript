@@ -1,0 +1,13 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -2940,8 +2940,8 @@
+  * which is what a lazily compiled function is read again as. */
+ static uint32_t function_kind_of(const GLECMA_Node * fn, uint32_t method_kind) {
+   uint32_t flags = glecma_node_flags(fn);
+-  bool async = (flags & GLECMA_NODEF_ASYNC) != 0;
+-  bool generator = (flags & GLECMA_NODEF_GENERATOR) != 0;
++  bool async = false;
++  bool generator = (flags & GLECMA_NODEF_GENERATOR) != 0 && false;
+   if (kind_of(fn) == GLECMA_NODE_ARROW_FUNCTION) {
+     return async ? GLECMA_FNKIND_ASYNC_ARROW : GLECMA_FNKIND_ARROW;
+   }

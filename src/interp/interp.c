@@ -611,7 +611,7 @@ static GLECMA_Result frame_this(GLECMA_Agent * agent, const GLECMA_Unit * unit, 
       glecma_script_function_captures(agent, fv, &cenv, &cthis, &cnt) != GLECMA_OK) {
     return GLECMA_OK;
   }
-  if (unit->kind == GLECMA_FNKIND_ARROW || unit->kind == GLECMA_UNITKIND_EVAL) {
+  if (unit->kind == GLECMA_FNKIND_ARROW || unit->kind == GLECMA_FNKIND_ASYNC_ARROW || unit->kind == GLECMA_UNITKIND_EVAL) {
     GLECMA_Result s = glecma_handle_new(agent, cthis, out_this, NULL);
     if (s == GLECMA_OK) {
       // The first handle may have collected: the new target is read again from the function.
@@ -2453,12 +2453,14 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         goto constructed;
       }
       if (view.unit->kind != GLECMA_FNKIND_FUNCTION && view.unit->kind != GLECMA_FNKIND_CONSTRUCTOR) {
-        if (view.unit->kind == GLECMA_FNKIND_ARROW || view.unit->kind == GLECMA_FNKIND_METHOD ||
-            view.unit->kind == GLECMA_FNKIND_GETTER || view.unit->kind == GLECMA_FNKIND_SETTER) {
+        if (view.unit->kind == GLECMA_FNKIND_ARROW || view.unit->kind == GLECMA_FNKIND_ASYNC_ARROW ||
+            view.unit->kind == GLECMA_FNKIND_METHOD || view.unit->kind == GLECMA_FNKIND_GETTER ||
+            view.unit->kind == GLECMA_FNKIND_SETTER || view.unit->kind == GLECMA_FNKIND_GENERATOR ||
+            view.unit->kind == GLECMA_FNKIND_ASYNC_FUNCTION || view.unit->kind == GLECMA_FNKIND_ASYNC_GENERATOR) {
           p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR, &result);
           goto constructed;
         }
-        return decline(r); // classes, generators and async functions
+        return decline(r); // classes
       }
       GLECMA_Handle proto = GLECMA_NO_HANDLE, key, made;
       GLECMA_Outcome go = GLECMA_OUTCOME_INIT;
@@ -3086,7 +3088,7 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
   if (t == GLECMA_OK && origin != GLECMA_NO_HANDLE) {
     t = glecma_script_function_set_origin(agent, fn, origin, k);
   }
-  bool arrow = kind == GLECMA_FNKIND_ARROW;
+  bool arrow = kind == GLECMA_FNKIND_ARROW || kind == GLECMA_FNKIND_ASYNC_ARROW;
   env = th = nt = GLECMA_NO_HANDLE;
   refresh(r);
   if (t == GLECMA_OK && glecma_value_is_env(agent, r->S[GLECMA_FRAME_ENVIRONMENT], NULL)) {
@@ -3134,6 +3136,19 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
     }
     if (t == GLECMA_OK) {
       t = define_named_data(r, prototype, "constructor", fn, true, false, true);
+    }
+    if (t == GLECMA_OK) {
+      t = define_named_data(r, fn, "prototype", prototype, true, false, false);
+    }
+  }
+  if (t == GLECMA_OK && (kind == GLECMA_FNKIND_GENERATOR || kind == GLECMA_FNKIND_ASYNC_GENERATOR)) {
+    // A generator function's `prototype` (clauses 15.5.4 and 15.6.4) inherits from the generator prototype of its
+    // kind and has no `constructor`.
+    GLECMA_Handle generator_proto, prototype;
+    t = realm_intrinsic(r, kind == GLECMA_FNKIND_GENERATOR ? GLECMA_INTRINSIC_GENERATOR_PROTOTYPE
+        : GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE, &generator_proto);
+    if (t == GLECMA_OK) {
+      t = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, generator_proto, &prototype, NULL);
     }
     if (t == GLECMA_OK) {
       t = define_named_data(r, fn, "prototype", prototype, true, false, false);

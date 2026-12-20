@@ -1149,6 +1149,10 @@ static uint32_t compile_function_kind(Fn * f, const GLECMA_Node * node, uint32_t
 static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t name_reg);
 static uint32_t function_kind_of(const GLECMA_Node * fn, uint32_t method_kind);
 
+static bool arrow_kind(uint32_t kind) {
+  return kind == GLECMA_FNKIND_ARROW || kind == GLECMA_FNKIND_ASYNC_ARROW;
+}
+
 static uint32_t temp_dst(Fn * f, int32_t dst) {
   return dst >= 0 ? (uint32_t)dst : alloc_slot(f);
 }
@@ -2931,11 +2935,21 @@ static bool literal_key(Fn * f, const GLECMA_Node * key, uint32_t * name, int32_
   }
 }
 
+/* The kind of unit a function node makes. A method, an accessor or a constructor keeps its own kind and says
+ * generator or async by the unit's flags; every other function takes the kind its text spells (clause 15.5 to 15.9),
+ * which is what a lazily compiled function is read again as. */
 static uint32_t function_kind_of(const GLECMA_Node * fn, uint32_t method_kind) {
+  uint32_t flags = glecma_node_flags(fn);
+  bool async = (flags & GLECMA_NODEF_ASYNC) != 0;
+  bool generator = (flags & GLECMA_NODEF_GENERATOR) != 0;
   if (kind_of(fn) == GLECMA_NODE_ARROW_FUNCTION) {
-    return GLECMA_FNKIND_ARROW;
+    return async ? GLECMA_FNKIND_ASYNC_ARROW : GLECMA_FNKIND_ARROW;
   }
-  return method_kind != 0 ? method_kind : GLECMA_FNKIND_FUNCTION;
+  if (method_kind != 0) {
+    return method_kind;
+  }
+  return async ? (generator ? GLECMA_FNKIND_ASYNC_GENERATOR : GLECMA_FNKIND_ASYNC_FUNCTION)
+               : (generator ? GLECMA_FNKIND_GENERATOR : GLECMA_FNKIND_FUNCTION);
 }
 
 static int32_t object_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
@@ -4151,6 +4165,15 @@ static void unit_header(Fn * f, uint32_t kind, size_t start, size_t end, uint32_
   if (f->strict) {
     u->flags |= GLECMA_UNIT_STRICT;
   }
+  if (f->function_node != NULL && !f->script) {
+    uint32_t node_flags = glecma_node_flags(f->function_node);
+    if ((node_flags & GLECMA_NODEF_GENERATOR) != 0) {
+      u->flags |= GLECMA_UNIT_GENERATOR;
+    }
+    if ((node_flags & GLECMA_NODEF_ASYNC) != 0) {
+      u->flags |= GLECMA_UNIT_ASYNC;
+    }
+  }
   if (((summary_flags & GLECMA_SF_ARGUMENTS) != 0 && !f->arrow) || f->has_rest) {
     u->flags |= GLECMA_UNIT_USES_ARGUMENTS;
   }
@@ -4254,7 +4277,7 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
   f.var_scope = scope;
   f.kind = unit_kind;
   f.wide_jumps = wide;
-  f.arrow = unit_kind == GLECMA_FNKIND_ARROW;
+  f.arrow = arrow_kind(unit_kind);
   f.chain_nullish = NO_LABEL;
   f.top = outer != NULL ? outer->top : (c->function_mode ? &c->outer_frame : NULL);
   f.level = outer != NULL ? outer->level + 1u : c->root_level;
@@ -4653,7 +4676,7 @@ static void uncompiled_destroy(Fn * f, GLECMA_Uncompiled * k) {
  * cap, which the constant then records (the script does not fail). */
 static uint32_t compile_function_kind(Fn * f, const GLECMA_Node * node, uint32_t unit_kind) {
   Compiler * c = f->c;
-  uint32_t scope_kind = unit_kind == GLECMA_FNKIND_ARROW ? GLECMA_BSCOPE_ARROW : GLECMA_BSCOPE_FUNCTION;
+  uint32_t scope_kind = arrow_kind(unit_kind) ? GLECMA_BSCOPE_ARROW : GLECMA_BSCOPE_FUNCTION;
   uint32_t scope = find_scope(c, scope_kind, glecma_node_start(node));
   if (scope == GLECMA_NO_SCOPE) {
     fail(c, GLECMA_ERR_INTERNAL, "a function has no scope");
@@ -5753,7 +5776,7 @@ GLECMA_Result glecma_compile_function(const GLECMA_Unit * parent, const GLECMA_U
   Attempt att = {NULL, false};
   if (!failed(&c)) {
     const GLECMA_Node * root = glecma_tree_root(tree);
-    uint32_t scope_kind = k->kind == GLECMA_FNKIND_ARROW ? GLECMA_BSCOPE_ARROW : GLECMA_BSCOPE_FUNCTION;
+    uint32_t scope_kind = arrow_kind(k->kind) ? GLECMA_BSCOPE_ARROW : GLECMA_BSCOPE_FUNCTION;
     uint32_t scope = find_scope(&c, scope_kind, glecma_node_start(root));
     if (scope == GLECMA_NO_SCOPE || scope == 0) {
       fail(&c, GLECMA_ERR_INTERNAL, "the function read again has no scope");

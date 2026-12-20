@@ -12,9 +12,9 @@ Fails when
   * a row is malformed: a repeated name or identifier, a source outside the
     three, a feature that is not a lowercase word, a row conditioned on a
     feature the build defines that is not a `test` row (a `test` row's feature
-    must be one no build defines), a filled_by that is neither M2 nor a story
-    of milestone 4;
-  * the pending ledger (rows not filled by M2) is not the count in
+    must be one no build defines), a filled_by that is neither M2, M3 nor a
+    story of milestone 4;
+  * the pending ledger (rows not filled by M2 or M3) is not the count in
     tools/ecma262/intrinsics-pending.txt: the ledger only shrinks, and the
     count is lowered with the row.
 
@@ -28,6 +28,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+FILLED = {'M2', 'M3'}
 M4_STORIES = {'M4 s1', 'M4 s1b'} | {'M4 s%d' % i for i in range(2, 15)}
 
 
@@ -114,9 +115,9 @@ def main():
                 fail('%s: conditioned on %r, which features.def does not define' % (name, feature))
         elif source == 'test':
             fail('%s: a test row names its feature' % name)
-        if filled != 'M2' and filled not in M4_STORIES:
-            fail('%s: filled_by %r is neither M2 nor a story of milestone 4' % (name, filled))
-    pending = sum(1 for r in rows if r[4] != 'M2')
+        if filled not in FILLED and filled not in M4_STORIES:
+            fail('%s: filled_by %r is neither M2, M3 nor a story of milestone 4' % (name, filled))
+    pending = sum(1 for r in rows if r[4] not in FILLED)
     want = None
     for line in open(os.path.join(root, 'tools/ecma262/intrinsics-pending.txt')):
         line = line.strip()

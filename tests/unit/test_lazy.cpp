@@ -1098,6 +1098,53 @@ TEST(Lazy, AScriptDeclaresMoreGlobalNamesThanAScopeHoldsHandlesFor) {
   EXPECT_EQ(s.text, "2");
 }
 
+TEST(Lazy, EveryKindOfFunctionIsReadAgainAsTheKindItsTextSpells) {
+  // A generator, an async function, an async generator and an async arrow record the kind their text spells, so the
+  // function read again at its first call is the function the first parse read (it was recorded as a plain function,
+  // and the read refused it as a different one). The compiler does not build them yet, so the compile ends the run
+  // there rather than at a failed read.
+  struct Row {
+    const char * source;
+    uint32_t kind;
+  };
+  const Row rows[] = {
+      {"function* g() { return 1; }", GLECMA_FNKIND_GENERATOR},
+      {"async function f() { return 1; }", GLECMA_FNKIND_ASYNC_FUNCTION},
+      {"async function* h() { return 1; }", GLECMA_FNKIND_ASYNC_GENERATOR},
+      {"var a = async () => 1;", GLECMA_FNKIND_ASYNC_ARROW},
+      {"var a = async x => x;", GLECMA_FNKIND_ASYNC_ARROW},
+      {"var a = function* () {};", GLECMA_FNKIND_GENERATOR},
+      {"var a = async function () {};", GLECMA_FNKIND_ASYNC_FUNCTION},
+      {"var a = () => 1;", GLECMA_FNKIND_ARROW},
+  };
+  for (const Row & row : rows) {
+    Parsed p = Parse(row.source);
+    GLECMA_Unit * unit = nullptr;
+    GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+    ASSERT_EQ(glecma_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK) << row.source;
+    const GLECMA_Uncompiled * f = nullptr;
+    for (uint32_t i = 0; i < unit->constant_count; i++) {
+      if (unit->constants[i].type == GLECMA_CONSTANT_UNCOMPILED) {
+        f = &unit->constants[i].u.uncompiled;
+      }
+    }
+    ASSERT_NE(f, nullptr) << row.source;
+    EXPECT_EQ(f->kind, row.kind) << row.source;
+    GLECMA_Unit * made = nullptr;
+    GLECMA_Failure again = GLECMA_FAILURE_INIT;
+    GLECMA_Result r = glecma_compile_function(unit, f, nullptr, nullptr, &again, &made);
+    if (row.kind == GLECMA_FNKIND_ARROW) {
+      EXPECT_EQ(r, GLECMA_OK) << row.source;
+    } else {
+      EXPECT_NE(r, GLECMA_ERR_INTERNAL) << row.source << ": the function read again as another one";
+    }
+    if (made != nullptr) {
+      glecma_unit_release(made);
+    }
+    glecma_unit_release(unit);
+  }
+}
+
 }  // namespace
 
 int main(int argc, char ** argv) {

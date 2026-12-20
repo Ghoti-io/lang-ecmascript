@@ -89,3 +89,17 @@ check(log.join() === "", "an error from next() does not close");
 var count = 0;
 a: b: for (var v12 of [1, 2]) { count++; continue a; }
 check(count === 2, "two labels on one loop");
+// A generator function's prototype object (clauses 15.5.4, 15.6.4, 27.5.1 and 27.6.1): made with the function,
+// inheriting from the generator prototype of its kind, with no constructor of its own.
+function* gen1() {}
+function* gen2() {}
+async function* agen() {}
+var proto1 = Object.getPrototypeOf(gen1.prototype);
+if (typeof gen1.prototype !== "object" || gen1.prototype === gen2.prototype) { throw new Error("a prototype each"); }
+if (Object.getPrototypeOf(gen2.prototype) !== proto1 || proto1 === Object.prototype) { throw new Error("generator prototype"); }
+if (Object.getPrototypeOf(agen.prototype) === proto1) { throw new Error("async generator prototype"); }
+if (Object.getOwnPropertyDescriptor(gen1, "prototype").enumerable) { throw new Error("not enumerable"); }
+if (Object.getOwnPropertyDescriptor(gen1, "prototype").configurable) { throw new Error("not configurable"); }
+if (!Object.getOwnPropertyDescriptor(gen1, "prototype").writable) { throw new Error("writable"); }
+if (Object.getOwnPropertyDescriptor(gen1.prototype, "constructor") !== undefined) { throw new Error("no constructor"); }
+if (typeof gen1 !== "function") { throw new Error("a function"); }

@@ -431,4 +431,5 @@
 413|static-block-this-undefined|A static block and a static initializer run with this undefined instead of the class|413-static-block-this-undefined.patch|check-builtins
 414|lazy-compile-forgets-private-names|A function compiled alone is not told the private names around it, so the re-read refuses its #x|414-lazy-compile-forgets-private-names.patch|check-lazy
 # Milestone 3 story 7 (generators and async functions) registers 415 onward.
+415|lazy-function-kind-ignores-flags|A generator or async function left to be compiled records the kind of a plain function, so it is read again as another one|415-lazy-function-kind-ignores-flags.patch|check-lazy
 416|declare-globals-keeps-handles|A script's global declarations keep every name's handles, so a script with many names ends with the internal reason|416-declare-globals-keeps-handles.patch|check-lazy

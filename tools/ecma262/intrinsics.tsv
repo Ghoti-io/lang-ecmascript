@@ -12,7 +12,8 @@
 #               test: a row that exists only to prove a feature condition
 #   feature     a feature of src/core/features.def a realm's set must have for
 #               the slot to be installed; - for none
-#   filled_by   M2: story 7 populates the slot; M4 sN: the pending ledger's
+#   filled_by   M2 or M3: the milestone that populated the slot (realm creation
+#               fills it); M4 sN: the pending ledger's
 #               entry, the story that fills the slot (M4 s1 takes the ledger
 #               over, M4 s14 empties it)
 #
@@ -31,7 +32,7 @@
 %AsyncFromSyncIteratorPrototype%	ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE	table	-	M4 s7
 %AsyncFunction%	ASYNC_FUNCTION	table	-	M4 s8
 %AsyncGeneratorFunction%	ASYNC_GENERATOR_FUNCTION	table	-	M4 s7
-%AsyncGeneratorPrototype%	ASYNC_GENERATOR_PROTOTYPE	table	-	M4 s7
+%AsyncGeneratorPrototype%	ASYNC_GENERATOR_PROTOTYPE	table	-	M3
 %AsyncIteratorPrototype%	ASYNC_ITERATOR_PROTOTYPE	table	-	M2
 %Atomics%	ATOMICS	table	-	M4 s13
 %BigInt%	BIG_INT	table	-	M2
@@ -54,7 +55,7 @@
 %ForInIteratorPrototype%	FOR_IN_ITERATOR_PROTOTYPE	table	-	M4 s7
 %Function%	FUNCTION	table	-	M2
 %GeneratorFunction%	GENERATOR_FUNCTION	table	-	M4 s7
-%GeneratorPrototype%	GENERATOR_PROTOTYPE	table	-	M4 s7
+%GeneratorPrototype%	GENERATOR_PROTOTYPE	table	-	M3
 %Int8Array%	INT_8_ARRAY	table	-	M4 s11
 %Int16Array%	INT_16_ARRAY	table	-	M4 s11
 %Int32Array%	INT_32_ARRAY	table	-	M4 s11
