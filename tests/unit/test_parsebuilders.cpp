@@ -91,7 +91,7 @@ std::string Events(const Parsed & p) {
         break;
       }
       case GLECMA_BEV_USE: {
-        static const char * const names[] = {"?", "this", "super.", "super()", "new.target", "eval", "import.meta"};
+        static const char * const names[] = {"?", "this", "super.", "super()", "new.target", "eval", "import.meta", "derived-constructor"};
         out += std::string("use ") + names[e->what];
         break;
       }
@@ -213,7 +213,7 @@ TEST(ParseBuilders, DeclarationAndReferenceEventsCarryWhatAScopeSummaryNeeds) {
         "+script class A +class cname A ref B:r +function use this -function +field -field +static ref y:r -static +function -function -class -script"},
     {"x = class C {};", "+script ref x:w +class cname C +function -function -class -script"},
     {"class A extends B { constructor() { this; new.target; super.x; super(); eval(y); a.eval(y); (0, eval)(z); } }",
-        "+script class A +class cname A ref B:r +function use this use new.target use super. use super() "
+        "+script class A +class cname A ref B:r +function use derived-constructor use this use new.target use super. use super() "
         "ref eval:r ref y:r use eval ref a:r ref y:r ref eval:r ref z:r -function -class -script"},
     {"if (a) function f() {}", "+script ref a:r +block function f +function -function -block -script"},
     {"a: b;", "+script ref b:r -script"},
