@@ -1761,9 +1761,63 @@ built.
    a register or stack machine chosen when the compiler is designed, with a
    poll at every function entry and loop head so that budgets, pauses and
    the debugger have somewhere to stop.
-4. **Interpreter.** Executes bytecode on runtime-core frames, with inline
-   caches over object shapes for property access.
+4. **Interpreter.** Executes bytecode on runtime-core frames. It has no inline
+   caches: the bytecode reserves a feedback slot at each site that would want
+   one (the unit declares each slot's site kind, and the verifier checks every
+   feedback operand against it), and the baseline tier fills them and builds
+   the caches over object shapes for property access.
 5. **Baseline JIT**, as above: a tier above the interpreter, not in this library.
+
+## Seams for the debugger, the host API and the tiers above
+
+Nothing here is a debugger, a host API or a code generator. Each mechanism the later layers need is built to the point
+where a stub in the test tree exercises it, and is internal (no public header names it).
+
+**Patches.** An agent holds a patch registry (`src/interp/seam.c`), keyed by unit. A break patch (the instruction at an
+offset is replaced by a poll that reports a stop) and a probe patch (the same site, counting) are written into the
+agent's own copy of the unit's stream, made the first time a patch is armed, and never into the shared
+`unit->bytes`: two agents that run one unit do not see each other's patches, and the shared stream is byte-identical
+before, during and after (the tests compare a hash). A privileged unit (a built-in's) refuses a break patch and accepts
+a probe patch at every instruction start of its copy. A patch armed at a stop takes effect in a live activation of the
+unit, because the frame reads the copy through the registry on every dispatch of an instrumented run.
+
+**Dispatch modes.** A run is normal or instrumented. The instrumented dispatch (`exec_frame_instrumented`) performs a
+count action, a step poll or both before each instruction, and gives the normal dispatch's result and fuel. The normal
+dispatch is chosen when no action is armed, so a detached run pays nothing: the choice is made at the run's start, and
+the loop that executes instructions has no test for the mode.
+
+**Restart.** A frame can be restarted at its function's entry when the function's parameters have not been written. The
+compiler records `written_params` for each function: a parameter reached through `with` or a closure is an environment
+binding, and writing it is not a slot write. With the attached push path selected, a function that may write its
+parameters has its arguments copied to a debugger-owned side stack and restarts from the originals; the same function
+pushed before the attach is not restartable (`GLECMA_RESTART_NO_COPY`). The side stack is a root source, is truncated
+by frame depth when the frames above are gone and at the end of a run, and costs nothing detached (no copy and equal
+fuel, tested). A frame is refused with the reason: not a script frame, a coroutine, below an opaque host frame, or with
+frames above it that are not script frames.
+
+**Unit replacement.** A unit record's code unit is replaced with frames of the old unit live and a generator suspended
+in it: the live frames keep the old unit (they hold it), and a call after the replacement reaches the new one. No
+function object is visited. The record holds a counted reference to its unit, so the old unit lives as long as a frame or a suspended generator holds it.
+
+**The foreign call.** `glecma_interp_push_foreign_call` is the internal entry that the host API's `glecma_call_foreign`
+will wrap. Called from inside a boundary of a running context (after the engine's setup), it pushes a script call as a
+frame of the other engine's activation, so a stub engine calls this engine through `grcore_boundary_enter` with
+`resumable` true, is paused at every poll inside the callee, resumed (also on another thread), and unwound by a limit
+the other side cannot catch. This engine's native calling a stub engine's function goes through the same boundary in the
+other direction.
+
+**Budget scopes.** A nested run is stopped by its own scope (runtime-core's `grcore_budget_scope_*`) and otherwise draws
+on its parent's. An unwind for one scope alone ends when the native that opened the scope closes or unwinds it
+(`scope_unwind`); a ceiling limit that a native swallowed still unwinds the whole run, and the test of that is a planted
+defect.
+
+**The debugger's descriptor.** The engine's descriptor points at `glecma_engine_debug` (`src/engine/debug.c`), which
+answers `logical_activation`, `elided_frames`, `blackboxed`, `evaluation_boundary` and `breakable_locations`; the
+others are NULL, so runtime-core answers UNSUPPORTED. A logical activation of a generator or async frame is its cell's
+stable id, so one activation keeps its id across suspensions; any other frame's is its index in the stack.
+`breakable_locations` answers the position rows of the registered source units bound in the current realm, with the
+column counted from one. The source registry, the blackbox set and the evaluation-boundary marks are the agent's
+(`seam.c`).
 
 ## The value word
 

@@ -1,0 +1,3 @@
+# Disagreements between this library and the pinned Node over generated programs (tools/check-node-behavior.py), each classified.
+# id (behavior:NNNNNN)	class (edition or v8-defect)	reason: the clause, or what V8 does
+# Proper tail calls are classified by rule, not by row.

@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3811,7 +3811,7 @@
+   case GLECMA_OP_BitOr: case GLECMA_OP_BitOrImm: z = (double)(to_int32(x) | to_int32(y)); break;
+   case GLECMA_OP_BitXor: z = (double)(to_int32(x) ^ to_int32(y)); break;
+   case GLECMA_OP_ShiftLeft: case GLECMA_OP_ShiftLeftImm:
+-    z = (double)(int32_t)((uint32_t)to_int32(x) << ((uint32_t)to_int32(y) & 31u));
++    z = (double)(int32_t)((uint32_t)to_int32(x) << ((uint32_t)to_int32(y) & 15u));
+     break;
+   case GLECMA_OP_ShiftRight: case GLECMA_OP_ShiftRightImm:
+     z = (double)(to_int32(x) >> ((uint32_t)to_int32(y) & 31u));

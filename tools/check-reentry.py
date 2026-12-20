@@ -7,8 +7,8 @@ back into script calls). Engine C never runs script any other way, so no other f
 functions, and the entries themselves may be named only where the interpreter's own interface declares them.
 
   * `run_frames` is called only by those two entries;
-  * `run_frames_inner` only by `run_frames`, `exec_frame` only by `run_frames_inner`, `step_frame` only by
-    `exec_frame`;
+  * `run_frames_inner` only by `run_frames`, `exec_frame` and `exec_frame_instrumented` (the dispatch with a
+    tool's actions armed) only by `run_frames_inner`, `step_frame` only by those two;
   * no other file of src/ names any of them;
   * `glecma_interp_reenter` is called by no function of src/ (a native of the host calls it, never the engine's C)
     outside the interpreter's own definition and declaration.
@@ -24,7 +24,8 @@ LOOP = {
     "run_frames": {"glecma_agent_entry", "glecma_interp_reenter"},
     "run_frames_inner": {"run_frames"},
     "exec_frame": {"run_frames_inner"},
-    "step_frame": {"exec_frame"},
+    "exec_frame_instrumented": {"run_frames_inner"},
+    "step_frame": {"exec_frame", "exec_frame_instrumented"},
 }
 ENTRIES = ("glecma_agent_entry", "glecma_interp_reenter")
 
@@ -105,6 +106,14 @@ GRCORE_Step glecma_agent_entry(void) {
         "a helper runs the loop": {"src/interp/interp.c": good["src/interp/interp.c"] + """
 static Flow helper(Run * r) {
   return run_frames(r);
+}
+"""},
+        "a helper runs the instrumented loop": {"src/interp/interp.c": good["src/interp/interp.c"] + """
+static Flow exec_frame_instrumented(Run * r) {
+  return step_frame(r);
+}
+static Flow helper(Run * r) {
+  return exec_frame_instrumented(r);
 }
 """},
         "another file names the loop": dict(good, **{"src/object/x.c": "void f(void) { run_frames(0); }\n"}),

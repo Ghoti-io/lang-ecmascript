@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -948,7 +948,7 @@
+ /* Records that the run is unwinding, and whether one fuel scope alone is the reason. */
+ static void mark_unwinding(GLECMA_Interp * in, const GRCORE_Context * context) {
+   in->unwinding = true;
+-  in->scope_unwind = grcore_context_fuel_scope_unwinding(context) != 0;
++  in->scope_unwind = grcore_context_fuel_scope_unwinding(context) != 0 && false;
+ }
+ 
+ static Flow take_poll(Run * r, GLECMA_PollKindTaken kind) {

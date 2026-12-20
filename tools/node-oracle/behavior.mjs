@@ -1,0 +1,21 @@
+// The behavior oracle (tools/check-node-behavior.py): reads one program path per line on standard input, runs each in a
+// fresh context after the shared prelude, and answers `path<TAB>JSON of the trace` per line. A program that throws out of
+// its blocks answers `UNCAUGHT:<name>`. The first line on standard error says which node and V8 ran, and the flags.
+import fs from "node:fs";
+import vm from "node:vm";
+import readline from "node:readline";
+
+const prelude = 'var __t = ""; function __log(v) { __t = __t + typeof v + ":" + v + "|"; }\n';
+process.stderr.write(`node ${process.version}, V8 ${process.versions.v8}, Unicode ${process.versions.unicode ?? "?"}, flags ${JSON.stringify(process.execArgv)}\n`);
+const rl = readline.createInterface({ input: process.stdin });
+for await (const line of rl) {
+  if (line === "") continue;
+  const text = fs.readFileSync(line, "utf8");
+  let answer;
+  try {
+    answer = vm.runInNewContext(prelude + text + "\n__t", {}, { timeout: 20000 });
+  } catch (e) {
+    answer = "UNCAUGHT:" + (e && e.name);
+  }
+  process.stdout.write(line + "\t" + JSON.stringify(answer) + "\n");
+}

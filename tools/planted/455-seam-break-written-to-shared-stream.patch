@@ -1,0 +1,10 @@
+--- a/src/interp/seam.c
++++ b/src/interp/seam.c
+@@ -224,6 +224,7 @@
+   }
+   row->kinds |= (uint32_t)kind;
+   c->copy[offset] = (uint8_t)GLECMA_OP_Break;
++  ((uint8_t *)(uintptr_t)unit->bytes)[offset] = (uint8_t)GLECMA_OP_Break;
+   return GLECMA_OK;
+ }
+ 

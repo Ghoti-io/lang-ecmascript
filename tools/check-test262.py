@@ -1093,6 +1093,16 @@ def clear_milestone(cause):
         return "M4 s1b"
     if cause.startswith("async test"):
         return "M3 story 7"
+    # What M3 does not build, each scheduled where the facility it waits for is built.
+    scheduled = {
+        "not built: RegExpLiteral": "M4 s10 (RegExp: a literal creates a RegExp object)",
+        "not built: a function's own realm (a second realm's function runs in the current realm)":
+            "M5 s5 (the foreign-call entry switches the current realm; M3 keeps the call path free of a realm check)",
+        "not built: DeleteKeyed": "M4 s5 (String: the wrapper a primitive string's delete needs)",
+        "not built: DefineMethod": "M4 s4 (BigInt: the property key of a BigInt literal name)",
+    }
+    if cause in scheduled:
+        return scheduled[cause]
     return "M3 (must be empty at the close of story 9)"
 
 

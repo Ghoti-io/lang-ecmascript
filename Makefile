@@ -283,7 +283,7 @@ LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-builtins check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-builtins check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
 
 # One test binary's run is bounded (tools/run-gtest-full.sh, GTEST_FULL_TIMEOUT,
 # 1800 s unless set); Valgrind runs the slow tests too, at many times the speed.
@@ -428,7 +428,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-libm check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-test262-exec check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
-.PHONY: check-coroutines check-builtins check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle
+.PHONY: check-coroutines check-builtins check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
 .PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
@@ -581,6 +581,14 @@ check-differential: $(T262_DRIVER) ## The tree builder and the checking builder 
 		--classification tests/data-test262-classification.tsv \
 		--tags tests/data-test262-tags.tsv --driver $(T262_DRIVER)
 
+check-ci: ## Fail if the CI workflow does not parse or names a make target the Makefile lacks
+	@python3 tools/check-ci-targets.py --selftest
+	@python3 tools/check-ci-targets.py
+
+check-clause-inventory: ## Fail if a clause of 6 to 17 or the annexes has no row in the inventory, or a row names a missing test
+	@python3 tools/check-clause-inventory.py --selftest
+	@python3 tools/check-clause-inventory.py
+
 check-clauses: ## Fail if the clause concordance is stale, or a cited clause is not in it
 	@python3 tools/test-check-clauses.py
 	@python3 tools/check-clauses.py
@@ -670,12 +678,24 @@ check-node-selftest: ## The differential's comparison logic and tables, offline
 	@python3 tools/check-node-differential.py --selftest
 	@python3 tools/test-check-node-differential.py
 	@python3 tools/check-node-objects.py --selftest
+	@python3 tools/check-node-behavior.py --selftest
 
 check-node-differential: $(T262_DRIVER) ## Compare accept/refuse with the pinned Node over test262, the corpus, the fuzz seeds and generated programs
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-differential.py \
 		--driver $(T262_DRIVER) --engine "$(NODE_ORACLE_ENGINE)" --generated $(NODE_GENERATED) \
 		--root $(T262_ROOT) --sums tools/test262/SHA256SUMS \
 		--classification tests/data-test262-classification.tsv --tags tests/data-test262-tags.tsv
+
+# The behavior differential: generated programs of the language this milestone runs, the trace each logs under the
+# pinned Node and under this library, compared (tools/check-node-behavior.py). Needs a container engine, so it is not
+# in `make test`; its generator and comparison are covered offline by check-node-selftest. Proper tail calls are the
+# one class Node answers differently by rule (the edition has them and V8 does not); any other difference is
+# classified in tests/data-node-behavior-differences.tsv or fails.
+NODE_BEHAVIOR_PROGRAMS ?= 400
+
+check-node-behavior: $(T262_EXEC) ## Compare the behavior of generated programs with the pinned Node
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-behavior.py \
+		--driver $(T262_EXEC) --engine "$(NODE_ORACLE_ENGINE)" --count $(NODE_BEHAVIOR_PROGRAMS)
 
 # The object model's Node differential: generated programs of Reflect and
 # Object calls, the trace the reference model says each prints, and the pinned

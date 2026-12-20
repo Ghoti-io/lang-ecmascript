@@ -1,0 +1,135 @@
+# The clause inventory (tools/check-clause-inventory.py): every clause of the 17th edition at depth two or less in clauses 6 to 17 and
+# the annexes, mapped to the story that builds it and the test that holds it.
+# clause	story	test	basis	note
+# story: M<n> s<k> (the milestone and story that builds the clause; `s` is the story number in that milestone's stories.yaml).
+# test: the test file that holds the clause (a file under tests/unit), or - where the clause is built by a later story.
+# basis: `unit` (a test of ours holds it) or `test262-only` (nothing here holds it but the test262 execution score; the note says
+#        what, and a row built by a later story is completed by M4 s14's inventory pass, the tests then named).
+# A row's note also names any part of the clause that rests on test262 alone.
+6	M2 s2	tests/unit/test_value.cpp	unit	the value word, the language types and the specification types the engine holds
+6.1	M2 s4	tests/unit/test_value.cpp	unit	language types: Undefined, Null, Boolean, String (s3), Symbol and BigInt (s4), Number, Object
+6.2	M2 s7	tests/unit/test_object.cpp	unit	specification types: Property Descriptor, Completion Record (M3 s6), Reference
+7	M2 s7	tests/unit/test_object.cpp	unit	abstract operations of this clause are built where their callers are: the entry below names each family
+7.1	M3 s7	tests/unit/test_interp.cpp	unit	type conversion; the Number and String conversions of built-ins are M4 s5 and s6
+7.2	M3 s7	tests/unit/test_equal.cpp	unit	testing and comparison, the equality and relational operators' abstract operations
+7.3	M2 s7	tests/unit/test_object.cpp	unit	operations on objects: Get, Set, Define, Delete, HasProperty, Invoke, private elements; the integrity levels
+7.4	M3 s9	tests/unit/test_run.cpp	unit	iterator operations as the for-of, spread, destructuring and yield* paths use them; helpers are M4 s8
+8	M3 s3	tests/unit/test_compile.cpp	unit	syntax-directed operations are the compiler's passes, and the early errors of M1
+8.1	M3 s7	tests/unit/test_interp.cpp	unit	runtime semantics: evaluation is the interpreter
+8.2	M3 s3	tests/unit/test_analyze.cpp	unit	scope analysis
+8.3	M3 s7	tests/unit/test_compile.cpp	unit	labels
+8.4	M3 s7	tests/unit/test_interp.cpp	unit	function name inference
+8.5	M1 s7	tests/unit/test_early.cpp	unit	Contains
+8.6	M1 s7	tests/unit/test_early.cpp	unit	miscellaneous: static semantics shared by the early errors and the compiler
+9	M3 s2	tests/unit/test_interp.cpp	unit	executable code and execution contexts
+9.1	M2 s8	tests/unit/test_env.cpp	unit	environment records
+9.2	M3 s8	tests/unit/test_private.cpp	unit	private environment records
+9.3	M2 s8	tests/unit/test_realm.cpp	unit	realms and their intrinsics tables
+9.4	M3 s2	tests/unit/test_run.cpp	unit	execution contexts, the running context and the active function
+9.5	M4 s9	-	test262-only	jobs and the host operations that enqueue them: the job queue is M4 s9 and its host seam M5 s4
+9.6	M2 s8	tests/unit/test_agent.cpp	unit	agents
+9.7	M4 s14	-	test262-only	agent clusters: shared memory is M4 s14
+9.8	M4 s14	-	test262-only	forward progress rests on test262 and the host's scheduling: M4 s14 and M5 s7
+9.9	M4 s10	-	test262-only	weak reference targets
+9.10	M4 s10	-	test262-only	ClearKeptObjects
+9.11	M4 s10	-	test262-only	AddToKeptObjects
+9.12	M4 s10	-	test262-only	CleanupFinalizationRegistry
+9.13	M4 s10	-	test262-only	CanBeHeldWeakly
+10	M2 s7	tests/unit/test_object.cpp	unit	ordinary and exotic objects
+10.1	M2 s7	tests/unit/test_object.cpp	unit	ordinary object internal methods and slots; the immutable prototype of 10.4.7 rests on test262
+10.2	M3 s3	tests/unit/test_interp.cpp	unit	ECMAScript function objects: call, construct, FunctionDeclarationInstantiation; the arguments object of 10.4.4 rests on test262
+10.3	M4 s1	-	test262-only	built-in function objects: the machinery is M4 s1 and %ThrowTypeError% uniqueness per realm rests on test262 from M4 s3
+10.4	M4 s6	-	test262-only	built-in exotic objects: String M4 s6, Array M4 s7, arguments M3 s7 (test262 only), integer-indexed M4 s12, module namespace M3 s10
+10.5	M4 s4	-	test262-only	proxy objects
+11	M1 s4	tests/unit/test_lexer.cpp	unit	source text
+11.1	M1 s1	tests/unit/test_source.cpp	unit	source text
+11.2	M3 s10	tests/unit/test_run.cpp	unit	types of source code: strict mode code, global, eval, function and module code
+12	M1 s4	tests/unit/test_lexer.cpp	unit	lexical grammar
+12.1	M1 s4	tests/unit/test_lexer.cpp	unit	format-control characters
+12.2	M1 s4	tests/unit/test_lexer.cpp	unit	white space
+12.3	M1 s4	tests/unit/test_lexer.cpp	unit	line terminators
+12.4	M1 s4	tests/unit/test_lexer.cpp	unit	comments
+12.5	M1 s4	tests/unit/test_lexer.cpp	unit	hashbang comments
+12.6	M1 s4	tests/unit/test_lexer.cpp	unit	tokens
+12.7	M1 s4	tests/unit/test_lexer.cpp	unit	names and keywords
+12.8	M1 s4	tests/unit/test_lexer.cpp	unit	punctuators
+12.9	M1 s4	tests/unit/test_lexer_literals.cpp	unit	literals
+12.10	M1 s6	tests/unit/test_parserstmt.cpp	unit	automatic semicolon insertion
+13	M3 s7	tests/unit/test_interp.cpp	unit	expressions
+13.1	M3 s7	tests/unit/test_interp.cpp	unit	identifiers: resolution and the TDZ
+13.2	M3 s7	tests/unit/test_interp.cpp	unit	primary expressions: literals, array and object initializers, templates, parenthesized
+13.3	M3 s7	tests/unit/test_interp.cpp	unit	left-hand-side expressions: member access, calls, new, super, optional chaining, tagged templates, import
+13.4	M3 s7	tests/unit/test_interp.cpp	unit	update expressions
+13.5	M3 s7	tests/unit/test_interp.cpp	unit	unary operators
+13.6	M3 s7	tests/unit/test_interp.cpp	unit	exponentiation
+13.7	M3 s7	tests/unit/test_interp.cpp	unit	multiplicative operators
+13.8	M3 s7	tests/unit/test_interp.cpp	unit	additive operators
+13.9	M3 s7	tests/unit/test_interp.cpp	unit	bitwise shift operators
+13.10	M3 s7	tests/unit/test_equal.cpp	unit	relational operators
+13.11	M3 s7	tests/unit/test_equal.cpp	unit	equality operators
+13.12	M3 s7	tests/unit/test_interp.cpp	unit	binary bitwise operators
+13.13	M3 s7	tests/unit/test_interp.cpp	unit	binary logical operators
+13.14	M3 s7	tests/unit/test_interp.cpp	unit	conditional operator
+13.15	M3 s7	tests/unit/test_interp.cpp	unit	assignment operators and destructuring assignment
+13.16	M3 s7	tests/unit/test_interp.cpp	unit	comma operator
+14	M3 s7	tests/unit/test_run.cpp	unit	statements and declarations
+14.1	M3 s7	tests/unit/test_run.cpp	unit	statement semantics
+14.2	M3 s7	tests/unit/test_run.cpp	unit	block
+14.3	M3 s7	tests/unit/test_run.cpp	unit	declarations and the variable statement; for-in initializers of B.3.5 rest on test262
+14.4	M3 s7	tests/unit/test_run.cpp	unit	empty statement
+14.5	M3 s7	tests/unit/test_run.cpp	unit	expression statement
+14.6	M3 s7	tests/unit/test_run.cpp	unit	if statement
+14.7	M3 s7	tests/unit/test_run.cpp	unit	iteration statements
+14.8	M3 s7	tests/unit/test_run.cpp	unit	continue
+14.9	M3 s7	tests/unit/test_run.cpp	unit	break
+14.10	M3 s7	tests/unit/test_run.cpp	unit	return
+14.11	M3 s10	tests/unit/test_run.cpp	unit	with
+14.12	M3 s7	tests/unit/test_run.cpp	unit	switch
+14.13	M3 s7	tests/unit/test_run.cpp	unit	labelled statements
+14.14	M3 s6	tests/unit/test_run.cpp	unit	throw
+14.15	M3 s6	tests/unit/test_run.cpp	unit	try
+14.16	M3 s7	tests/unit/test_seams.cpp	unit	debugger statement: the Break poll and the patch on it
+15	M3 s3	tests/unit/test_interp.cpp	unit	functions and classes
+15.1	M3 s3	tests/unit/test_interp.cpp	unit	parameter lists
+15.2	M3 s3	tests/unit/test_interp.cpp	unit	function definitions
+15.3	M3 s3	tests/unit/test_interp.cpp	unit	arrow functions
+15.4	M3 s8	tests/unit/test_interp.cpp	unit	method definitions
+15.5	M3 s9	tests/unit/test_run.cpp	unit	generator functions
+15.6	M3 s9	tests/unit/test_run.cpp	unit	async generator functions
+15.7	M3 s8	tests/unit/test_private.cpp	unit	class definitions
+15.8	M3 s9	tests/unit/test_run.cpp	unit	async functions
+15.9	M3 s9	tests/unit/test_run.cpp	unit	async arrow functions
+15.10	M3 s10	tests/unit/test_run.cpp	unit	tail position calls; V8 does not implement them, so the Node differential classifies them by rule
+16	M3 s10	tests/unit/test_module.cpp	unit	scripts and modules
+16.1	M3 s10	tests/unit/test_run.cpp	unit	scripts: GlobalDeclarationInstantiation
+16.2	M3 s10	tests/unit/test_module.cpp	unit	modules: the module record is M5 s3 and cyclic linking rests on test262 until then
+17	M3 s10	tests/unit/test_forbidden.cpp	unit	error handling and language extensions
+17.1	M3 s10	tests/unit/test_forbidden.cpp	unit	forbidden extensions
+A	M1 s6	tests/unit/test_parserexpr.cpp	unit	grammar summary
+A.1	M1 s4	tests/unit/test_lexer.cpp	unit	lexical grammar
+A.2	M1 s6	tests/unit/test_parserexpr.cpp	unit	expressions
+A.3	M1 s6	tests/unit/test_parserstmt.cpp	unit	statements
+A.4	M1 s6	tests/unit/test_parserfunc.cpp	unit	functions and classes
+A.5	M1 s8	tests/unit/test_module.cpp	unit	scripts and modules
+A.6	M4 s5	-	test262-only	number conversions: the string-to-number grammar is M4 s5's Number built-in
+A.7	M4 s13	-	test262-only	time zone offset string format: Date through chron
+A.8	M4 s11	-	test262-only	regular expressions: the pattern grammar is regex's, the RegExp built-in M4 s11
+B	M3 s10	tests/unit/test_evalgoals.cpp	unit	Annex B as a whole; its parts below
+B.1	M1 s7	tests/unit/test_early.cpp	unit	additional syntax: HTML-like comments, legacy octal, regular expression extensions
+B.2	M4 s3	-	test262-only	additional built-in properties: escape, unescape, String and Date methods, __proto__ accessor
+B.3	M3 s10	tests/unit/test_evalgoals.cpp	unit	other features: function declarations in blocks, for-in initializers (B.3.5), a call as an assignment target (B.3.9) and [[IsHTMLDDA]]; B.3.5 and B.3.9 rest on test262
+C	M1 s6	tests/unit/test_early.cpp	unit	the strict mode: early errors and the strict-only runtime semantics
+D	M5 s4	-	test262-only	host layering points: the hooks are the host API
+D.1	M5 s4	-	test262-only	host hooks
+D.2	M5 s5	-	test262-only	host-defined fields
+D.3	M5 s5	-	test262-only	host-defined objects
+D.4	M5 s4	-	test262-only	running jobs
+D.5	M5 s6	-	test262-only	internal methods of exotic host objects
+D.6	M5 s5	-	test262-only	built-in objects and methods
+E	M3 s10	tests/unit/test_evalgoals.cpp	unit	corrections to ES2015 with a possible compatibility impact
+F	M16 s1	-	test262-only	incompatibilities with prior editions: the edition catalog's accounting
+10.2.4.1	M3 s6	-	test262-only	%ThrowTypeError%: one function per realm, frozen, with no own name beyond the spec's: only test262 holds that it is the same function from every accessor of every poisoned property
+10.4.4	M3 s7	-	test262-only	arguments exotic objects: the mapped and unmapped objects are compiled and run, and only test262 holds the mapping's edge cases (a deleted or redefined index, a frozen object)
+10.4.7	M2 s7	-	test262-only	immutable prototype exotic objects: Object.prototype's SetPrototypeOf refusal is held by test262 alone until M4 s3's Object built-ins
+B.3.5	M3 s7	-	test262-only	initializers in for-in heads: held by test262 alone
+B.3.9	M3 s7	-	test262-only	a call as an assignment target is a runtime ReferenceError: held by test262 alone, and the pinned V8 disagrees in strict code (the Node differential's table)

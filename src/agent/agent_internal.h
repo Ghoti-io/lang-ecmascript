@@ -174,6 +174,8 @@ struct GLECMA_Agent {
   GLECMA_NativeRow * natives;
   /** The interpreter's state (interp/interp.c); NULL until the first run is prepared. */
   struct GLECMA_Interp * interp;
+  /** What a tool keeps in this context (interp/seam.h): patched streams, the dispatch mode, the side stack; NULL until used. */
+  struct GLECMA_Seam * seam;
   uint32_t native_count;
   uint32_t native_capacity;
   /** The counters of the last image restored into this agent, until settled. */

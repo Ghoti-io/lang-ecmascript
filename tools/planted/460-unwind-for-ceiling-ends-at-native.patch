@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -938,7 +938,7 @@
+  * function's C frame returned, so the run carries on from the native's own result. */
+ static bool unwinding_now(const Run * r) {
+   GLECMA_Interp * in = r->in;
+-  if (in->unwinding && in->scope_unwind && grcore_context_fuel_scope_unwinding(r->context) == 0) {
++  if (in->unwinding && grcore_context_fuel_scope_unwinding(r->context) == 0) {
+     in->unwinding = false;
+     in->scope_unwind = false;
+   }

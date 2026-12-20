@@ -472,3 +472,13 @@
 452|unit-features-unchecked|A unit runs in a realm that lacks a feature it needs|452-unit-features-unchecked.patch|test-quiet
 453|run-time-features-dropped|Text compiled at run time is not compiled under the realm's features|453-run-time-features-dropped.patch|test-quiet
 454|run-time-headroom-quartered|Text compiled at run time is given a quarter of the native stack that is left|454-run-time-headroom-quartered.patch|test-quiet
+# Milestone 3 story 9 (seams) registers 455 onward.
+455|seam-break-written-to-shared-stream|A break patch is written into the unit's shared stream as well as the context's copy|455-seam-break-written-to-shared-stream.patch|test-quiet
+456|seam-replaced-unit-reads-new-stream|A live frame of a replaced unit reads the record's new stream|456-seam-replaced-unit-reads-new-stream.patch|test-quiet
+457|debug-elided-frames-not-read|The descriptor reports no frame elided under a frame a tail call replaced|457-debug-elided-frames-not-read.patch|test-quiet
+458|debug-activation-per-resumption|A resumption of a generator is a logical activation of its own|458-debug-activation-per-resumption.patch|test-quiet
+459|debug-boundary-every-frame|Every frame is the outermost frame of an evaluation once one is marked|459-debug-boundary-every-frame.patch|test-quiet
+460|unwind-for-ceiling-ends-at-native|A callback that ignores the limit of its nested run carries the run on past a ceiling that ran out|460-unwind-for-ceiling-ends-at-native.patch|test-quiet
+461|unwind-for-scope-never-ends|An unwind for one fuel scope alone is never ended by closing the scope|461-unwind-for-scope-never-ends.patch|test-quiet
+462|shift-count-not-masked|A left shift masks its count to four bits, not five|462-shift-count-not-masked.patch|check-node-behavior
+463|label-allocation-quadratic|Making a label does work in proportion to the labels made so far|463-label-allocation-quadratic.patch|test-quiet

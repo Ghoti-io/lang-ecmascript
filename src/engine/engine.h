@@ -40,6 +40,8 @@
 #include <ghoti.io/lang-ecmascript/core.h>
 #include <ghoti.io/lang-ecmascript/engine.h>
 
+#include <ghoti.io/runtime-core/a/debug.h>
+
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -52,6 +54,9 @@ typedef struct GLECMA_BuiltAgainst {
   unsigned heap_version;      ///< runtime-heap's packed version number.
   uint32_t collector_format;  ///< The collector descriptors' format version both share.
 } GLECMA_BuiltAgainst;
+
+/** @brief The engine's answers to the shared debugger model (engine/debug.c); the descriptor names it. */
+extern const GRCORE_DebugInterface glecma_engine_debug;
 
 /** @brief What this build of the engine was compiled against. */
 GLECMA_INTERNAL_API GLECMA_BuiltAgainst glecma_built_against(void);

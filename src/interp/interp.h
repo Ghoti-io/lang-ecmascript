@@ -45,6 +45,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "agent/agent.h"
+#include "interp/seam.h"
 #include "object/methods.h"
 #include "unit/frame.h"
 #include "unit/records.h"
@@ -69,7 +70,7 @@ typedef enum GLECMA_EngineReason {
 
 /** @brief What the interpreter has counted: for the gates and the harness. */
 typedef struct GLECMA_InterpStats {
-  uint64_t polls[6];         ///< By ::GLECMA_PollKindTaken.
+  uint64_t polls[8];         ///< By ::GLECMA_PollKindTaken (the enum's count is below this).
   uint64_t instructions;     ///< Executed to completion.
   uint64_t fuel_charged;     ///< Fuel flushed to the context.
   uint64_t frames_pushed;
@@ -99,8 +100,12 @@ typedef enum GLECMA_PollKindTaken {
   GLECMA_POLLED_THROW,
   GLECMA_POLLED_ALLOCATION,
   GLECMA_POLLED_RUNTIME,
+  GLECMA_POLLED_BREAK,  ///< The poll of a break patch (execution-model.md, "Patching a code unit").
+  GLECMA_POLLED_STEP,   ///< The step poll of the instrumented dispatch.
   GLECMA_POLLED_COUNT
 } GLECMA_PollKindTaken;
+/* GLECMA_InterpStats::polls holds every kind of poll. */
+typedef char glecma_poll_kinds_fit_the_statistic[GLECMA_POLLED_COUNT <= 8 ? 1 : -1];
 
 /** @brief Registers the engine with the context, its two request keys and the
  *  port that posts them; idempotent. Refused while the context runs. */
@@ -156,6 +161,17 @@ GLECMA_INTERNAL_API const struct GLECMA_KernelInfo * glecma_interp_test_kernel(c
  *   running context or a pending exception; ::GLECMA_ERR_LIMIT naming the
  *   stack's limit, ::GLECMA_ERR_OOM.
  */
+/**
+ * @brief The internal entry the public foreign call (`glecma_call_foreign`, milestone 5) will wrap: from inside a
+ *   boundary a foreign engine opened into this one (`grcore_boundary_enter` with this engine as the callee), pushes the
+ *   frame of the script `record` runs, on the stack above the boundary, so that this engine's loop (`glecma_agent_entry`)
+ *   runs it as the foreign engine's callee. The loop may be paused and resumed in it, and a limit unwinds through the
+ *   boundary. The boundary is the caller's to leave, once the frames above it are gone.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID when the context is not running inside a boundary or `record` holds no unit.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_push_foreign_call(GLECMA_Agent * agent, GLECMA_Handle record,
+    GLECMA_Handle this_value, GLECMA_Failure * failure);
+
 GLECMA_INTERNAL_API GLECMA_Result glecma_run_prepare_script(GLECMA_Agent * agent, GLECMA_Handle record,
     GLECMA_Handle this_value, GLECMA_Failure * failure);
 
@@ -272,6 +288,21 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_charge_and_poll(GLECMA_Agent * agent, u
 GLECMA_INTERNAL_API GLECMA_Result glecma_interp_reenter(GLECMA_Agent * agent, GLECMA_Handle callee,
     GLECMA_Handle this_value, GLECMA_Handle arguments, const void * segment_lo, const void * segment_hi,
     GLECMA_Outcome * out, GLECMA_Failure * failure);
+
+/**
+ * @brief Whether the frame can be restarted exactly (execution-model.md, "Replacing and re-entering"): re-entered
+ *   at its start with the arguments it was called with, or ::GLECMA_RESTART_OK's reason not to.
+ */
+GLECMA_INTERNAL_API GLECMA_RestartAnswer glecma_interp_restartable(GLECMA_Agent * agent, GRCORE_FrameRef frame);
+
+/**
+ * @brief Restarts the frame: the frames above it are dropped, its slots are what a fresh call makes (a function that
+ *   may write its parameters gets the originals from the side stack), its environment is the function's captured one
+ *   and its operation is the first instruction. For a paused context.
+ * @return ::GLECMA_ERR_INVALID for a frame that is not restartable; ::GLECMA_ERR_OOM.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_restart(GLECMA_Agent * agent, GRCORE_FrameRef frame,
+    GLECMA_Failure * failure);
 
 /** @brief The engine's entry function for `grcore_run`; `state` is the agent. */
 GLECMA_INTERNAL_API GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state);

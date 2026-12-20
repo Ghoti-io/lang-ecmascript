@@ -1,0 +1,13 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -359,6 +359,10 @@
+     fail_oom(f->c);
+     return 0;
+   }
++  for (uint32_t i = 0; i < f->label_count / 8u; i++) {
++    void * t = f->c->allocator->malloc_fn(f->c->allocator->ctx, 16);
++    f->c->allocator->free_fn(f->c->allocator->ctx, t);
++  }
+   f->labels[f->label_count].bound = false;
+   f->labels[f->label_count].offset = 0;
+   return f->label_count++;

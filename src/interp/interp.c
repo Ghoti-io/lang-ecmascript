@@ -40,6 +40,7 @@
 #include "interp/coroutine.h"
 #include "builtins/image.h"
 #include "interp/kernel.h"
+#include "interp/seam.h"
 #include "unit/records.h"
 #include "unit/script.h"
 #include "source/source_internal.h"
@@ -113,6 +114,7 @@ struct GLECMA_Interp {
   uint32_t test_kernel_count, test_kernel_capacity;
   uint32_t loop_depth; ///< Loops running now.
   bool unwinding; ///< A nested run ended unwound: the natives above it return, then the unwind goes on.
+  bool scope_unwind; ///< That unwind was for one fuel scope alone: closing the scope ends it at the native that opened it.
   bool site_set;  ///< The pending exception's throw site is recorded in `site` (cleared when a catch takes it).
   GLECMA_Location site;      ///< Where the pending exception was thrown: its line, column and source offset.
   uint32_t site_record;      ///< The unit record number of the unit that threw it.
@@ -125,7 +127,12 @@ struct GLECMA_Interp {
 #define STEP_POLLED UINT32_C(0x80000000)
 #define STEP_THROWING UINT32_C(0x40000000)
 #define STEP_RESUMED UINT32_C(0x20000000) /* pushed by a resumption: the entry poll is owed */
-#define STEP_MASK UINT32_C(0x1fffffff)
+/* The actions a tool put before the instruction (a break patch's poll and probe count; the instrumented dispatch's count
+ * and step poll) are done: a resume, or a retry of the instruction, does not do them again. They live until the frame
+ * moves to another instruction. */
+#define STEP_BROKE UINT32_C(0x10000000)
+#define STEP_HOOKED UINT32_C(0x08000000)
+#define STEP_MASK UINT32_C(0x07ffffff)
 
 /* ---- The two request keys ------------------------------------------------------------------- */
 
@@ -403,7 +410,9 @@ static void pop_frame(GLECMA_Agent * agent, GRCORE_Stack * stack, GRCORE_FrameRe
   GLECMA_Unit * unit = S != NULL ? frame_unit(S) : NULL;
   S[GLECMA_FRAME_UNIT] = 0;
   glecma_unit_release(unit);
-  (void)agent;
+  if (__builtin_expect(agent->seam != NULL, 0)) {
+    glecma_seam_side_truncate(agent->seam, (uint32_t)grcore_stack_frame_count(stack) - 1u); // the frame's copy goes with it
+  }
   (void)grcore_stack_pop(stack);
 }
 
@@ -429,9 +438,15 @@ static GLECMA_Result prepare_check(GLECMA_Agent * agent, GLECMA_Failure * failur
   (void)grcore_context_clear_request(agent->context, agent->interp->guest_kind);
   (void)grcore_context_clear_request(agent->context, agent->interp->limit_kind);
   agent->interp->unwinding = false;
+  agent->interp->scope_unwind = false;
   agent->interp->site_set = false;
   return GLECMA_OK;
 }
+
+/* The frame of a script unit's run, pushed on the current stack: what both entries below do once their own checks
+ * have passed. */
+static GLECMA_Result push_script_run(GLECMA_Agent * agent, GLECMA_Handle record, GLECMA_Handle this_value,
+    GLECMA_Failure * failure);
 
 GLECMA_Result glecma_run_prepare_script(GLECMA_Agent * agent, GLECMA_Handle record, GLECMA_Handle this_value,
     GLECMA_Failure * failure) {
@@ -439,6 +454,22 @@ GLECMA_Result glecma_run_prepare_script(GLECMA_Agent * agent, GLECMA_Handle reco
   if (r != GLECMA_OK) {
     return r;
   }
+  return push_script_run(agent, record, this_value, failure);
+}
+
+GLECMA_Result glecma_interp_push_foreign_call(GLECMA_Agent * agent, GLECMA_Handle record, GLECMA_Handle this_value,
+    GLECMA_Failure * failure) {
+  GRCORE_Stack * stack = grcore_context_stack(agent->context);
+  if (agent->interp == NULL || grcore_context_state(agent->context) != GRCORE_CONTEXT_RUNNING ||
+      grcore_activation_count(stack) == 0) {
+    return bad_prepare(failure, "A foreign call is made from inside a boundary of a running context, after the engine's setup");
+  }
+  return push_script_run(agent, record, this_value, failure);
+}
+
+static GLECMA_Result push_script_run(GLECMA_Agent * agent, GLECMA_Handle record, GLECMA_Handle this_value,
+    GLECMA_Failure * failure) {
+  GLECMA_Result r;
   GLECMA_UnitRecordView view;
   if (glecma_unit_record_view(agent, record, &view) != GLECMA_OK || view.unit == NULL) {
     return bad_prepare(failure, "Not a unit record that holds a unit");
@@ -680,6 +711,30 @@ static GLECMA_Result frame_this(GLECMA_Agent * agent, const GLECMA_Unit * unit, 
 /* The parameters and the rest of a script function's frame once it is pushed: the arguments (the parameter slots,
  * and the whole list in the slot after them for a function that can see `arguments`) and the environment the
  * closure captured. `args` is a slots array or no handle. Returns the argument count. */
+/* The attached push path (execution-model.md, "Replacing and re-entering"): a frame of a function that may write its
+ * parameters has its arguments copied to the debugger's side stack, where a restart finds the originals. The frame's
+ * layout and size are the same attached and detached; nothing here touches the guest stack's accounting, and a copy
+ * the debugger's budget refuses leaves a frame that reports not restartable. */
+static void side_copy(GLECMA_Agent * agent, GRCORE_Stack * stack, const GLECMA_Unit * unit, const uint64_t * S,
+    GLECMA_Handle args, uint32_t count) {
+  const uint32_t depth = (uint32_t)grcore_stack_frame_count(stack) - 1u;
+  glecma_seam_side_truncate(agent->seam, depth);
+  if (unit->written_param_count == 0) {
+    return;
+  }
+  GLECMA_Value array = GLECMA_UNDEFINED;
+  const GLECMA_Value * words = NULL;
+  if (count != 0 && args != GLECMA_NO_HANDLE && glecma_handle_get(agent, args, &array) == GLECMA_OK &&
+      !glecma_value_is_undefined(array)) {
+    uint32_t have = 0;
+    words = glecma_slots_value_words(array, &have);
+    count = have < count ? have : count;
+  } else {
+    count = 0;
+  }
+  (void)glecma_seam_side_push(agent, depth, (uint32_t)S[GLECMA_FRAME_NUMBER], words, count);
+}
+
 static uint32_t fill_frame(GLECMA_Agent * agent, uint64_t * S, const GLECMA_Unit * unit, GLECMA_Handle callee,
     GLECMA_Handle args) {
   GLECMA_Value array = GLECMA_UNDEFINED;
@@ -770,6 +825,7 @@ typedef struct {
   const GLECMA_HostOperation * host_op; ///< Set by CallHostOperation for the one call it performs.
   bool tail_call;       ///< Set by a tail call for the one call it performs: its frame may be dropped.
   bool compile_refused; ///< A first-call compile was refused memory by the group's allocator: the step is retried.
+  uint32_t actions;     ///< The instrumented dispatch's actions this loop was started with (0: the normal dispatch).
 } Run;
 
 #define SLOT(r, i) ((r)->S[GLECMA_FRAME_HEADER_SLOTS + (i)])
@@ -783,11 +839,23 @@ typedef enum {
   F_THROWN   ///< A nested loop: an exception left its bottom frame (it is in the pending slot).
 } Flow;
 
+/* The stream a frame of `unit` dispatches from: this context's copy when a patch made one, else the record's. */
+static inline const uint8_t * stream_of(const GLECMA_Agent * agent, const GLECMA_Value record, const GLECMA_Unit * unit) {
+  if (__builtin_expect(agent->seam != NULL, 0)) {
+    const uint8_t * copy = glecma_seam_stream(agent->seam, unit);
+    if (copy != NULL) {
+      return copy;
+    }
+  }
+  return glecma_unit_record_stream(agent, record, unit);
+}
+
 static void run_load(Run * r) {
   r->frame = grcore_stack_top(r->stack);
   r->S = grcore_stack_slots(r->stack, r->frame);
   r->unit = frame_unit(r->S);
-  r->code = glecma_unit_record_stream(r->agent, (GLECMA_Value)r->S[GLECMA_FRAME_UNIT_RECORD], r->unit);
+  r->code = stream_of(r->agent, (GLECMA_Value)r->S[GLECMA_FRAME_UNIT_RECORD], r->unit);
+  r->actions = glecma_seam_actions(r->agent->seam);
 }
 
 static void run_init(Run * r, GLECMA_Agent * agent) {
@@ -810,8 +878,19 @@ static void flush_fuel(Run * r) {
   }
 }
 
+/* Records that the frame is at the instruction at `pc` in dispatch step `step`. The same instruction again (a retry, a
+ * call about to be made, an entry poll taken) keeps the tool actions already done before it. */
 static inline void save_op(Run * r, uint32_t pc, uint32_t step) {
+  const uint64_t old = r->S[GLECMA_FRAME_OPERATION];
+  if (__builtin_expect((old >> 32) & (STEP_BROKE | STEP_HOOKED), 0) && (uint32_t)old == pc) {
+    step |= (uint32_t)(old >> 32) & (STEP_BROKE | STEP_HOOKED);
+  }
   r->S[GLECMA_FRAME_OPERATION] = glecma_frame_operation(pc, step);
+}
+
+/* Records that the frame moves on to the instruction at `pc`, a different arrival: nothing is kept. */
+static inline void save_next(Run * r, uint32_t pc) {
+  r->S[GLECMA_FRAME_OPERATION] = glecma_frame_operation(pc, 0);
 }
 
 static inline uint32_t cur_pc(const Run * r) {
@@ -853,7 +932,7 @@ static Flow verdict_flow(Run * r, GRCORE_Verdict verdict) {
  * with the identity of the frame (record number, the operation's offset; the
  * step is the header's). A pause marks the step so a resume goes on past the
  * poll instead of taking it twice. */
-static Flow take_poll(Run * r, GLECMA_PollKindTaken kind) {
+static Flow take_poll_flag(Run * r, GLECMA_PollKindTaken kind, uint32_t paused_flag) {
   flush_fuel(r);
   count_segments(r);
   r->in->stats.polls[kind]++;
@@ -862,9 +941,39 @@ static Flow take_poll(Run * r, GLECMA_PollKindTaken kind) {
   GRCORE_Verdict verdict = grcore_stack_poll(r->context, (uint64_t)r->S[GLECMA_FRAME_NUMBER], cur_pc(r));
   Flow f = verdict_flow(r, verdict);
   if (f == F_PAUSE) {
-    r->S[GLECMA_FRAME_OPERATION] |= (uint64_t)STEP_POLLED << 32;
+    r->S[GLECMA_FRAME_OPERATION] |= (uint64_t)paused_flag << 32;
+  } else if (f == F_NEXT && __builtin_expect(r->agent->seam != NULL, 0)) {
+    // A tool may have patched the stream or changed the dispatch mode at this poll: the loop goes on from the
+    // stream and the mode it now has, so a patch armed at a stop takes effect in a frame already on the stack.
+    r->code = stream_of(r->agent, (GLECMA_Value)r->S[GLECMA_FRAME_UNIT_RECORD], r->unit);
+    if (glecma_seam_actions(r->agent->seam) != r->actions) {
+      r->S[GLECMA_FRAME_OPERATION] |= (uint64_t)paused_flag << 32;
+      return F_SWITCH;
+    }
   }
   return f;
+}
+
+/* The run is unwinding. An unwind for one fuel scope alone (budget scopes, execution-model.md item 11) ends at the host
+ * function that opened the scope, when it closes the scope: the frames the nested run pushed are gone and the host
+ * function's C frame returned, so the run carries on from the native's own result. */
+static bool unwinding_now(const Run * r) {
+  GLECMA_Interp * in = r->in;
+  if (in->unwinding && in->scope_unwind && grcore_context_fuel_scope_unwinding(r->context) == 0) {
+    in->unwinding = false;
+    in->scope_unwind = false;
+  }
+  return in->unwinding;
+}
+
+/* Records that the run is unwinding, and whether one fuel scope alone is the reason. */
+static void mark_unwinding(GLECMA_Interp * in, const GRCORE_Context * context) {
+  in->unwinding = true;
+  in->scope_unwind = grcore_context_fuel_scope_unwinding(context) != 0;
+}
+
+static Flow take_poll(Run * r, GLECMA_PollKindTaken kind) {
+  return take_poll_flag(r, kind, STEP_POLLED);
 }
 
 GLECMA_Result glecma_charge_and_poll(GLECMA_Agent * agent, uint64_t work) {
@@ -877,7 +986,7 @@ GLECMA_Result glecma_charge_and_poll(GLECMA_Agent * agent, uint64_t work) {
     in->stats.deferred_pauses++;
   }
   if (res != GRCORE_OK) {
-    in->unwinding = true;
+    mark_unwinding(in, agent->context);
     return GLECMA_ERR_LIMIT;
   }
   return GLECMA_OK;
@@ -901,13 +1010,14 @@ static Flow end_unwound(Run * r) {
   flush_fuel(r);
   if (r->nested) {
     (void)grcore_unwind_to_activation(r->stack, r->activation, NULL);
-    r->in->unwinding = true;
+    mark_unwinding(r->in, r->context);
     return F_UNWIND;
   }
   (void)grcore_context_clear_request(r->context, r->in->guest_kind);
   (void)grcore_context_clear_request(r->context, r->in->limit_kind);
   (void)grcore_unwind_all(r->stack, NULL);
   r->in->unwinding = false;
+  r->in->scope_unwind = false;
   return F_UNWIND;
 }
 
@@ -1081,7 +1191,7 @@ static Flow throw_current(Run * r) {
       restore_env(r, pc, h->target);
       SLOT(r, h->slot) = glecma_agent_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION);
       (void)glecma_agent_set_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
-      save_op(r, h->target, 0);
+      save_next(r, h->target);
       return F_SWITCH;
     }
     // The exception leaves this frame: a generator or an async function it belongs to is over.
@@ -1262,7 +1372,7 @@ static bool call_unit(Run * r, GLECMA_Handle callee, GLECMA_Handle * evaluation,
   GLECMA_Result s = function_unit(r->agent, callee, true, evaluation, record, &first, NULL);
   r->S = grcore_stack_slots(r->stack, r->frame);
   if (s != GLECMA_OK) {
-    if (r->in->unwinding) {
+    if (unwinding_now(r)) {
       *p = P_UNWOUND;
       return false;
     }
@@ -1391,7 +1501,7 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
         r->S = grcore_stack_slots(r->stack, r->frame);
         bool pending = s == GLECMA_OK && o.completion == GLECMA_PENDING;
         (void)grcore_activation_leave(r->stack, act);
-        if (r->in->unwinding) {
+        if (unwinding_now(r)) {
           // A terminate or budget unwind never crosses a native's C frame: whatever the native
           // returned, the unwind goes on when it has.
           if (grcore_call_request_pending(r->stack)) {
@@ -1506,6 +1616,9 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
     uint64_t * S = grcore_stack_slots(r->stack, frame);
     uint32_t count = fill_frame(agent, S, unit, function, args);
     S[GLECMA_FRAME_ARGUMENTS] = glecma_frame_with_elided(glecma_frame_arguments(GLECMA_FRAME_SCRIPT, count), elided);
+    if (__builtin_expect(agent->seam != NULL, 0) && glecma_seam_attached(agent->seam)) {
+      side_copy(agent, r->stack, unit, S, args, count);
+    }
     return P_PUSHED;
   }
 }
@@ -1532,7 +1645,7 @@ static bool operator_result_opcode(uint32_t op) {
 static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   uint32_t pc = cur_pc(r);
   GLECMA_Instruction in;
-  if (!glecma_decode(r->code, r->unit->code_size, pc, &in) || step >= in.info->step_count) {
+  if (!glecma_decode(r->unit->bytes, r->unit->code_size, pc, &in) || step >= in.info->step_count) {
     return engine_limit(r, GLECMA_REASON_INTERNAL);
   }
   switch (in.opcode) {
@@ -1654,7 +1767,7 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_ForInNext:
     if (value == GLECMA_UNINITIALIZED) {
       // The routine answers the marker when no key is left: the instruction jumps.
-      save_op(r, (uint32_t)((int64_t)pc + in.operands[2]), 0);
+      save_next(r, (uint32_t)((int64_t)pc + in.operands[2]));
       return F_NEXT;
     }
     SLOT(r, in.operands[0]) = value;
@@ -1685,7 +1798,7 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
     if (value == GLECMA_UNINITIALIZED) {
       // The routine answers the marker for a finished iterator: the instruction jumps. The instruction was counted
       // when it was dispatched.
-      save_op(r, (uint32_t)((int64_t)pc + in.operands[3]), 0);
+      save_next(r, (uint32_t)((int64_t)pc + in.operands[3]));
       return F_NEXT;
     }
     SLOT(r, in.operands[0]) = value;
@@ -1712,7 +1825,7 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
     }
     return engine_limit(r, GLECMA_REASON_INTERNAL);
   }
-  save_op(r, pc + in.length, 0);
+  save_next(r, pc + in.length);
   return F_NEXT;
 }
 
@@ -1767,7 +1880,7 @@ static Flow run_continuation(Run * r, const GRCORE_Continuation * read, const ui
   if (s == GLECMA_OK && o.completion != GLECMA_PENDING && below_is_frame) {
     (void)grcore_stack_callback_end(r->stack, below);
   }
-  if (r->in->unwinding) {
+  if (unwinding_now(r)) {
     (void)glecma_scope_close(agent);
     return F_UNWIND;
   }
@@ -1884,7 +1997,7 @@ GLECMA_Result glecma_interp_finish(GLECMA_Agent * agent, GRCORE_FrameRef frame, 
   r.frame = frame;
   r.S = grcore_stack_slots(r.stack, frame);
   r.unit = frame_unit(r.S);
-  r.code = glecma_unit_record_stream(agent, (GLECMA_Value)r.S[GLECMA_FRAME_UNIT_RECORD], r.unit);
+  r.code = stream_of(agent, (GLECMA_Value)r.S[GLECMA_FRAME_UNIT_RECORD], r.unit);
   return finish_at(&r, step, value) == F_NEXT ? GLECMA_OK : GLECMA_ERR_INVALID;
 }
 
@@ -2102,7 +2215,7 @@ static Flow unsupported(Run * r) {
   GLECMA_Instruction at;
   r->in->stats.unsupported_opcode = UINT32_MAX;
   r->in->unsupported_what = "an operation of the interpreter that is not built";
-  if (r->unit != NULL && glecma_decode(r->code, r->unit->code_size, cur_pc(r), &at)) {
+  if (r->unit != NULL && glecma_decode(r->unit->bytes, r->unit->code_size, cur_pc(r), &at)) {
     r->in->stats.unsupported_opcode = at.opcode;
     r->in->unsupported_what = glecma_op_info(at.opcode) != NULL ? glecma_op_info(at.opcode)->name : r->in->unsupported_what;
     r->in->stats.unsupported_offset = cur_pc(r);
@@ -2197,7 +2310,7 @@ static Flow finish_op(Run * r, const GLECMA_Instruction * in, uint32_t pc, Perfo
     if (dst != UINT32_MAX) {
       SLOT(r, dst) = v;
     }
-    save_op(r, pc + in->length, 0);
+    save_next(r, pc + in->length);
     r->fuel += in->info->cost;
     r->instr++;
     f = F_NEXT;
@@ -2316,7 +2429,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       (void)glecma_handle_get(agent, obj, &v);
       r->S = grcore_stack_slots(r->stack, r->frame);
       SLOT(r, in->operands[0]) = v;
-      save_op(r, pc + in->length, 0);
+      save_next(r, pc + in->length);
       r->fuel += in->info->cost;
       r->instr++;
       (void)glecma_scope_close(agent);
@@ -2343,7 +2456,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       (void)glecma_handle_get(agent, arr, &v);
       r->S = grcore_stack_slots(r->stack, r->frame);
       SLOT(r, in->operands[0]) = v;
-      save_op(r, pc + in->length, 0);
+      save_next(r, pc + in->length);
       r->fuel += in->info->cost;
       r->instr++;
       (void)glecma_scope_close(agent);
@@ -5263,7 +5376,28 @@ static Flow kernel_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
 #include "interp/story5.inc"
 #include "interp/coroutine.inc"
 
+/* The actions a break patch puts before the instruction it overwrote: the probe patch's count, the break patch's
+ * poll. They are done once for an arrival, and the instruction then runs from the shared stream. */
+static Flow break_hooks(Run * r, uint32_t pc, uint32_t stp) {
+  if ((stp & STEP_BROKE) == 0) {
+    const uint32_t kinds = glecma_seam_kinds(r->agent->seam, r->unit, pc);
+    if ((kinds & GLECMA_PATCH_PROBE) != 0) {
+      glecma_seam_probe_hit(r->agent->seam, r->unit, pc);
+    }
+    if ((kinds & GLECMA_PATCH_BREAK) != 0) {
+      Flow f = take_poll_flag(r, GLECMA_POLLED_BREAK, STEP_BROKE);
+      if (f != F_NEXT) {
+        return f;
+      }
+    }
+    r->S[GLECMA_FRAME_OPERATION] |= (uint64_t)STEP_BROKE << 32;
+  }
+  return F_NEXT;
+}
+
 static Flow step_frame(Run * r) {
+  const uint8_t * code = r->code;
+again:;
   uint64_t op = r->S[GLECMA_FRAME_OPERATION];
   uint32_t pc = glecma_frame_operation_offset(op);
   uint32_t stp = glecma_frame_operation_step(op);
@@ -5295,7 +5429,7 @@ static Flow step_frame(Run * r) {
     }
   }
   GLECMA_Instruction in;
-  decode_fast(r->code, pc, &in);
+  decode_fast(code, pc, &in);
   const GLECMA_OpInfo * info = in.info;
   if (info->poll == GLECMA_POLL_ENTRY || info->poll == GLECMA_POLL_BACKEDGE) {
     if (!polled) {
@@ -5310,6 +5444,16 @@ static Flow step_frame(Run * r) {
   switch (in.opcode) {
   case GLECMA_OP_Entry:
     break;
+  case GLECMA_OP_Break: {
+    // A break instruction patched over the start of an instruction in this context's copy of the stream: the tool's
+    // actions first, then the instruction the patch overwrote, read from the shared stream.
+    Flow f = break_hooks(r, pc, stp);
+    if (f != F_NEXT) {
+      return f;
+    }
+    code = r->unit->bytes;
+    goto again;
+  }
   case GLECMA_OP_Mov:
     SLOT(r, in.operands[0]) = SLOT(r, in.operands[1]);
     break;
@@ -5555,7 +5699,7 @@ static Flow step_frame(Run * r) {
   }
   r->fuel += info->cost;
   r->instr++;
-  save_op(r, next, 0);
+  save_next(r, next);
   return F_NEXT;
 }
 
@@ -5563,6 +5707,58 @@ static Flow step_frame(Run * r) {
 static Flow exec_frame(Run * r) {
   for (;;) {
     Flow f = step_frame(r);
+    if (f != F_NEXT) {
+      return f;
+    }
+  }
+}
+
+/* The instrumented dispatch: before each instruction, the actions armed for the context, at the offsets they name: a
+ * count at each block leader of the unit's block-range table, a step poll at each breakable location of its position
+ * table. They are done once for an arrival (STEP_HOOKED) and change nothing the instruction does: the result and the
+ * fuel are those of the normal dispatch. */
+static Flow instrument_before(Run * r) {
+  const uint64_t op = r->S[GLECMA_FRAME_OPERATION];
+  const uint32_t stp = glecma_frame_operation_step(op);
+  if ((stp & (STEP_HOOKED | STEP_THROWING | STEP_MASK)) != 0) {
+    return F_NEXT;
+  }
+  const uint32_t pc = glecma_frame_operation_offset(op);
+  const GLECMA_Unit * unit = r->unit;
+  if ((r->actions & GLECMA_ACTION_COUNT) != 0 && unit->block_count != 0) {
+    uint32_t lo = 0, hi = unit->block_count;
+    while (lo < hi) {
+      uint32_t mid = lo + (hi - lo) / 2u;
+      if (unit->blocks[mid].offset < pc) {
+        lo = mid + 1u;
+      } else {
+        hi = mid;
+      }
+    }
+    if (lo < unit->block_count && unit->blocks[lo].offset == pc &&
+        !glecma_seam_count_block(r->agent, (uint32_t)r->S[GLECMA_FRAME_NUMBER], pc)) {
+      return end_out_of_memory(r);
+    }
+  }
+  if ((r->actions & GLECMA_ACTION_STEP_POLL) != 0) {
+    const GLECMA_Position * position = glecma_unit_position(unit, pc);
+    if (position != NULL && position->offset == pc && position->kind != GLECMA_LOCATION_NONE) {
+      Flow f = take_poll_flag(r, GLECMA_POLLED_STEP, STEP_HOOKED);
+      if (f != F_NEXT) {
+        return f;
+      }
+    }
+  }
+  r->S[GLECMA_FRAME_OPERATION] |= (uint64_t)STEP_HOOKED << 32;
+  return F_NEXT;
+}
+
+static Flow exec_frame_instrumented(Run * r) {
+  for (;;) {
+    Flow f = instrument_before(r);
+    if (f == F_NEXT) {
+      f = step_frame(r);
+    }
     if (f != F_NEXT) {
       return f;
     }
@@ -5591,7 +5787,7 @@ static Flow run_frames_inner(Run * r) {
       f = run_record(r);
     } else {
       run_load(r);
-      f = exec_frame(r);
+      f = r->actions != 0 ? exec_frame_instrumented(r) : exec_frame(r);
     }
     if (f != F_SWITCH && f != F_NEXT) {
       return f;
@@ -5609,6 +5805,9 @@ GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state) {
   }
   Flow f = run_frames(&r);
   flush_fuel(&r);
+  if (__builtin_expect(agent->seam != NULL, 0) && f != F_PAUSE) {
+    glecma_seam_side_truncate(agent->seam, 0); // the run is over and no frame is left to restart
+  }
   switch (f) {
   case F_PAUSE:
     return GRCORE_STEP_PAUSED;
@@ -5617,6 +5816,133 @@ GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state) {
   default:
     return GRCORE_STEP_UNWOUND;
   }
+}
+
+/* ---- Restarting a frame ------------------------------------------------------------------------ */
+
+static bool frame_index(const GRCORE_Stack * stack, GRCORE_FrameRef frame, size_t * out) {
+  GRCORE_FrameRef f = grcore_stack_top(stack);
+  for (size_t i = grcore_stack_frame_count(stack); i > 0; i--) {
+    if (f.offset == frame.offset) {
+      *out = i - 1u;
+      return true;
+    }
+    f = grcore_stack_caller(stack, f);
+  }
+  return false;
+}
+
+static bool is_script_frame(const GRCORE_Stack * stack, GRCORE_FrameRef frame) {
+  GRCORE_FrameKind kind;
+  uint64_t arguments = 0;
+  return grcore_stack_frame_kind(stack, frame, &kind) == GRCORE_OK && kind == GRCORE_FRAME_GUEST &&
+      grcore_stack_slot_get(stack, frame, GLECMA_FRAME_ARGUMENTS, &arguments) == GRCORE_OK &&
+      glecma_frame_kind(arguments) == GLECMA_FRAME_SCRIPT;
+}
+
+GLECMA_RestartAnswer glecma_interp_restartable(GLECMA_Agent * agent, GRCORE_FrameRef frame) {
+  GRCORE_Stack * stack = grcore_context_stack(agent->context);
+  size_t index = 0;
+  if (!is_script_frame(stack, frame) || !frame_index(stack, frame, &index)) {
+    return GLECMA_RESTART_NOT_A_SCRIPT_FRAME;
+  }
+  uint64_t * S = grcore_stack_slots(stack, frame);
+  const GLECMA_Unit * unit = frame_unit(S);
+  if (unit == NULL) {
+    return GLECMA_RESTART_NOT_A_SCRIPT_FRAME;
+  }
+  if (glecma_value_is_object((GLECMA_Value)S[GLECMA_FRAME_COROUTINE])) {
+    return GLECMA_RESTART_COROUTINE;
+  }
+  // An opaque host frame is a nested activation that began with this frame already on the stack.
+  for (size_t i = 0, n = grcore_activation_count(stack); i < n; i++) {
+    GRCORE_ActivationInfo info;
+    if (grcore_activation_at(stack, i, &info) == GRCORE_OK && info.nested && index < info.base_frame_count) {
+      return GLECMA_RESTART_BELOW_OPAQUE_HOST;
+    }
+  }
+  if (unit->written_param_count != 0) {
+    const GLECMA_Value * values;
+    uint32_t count;
+    if (!glecma_seam_side_find(agent->seam, (uint32_t)index, (uint32_t)S[GLECMA_FRAME_NUMBER], &values, &count)) {
+      return GLECMA_RESTART_NO_COPY;
+    }
+  }
+  // The frames above it are dropped by the restart, and a frame that is no script frame cannot be.
+  GRCORE_FrameRef above = grcore_stack_top(stack);
+  for (size_t i = grcore_stack_frame_count(stack); i > index + 1u; i--) {
+    if (!is_script_frame(stack, above)) {
+      return GLECMA_RESTART_FRAMES_ABOVE_NOT_SCRIPT;
+    }
+    above = grcore_stack_caller(stack, above);
+  }
+  return GLECMA_RESTART_OK;
+}
+
+GLECMA_Result glecma_interp_restart(GLECMA_Agent * agent, GRCORE_FrameRef frame, GLECMA_Failure * failure) {
+  GLECMA_RestartAnswer answer = glecma_interp_restartable(agent, frame);
+  if (answer != GLECMA_RESTART_OK) {
+    glecma_failure_set(failure, GLECMA_ERR_INVALID, "The frame is not restartable", NULL, NULL, 0, NULL);
+    return GLECMA_ERR_INVALID;
+  }
+  GRCORE_Stack * stack = grcore_context_stack(agent->context);
+  size_t index = 0;
+  (void)frame_index(stack, frame, &index);
+  GLECMA_Result s = glecma_scope_open(agent, failure);
+  if (s != GLECMA_OK) {
+    return s;
+  }
+  uint64_t * S = grcore_stack_slots(stack, frame);
+  const GLECMA_Unit * unit = frame_unit(S);
+  GLECMA_Handle array = GLECMA_NO_HANDLE;
+  // The arguments, from the copy when the function may have written them. The array of an arguments object is made
+  // first (a GC point), before anything of the frame is changed.
+  if (unit->written_param_count != 0) {
+    const GLECMA_Value * values;
+    uint32_t count;
+    (void)glecma_seam_side_find(agent->seam, (uint32_t)index, (uint32_t)S[GLECMA_FRAME_NUMBER], &values, &count);
+    if ((unit->flags & GLECMA_UNIT_USES_ARGUMENTS) != 0) {
+      s = glecma_slots_new(agent, count, &array, failure);
+      for (uint32_t i = 0; s == GLECMA_OK && i < count; i++) {
+        s = glecma_slots_set(agent, array, i, values[i]);
+      }
+      if (s != GLECMA_OK) {
+        (void)glecma_scope_close(agent);
+        return s;
+      }
+      S = grcore_stack_slots(stack, frame);
+    }
+  }
+  while (grcore_stack_frame_count(stack) > index + 1u) {
+    pop_frame(agent, stack, grcore_stack_top(stack));
+  }
+  S = grcore_stack_slots(stack, frame);
+  const GLECMA_Value * values = NULL;
+  uint32_t count = 0;
+  const bool copied = unit->written_param_count != 0 &&
+      glecma_seam_side_find(agent->seam, (uint32_t)index, (uint32_t)S[GLECMA_FRAME_NUMBER], &values, &count);
+  for (uint32_t i = 0; i < unit->slot_count; i++) {
+    if (i < unit->param_count && unit->written_param_count == 0) {
+      continue; // nothing the body could write: the parameters are still the arguments
+    }
+    S[GLECMA_FRAME_HEADER_SLOTS + i] = unit->slot_types[i] == GLECMA_SLOT_VALUE ? GLECMA_UNDEFINED : 0;
+    if (i < unit->param_count && copied && i < count) {
+      S[GLECMA_FRAME_HEADER_SLOTS + i] = values[i];
+    }
+  }
+  if (array != GLECMA_NO_HANDLE && (unit->flags & GLECMA_UNIT_USES_ARGUMENTS) != 0 && unit->param_count < unit->slot_count) {
+    GLECMA_Value a = GLECMA_UNDEFINED;
+    (void)glecma_handle_get(agent, array, &a);
+    S[GLECMA_FRAME_HEADER_SLOTS + unit->param_count] = a;
+  }
+  GLECMA_Value fv = S[GLECMA_FRAME_FUNCTION], cenv, cthis, cnt;
+  S[GLECMA_FRAME_ENVIRONMENT] = GLECMA_UNDEFINED;
+  if (glecma_value_is_object(fv) && glecma_script_function_captures(agent, fv, &cenv, &cthis, &cnt) == GLECMA_OK) {
+    S[GLECMA_FRAME_ENVIRONMENT] = glecma_value_is_env(agent, cenv, NULL) ? cenv : GLECMA_UNDEFINED;
+  }
+  S[GLECMA_FRAME_OPERATION] = glecma_frame_operation(0, 0);
+  (void)glecma_scope_close(agent);
+  return GLECMA_OK;
 }
 
 /* ---- Re-entry --------------------------------------------------------------------------------- */
@@ -5684,7 +6010,7 @@ GLECMA_Result glecma_interp_reenter(GLECMA_Agent * agent, GLECMA_Handle callee, 
   flush_fuel(&r);
   if (f == F_UNWIND || f == F_PAUSE) {
     (void)grcore_unwind_to_activation(r.stack, r.activation, NULL);
-    in->unwinding = true;
+    mark_unwinding(in, agent->context);
     answer = GLECMA_ERR_LIMIT;
   } else if (f == F_THROWN) {
     out->completion = GLECMA_THREW;

@@ -1,0 +1,148 @@
+# Continuous integration for ghoti.io-lang-ecmascript.
+#
+# Everything here is a target the Makefile already has, run the way the project
+# documents it: both compilers, ASan+UBSan, TSan, Valgrind, the fuzz corpus
+# replayed and the garbage collector's torture modes (`make test` itself runs
+# the torture arms and every gate). The point of the file is that they are all
+# run, on every change, rather than when somebody remembers.
+#
+# The Node differentials (`check-node-behavior`, `check-node-differential`,
+# `check-node-objects`) need a container engine and a pinned image, and the
+# 24-hour fuzz campaign is a campaign, not a gate: neither is a job here.
+# The 32-bit, big-endian and Windows cross gates are the suite's own tools,
+# and real Windows hardware is a later milestone's.
+#
+# This file has never run on a runner. It was checked offline: the YAML
+# parses, and every `make` target it names exists in the Makefile
+# (tools/check-ci-targets.py, run by `make check-ci`).
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PREFIX: ${{ github.workspace }}/.local
+  PKG_CONFIG_PATH: ${{ github.workspace }}/.local/share/pkgconfig
+
+jobs:
+  # Both compilers, because -Werror is only as good as the warnings the
+  # compiler in use happens to emit, and the two disagree about which ones those
+  # are. `make test` builds every test, runs every suite and every gate.
+  test:
+    name: Build and test (${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cc: gcc
+            cxx: g++
+            packages: ""
+          - cc: clang
+            cxx: clang++
+            packages: clang
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lang-ecmascript
+
+      - uses: ./lang-ecmascript/.github/actions/setup
+        with:
+          packages: ${{ matrix.packages }}
+
+      - name: Build
+        working-directory: lang-ecmascript
+        run: make -j"$(nproc)" CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} PREFIX="$PREFIX"
+
+      - name: Symbol namespace gate
+        working-directory: lang-ecmascript
+        run: make check-symbols CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} PREFIX="$PREFIX"
+
+      - name: Tests and gates
+        working-directory: lang-ecmascript
+        run: make test -j"$(nproc)" CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} PREFIX="$PREFIX"
+
+      - name: Examples
+        working-directory: lang-ecmascript
+        run: make examples CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} PREFIX="$PREFIX"
+
+      - name: Install
+        working-directory: lang-ecmascript
+        run: make install CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} PREFIX="$PREFIX"
+
+      - name: A consumer can use what was installed
+        working-directory: lang-ecmascript
+        run: make check-install CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} CHECK_INSTALL_PREFIX="$PREFIX" PREFIX="$PREFIX"
+
+  # ASan and UBSan in their own build directory, so the objects are never
+  # shared with the plain build.
+  asan:
+    name: ASan and UBSan
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lang-ecmascript
+      - uses: ./lang-ecmascript/.github/actions/setup
+      - name: Tests under ASan and UBSan
+        working-directory: lang-ecmascript
+        run: make test-asan -j"$(nproc)" PREFIX="$PREFIX"
+      - name: The fuzz corpus under ASan and UBSan
+        working-directory: lang-ecmascript
+        run: make fuzz-replay-asan -j"$(nproc)" PREFIX="$PREFIX"
+
+  # Data races: the agents on separate threads, and every suite that starts one.
+  tsan:
+    name: ThreadSanitizer
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lang-ecmascript
+      - uses: ./lang-ecmascript/.github/actions/setup
+      - name: Tests under TSan
+        working-directory: lang-ecmascript
+        run: make test-tsan -j"$(nproc)" PREFIX="$PREFIX"
+
+  valgrind:
+    name: Valgrind
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lang-ecmascript
+      - uses: ./lang-ecmascript/.github/actions/setup
+        with:
+          packages: valgrind
+      - name: Tests under Valgrind
+        working-directory: lang-ecmascript
+        run: make test-valgrind -j"$(nproc)" PREFIX="$PREFIX"
+
+  # The committed corpus of each fuzz harness through its entry point once;
+  # the campaign (`make fuzz-campaign`) is run by hand for a day per harness.
+  fuzz-replay:
+    name: Fuzz corpus replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lang-ecmascript
+      - uses: ./lang-ecmascript/.github/actions/setup
+      - name: Replay
+        working-directory: lang-ecmascript
+        run: make fuzz-replay -j"$(nproc)" PREFIX="$PREFIX"

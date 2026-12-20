@@ -116,6 +116,7 @@ static const GRCORE_EngineDescriptor glecma_descriptor = {
     // Frame slots are read and rewritten with the engine's own value codec, whatever
     // the heap's default is; without it a moving collector never updates a slot.
     .codec = &glecma_value_codec,
+    .debug = &glecma_engine_debug,
 };
 
 const GRCORE_EngineDescriptor * glecma_engine_descriptor(void) {

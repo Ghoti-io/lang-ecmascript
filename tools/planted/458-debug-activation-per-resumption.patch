@@ -1,0 +1,11 @@
+--- a/src/engine/debug.c
++++ b/src/engine/debug.c
+@@ -84,7 +84,7 @@
+     return GRCORE_ERR_UNSUPPORTED;
+   }
+   const GLECMA_Value cell = (GLECMA_Value)s[GLECMA_FRAME_COROUTINE];
+-  if (glecma_value_is_object(cell)) {
++  if (false && glecma_value_is_object(cell)) {
+     GLECMA_Agent * agent = glecma_agent_of(frame->context);
+     uint64_t id = 0;
+     if (agent == NULL || grheap_id_of(agent->heap, glecma_value_cell(cell), &id) != GRHEAP_OK) {

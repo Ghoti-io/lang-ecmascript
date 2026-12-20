@@ -1,0 +1,11 @@
+--- a/src/unit/records.c
++++ b/src/unit/records.c
+@@ -511,7 +511,7 @@
+   if (glecma_value_is_object(record)) {
+     const UnitRecord * r = glecma_value_cell(record);
+     // A frame of a unit the record has since replaced reads that unit's own bytes, never the new one's.
+-    if (grheap_type_of(agent->heap, r) == &record_type && r->instructions != NULL && r->unit == unit) {
++    if (grheap_type_of(agent->heap, r) == &record_type && r->instructions != NULL) {
+       return r->instructions;
+     }
+   }

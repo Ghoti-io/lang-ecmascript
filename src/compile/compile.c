@@ -5166,6 +5166,57 @@ static void unit_header(Fn * f, uint32_t kind, size_t start, size_t end, uint32_
   }
 }
 
+/* The restart description: the parameters the body may write. A parameter is written when an instruction names
+ * its slot as a destination; a function that reads its arguments through an arguments object, or can run text
+ * that names them (direct eval, `with`), may write any of them, so all are listed. The list is ascending. */
+static bool record_written_params(Compiler * c, GLECMA_Unit * u) {
+  if (u->param_count == 0 || u->written_param_count != 0) {
+    return true;
+  }
+  const bool all = (u->flags & (GLECMA_UNIT_USES_ARGUMENTS | GLECMA_UNIT_DIRECT_EVAL | GLECMA_UNIT_HAS_WITH)) != 0;
+  uint8_t * written = glecma_unit_alloc(u, u->param_count, 1u);
+  if (written == NULL) {
+    fail_oom(c);
+    return false;
+  }
+  uint32_t total = 0;
+  for (uint32_t i = 0; i < u->param_count && all; i++) {
+    written[i] = 1;
+    total++;
+  }
+  for (uint32_t pc = 0; !all && pc < u->code_size;) {
+    GLECMA_Instruction in;
+    if (!glecma_decode(u->bytes, u->code_size, pc, &in)) {
+      break;
+    }
+    for (uint32_t i = 0; i < in.info->operand_count; i++) {
+      uint8_t kind = in.info->operands[i];
+      if ((kind == GLECMA_OPERAND_W || kind == GLECMA_OPERAND_RW) && in.operands[i] >= 0 &&
+          (uint64_t)in.operands[i] < u->param_count && written[in.operands[i]] == 0) {
+        written[in.operands[i]] = 1;
+        total++;
+      }
+    }
+    pc += in.length;
+  }
+  uint32_t * list = total == 0 ? NULL : glecma_unit_alloc(u, total, sizeof(uint32_t));
+  if (total != 0 && list == NULL) {
+    u->allocator->free_fn(u->allocator->ctx, written);
+    fail_oom(c);
+    return false;
+  }
+  uint32_t n = 0;
+  for (uint32_t i = 0; i < u->param_count; i++) {
+    if (written[i] != 0) {
+      list[n++] = i;
+    }
+  }
+  u->allocator->free_fn(u->allocator->ctx, written);
+  u->written_params = list;
+  u->written_param_count = total;
+  return true;
+}
+
 static bool finish_unit(Fn * f) {
   Compiler * c = f->c;
   GLECMA_Unit * u = f->unit;
@@ -5183,6 +5234,9 @@ static bool finish_unit(Fn * f) {
   }
   if (f->raw_slot != 0) {
     u->slot_types[f->raw_slot] = GLECMA_SLOT_RAW;
+  }
+  if (!record_written_params(c, u)) {
+    return false;
   }
   GLECMA_VerifyError ve = {GLECMA_VERIFY_OK, 0};
   GLECMA_SealOptions options = {c->builtin ? GLECMA_ORIGIN_IMAGE : GLECMA_ORIGIN_COMPILER, &c->limits, &ve};

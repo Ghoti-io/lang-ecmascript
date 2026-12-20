@@ -1,0 +1,11 @@
+--- a/src/engine/debug.c
++++ b/src/engine/debug.c
+@@ -115,7 +115,7 @@
+     return false;
+   }
+   const GLECMA_Agent * agent = glecma_agent_of(frame->context);
+-  return agent != NULL && glecma_debug_evaluation_boundary(agent, (uint32_t)index);
++  return agent != NULL && glecma_debug_evaluation_boundary(agent, 1u);
+ }
+ 
+ typedef struct Collect {

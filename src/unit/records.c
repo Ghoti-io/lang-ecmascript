@@ -510,7 +510,8 @@ GLECMA_Result glecma_unit_record_view(const GLECMA_Agent * agent, GLECMA_Handle 
 const uint8_t * glecma_unit_record_stream(const GLECMA_Agent * agent, GLECMA_Value record, const GLECMA_Unit * unit) {
   if (glecma_value_is_object(record)) {
     const UnitRecord * r = glecma_value_cell(record);
-    if (grheap_type_of(agent->heap, r) == &record_type && r->instructions != NULL) {
+    // A frame of a unit the record has since replaced reads that unit's own bytes, never the new one's.
+    if (grheap_type_of(agent->heap, r) == &record_type && r->instructions != NULL && r->unit == unit) {
       return r->instructions;
     }
   }

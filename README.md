@@ -16,18 +16,22 @@ design, the target and the plan are in
 
 ## Status
 
-**Scaffolding, source text, the tokenizer and the parser.** The library
-registers an ECMAScript engine with a runtime-core context, reports its
-version and target edition, takes source text (UTF-8 or UTF-16, from a buffer
-or a stream, validated and copied, with exact line and column locations, under
-a size cap), reads it into tokens by the whole lexical grammar of the edition,
-Annex B included, with identifiers from `unicode` at one pinned Unicode
-version, and parses a Script or a Module into a read-only tree. The parser reports the
-grammar's errors, every early error of the edition (with Annex B's sloppy-mode
-relaxations) and the errors of regular expression literals, which `regex`
-validates, and every in-scope test262 pair passes. It does not run script: this library has no bytecode compiler or
-interpreter, which sit above the parser and the object model it provides. No interface is stable: every header is
-labelled `@stability free` until the suite's first release.
+**The parser, the object model, and a bytecode compiler and interpreter for the whole language.** The library
+registers an ECMAScript engine with a runtime-core context, reports its version and target edition, takes source text
+(UTF-8 or UTF-16, from a buffer or a stream, validated and copied, with exact line and column locations, under a size
+cap), reads it by the whole lexical grammar of the edition, Annex B included, and parses a Script, a Module, an eval or
+a dynamic function into a read-only tree, with every early error of the edition. Behind that public surface the engine
+compiles the tree to its own bytecode (a function on its first call, or all of them eagerly), verifies the bytecode,
+and runs it on runtime-core frames: values, strings, symbols, BigInt, objects with shapes and elements, environments,
+realms with the minimal intrinsics the language itself needs, classes and private names, generators, async functions,
+`eval`, `with`, tail calls and module code. Budgets, pauses and limits are runtime-core's, and the interpreter polls
+at every function entry and loop head. Of the test262 `language/` tree, every in-scope pair parses as it should, and
+every pair that needs only what is built runs and passes; the pairs that need a built-in object the standard library
+supplies are listed, by cause, in `tests/data-test262-exec-pending.tsv`, each cause assigned to the story that builds it.
+
+What is not here yet: the standard library (the built-in objects beyond the minimal intrinsics), the host API through
+which an embedder runs script, and the debugger, snapshots and JIT built on the seams below. No interface is stable:
+every header is labelled `@stability free` until the suite's first release.
 
 ## Example
 
@@ -60,6 +64,30 @@ int main(void) {
 `examples/register_engine.c` is the same program with its error handling;
 `examples/source_locations.c` creates a source and asks where things are in
 it. `make examples` builds and runs both.
+
+## Compiling and running
+
+Compiling and running are internal until the host API: the public entry points are the parse functions and the engine
+registration. What exists, and how to exercise it:
+
+- The compiler turns a parsed tree into a tree of code units (`src/compile/`); the bytecode is described by the
+  instruction catalog (`tools/opcodes.txt`) and checked by a verifier before anything runs. A unit serializes to a
+  canonical form that is the same on every target, with a prefix naming its producer, format version and feature set:
+  a damaged byte is a corrupt unit, and a well-formed unit of another producer or version is refused as unsupported
+  and says which it met.
+- The interpreter (`src/interp/`) runs a unit on runtime-core frames. A run ends finished, paused, unwound by a
+  limit, or with an uncaught exception, which is the agent's pending exception and not a library result.
+- `make check-test262-exec` runs the test262 `language/` tree through the execution driver in both compile modes and
+  with the collector torturing a sample, and compares with the pending ledger; `make check-builtins` runs the minimal
+  intrinsics' own scripts.
+- `make check-node-behavior` runs generated programs under a pinned Node and under this engine and compares the traces
+  they log (proper tail calls, which V8 lacks, are classified by rule). It needs a container engine and the pinned
+  image, so it is not part of `make test`.
+- The seams that the debugger and the host API will use are built and tested with stubs: copy-on-patch break and probe
+  patches, an instrumented dispatch with step and count actions, restarting a frame from its entry, replacing the code
+  unit of a live record, a call through a runtime-core boundary from another engine in each direction, and the
+  engine's debugger descriptor, whose `breakable_locations` answers the position rows of the registered source units.
+  `documentation/design.md` describes each.
 
 ## The API so far
 
