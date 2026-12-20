@@ -2880,6 +2880,116 @@ static Performed pop_scope(Run * r, GLECMA_Result * result) {
 
 /* GlobalDeclarationInstantiation (clause 16.1.7) of the script scope `s`: every refusal is found before any
  * binding is made. */
+/* One binding's check in one of the three passes of GlobalDeclarationInstantiation, in the caller's handle scope. */
+static Performed check_global_declaration(Run * r, const GLECMA_Binding * b, int pass, GLECMA_Handle genv,
+    GLECMA_Result * result, bool * declined) {
+  GLECMA_Agent * agent = r->agent;
+  GLECMA_Result t;
+  char text[160], name[96];
+  bool lexical = b->kind == GLECMA_BKIND_LET || b->kind == GLECMA_BKIND_CONST || b->kind == GLECMA_BKIND_CLASS;
+  bool is_function = b->kind == GLECMA_BKIND_FUNCTION;
+  GLECMA_Handle atom;
+  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+  t = name_atom(r, b->name, &atom);
+  if (t == GLECMA_OK) {
+    t = glecma_outcome_prepare(agent, &o, NULL);
+  }
+  if (t != GLECMA_OK) {
+    *result = t;
+    return P_REFUSED;
+  }
+  name_text(r, b->name, name, sizeof(name));
+  bool has = false;
+  if (pass == 0) {
+    // Every name: a lexical declaration of the same name is a SyntaxError.
+    t = glecma_env_has_lexical_declaration(agent, genv, atom, &has, NULL);
+    if (t != GLECMA_OK) {
+      *result = t;
+      return P_REFUSED;
+    }
+    if (has) {
+      return throw_row(r, GLECMA_ERROR_CODE_ALREADY_DECLARED_NAMED, name, result);
+    }
+    if (lexical) {
+      t = glecma_env_has_restricted_global_property(agent, genv, atom, &o, NULL);
+      if (t != GLECMA_OK) {
+        *result = t;
+        return P_REFUSED;
+      }
+      if (o.completion != GLECMA_DONE) {
+        *declined = true;
+        return P_REFUSED;
+      }
+      if (o.boolean) {
+        return throw_row(r, GLECMA_ERROR_CODE_ALREADY_DECLARED_NAMED, name, result);
+      }
+    }
+  } else if (pass == 2) {
+    t = is_function ? glecma_env_can_declare_global_function(agent, genv, atom, &o, NULL)
+                    : glecma_env_can_declare_global_var(agent, genv, atom, &o, NULL);
+    if (t != GLECMA_OK) {
+      *result = t;
+      return P_REFUSED;
+    }
+    if (o.completion != GLECMA_DONE) {
+      *declined = true;
+      return P_REFUSED;
+    }
+    if (!o.boolean) {
+      snprintf(text, sizeof(text), "%s '%s'", is_function ? "function" : "variable", name);
+      return throw_row(r, GLECMA_ERROR_CODE_CANNOT_DECLARE_GLOBAL, text, result);
+    }
+  }
+  return P_DONE;
+}
+
+/* Creates one binding, in the caller's handle scope. */
+static Performed make_global_declaration(Run * r, const GLECMA_Binding * b, GLECMA_Handle genv, GLECMA_Result * result,
+    bool * declined) {
+  GLECMA_Agent * agent = r->agent;
+  GLECMA_Result t;
+  GLECMA_Handle atom;
+  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+  t = name_atom(r, b->name, &atom);
+  if (t == GLECMA_OK) {
+    t = glecma_outcome_prepare(agent, &o, NULL);
+  }
+  if (t == GLECMA_OK) {
+    switch (b->kind) {
+    case GLECMA_BKIND_LET:
+    case GLECMA_BKIND_CLASS:
+      t = glecma_env_create_mutable_binding(agent, genv, atom, false, &o, NULL);
+      break;
+    case GLECMA_BKIND_CONST:
+      t = glecma_env_create_immutable_binding(agent, genv, atom, true, &o, NULL);
+      break;
+    case GLECMA_BKIND_FUNCTION: {
+      GLECMA_Handle undef;
+      t = glecma_handle_new(agent, GLECMA_UNDEFINED, &undef, NULL);
+      if (t == GLECMA_OK) {
+        t = glecma_env_create_global_function_binding(agent, genv, atom, undef, r->unit->kind == GLECMA_UNITKIND_EVAL,
+            &o, NULL);
+      }
+      break;
+    }
+    case GLECMA_BKIND_VAR:
+      t = glecma_env_create_global_var_binding(agent, genv, atom, r->unit->kind == GLECMA_UNITKIND_EVAL, &o, NULL);
+      break;
+    default:
+      break;
+    }
+  }
+  if (t != GLECMA_OK) {
+    *result = t;
+    return P_REFUSED;
+  }
+  if (o.completion != GLECMA_DONE) {
+    *declined = true;
+    return P_REFUSED;
+  }
+  return P_DONE;
+}
+
 static Performed declare_globals(Run * r, const GLECMA_UnitScope * s, uint32_t pc, GLECMA_Result * result,
     bool * declined) {
   GLECMA_Agent * agent = r->agent;
@@ -2889,112 +2999,28 @@ static Performed declare_globals(Run * r, const GLECMA_UnitScope * s, uint32_t p
     *result = t;
     return P_REFUSED;
   }
-  char text[160], name[96];
-  for (int pass = 0; pass < 3; pass++) {
+  (void)pc;
+  // Passes 0 to 2 only check; pass 3 makes the bindings, when nothing can be refused any more. A script may declare any
+  // number of names, so each one's handles are released before the next.
+  for (int pass = 0; pass < 4; pass++) {
     for (uint32_t j = 0; j < s->binding_count; j++) {
       const GLECMA_Binding * b = &s->bindings[j];
       bool lexical = b->kind == GLECMA_BKIND_LET || b->kind == GLECMA_BKIND_CONST || b->kind == GLECMA_BKIND_CLASS;
-      bool is_function = b->kind == GLECMA_BKIND_FUNCTION;
-      bool is_var = b->kind == GLECMA_BKIND_VAR;
-      if (pass == 0 ? !(lexical || is_function || is_var) : (pass == 1 ? !lexical : !(is_function || is_var))) {
+      bool var_like = b->kind == GLECMA_BKIND_VAR || b->kind == GLECMA_BKIND_FUNCTION;
+      if (pass == 0 ? !(lexical || var_like) : pass == 1 ? !lexical : pass == 2 && !var_like) {
         continue;
       }
-      GLECMA_Handle atom;
-      GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-      t = name_atom(r, b->name, &atom);
-      if (t == GLECMA_OK) {
-        t = glecma_outcome_prepare(agent, &o, NULL);
-      }
+      t = glecma_scope_open(agent, NULL);
       if (t != GLECMA_OK) {
         *result = t;
         return P_REFUSED;
       }
-      name_text(r, b->name, name, sizeof(name));
-      bool has = false;
-      if (pass == 0) {
-        // Every name: a lexical declaration of the same name is a SyntaxError.
-        t = glecma_env_has_lexical_declaration(agent, genv, atom, &has, NULL);
-        if (t != GLECMA_OK) {
-          *result = t;
-          return P_REFUSED;
-        }
-        if (has) {
-          return throw_row(r, GLECMA_ERROR_CODE_ALREADY_DECLARED_NAMED, name, result);
-        }
-        if (lexical) {
-          t = glecma_env_has_restricted_global_property(agent, genv, atom, &o, NULL);
-          if (t != GLECMA_OK) {
-            *result = t;
-            return P_REFUSED;
-          }
-          if (o.completion != GLECMA_DONE) {
-            *declined = true;
-            return P_REFUSED;
-          }
-          if (o.boolean) {
-            return throw_row(r, GLECMA_ERROR_CODE_ALREADY_DECLARED_NAMED, name, result);
-          }
-        }
-      } else if (pass == 2) {
-        t = is_function ? glecma_env_can_declare_global_function(agent, genv, atom, &o, NULL)
-                        : glecma_env_can_declare_global_var(agent, genv, atom, &o, NULL);
-        if (t != GLECMA_OK) {
-          *result = t;
-          return P_REFUSED;
-        }
-        if (o.completion != GLECMA_DONE) {
-          *declined = true;
-          return P_REFUSED;
-        }
-        if (!o.boolean) {
-          snprintf(text, sizeof(text), "%s '%s'", is_function ? "function" : "variable", name);
-          return throw_row(r, GLECMA_ERROR_CODE_CANNOT_DECLARE_GLOBAL, text, result);
-        }
+      Performed p = pass < 3 ? check_global_declaration(r, b, pass, genv, result, declined)
+                             : make_global_declaration(r, b, genv, result, declined);
+      (void)glecma_scope_close(agent);
+      if (p != P_DONE) {
+        return p;
       }
-    }
-  }
-  (void)pc;
-  // Nothing can be refused now: make the bindings.
-  for (uint32_t j = 0; j < s->binding_count; j++) {
-    const GLECMA_Binding * b = &s->bindings[j];
-    GLECMA_Handle atom;
-    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-    t = name_atom(r, b->name, &atom);
-    if (t == GLECMA_OK) {
-      t = glecma_outcome_prepare(agent, &o, NULL);
-    }
-    if (t == GLECMA_OK) {
-      switch (b->kind) {
-      case GLECMA_BKIND_LET:
-      case GLECMA_BKIND_CLASS:
-        t = glecma_env_create_mutable_binding(agent, genv, atom, false, &o, NULL);
-        break;
-      case GLECMA_BKIND_CONST:
-        t = glecma_env_create_immutable_binding(agent, genv, atom, true, &o, NULL);
-        break;
-      case GLECMA_BKIND_FUNCTION: {
-        GLECMA_Handle undef;
-        t = glecma_handle_new(agent, GLECMA_UNDEFINED, &undef, NULL);
-        if (t == GLECMA_OK) {
-          t = glecma_env_create_global_function_binding(agent, genv, atom, undef, r->unit->kind == GLECMA_UNITKIND_EVAL,
-              &o, NULL);
-        }
-        break;
-      }
-      case GLECMA_BKIND_VAR:
-        t = glecma_env_create_global_var_binding(agent, genv, atom, r->unit->kind == GLECMA_UNITKIND_EVAL, &o, NULL);
-        break;
-      default:
-        break;
-      }
-    }
-    if (t != GLECMA_OK) {
-      *result = t;
-      return P_REFUSED;
-    }
-    if (o.completion != GLECMA_DONE) {
-      *declined = true;
-      return P_REFUSED;
     }
   }
   return P_DONE;

@@ -1,0 +1,17 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3010,14 +3010,8 @@
+       if (pass == 0 ? !(lexical || var_like) : pass == 1 ? !lexical : pass == 2 && !var_like) {
+         continue;
+       }
+-      t = glecma_scope_open(agent, NULL);
+-      if (t != GLECMA_OK) {
+-        *result = t;
+-        return P_REFUSED;
+-      }
+       Performed p = pass < 3 ? check_global_declaration(r, b, pass, genv, result, declined)
+                              : make_global_declaration(r, b, genv, result, declined);
+-      (void)glecma_scope_close(agent);
+       if (p != P_DONE) {
+         return p;
+       }

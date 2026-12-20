@@ -1082,6 +1082,22 @@ TEST(Lazy, AConstructTheCompilerDoesNotBuildYetEndsTheRunAtTheFirstCall) {
   EXPECT_EQ(called.stats.function_compiles, 1u);
 }
 
+TEST(Lazy, AScriptDeclaresMoreGlobalNamesThanAScopeHoldsHandlesFor) {
+  // Each declaration's handles are released before the next: the number of names a script declares is not bounded by
+  // the handles of one scope (some thousands of var, let and function names once ended the run with the internal
+  // reason).
+  std::string source;
+  for (int i = 0; i < 3000; i++) {
+    source += "var v" + std::to_string(i) + "; let l" + std::to_string(i) + " = 1; function f" + std::to_string(i) + "() {}\n";
+  }
+  source += "v2999 === undefined && l2999 + l0;";
+  Options o;
+  o.mode = GLECMA_COMPILE_LAZY;
+  Seen s = run(source, o);
+  EXPECT_EQ(s.result, GRCORE_OK);
+  EXPECT_EQ(s.text, "2");
+}
+
 }  // namespace
 
 int main(int argc, char ** argv) {
