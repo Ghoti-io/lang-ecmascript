@@ -447,3 +447,6 @@
 # Milestone 3 story 8 (eval, with, Annex B, tail calls, modules) registers 428 onward.
 428|class-text-range-dropped|A class with a written constructor keeps the constructor's own range as its source text|428-class-text-range-dropped.patch|check-builtins
 429|text-range-unchecked|The verifier accepts a source text range that does not enclose its function|429-text-range-unchecked.patch|test
+430|tail-call-keeps-frame|A tail call keeps its caller's frame|430-tail-call-keeps-frame.patch|check-test262-exec
+431|tail-inside-catch|A call inside a try block with a catch clause is compiled as a tail call|431-tail-inside-catch.patch|check-tail-calls
+432|tail-replaces-construct|A construct's frame is dropped by a tail call, losing the object it made|432-tail-replaces-construct.patch|check-tail-calls

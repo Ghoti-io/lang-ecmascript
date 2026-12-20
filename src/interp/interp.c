@@ -734,6 +734,7 @@ typedef struct {
   GLECMA_Value ret;     ///< A nested loop: the value its bottom frame returned.
   GLECMA_Handle construct_target; ///< Set by Construct for the one call it performs: the new target of its frame.
   const GLECMA_HostOperation * host_op; ///< Set by CallHostOperation for the one call it performs.
+  bool tail_call;       ///< Set by a tail call for the one call it performs: its frame may be dropped.
   bool compile_refused; ///< A first-call compile was refused memory by the group's allocator: the step is retried.
 } Run;
 
@@ -1156,7 +1157,8 @@ typedef enum {
   P_THREW,          ///< The exception is in the pending slot.
   P_REFUSED,        ///< An allocation of the engine's own was refused (or another failure; see the result).
   P_NATIVE_REFUSED, ///< An allocation refused inside a host function's C frame: the run ends in memory.
-  P_UNWOUND         ///< The run is unwinding (a nested loop ended unwound).
+  P_UNWOUND,        ///< The run is unwinding (a nested loop ended unwound).
+  P_LOST            ///< A tail call dropped its frame and could not push the callee's: the run ends in memory.
 } Performed;
 
 static GLECMA_Unit * routine_unit(const GLECMA_Interp * in, uint32_t routine, uint32_t * out_number) {
@@ -1242,6 +1244,16 @@ static bool call_unit(Run * r, GLECMA_Handle callee, GLECMA_Handle * evaluation,
   return true;
 }
 
+/* Whether the frame on top can be dropped by a tail call: not a construct, whose result may be the object it made
+ * (clause 10.2.2 steps 10 to 12). */
+static bool tail_replaceable(const Run * r) {
+  if (r->unit->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR) {
+    return false;
+  }
+  return !((r->unit->kind == GLECMA_FNKIND_FUNCTION || r->unit->kind == GLECMA_FNKIND_CONSTRUCTOR) &&
+      glecma_value_is_object(r->S[GLECMA_FRAME_NEW_TARGET]));
+}
+
 /* Performs a call (or a delegate the callee answered): a script function's frame is pushed above the caller,
  * a native runs inside its own activation record and its answer, a delegate included, is followed in turn;
  * a native's call request becomes a continuation record with the callee's frame above it. A routine is a
@@ -1254,6 +1266,8 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
   // requests is called as any call is.
   const GLECMA_HostOperation * host_op = r->host_op;
   r->host_op = NULL;
+  const bool tail = r->tail_call;
+  r->tail_call = false;
   for (;;) {
     GLECMA_Unit * unit = NULL;
     GLECMA_Handle evaluation = GLECMA_NO_HANDLE, record = GLECMA_NO_HANDLE;
@@ -1394,13 +1408,26 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
         continue;
       }
     }
+    // PrepareForTailCall (clause 15.10.3): the caller's frame is dropped when it is still the one on top (a resumable
+    // native's continuation record keeps it) and its end needs nothing of it (a construct's result does). Every
+    // callee this loop goes on to, through a bound function or a routine of the image, takes the place in turn.
+    bool replace = false;
+    uint64_t replaced_bytes = 0;
+    uint32_t elided = 0;
+    if (tail && grcore_stack_top(r->stack).offset == r->frame.offset && tail_replaceable(r)) {
+      replace = true;
+      replaced_bytes = GLECMA_CORE_FRAME_HEADER_BYTES + 8u * ((uint64_t)GLECMA_FRAME_HEADER_SLOTS + r->unit->slot_count);
+      elided = glecma_frame_elided(r->S[GLECMA_FRAME_ARGUMENTS]);
+      elided = elided < GLECMA_FRAME_ELIDED_MAX ? elided + 1u : elided;
+    }
     // The engine's own caps on the guest stack come first, before runtime-core's depth budget is charged: a host
     // budget set below them ends the run with the budget's verdict, never with a RangeError the program could catch.
-    if (grcore_stack_frame_count(r->stack) >= agent->options[GLECMA_OPTION_CALL_DEPTH]) {
+    if (grcore_stack_frame_count(r->stack) - (replace ? 1u : 0u) >= agent->options[GLECMA_OPTION_CALL_DEPTH]) {
       return throw_row(r, GLECMA_ERROR_CODE_CALL_DEPTH, NULL, out_result);
     }
-    if ((uint64_t)grcore_stack_bytes_used(r->stack) + GLECMA_CORE_FRAME_HEADER_BYTES +
-            8u * ((uint64_t)GLECMA_FRAME_HEADER_SLOTS + unit->slot_count) >
+    const uint64_t pushed_bytes =
+        GLECMA_CORE_FRAME_HEADER_BYTES + 8u * ((uint64_t)GLECMA_FRAME_HEADER_SLOTS + unit->slot_count);
+    if ((uint64_t)grcore_stack_bytes_used(r->stack) - replaced_bytes + pushed_bytes >
         agent->options[GLECMA_OPTION_STACK_BYTES]) {
       return throw_row(r, GLECMA_ERROR_CODE_STACK_BYTES, NULL, out_result);
     }
@@ -1421,8 +1448,21 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
         frame_target = arrow_target;
       }
     }
+    if (s == GLECMA_OK && replace) {
+      // Room for the new frame first, while a refusal still finds the old one to retry from: the push that follows
+      // the pop then allocates nothing.
+      GRCORE_Result room = grcore_stack_reserve(r->stack, (size_t)pushed_bytes);
+      r->S = grcore_stack_slots(r->stack, r->frame);
+      s = room == GRCORE_OK ? GLECMA_OK : glecma_result_from_grcore(room);
+    }
     if (s == GLECMA_OK) {
+      if (replace) {
+        pop_frame(agent, r->stack, r->frame);
+      }
       s = push_frame(agent, unit, function, frame_this_value, frame_target, evaluation, record, number, &frame, NULL);
+      if (s != GLECMA_OK && replace) {
+        return P_LOST;
+      }
     }
     if (s != GLECMA_OK) {
       *out_result = s;
@@ -1430,7 +1470,7 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
     }
     uint64_t * S = grcore_stack_slots(r->stack, frame);
     uint32_t count = fill_frame(agent, S, unit, function, args);
-    S[GLECMA_FRAME_ARGUMENTS] = glecma_frame_arguments(GLECMA_FRAME_SCRIPT, count);
+    S[GLECMA_FRAME_ARGUMENTS] = glecma_frame_with_elided(glecma_frame_arguments(GLECMA_FRAME_SCRIPT, count), elided);
     return P_PUSHED;
   }
 }
@@ -1528,6 +1568,9 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
     }
     break;
   case GLECMA_OP_IntrinsicTailCall:
+  case GLECMA_OP_TailCall:
+  case GLECMA_OP_TailCallWithThis:
+  case GLECMA_OP_TailCallSpread:
     r->instr++;
     return do_return(r, value); // the call's value is this unit's
   case GLECMA_OP_IntrinsicCreateDataPropertyOrThrow:
@@ -1831,6 +1874,8 @@ static Flow conclude(Run * r, uint32_t pc, Performed p, GLECMA_Handle value, GLE
     return throw_top(r);
   case P_UNWOUND:
     return end_unwound(r);
+  case P_LOST:
+    return end_out_of_memory(r);
   case P_NATIVE_REFUSED:
     if (grcore_context_memory_refusals(r->context) != refusals_before || result == GLECMA_ERR_OOM) {
       return end_out_of_memory(r); // inside a host function's C frame: no retry, never catchable
@@ -2342,17 +2387,25 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_CallSpread:
   case GLECMA_OP_ConstructSpread:
   case GLECMA_OP_SuperCall:
-  case GLECMA_OP_SuperCallSpread: {
+  case GLECMA_OP_SuperCallSpread:
+  case GLECMA_OP_TailCall:
+  case GLECMA_OP_TailCallWithThis:
+  case GLECMA_OP_TailCallSpread: {
+    // A tail call is the call without a destination, so its operands are one place earlier; what it answers is this
+    // frame's result (finish_at), when its frame is not dropped first.
     // A spread call carries its arguments in an array the call collected (the kernel args_from_array reads it); the
     // others carry them in a range of slots. super(...) (clause 13.3.7.1) is a construct of the constructor's
     // [[Prototype]] with the frame's new target, whose arguments are the operands one place earlier (it has no callee).
     const bool super_call = in->opcode == GLECMA_OP_SuperCall || in->opcode == GLECMA_OP_SuperCallSpread;
     bool spread = in->opcode == GLECMA_OP_CallSpread || in->opcode == GLECMA_OP_ConstructSpread ||
-        in->opcode == GLECMA_OP_SuperCallSpread;
+        in->opcode == GLECMA_OP_SuperCallSpread || in->opcode == GLECMA_OP_TailCallSpread;
+    const bool tail = in->opcode == GLECMA_OP_TailCall || in->opcode == GLECMA_OP_TailCallWithThis ||
+        in->opcode == GLECMA_OP_TailCallSpread;
+    const uint32_t shift = tail ? 1u : 0u;
     bool constructs = in->opcode == GLECMA_OP_Construct || in->opcode == GLECMA_OP_ConstructSpread || super_call;
-    uint32_t first = spread ? 0u : (uint32_t)in->operands[super_call ? 1 : 2];
-    uint32_t count = spread ? 0u : (uint32_t)in->operands[super_call ? 2 : 3];
-    bool with_this = in->opcode == GLECMA_OP_CallWithThis;
+    uint32_t first = spread ? 0u : (uint32_t)in->operands[super_call ? 1u : 2u - shift];
+    uint32_t count = spread ? 0u : (uint32_t)in->operands[super_call ? 2u : 3u - shift];
+    bool with_this = in->opcode == GLECMA_OP_CallWithThis || in->opcode == GLECMA_OP_TailCallWithThis;
     if (with_this && count == 0) {
       (void)glecma_scope_close(agent);
       return engine_limit(r, GLECMA_REASON_INTERNAL);
@@ -2375,11 +2428,13 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         s = glecma_handle_new(agent, r->S[GLECMA_FRAME_NEW_TARGET], &new_target, NULL);
       }
     } else {
-      s = glecma_handle_new(agent, SLOT(r, in->operands[1]), &h1, NULL);
+      s = glecma_handle_new(agent, SLOT(r, in->operands[1u - shift]), &h1, NULL);
     }
     if (s == GLECMA_OK) {
-      GLECMA_Value tv = with_this ? SLOT(r, first) : in->opcode == GLECMA_OP_CallSpread ? SLOT(r, in->operands[2])
-                                                                                       : GLECMA_UNDEFINED;
+      GLECMA_Value tv = with_this ? SLOT(r, first)
+          : in->opcode == GLECMA_OP_CallSpread || in->opcode == GLECMA_OP_TailCallSpread
+          ? SLOT(r, in->operands[2u - shift])
+          : GLECMA_UNDEFINED;
       s = glecma_handle_new(agent, tv, &h2, NULL);
     }
     if (s == GLECMA_OK && spread) {
@@ -2534,7 +2589,8 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       r->construct_target = new_target;
     }
     save_op(r, pc, 0);
-    dst = (uint32_t)in->operands[0];
+    dst = tail ? UINT32_MAX : (uint32_t)in->operands[0];
+    r->tail_call = tail;
     p = perform_call(r, h1, h2, args, GLECMA_ROUTINE_NONE, 0, &value, &result);
 constructed:
     break;
@@ -4738,6 +4794,9 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_ConstructSpread:
   case GLECMA_OP_SuperCall:
   case GLECMA_OP_SuperCallSpread:
+  case GLECMA_OP_TailCall:
+  case GLECMA_OP_TailCallWithThis:
+  case GLECMA_OP_TailCallSpread:
     return object_op(r, &in, pc);
   case GLECMA_OP_PushScope: case GLECMA_OP_PopScope: case GLECMA_OP_CopyScope: case GLECMA_OP_CheckTdz:
   case GLECMA_OP_BindThis: case GLECMA_OP_DerivedReturn: case GLECMA_OP_CheckHeritage:

@@ -63,7 +63,7 @@ typedef enum {
   GLECMA_FRAME_UNIT_RECORD, ///< Value: the unit record.
   GLECMA_FRAME_COROUTINE,   ///< Value: the suspended-frame cell of a generator or async function, or undefined.
   GLECMA_FRAME_OPERATION,   ///< Raw: the offset of the operation in progress, and its dispatch step.
-  GLECMA_FRAME_ARGUMENTS,   ///< Raw: the frame's kind and the argument count.
+  GLECMA_FRAME_ARGUMENTS,   ///< Raw: the argument count, the frame's kind and the count of frames elided under it.
   GLECMA_FRAME_NUMBER,      ///< Raw: the unit record's number, the `function` of every poll identity.
   GLECMA_FRAME_UNIT,        ///< Raw: the frame's own counted reference to its code unit (a pointer).
   GLECMA_FRAME_HEADER_SLOTS
@@ -90,7 +90,15 @@ static inline uint32_t glecma_frame_argument_count(uint64_t word) {
   return (uint32_t)word;
 }
 static inline GLECMA_FrameKind glecma_frame_kind(uint64_t word) {
-  return (GLECMA_FrameKind)(word >> 32);
+  return (GLECMA_FrameKind)((word >> 32) & 0xffu);
+}
+/* The frames a proper tail call dropped from under this one (clause 15.10), counted up to the limit of the field. */
+#define GLECMA_FRAME_ELIDED_MAX 0xffffffu
+static inline uint32_t glecma_frame_elided(uint64_t word) {
+  return (uint32_t)(word >> 40);
+}
+static inline uint64_t glecma_frame_with_elided(uint64_t word, uint32_t elided) {
+  return word | ((uint64_t)elided << 40);
 }
 
 /** @brief Where a poll is, the same on every tier. */

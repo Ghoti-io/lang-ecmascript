@@ -23,6 +23,7 @@
 
 #include "../agent_fixture.h"
 #include "../driver.h"
+#include "../frame_trace.h"
 #include "../parse_test_support.h"
 
 #include "agent/agent_internal.h"
@@ -824,6 +825,7 @@ TEST(Run, TheSameAnswersUnderCollectionTortureAndRelocation) {
       {"function f() { 'use strict'; return arguments.length + arguments[0]; } f(40, 2);", "42"},
       {"'ab' + 'cd' + 1 + typeof 2;", "abcd1number"},
       {"function f(a, b) { arguments[1] = 4; a = a + 10; return arguments[0] + b; } f(1, 2);", "15"},
+      {"'use strict'; function f(n, a) { return n === 0 ? a.length : f(n - 1, a + 'x'); } f(30, '');", "30"},
   };
   for (int arm = 0; arm < 3; arm++) {
     WorldConfig c;
@@ -974,4 +976,140 @@ TEST(Coroutines, EveryAllocationOfSuspendingRunsRefusedInTurn) {
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
+}
+
+// ---- Proper tail calls (clause 15.10) ----------------------------------------------------------
+
+namespace {
+
+// The bytes the guest stack had to hold at most (its buffer only grows) after running `source`.
+size_t high_water(const std::string & source, const std::string & want) {
+  Machine m;
+  EXPECT_EQ(Eval(m, source), want) << source;
+  return grcore_stack_bytes_capacity(grcore_context_stack(m.w.ctx));
+}
+
+// `body` is a strict function f(n) that recurses from a tail position until n is 0 and then yields 'end'.
+std::string recursion(const std::string & body, int n) {
+  return "'use strict';\n" + body + "\nf(" + std::to_string(n) + ");";
+}
+
+const char * const kTailForms[] = {
+    "function f(n) { return n === 0 ? 'end' : f(n - 1); }",
+    "function f(n) { if (n === 0) return 'end'; return f(n - 1); }",
+    "function f(n) { return n === 0 && 'end' || f(n - 1); }",
+    "function f(n) { return n !== 0 ? n > 0 && f(n - 1) : 'end'; }",
+    "function f(n) { return (n === 0 ? 'end' : null) ?? f(n - 1); }",
+    "function f(n) { return n === 0 ? 'end' : (n, f(n - 1)); }",
+    "function f(n) { return n === 0 ? 'end' : f?.(n - 1); }",
+    "const f = (n) => n === 0 ? 'end' : f(n - 1);",
+    "const o = { m(n) { return n === 0 ? 'end' : this.m(n - 1); } }; function f(n) { return o.m(n); }",
+    "function f(n) { return n === 0 ? 'end' : f(...[n - 1]); }",
+    "function f(strings, n) { if (n === undefined) { n = strings; } return n === 0 ? 'end' : f`${n - 1}`; }",
+    "function f(n) { return n === 0 ? 'end' : g(n - 1); } function g(n) { return f(n); }",
+    "function f(n) { switch (n) { case 0: return 'end'; default: return f(n - 1); } }",
+    "function f(n) { for (;;) { if (n === 0) return 'end'; return f(n - 1); } }",
+    "function f(n) { try { if (n === 0) return 'end'; throw 0; } catch (e) { return f(n - 1); } }",
+    "function f(n) { try { } finally { if (n !== 0) return f(n - 1); } return 'end'; }",
+    "function f(n) { return n === 0 ? 'end' : f.call(null, n - 1); }",
+    "function f(n) { return n === 0 ? 'end' : f.apply(null, [n - 1]); }",
+    "function g(k, n) { return n === 0 ? 'end' : f(n - 1); } const b = g.bind(null, 1); function f(n) { return b(n); }",
+};
+
+}  // namespace
+
+// Tail calls through every way a frame is replaced, with every allocation refused in turn: the answer, or the memory
+// unwind with nothing left on the stack. A refusal before the old frame is dropped is retried from it.
+TEST(Run, EveryAllocationOfTailCallsRefusedInTurn) {
+  const std::string program =
+      "'use strict'; function f(n, ...rest) { return n === 0 ? rest.length : f(...[n - 1, 'a', 'b']); } "
+      "function g(n) { return n === 0 ? '' + f(3) : h.call({}, n - 1); } const h = g.bind(null); "
+      "function t(s, n) { return n === undefined ? g(3) : t`${undefined}`; } t(0, 1) + [f(2)].length;";
+  const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+  uint64_t unwound = 0, clean = 0;
+  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
+    uint64_t past = 0;
+    for (uint64_t n = 1; n <= 3000; n += n < 40 ? 1 : tortured ? 13 : 1) {
+      WorldConfig c;
+      c.reserve = 0;
+      Machine m(c);
+      Ran r = m.Run(program, false, kind, n);
+      if (r.result == GRCORE_OK) {
+        ASSERT_EQ(r.text, "21") << "kind " << kind << " n " << n;
+        clean++;
+        past = m.pauses == 0 ? past + 1 : 0;
+        if (past > (tortured ? 4u : 40u)) {
+          break;
+        }
+      } else {
+        past = 0;
+        ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
+        EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
+        ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
+        unwound++;
+      }
+    }
+  }
+  EXPECT_GT(unwound, 0u);
+  EXPECT_GT(clean, 0u);
+}
+
+// Under the heap's collection torture every allocation collects and every collection walks the stack, so the deep
+// recursions there are shallower: still far past what the stack first holds, which is what shows a frame was kept.
+int depth(int plain, int tortured) {
+  return std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr ? tortured : plain;
+}
+
+TEST(Run, ATailCallTakesTheCallersPlaceOnTheGuestStack) {
+  for (const char * form : kTailForms) {
+    const size_t shallow = high_water(recursion(form, 40), "end");
+    const size_t deep = high_water(recursion(form, depth(100000, 600)), "end");
+    EXPECT_EQ(shallow, deep) << form;
+  }
+}
+
+TEST(Run, ATailCallCountsTheFramesItDropped) {
+  Machine m;
+  FrameTrace t;
+  ASSERT_EQ(frame_trace_attach(m.w.agent, &t), GLECMA_OK);
+  EXPECT_EQ(Eval(m, recursion("function f(n) { for (var i = 0; i < 1; i++) {} return n === 0 ? 'end' : f(n - 1); }", 300)),
+      "end");
+  EXPECT_GE(t.max_elided, 299u);
+  EXPECT_LE(t.max_frames, 3u);
+}
+
+TEST(Run, ACallOutsideATailPositionKeepsItsCaller) {
+  const char * const kept[] = {
+      "function f(n) { return n === 0 ? 'end' : '' + f(n - 1); }",
+      "function f(n) { try { return n === 0 ? 'end' : f(n - 1); } catch (e) { throw e; } }",
+      "function f(n) { try { return n === 0 ? 'end' : f(n - 1); } finally { } }",
+      "function f(n) { try { throw 0; } catch (e) { return n === 0 ? 'end' : f(n - 1); } finally { } }",
+      "function f(n) { for (const x of [1]) { return n === 0 ? 'end' : f(n - 1); } }",
+  };
+  for (const char * form : kept) {
+    EXPECT_LT(high_water(recursion(form, 10), "end"), high_water(recursion(form, depth(2000, 600)), "end")) << form;
+  }
+  // Sloppy code has no tail position.
+  const std::string sloppy = "function f(n) { return n === 0 ? 'end' : f(n - 1); }";
+  EXPECT_LT(high_water(sloppy + " f(10);", "end"), high_water(sloppy + " f(" + std::to_string(depth(2000, 600)) + ");", "end"));
+}
+
+TEST(Run, ATailCallOutOfAConstructorKeepsTheObjectItMade) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "'use strict'; function g() { return 1; } function F() { this.x = 7; return g(); } new F().x;"), "7");
+  EXPECT_EQ(Eval(m, "'use strict'; function g() { return { x: 8 }; } function F() { this.x = 7; return g(); } new F().x;"),
+      "8");
+  EXPECT_EQ(Eval(m, "class A {} class B extends A { constructor() { super(); this.y = 2; return (() => undefined)(); } } "
+                    "new B().y;"),
+      "2");
+}
+
+TEST(Run, ATailCallToANativeReturnsItsValue) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "'use strict'; function f(x) { return TypeError(x); } f('a').message + f('b').message;"), "ab");
+  EXPECT_EQ(Eval(m, "'use strict'; function f() { return null(); } try { f(); 'no'; } catch (e) { e.constructor.name; }"),
+      "TypeError");
+  EXPECT_EQ(Eval(m, "'use strict'; class C {} function f() { return C(); } try { f(); 'no'; } catch (e) "
+                    "{ e.constructor.name; }"),
+      "TypeError");
 }

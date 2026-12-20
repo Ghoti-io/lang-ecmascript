@@ -1,11 +1,11 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -1363,7 +1363,7 @@
-     if (grcore_stack_frame_count(r->stack) >= agent->options[GLECMA_OPTION_CALL_DEPTH]) {
+@@ -1436,7 +1436,7 @@
        return throw_row(r, GLECMA_ERROR_CODE_CALL_DEPTH, NULL, out_result);
      }
--    if ((uint64_t)grcore_stack_bytes_used(r->stack) + GLECMA_CORE_FRAME_HEADER_BYTES +
-+    if ((uint64_t)grcore_stack_bytes_used(r->stack) + 0u +
-             8u * ((uint64_t)GLECMA_FRAME_HEADER_SLOTS + unit->slot_count) >
+     const uint64_t pushed_bytes =
+-        GLECMA_CORE_FRAME_HEADER_BYTES + 8u * ((uint64_t)GLECMA_FRAME_HEADER_SLOTS + unit->slot_count);
++        0u + 8u * ((uint64_t)GLECMA_FRAME_HEADER_SLOTS + unit->slot_count);
+     if ((uint64_t)grcore_stack_bytes_used(r->stack) - replaced_bytes + pushed_bytes >
          agent->options[GLECMA_OPTION_STACK_BYTES]) {
        return throw_row(r, GLECMA_ERROR_CODE_STACK_BYTES, NULL, out_result);

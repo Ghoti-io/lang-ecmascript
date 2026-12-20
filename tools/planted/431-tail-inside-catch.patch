@@ -1,0 +1,10 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -3988,7 +3988,6 @@
+     return;
+   }
+   uint32_t start = f->unit->code_size;
+-  f->catch_depth++;
+   stmt_with_labels(f, block, NULL, 0);
+   f->catch_depth--;
+   uint32_t end = f->unit->code_size;

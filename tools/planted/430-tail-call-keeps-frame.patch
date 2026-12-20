@@ -1,0 +1,10 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1415,7 +1415,6 @@
+     uint64_t replaced_bytes = 0;
+     uint32_t elided = 0;
+     if (tail && grcore_stack_top(r->stack).offset == r->frame.offset && tail_replaceable(r)) {
+-      replace = true;
+       replaced_bytes = GLECMA_CORE_FRAME_HEADER_BYTES + 8u * ((uint64_t)GLECMA_FRAME_HEADER_SLOTS + r->unit->slot_count);
+       elided = glecma_frame_elided(r->S[GLECMA_FRAME_ARGUMENTS]);
+       elided = elided < GLECMA_FRAME_ELIDED_MAX ? elided + 1u : elided;

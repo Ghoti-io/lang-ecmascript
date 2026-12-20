@@ -66,6 +66,8 @@ struct FrameTrace {
   uint64_t frames_seen = 0;
   uint64_t slots_read = 0;
   uint64_t dead_slots_skipped = 0;
+  uint32_t max_elided = 0;  // the most frames a tail call had dropped under any frame seen
+  size_t max_frames = 0;    // the most stack frames at any poll
   // Planted instrument defects, for the gate that shows the observer fails: 1 reads every slot, live or not.
   int read_dead_too = 0;
 
@@ -84,6 +86,7 @@ struct FrameTrace {
     Poll p;
     p.first = t->words.size();
     GRCORE_FrameRef f = grcore_stack_top(stack);
+    t->max_frames = std::max(t->max_frames, grcore_stack_frame_count(stack));
     for (size_t guard = grcore_stack_frame_count(stack); guard > 0; guard--) {
       GRCORE_FrameKind kind;
       if (grcore_stack_frame_kind(stack, f, &kind) != GRCORE_OK) {
@@ -98,6 +101,7 @@ struct FrameTrace {
         const uint64_t * s = grcore_stack_slots(stack, f);
         const GLECMA_Unit * unit = reinterpret_cast<const GLECMA_Unit *>(static_cast<uintptr_t>(s[GLECMA_FRAME_UNIT]));
         t->frames_seen++;
+        t->max_elided = std::max(t->max_elided, glecma_frame_elided(arguments));
         t->add(0xF0A3F0A3u);  // a frame begins
         t->add(s[GLECMA_FRAME_NUMBER]);
         t->add(s[GLECMA_FRAME_OPERATION]);

@@ -704,8 +704,6 @@ PARAMETER_SCOPE = re.compile(r"dflt-params-ref|params-dflt|paramsbody|arguments-
 def failure_cause(root, name, detail):
     """The pending cause of a failing pair that a later story or milestone clears, or None when it is a defect."""
     text = test_text(root, name)
-    if "tail-call-optimization" in text:
-        return "not built: proper tail calls (M3 story 8)"
     if PARAMETER_SCOPE.search(name):
         return "not built: parameter scope and the arguments binding of function declaration instantiation (M3 story 5)"
     if re.search(r"restricted-properties|13\.2-\d+-s", name) or ("TypeError to be thrown" in detail and

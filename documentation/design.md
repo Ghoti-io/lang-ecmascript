@@ -3768,6 +3768,23 @@ grows faster than the depth (a million frames take seconds to tens of seconds an
 the reason the cap is finite whatever the host's budget defaults are: runtime-core's guest-depth, native-depth and
 native-stack budgets all default to unlimited.
 
+### Proper tail calls
+
+A call in tail position (clause 15.10.1) is compiled to `TailCall`, `TailCallWithThis` or `TailCallSpread`: strict code
+of a function that is no generator, async function or derived constructor, the value of a `return` or of a concise
+arrow body, through `?:`, `&&`, `||`, `??`, the comma operator, an optional chain and a tagged template, with no
+`finally` block or iterator close still to run and outside every `try` block that has a `catch` clause. The choice is
+static and there is no option to turn it off. The built-in dialect's own `return f()` stays a call: a routine says
+`%TailCall` where it means one.
+
+At run time the caller's frame is dropped where the callee's frame is about to be pushed, so a tail recursion holds a
+constant amount of guest stack, through a bound function and through `call` and `apply` too. The frame stays when a
+resumable native's continuation record is above it, and when the frame is a construct of an ordinary function, whose
+result may be the object it made. A tail call to a native is an ordinary call whose value the frame then returns. The
+room for the new frame is reserved before the old one is popped, so a refused allocation still finds the call to retry.
+The frame's header counts the frames dropped from under it, up to 16,777,215. The depth and byte caps see the stack as
+it is, so only the fuel budget bounds an endless tail recursion.
+
 ### try, catch and finally
 
 A `try` with a catch clause protects its block with one handler of kind catch whose slot receives the exception. A `try`

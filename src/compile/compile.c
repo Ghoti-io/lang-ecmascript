@@ -195,6 +195,8 @@ struct Fn {
   bool has_rest;      /* The parameter list ends in a rest element: the call keeps its argument list. */
   uint32_t param_slots;
   uint32_t handler_depth;
+  uint32_t catch_depth; /* The try blocks with a catch clause around the code: a call inside one is in no tail position. */
+  bool tail_call;       /* Set for the one call whose value the unit returns: it replaces the frame. */
   uint32_t stmt_mark;   /* The first slot above every binding in scope: the temporaries start here. */
   uint32_t chain_nullish; /* The label an optional chain's `?.` jumps to when its base is nullish, or NO_LABEL. */
   const GLECMA_Node * function_node;
@@ -1173,6 +1175,7 @@ static void emit_return(Fn * f, uint32_t src, const GLECMA_Node * node) {
 /* ---- Expressions ------------------------------------------------------------------------------- */
 
 static int32_t expr(Fn * f, const GLECMA_Node * node, int32_t dst);
+static int32_t tagged_template_value(Fn * f, const GLECMA_Node * n, int32_t dst);
 static uint32_t compile_function_kind(Fn * f, const GLECMA_Node * node, uint32_t unit_kind);
 static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t name_reg);
 static uint32_t function_kind_of(const GLECMA_Node * fn, uint32_t method_kind);
@@ -2286,8 +2289,21 @@ static void spread_array(Fn * f, const GLECMA_Node * n, size_t from, uint32_t ar
   }
 }
 
+/* A call of `count` values from `first` (with a `this` first when `with_this`), in `to` or as the unit's result. */
+static void emit_call(Fn * f, bool tail, bool with_this, uint32_t to, uint32_t fn_reg, uint32_t first, uint32_t count) {
+  if (tail) {
+    const uint32_t op = with_this ? GLECMA_OP_TailCallWithThis : GLECMA_OP_TailCall;
+    emit4(f, op, fn_reg, first, count, new_site(f, op));
+  } else {
+    const uint32_t op = with_this ? GLECMA_OP_CallWithThis : GLECMA_OP_Call;
+    emit5(f, op, to, fn_reg, first, count, new_site(f, op));
+  }
+}
+
 static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_new) {
   Compiler * c = f->c;
+  const bool tail = f->tail_call;
+  f->tail_call = false;
   const GLECMA_Node * callee = glecma_node_child(n, 0);
   size_t total = glecma_node_child_count(n);
   uint32_t argc = (uint32_t)(total - 1u);
@@ -2468,7 +2484,11 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
         emit1(f, GLECMA_OP_LoadUndefined, this_reg);
       }
       set_position(f, n, GLECMA_LOCATION_CALL);
-      emit5(f, GLECMA_OP_CallSpread, to, fn_reg, this_reg, spread_args, new_site(f, GLECMA_OP_CallSpread));
+      if (tail) {
+        emit4(f, GLECMA_OP_TailCallSpread, fn_reg, this_reg, spread_args, new_site(f, GLECMA_OP_TailCallSpread));
+      } else {
+        emit5(f, GLECMA_OP_CallSpread, to, fn_reg, this_reg, spread_args, new_site(f, GLECMA_OP_CallSpread));
+      }
     }
     f->next_slot = mark;
     return (int32_t)to;
@@ -2477,8 +2497,7 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
     emit5(f, GLECMA_OP_Construct, to, fn_reg, first, count, new_site(f, GLECMA_OP_Construct));
   } else {
     set_position(f, n, GLECMA_LOCATION_CALL);
-    uint32_t op = with_this ? GLECMA_OP_CallWithThis : GLECMA_OP_Call;
-    emit5(f, op, to, fn_reg, first, count, new_site(f, op));
+    emit_call(f, tail, with_this, to, fn_reg, first, count);
   }
   f->next_slot = mark;
   return (int32_t)to;
@@ -2800,6 +2819,8 @@ static int32_t template_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
 
 static int32_t tagged_template_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   Compiler * c = f->c;
+  const bool tail = f->tail_call;
+  f->tail_call = false;
   const GLECMA_Node * tag = glecma_node_child(n, 0);
   const GLECMA_Node * tpl = glecma_node_child(n, 1);
   size_t parts = glecma_node_child_count(tpl);
@@ -2885,9 +2906,9 @@ static int32_t tagged_template_value(Fn * f, const GLECMA_Node * n, int32_t dst)
   }
   set_position(f, n, GLECMA_LOCATION_CALL);
   if (with_this) {
-    emit5(f, GLECMA_OP_CallWithThis, to, fn_reg, first, subs + 2u, new_site(f, GLECMA_OP_CallWithThis));
+    emit_call(f, tail, true, to, fn_reg, first, subs + 2u);
   } else {
-    emit5(f, GLECMA_OP_Call, to, fn_reg, args, subs + 1u, new_site(f, GLECMA_OP_Call));
+    emit_call(f, tail, false, to, fn_reg, args, subs + 1u);
   }
   f->next_slot = mark;
   return (int32_t)to;
@@ -3283,6 +3304,94 @@ static int32_t expr(Fn * f, const GLECMA_Node * n, int32_t dst) {
     r = dst;
   }
   return r;
+}
+
+/* ---- Tail position (clause 15.10) ------------------------------------------------------------- */
+
+/* Whether a call whose value this code returns is in tail position: strict code of a function that is no generator,
+ * async function or derived constructor, with no finalizer, iterator or catch clause of its own still to run. The
+ * built-in dialect writes its tail calls itself (%TailCall). */
+static bool tail_allowed(const Fn * f) {
+  return !f->c->builtin && f->strict && f->fin == NULL && f->catch_depth == 0 &&
+      f->kind != GLECMA_FNKIND_DERIVED_CONSTRUCTOR &&
+      (f->unit->flags & (GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) == 0;
+}
+
+/* Returns the value of `n` from a tail position: every path ends in a tail call or a return (the static rules of
+ * HasCallInTailPosition; a parenthesized expression has no node of its own). */
+static void tail_return(Fn * f, const GLECMA_Node * n) {
+  if (!check_stack(f->c) || failed(f->c)) {
+    return;
+  }
+  const uint32_t mark = f->next_slot;
+  switch (kind_of(n)) {
+  case GLECMA_NODE_CALL_EXPRESSION: {
+    const uint32_t callee = kind_of(glecma_node_child(n, 0));
+    if (callee != GLECMA_NODE_SUPER && callee != GLECMA_NODE_INTRINSIC_NAME) {
+      f->tail_call = true;
+      (void)call_value(f, n, -1, false);
+      f->next_slot = mark;
+      return;
+    }
+    break;
+  }
+  case GLECMA_NODE_TAGGED_TEMPLATE:
+    f->tail_call = true;
+    (void)tagged_template_value(f, n, -1);
+    f->next_slot = mark;
+    return;
+  case GLECMA_NODE_CONDITIONAL_EXPRESSION: {
+    const uint32_t other = new_label(f);
+    int32_t t = expr(f, glecma_node_child(n, 0), -1);
+    jump_to(f, GLECMA_OP_JumpIfFalse, (uint32_t)t, other);
+    f->next_slot = mark;
+    tail_return(f, glecma_node_child(n, 1));
+    bind_label(f, other);
+    tail_return(f, glecma_node_child(n, 2));
+    return;
+  }
+  case GLECMA_NODE_LOGICAL_EXPRESSION: {
+    const uint32_t op = glecma_node_operator(n);
+    const uint32_t keep = new_label(f);
+    const uint32_t value = alloc_slot(f);
+    (void)expr(f, glecma_node_child(n, 0), (int32_t)value);
+    const uint32_t jump = op == GLECMA_OP_AND ? GLECMA_OP_JumpIfFalse
+        : op == GLECMA_OP_OR ? GLECMA_OP_JumpIfTrue
+                             : GLECMA_OP_JumpIfNotNullish;
+    jump_to(f, jump, value, keep);
+    tail_return(f, glecma_node_child(n, 1));
+    bind_label(f, keep);
+    emit_return(f, value, n);
+    f->next_slot = mark;
+    return;
+  }
+  case GLECMA_NODE_SEQUENCE_EXPRESSION: {
+    const size_t count = glecma_node_child_count(n);
+    for (size_t i = 0; i + 1u < count; i++) {
+      (void)expr(f, glecma_node_child(n, i), -1);
+      f->next_slot = mark;
+    }
+    tail_return(f, glecma_node_child(n, count - 1u));
+    return;
+  }
+  case GLECMA_NODE_OPTIONAL_CHAIN: {
+    const uint32_t saved = f->chain_nullish;
+    const uint32_t nullish = new_label(f);
+    f->chain_nullish = nullish;
+    tail_return(f, glecma_node_child(n, 0));
+    f->chain_nullish = saved;
+    bind_label(f, nullish);
+    const uint32_t value = alloc_slot(f);
+    emit1(f, GLECMA_OP_LoadUndefined, value);
+    emit_return(f, value, n);
+    f->next_slot = mark;
+    return;
+  }
+  default:
+    break;
+  }
+  emit_return(f, (uint32_t)expr(f, n, -1), n);
+  f->next_slot = mark;
 }
 
 /* ---- Statements -------------------------------------------------------------------------------- */
@@ -3879,7 +3988,9 @@ static void try_catch_part(Fn * f, const GLECMA_Node * block, const GLECMA_Node 
     return;
   }
   uint32_t start = f->unit->code_size;
+  f->catch_depth++;
   stmt_with_labels(f, block, NULL, 0);
+  f->catch_depth--;
   uint32_t end = f->unit->code_size;
   uint32_t after = new_label(f);
   jump_to(f, GLECMA_OP_Jump, 0, after);
@@ -4334,6 +4445,10 @@ static void stmt_with_labels(Fn * f, const GLECMA_Node * n, const GLECMA_Node **
     const GLECMA_Node * a = glecma_node_child(n, 0);
     set_position(f, n, GLECMA_LOCATION_STATEMENT);
     uint32_t r;
+    if (a != NULL && tail_allowed(f)) {
+      tail_return(f, a);
+      break;
+    }
     if (a == NULL) {
       r = alloc_slot(f);
       emit1(f, GLECMA_OP_LoadUndefined, r);
@@ -4738,7 +4853,9 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
     f.next_slot = t;
   }
   }
-  if (expression_body) {
+  if (expression_body && tail_allowed(&f)) {
+    tail_return(&f, body);
+  } else if (expression_body) {
     int32_t v = expr(&f, body, -1);
     emit_return(&f, (uint32_t)v, body);
   } else {

@@ -427,7 +427,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-elements check-storage check-calls check-stamps check-aliasing check-labels check-edges
 .PHONY: check-libm check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-test262-exec check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
-.PHONY: check-exceptions check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
+.PHONY: check-exceptions check-tail-calls check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
 .PHONY: check-coroutines check-builtins check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle
 .PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
@@ -612,6 +612,12 @@ EXCEPTION_TESTS = Run.Finally*:Run.An*:Run.TheThrowSite*:Run.TheCallDepth*:Run.T
 check-exceptions: $(APP_DIR)/testRun$(EXE_EXTENSION) ## Fail if finally, the uncaught result or the throw site misbehaves
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testRun$(EXE_EXTENSION) --gtest_filter='$(EXCEPTION_TESTS)' >/dev/null || { LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testRun$(EXE_EXTENSION) --gtest_filter='$(EXCEPTION_TESTS)' 2>&1 | tail -40; exit 1; }
 	@printf 'check-exceptions: finally, the uncaught result and the throw site behave\n'
+
+TAIL_CALL_TESTS = Run.ATail*:Run.ACallOutside*:Run.EveryAllocationOfTailCalls*
+
+check-tail-calls: $(APP_DIR)/testRun$(EXE_EXTENSION) ## Fail if a tail call keeps its caller's frame, or a call outside a tail position drops one
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testRun$(EXE_EXTENSION) --gtest_filter='$(TAIL_CALL_TESTS)' >/dev/null || { LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testRun$(EXE_EXTENSION) --gtest_filter='$(TAIL_CALL_TESTS)' 2>&1 | tail -40; exit 1; }
+	@printf 'check-tail-calls: tail calls take constant stack, and no other call does\n'
 
 check-coroutines: $(APP_DIR)/testRun$(EXE_EXTENSION) $(APP_DIR)/testImage$(EXE_EXTENSION) ## Fail if a suspended frame is lost, leaked, mis-traced or taken into a heap image
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testRun$(EXE_EXTENSION) --gtest_filter='Coroutines.*' >/dev/null || { LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testRun$(EXE_EXTENSION) --gtest_filter='Coroutines.*' 2>&1 | tail -40; exit 1; }

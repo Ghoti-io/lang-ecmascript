@@ -469,6 +469,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       break;
     }
     save_op(r, pc, 0);
+    r->tail_call = tail;
     p = perform_call(r, h1, h2, args, GLECMA_ROUTINE_NONE, 0, &value, &result);
     break;
   }

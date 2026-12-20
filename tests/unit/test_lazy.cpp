@@ -330,6 +330,8 @@ const char * const kCorpus[] = {
     "var o = { valueOf() { return 3n; } }; (o * 2n + 1n) ** 3n >> 1n;",
     "var g = 0; try { for (var q of { [Symbol.iterator]() { return { next() { return { value: 1, done: false }; }, return() { g++; "
     "return {}; } }; } }) { throw 1; } } catch (e) { } g;",
+    "'use strict'; function f(n) { return n === 0 ? 'end' : f(n - 1); } const g = (n) => n > 0 && g(n - 1) || f(n); "
+    "function o(n) { return o.p?.(n) ?? (0, f(n)); } g(5) + o(4);",
 };
 
 TEST(Lazy, EveryProgramRunsTheSameInBothModes) {
