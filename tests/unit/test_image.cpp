@@ -37,6 +37,7 @@
 
 #include "../objdiff.h"
 #include "../unit_assembler.h"
+#include "interp/coroutine.h"
 #include "unit/records.h"
 
 #include "key/key.h"
@@ -315,13 +316,31 @@ bool image_names(const GRHEAP_Image * image, const char * name) {
 enum Anchor : uint32_t {
   A_LATIN1, A_UTF16, A_SYMBOL, A_REGISTERED, A_BIGINT, A_ATOM, A_PRIVATE_NAME, A_ENV_DECL, A_ENV_FUNCTION,
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
-  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COUNT
+  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_COUNT
 };
 
 GLECMA_Handle slot_at(GLECMA_Agent * a, GLECMA_Handle table, uint32_t i) {
   GLECMA_Value v = GLECMA_UNDEFINED;
   EXPECT_EQ(glecma_slots_get(a, table, i, &v), GLECMA_OK);
   return hold(a, v);
+}
+
+// A suspended frame's cell over a unit installed for the purpose, which is what gives the cell a reference it can
+// count; the record holds the other.
+void new_coroutine(GLECMA_Agent * a, GLECMA_Handle realm, GLECMA_Handle * out) {
+  Asm code;
+  code.emit(GLECMA_OP_Entry);
+  code.emit(GLECMA_OP_LoadUndefined, {0});
+  code.emit(GLECMA_OP_Return, {0});
+  Identity id{};
+  std::memcpy(id.data(), code.u->identity, id.size());
+  id[0] = 0xC0; // a unit of its own
+  std::memcpy(code.u->identity, id.data(), id.size());
+  ASSERT_EQ(code.seal(), GLECMA_OK);
+  GLECMA_Handle record, owner = new_object(a);
+  ASSERT_EQ(glecma_unit_record_bind(a, realm, id.data(), 0, &record, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_unit_record_install(a, record, code.u, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_coroutine_new(a, code.u, owner, out, nullptr), GLECMA_OK);
 }
 
 void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
@@ -442,6 +461,10 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   put_at(A_SCRIPT_FUNCTION, h);
   ASSERT_EQ(glecma_mapped_arguments_new(a, env, 0, nullptr, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_OK);
   put_at(A_ARGUMENTS, h);
+  // A completed suspended frame: it holds no unit, so an image can hold it (an unfinished one is refused, below).
+  new_coroutine(a, realm, &h);
+  glecma_coroutine_finish(glecma_agent_heap(a), glecma_coroutine_of(a, get(a, h)));
+  put_at(A_COROUTINE, h);
   *out_anchor = table;
 }
 
@@ -546,7 +569,7 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   GLECMA_Handle next;
   ASSERT_EQ(glecma_unit_record_bind(a, slot_at(a, table, A_REALM_HELD), other.data(), 0, &next, nullptr), GLECMA_OK);
   ASSERT_EQ(glecma_unit_record_view(a, next, &record), GLECMA_OK);
-  EXPECT_EQ(record.number, 2u);
+  EXPECT_EQ(record.number, 3u) << "after the two the image's records drew";
   GLECMA_ErrorKind kind;
   ASSERT_TRUE(glecma_error_kind(a, get(a, at(A_ERROR)), &kind));
   EXPECT_EQ(kind, GLECMA_ERROR_RANGE);
@@ -573,6 +596,20 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   EXPECT_TRUE(put(a, more, name_key(a, "z"), 9));
   collect(b);
   EXPECT_EQ(get_value(a, at(A_CHILD), index_key(a, 3)), glecma_number_from_int32(103));
+}
+
+TEST(HeapImage, AnUnfinishedSuspendedFrameRefusesTheImageAndAFinishedOneDoesNot) {
+  World a(steady());
+  Scope scope(a.agent);
+  GLECMA_Handle realm, cell;
+  ASSERT_EQ(glecma_realm_create(a.agent, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+  new_coroutine(a.agent, realm, &cell);
+  ASSERT_EQ(glecma_agent_set_root(a.agent, GLECMA_ROOT_PERSISTENT_TABLE, get(a.agent, cell)), GLECMA_OK);
+  Image refused;
+  EXPECT_EQ(grheap_image_take(a.heap, nullptr, &refused.p), GRHEAP_ERR_INVALID);
+  glecma_coroutine_finish(a.heap, glecma_coroutine_of(a.agent, get(a.agent, cell)));
+  Image taken;
+  EXPECT_EQ(take(a, &taken), GRHEAP_OK);
 }
 
 /* ---- The naming functions ----------------------------------------------------------------- */

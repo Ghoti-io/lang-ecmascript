@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -3580,7 +3580,7 @@
+   jump_to(f, GLECMA_OP_Jump, 0, called);
+   bind_label(f, returned);
+   uint32_t has_return = new_label(f);
+-  load_property(f, method, iter, "return");
++  load_property(f, method, iter, "nothing");
+   jump_to(f, GLECMA_OP_JumpIfNotNullish, method, has_return);
+   if (async) {
+     emit_await(f, received, received);

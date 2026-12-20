@@ -26,6 +26,8 @@
 
 #include <ghoti.io/lang-ecmascript/macros.h>
 
+#include "interp/coroutine.h"
+#include "object/islots.h"
 #include "interp/kernel.h"
 
 #include "agent/agent_internal.h"
@@ -367,4 +369,44 @@ GLECMA_KernelStatus glecma_kernel_hidden_function(GLECMA_KernelCall * call) {
   }
   call->result = fn;
   return GLECMA_KSTATUS_DONE;
+}
+
+/* coroutine_state(object, brand): the state of the generator `object` is (interp/coroutine.h), brand 1 a generator and
+ * 2 an async generator; -1 for anything else, which is what their methods refuse. */
+GLECMA_KernelStatus glecma_kernel_coroutine_state(GLECMA_KernelCall * call) {
+  GLECMA_Agent * agent = call->agent;
+  GLECMA_Value object = GLECMA_UNDEFINED, brand = GLECMA_UNDEFINED, cv = GLECMA_UNDEFINED;
+  if (call->argc != 2 || glecma_handle_get(agent, call->args[0], &object) != GLECMA_OK ||
+      glecma_handle_get(agent, call->args[1], &brand) != GLECMA_OK || !glecma_value_is_number(brand)) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  double state = -1;
+  const uint32_t flags = glecma_number_value(brand) == 2.0 ? GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC
+      : GLECMA_UNIT_GENERATOR;
+  if (glecma_value_is_object(object) && glecma_islot_get(agent, object, GLECMA_ISLOT_COROUTINE, &cv)) {
+    const GLECMA_Coroutine * cell = glecma_coroutine_of(agent, cv);
+    if (cell != NULL && cell->flags == flags) {
+      state = (double)cell->state;
+    }
+  }
+  call->failure = glecma_handle_new(agent, glecma_number(state), &call->result, NULL);
+  return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+}
+
+/* coroutine_close(object): a suspended generator is completed without its frame running (clauses 27.5.3.4 and
+ * 27.6.3.3, a return or a throw before the start); one that is running or completed is left as it is. */
+GLECMA_KernelStatus glecma_kernel_coroutine_close(GLECMA_KernelCall * call) {
+  GLECMA_Agent * agent = call->agent;
+  GLECMA_Value object = GLECMA_UNDEFINED, cv = GLECMA_UNDEFINED;
+  if (call->argc != 1 || glecma_handle_get(agent, call->args[0], &object) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  if (glecma_value_is_object(object) && glecma_islot_get(agent, object, GLECMA_ISLOT_COROUTINE, &cv)) {
+    GLECMA_Coroutine * cell = glecma_coroutine_of(agent, cv);
+    if (cell != NULL && cell->state != GLECMA_COROUTINE_RUNNING) {
+      glecma_coroutine_finish(glecma_agent_heap(agent), cell);
+    }
+  }
+  call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
+  return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
 }

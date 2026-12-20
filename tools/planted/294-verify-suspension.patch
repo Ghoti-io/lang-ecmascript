@@ -1,11 +1,11 @@
 --- a/src/unit/verify.c
 +++ b/src/unit/verify.c
-@@ -456,7 +456,7 @@
+@@ -481,7 +481,7 @@
      case GLECMA_OP_GeneratorReturn:
        return (flags & GLECMA_UNIT_GENERATOR) != 0 || refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
      case GLECMA_OP_Await:
 -      return (flags & GLECMA_UNIT_ASYNC) != 0 || refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
 +      return (flags & GLECMA_UNIT_ASYNC) == flags * 0u || refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
-     case GLECMA_OP_ImportMeta:
-       return (flags & GLECMA_UNIT_MODULE_CODE) != 0 || refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
-     case GLECMA_OP_TailCall:
+     case GLECMA_OP_AsyncSettle:
+       return (flags & (GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) == GLECMA_UNIT_ASYNC ||
+           refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);

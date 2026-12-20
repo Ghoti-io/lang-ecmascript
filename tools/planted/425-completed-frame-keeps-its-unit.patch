@@ -1,0 +1,10 @@
+--- a/src/interp/coroutine.c
++++ b/src/interp/coroutine.c
+@@ -141,6 +141,5 @@
+   cell->state = GLECMA_COROUTINE_DONE;
+   // The saved words are dead, and nothing traces them: none is left to be read, or carried into an image.
+   memset(glecma_coroutine_words(cell), 0, (size_t)cell->count * sizeof(glecma_coroutine_words(cell)[0]));
+-  glecma_unit_release(cell->unit);
+-  cell->unit = NULL;
++  cell->state = GLECMA_COROUTINE_DONE;
+ }

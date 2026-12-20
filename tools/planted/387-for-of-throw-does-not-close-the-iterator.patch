@@ -1,10 +1,11 @@
 --- a/src/compile/compile.c
 +++ b/src/compile/compile.c
-@@ -3540,7 +3540,6 @@
-       uint32_t test = alloc_slot(f), plain = new_label(f);
-       emit4(f, GLECMA_OP_StrictEqualImm, test, fin.sel, 1, new_site(f, GLECMA_OP_StrictEqualImm));
-       jump_to(f, GLECMA_OP_JumpIfFalse, test, plain);
--      emit2(f, GLECMA_OP_IteratorClose, state, 1);
+@@ -4088,7 +4088,7 @@
+       if (is_await) {
+         emit_async_close(f, state, true);
+       } else {
+-        emit2(f, GLECMA_OP_IteratorClose, state, 1);
++        (void)state;
+       }
        emit1(f, GLECMA_OP_Rethrow, fin.val);
        bind_label(f, plain);
-       emit2(f, GLECMA_OP_IteratorClose, state, 0);

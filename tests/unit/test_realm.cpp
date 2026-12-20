@@ -78,12 +78,13 @@ TEST(Intrinsics, TheEnumIsTheListAndEveryRowIsNamed) {
     }
   }
   EXPECT_EQ(names.size(), static_cast<size_t>(GLECMA_INTRINSIC_COUNT));
-  EXPECT_EQ(populated, 40) << "what realm creation populates: M2's and the two generator prototypes";
+  EXPECT_EQ(populated, 44) << "what realm creation populates: M2's and M3's";
   EXPECT_EQ(glecma_intrinsic_name(GLECMA_INTRINSIC_COUNT), nullptr);
   EXPECT_STREQ(glecma_intrinsic_name(GLECMA_INTRINSIC_OBJECT_PROTOTYPE), "%Object.prototype%");
   EXPECT_STREQ(glecma_intrinsic_feature(GLECMA_INTRINSIC_INTRINSICS_TEST_ONLY), "intrinsics-test-only");
   EXPECT_EQ(glecma_intrinsic_feature(GLECMA_INTRINSIC_OBJECT_PROTOTYPE), nullptr);
-  EXPECT_NE(glecma_intrinsic_filled_by(GLECMA_INTRINSIC_ASYNC_FUNCTION_PROTOTYPE), nullptr);
+  EXPECT_EQ(glecma_intrinsic_filled_by(GLECMA_INTRINSIC_ASYNC_FUNCTION_PROTOTYPE), nullptr);
+  EXPECT_NE(glecma_intrinsic_filled_by(GLECMA_INTRINSIC_ASYNC_FUNCTION), nullptr) << "the constructor is M4's";
 }
 
 /* ---- Creation ---------------------------------------------------------------------------------- */

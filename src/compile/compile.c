@@ -1119,6 +1119,15 @@ static int32_t load_decl_raw(Fn * f, uint32_t decl, int32_t dst) {
   return (int32_t)to;
 }
 
+static void emit_iterator_result(Fn * f, uint32_t dst, uint32_t value, bool done);
+static void emit_exit(Fn * f, uint32_t kind, Target * target, uint32_t src, const GLECMA_Node * node);
+static int32_t suspension_expression(Fn * f, const GLECMA_Node * n, int32_t dst);
+static GLECMA_Handler * reserve_handler(Fn * f, uint32_t * index, uint32_t kind, uint32_t slot);
+static void emit_async_close(Fn * f, uint32_t iter, bool suppress);
+static void emit_method_call(Fn * f, uint32_t dst, uint32_t fn, uint32_t this_reg, int32_t arg);
+static void emit_await(Fn * f, uint32_t dst, uint32_t value);
+static void load_property(Fn * f, uint32_t dst, uint32_t object, const char * name);
+
 /* Returns `src`; a derived constructor's result is made from it first (clause 10.2.2 step 10). */
 static void emit_return(Fn * f, uint32_t src, const GLECMA_Node * node) {
   if (f->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR) {
@@ -1136,8 +1145,27 @@ static void emit_return(Fn * f, uint32_t src, const GLECMA_Node * node) {
       return;
     }
   }
+  if ((f->unit->flags & GLECMA_UNIT_GENERATOR) != 0) {
+    /* An async generator's driver makes the iterator result of the value; a generator makes its own. */
+    uint32_t mark = f->next_slot;
+    if ((f->unit->flags & GLECMA_UNIT_ASYNC) == 0) {
+      uint32_t result = alloc_slot(f);
+      emit_iterator_result(f, result, src, true);
+      src = result;
+    }
+    if (node != NULL) {
+      set_position(f, node, GLECMA_LOCATION_RETURN);
+    }
+    emit1(f, GLECMA_OP_GeneratorReturn, src);
+    f->next_slot = mark;
+    return;
+  }
   if (node != NULL) {
     set_position(f, node, GLECMA_LOCATION_RETURN);
+  }
+  if ((f->unit->flags & GLECMA_UNIT_ASYNC) != 0) {
+    emit2(f, GLECMA_OP_AsyncSettle, src, 0);
+    return;
   }
   emit1(f, GLECMA_OP_Return, src);
 }
@@ -1727,6 +1755,17 @@ static void array_pattern(Fn * f, const GLECMA_Node * pat, uint32_t src, uint32_
     return;
   }
   uint32_t start = f->unit->code_size;
+  /* A `return` reached from inside an element (a generator resumed with one at a `yield`) closes the iterator as
+   * any abrupt completion does, with what `return` does then not dropped (clause 7.4.11). */
+  FinCtx fin;
+  memset(&fin, 0, sizeof(fin));
+  fin.outer = f->fin;
+  fin.serial = f->serial++;
+  fin.env_depth = f->env_depth;
+  fin.sel = alloc_slot(f);
+  fin.val = alloc_slot(f);
+  fin.entry = new_label(f);
+  f->fin = &fin;
   for (size_t i = 0; i < count && !failed(c); i++) {
     const GLECMA_Node * child = glecma_node_child(pat, i);
     uint32_t inner = f->next_slot;
@@ -1758,6 +1797,7 @@ static void array_pattern(Fn * f, const GLECMA_Node * pat, uint32_t src, uint32_
     f->next_slot = inner;
   }
   uint32_t end = f->unit->code_size;
+  f->fin = fin.outer;
   bool protects = count != 0 && end != start;
   uint32_t after = new_label(f), rethrow = new_label(f);
   jump_to(f, GLECMA_OP_JumpIfTrue, done, after);
@@ -1774,6 +1814,16 @@ static void array_pattern(Fn * f, const GLECMA_Node * pat, uint32_t src, uint32_
   } else if (count != 0) {
     f->unit->handler_count--;
   }
+  if (fin.exit_count != 0) {
+    jump_to(f, GLECMA_OP_Jump, 0, after);
+    bind_label(f, fin.entry);
+    uint32_t closed = new_label(f);
+    jump_to(f, GLECMA_OP_JumpIfTrue, done, closed);
+    emit2(f, GLECMA_OP_IteratorClose, iter, 0);
+    bind_label(f, closed);
+    emit_exit(f, FIN_RETURN, NULL, fin.val, NULL);
+  }
+  gcu_allocator_free(c->allocator, fin.exits);
   bind_label(f, after);
   f->next_slot = mark;
 }
@@ -3216,8 +3266,8 @@ static int32_t expr(Fn * f, const GLECMA_Node * n, int32_t dst) {
   }
   case GLECMA_NODE_YIELD_EXPRESSION:
   case GLECMA_NODE_AWAIT_EXPRESSION:
-    unbuilt(f->c, "a generator or async function");
-    return 0;
+    r = suspension_expression(f, n, dst);
+    break;
   case GLECMA_NODE_IMPORT_CALL:
     unbuilt(f->c, "import()");
     return 0;
@@ -3381,6 +3431,225 @@ static void emit_exit(Fn * f, uint32_t kind, Target * target, uint32_t src, cons
   }
   emit2(f, GLECMA_OP_LoadInt, ctx->sel, (int64_t)(2u + index));
   jump_out(f, ctx->env_depth, ctx->entry);
+}
+
+/* ---- Suspension (clauses 14.4 and 15.8) ----------------------------------------------------------- */
+
+static bool in_async(const Fn * f) {
+  return (f->unit->flags & GLECMA_UNIT_ASYNC) != 0;
+}
+
+static bool in_generator(const Fn * f) {
+  return (f->unit->flags & GLECMA_UNIT_GENERATOR) != 0;
+}
+
+static uint32_t name_index_ascii(Fn * f, const char * name) {
+  uint16_t units[8];
+  size_t length = 0;
+  while (name[length] != '\0' && length < 8u) {
+    units[length] = (uint8_t)name[length];
+    length++;
+  }
+  return name_index_text(f, units, length);
+}
+
+static void load_property(Fn * f, uint32_t dst, uint32_t object, const char * name) {
+  emit4(f, GLECMA_OP_GetNamed, dst, object, name_index_ascii(f, name), new_site(f, GLECMA_OP_GetNamed));
+}
+
+/* CreateIteratorResultObject (clause 7.4.14). */
+static void emit_iterator_result(Fn * f, uint32_t dst, uint32_t value, bool done) {
+  uint32_t mark = f->next_slot;
+  uint32_t flag = alloc_slot(f);
+  emit2(f, GLECMA_OP_NewObject, dst, new_site(f, GLECMA_OP_NewObject));
+  emit4(f, GLECMA_OP_DefineNamed, dst, name_index_ascii(f, "value"), value, new_site(f, GLECMA_OP_DefineNamed));
+  emit1(f, done ? GLECMA_OP_LoadTrue : GLECMA_OP_LoadFalse, flag);
+  emit4(f, GLECMA_OP_DefineNamed, dst, name_index_ascii(f, "done"), flag, new_site(f, GLECMA_OP_DefineNamed));
+  f->next_slot = mark;
+}
+
+/* Await (clause 27.7.5.3): `dst` gets the resolution, and a rejection is thrown where the await is. */
+static void emit_await(Fn * f, uint32_t dst, uint32_t value) {
+  uint32_t mark = f->next_slot;
+  uint32_t rejected = alloc_slot(f);
+  emit3(f, GLECMA_OP_Await, dst, rejected, value);
+  uint32_t ok = new_label(f);
+  jump_to(f, GLECMA_OP_JumpIfFalse, rejected, ok);
+  emit1(f, GLECMA_OP_Throw, dst);
+  bind_label(f, ok);
+  f->next_slot = mark;
+}
+
+/* Jumps to `otherwise` unless slot `kind` holds the resumption kind `which`. */
+static void unless_kind(Fn * f, uint32_t kind, int64_t which, uint32_t otherwise) {
+  uint32_t mark = f->next_slot;
+  uint32_t test = alloc_slot(f);
+  emit4(f, GLECMA_OP_StrictEqualImm, test, kind, which, new_site(f, GLECMA_OP_StrictEqualImm));
+  jump_to(f, GLECMA_OP_JumpIfFalse, test, otherwise);
+  f->next_slot = mark;
+}
+
+/* `this_reg.fn(arg)` into `dst`; no argument when `arg` is negative. */
+static void emit_method_call(Fn * f, uint32_t dst, uint32_t fn, uint32_t this_reg, int32_t arg) {
+  uint32_t mark = f->next_slot;
+  uint32_t first = alloc_slot(f);
+  emit2(f, GLECMA_OP_Mov, first, this_reg);
+  uint32_t count = 1u;
+  if (arg >= 0) {
+    uint32_t second = alloc_slot(f);
+    emit2(f, GLECMA_OP_Mov, second, (uint32_t)arg);
+    count = 2u;
+  }
+  emit5(f, GLECMA_OP_CallWithThis, dst, fn, first, count, new_site(f, GLECMA_OP_CallWithThis));
+  f->next_slot = mark;
+}
+
+/* AsyncIteratorClose (clause 7.4.13): `return` is called and its result awaited. With a throw completion in hand
+ * (`suppress`) whatever that does is dropped; otherwise the awaited result must be an object. */
+static void emit_async_close(Fn * f, uint32_t iter, bool suppress) {
+  uint32_t mark = f->next_slot;
+  uint32_t exception = alloc_slot(f);
+  uint32_t hi = 0;
+  if (suppress && reserve_handler(f, &hi, GLECMA_HANDLER_CATCH, exception) == NULL) {
+    return;
+  }
+  uint32_t method = alloc_slot(f), result = alloc_slot(f), skip = new_label(f);
+  load_property(f, method, iter, "return");
+  jump_to(f, GLECMA_OP_JumpIfNullish, method, skip);
+  emit_method_call(f, result, method, iter, -1);
+  emit_await(f, result, result);
+  if (!suppress) {
+    emit3(f, GLECMA_OP_IteratorDone, result, result, 1);
+  }
+  bind_label(f, skip);
+  if (suppress) {
+    uint32_t end = f->unit->code_size, after = new_label(f);
+    jump_to(f, GLECMA_OP_Jump, 0, after);
+    GLECMA_Handler * h = &f->unit->handlers[hi];
+    h->end = end;
+    h->target = f->unit->code_size;
+    bind_label(f, after);
+  }
+  f->next_slot = mark;
+}
+
+/* What a resumed `yield` does with its completion (clauses 27.5.3.7 and 27.6.3.8): a throw is thrown there, a return
+ * returns from there through every finally block, and otherwise the value is the yield's. */
+static void emit_resumption(Fn * f, uint32_t value, uint32_t kind) {
+  uint32_t not_throw = new_label(f), not_return = new_label(f);
+  unless_kind(f, kind, 2, not_throw);
+  emit1(f, GLECMA_OP_Throw, value);
+  bind_label(f, not_throw);
+  unless_kind(f, kind, 1, not_return);
+  if (in_async(f)) {
+    emit_await(f, value, value);
+  }
+  emit_exit(f, FIN_RETURN, NULL, value, NULL);
+  bind_label(f, not_return);
+}
+
+/* yield* (clause 15.5.5): the delegation loop over the operations every call and property read uses. */
+static void emit_delegation(Fn * f, uint32_t dst, uint32_t iterable) {
+  const bool async = in_async(f);
+  uint32_t mark = f->next_slot;
+  uint32_t iter = alloc_slot(f), next = alloc_slot(f), received = alloc_slot(f), kind = alloc_slot(f);
+  uint32_t inner = alloc_slot(f), method = alloc_slot(f), done = alloc_slot(f), value = alloc_slot(f);
+  emit3(f, async ? GLECMA_OP_GetAsyncIterator : GLECMA_OP_GetIterator, iter, next, iterable);
+  emit1(f, GLECMA_OP_LoadUndefined, received);
+  emit2(f, GLECMA_OP_LoadInt, kind, 0);
+  uint32_t loop = new_label(f), not_next = new_label(f), returned = new_label(f), called = new_label(f);
+  uint32_t yields = new_label(f), end = new_label(f);
+  bind_label(f, loop);
+  unless_kind(f, kind, 0, not_next);
+  emit_method_call(f, inner, next, iter, (int32_t)received);
+  jump_to(f, GLECMA_OP_Jump, 0, called);
+  bind_label(f, not_next);
+  unless_kind(f, kind, 2, returned);
+  uint32_t has_throw = new_label(f);
+  load_property(f, method, iter, "throw");
+  jump_to(f, GLECMA_OP_JumpIfNotNullish, method, has_throw);
+  /* No `throw` method: the delegate is closed, and the protocol violation is a TypeError. */
+  if (async) {
+    emit_async_close(f, iter, false);
+  } else {
+    emit2(f, GLECMA_OP_IteratorClose, iter, 0);
+  }
+  emit2(f, GLECMA_OP_ThrowError, 26 /* ITERATOR_NO_THROW */, name_index_ascii(f, "throw"));
+  bind_label(f, has_throw);
+  emit_method_call(f, inner, method, iter, (int32_t)received);
+  jump_to(f, GLECMA_OP_Jump, 0, called);
+  bind_label(f, returned);
+  uint32_t has_return = new_label(f);
+  load_property(f, method, iter, "return");
+  jump_to(f, GLECMA_OP_JumpIfNotNullish, method, has_return);
+  if (async) {
+    emit_await(f, received, received);
+  }
+  emit_exit(f, FIN_RETURN, NULL, received, NULL);
+  bind_label(f, has_return);
+  emit_method_call(f, inner, method, iter, (int32_t)received);
+  bind_label(f, called);
+  if (async) {
+    emit_await(f, inner, inner);
+  }
+  emit3(f, GLECMA_OP_IteratorDone, done, inner, 0);
+  jump_to(f, GLECMA_OP_JumpIfFalse, done, yields);
+  load_property(f, value, inner, "value");
+  uint32_t finished = new_label(f);
+  unless_kind(f, kind, 1, finished);
+  emit_exit(f, FIN_RETURN, NULL, value, NULL);
+  bind_label(f, finished);
+  jump_to(f, GLECMA_OP_Jump, 0, end);
+  bind_label(f, yields);
+  if (async) {
+    /* AsyncGeneratorYield of the inner value; a return resumption awaits its value, and a rejection of that is a
+     * throw the delegate receives. */
+    load_property(f, value, inner, "value");
+    emit3(f, GLECMA_OP_Yield, received, kind, value);
+    uint32_t resumed = new_label(f);
+    unless_kind(f, kind, 1, resumed);
+    emit3(f, GLECMA_OP_Await, received, done, received);
+    jump_to(f, GLECMA_OP_JumpIfFalse, done, resumed);
+    emit2(f, GLECMA_OP_LoadInt, kind, 2);
+    bind_label(f, resumed);
+  } else {
+    /* The inner result object is yielded as it is: only its `done` has been read. */
+    emit3(f, GLECMA_OP_Yield, received, kind, inner);
+  }
+  jump_to(f, GLECMA_OP_JumpLoop, 0, loop);
+  bind_label(f, end);
+  emit2(f, GLECMA_OP_Mov, dst, value);
+  f->next_slot = mark;
+}
+
+static int32_t suspension_expression(Fn * f, const GLECMA_Node * n, int32_t dst) {
+  uint32_t to = temp_dst(f, dst);
+  uint32_t mark = f->next_slot;
+  const GLECMA_Node * argument = glecma_node_child(n, 0);
+  uint32_t value;
+  if (argument == NULL) {
+    value = alloc_slot(f);
+    emit1(f, GLECMA_OP_LoadUndefined, value);
+  } else {
+    value = (uint32_t)expr(f, argument, -1);
+  }
+  if (kind_of(n) == GLECMA_NODE_AWAIT_EXPRESSION) {
+    emit_await(f, to, value);
+  } else if ((glecma_node_flags(n) & GLECMA_NODEF_DELEGATE) != 0) {
+    emit_delegation(f, to, value);
+  } else {
+    uint32_t yielded = alloc_slot(f), received = alloc_slot(f), kind = alloc_slot(f);
+    if (in_async(f)) {
+      emit_await(f, yielded, value);
+    } else {
+      emit_iterator_result(f, yielded, value, false);
+    }
+    emit3(f, GLECMA_OP_Yield, received, kind, yielded);
+    emit_resumption(f, received, kind);
+    emit2(f, GLECMA_OP_Mov, to, received);
+  }
+  f->next_slot = mark;
+  return (int32_t)to;
 }
 
 static void push_target(Fn * f, Target * t, uint32_t kind, const GLECMA_Node ** labels, uint32_t label_count) {
@@ -3674,10 +3943,7 @@ static void for_in_of_statement(Fn * f, const GLECMA_Node * n, const GLECMA_Node
   const GLECMA_Node * right = glecma_node_child(n, 1);
   const GLECMA_Node * body = glecma_node_child(n, 2);
   const bool is_of = kind_of(n) == GLECMA_NODE_FOR_OF_STATEMENT;
-  if ((glecma_node_flags(n) & GLECMA_NODEF_AWAIT) != 0) {
-    unbuilt(c, "a for await statement");
-    return;
-  }
+  const bool is_await = (glecma_node_flags(n) & GLECMA_NODEF_AWAIT) != 0;
   uint32_t slots = f->next_slot;
   uint32_t scope = find_scope(c, GLECMA_BSCOPE_FOR, glecma_node_start(n));
   bool framed = scope != GLECMA_NO_SCOPE;
@@ -3714,7 +3980,7 @@ static void for_in_of_statement(Fn * f, const GLECMA_Node * n, const GLECMA_Node
   begin_region(f);
   int32_t rv = expr(f, right, -1);
   if (is_of) {
-    emit3(f, GLECMA_OP_GetIterator, state, next, rv);
+    emit3(f, is_await ? GLECMA_OP_GetAsyncIterator : GLECMA_OP_GetIterator, state, next, rv);
   } else {
     emit2(f, GLECMA_OP_ForInPrepare, state, rv);
   }
@@ -3745,7 +4011,17 @@ static void for_in_of_statement(Fn * f, const GLECMA_Node * n, const GLECMA_Node
   }
   uint32_t head = new_label(f), exit_label = new_label(f);
   bind_label(f, head);
-  if (is_of) {
+  if (is_await) {
+    /* The step awaits what `next` answers (clause 14.7.5.6): none of it is under the closing handler. */
+    uint32_t mark = f->next_slot;
+    uint32_t result = alloc_slot(f), done = alloc_slot(f);
+    emit_method_call(f, result, next, state, -1);
+    emit_await(f, result, result);
+    emit3(f, GLECMA_OP_IteratorDone, done, result, 0);
+    jump_to(f, GLECMA_OP_JumpIfTrue, done, exit_label);
+    load_property(f, value, result, "value");
+    f->next_slot = mark;
+  } else if (is_of) {
     int64_t lead[GLECMA_OPERANDS_MAX] = {value, state, next};
     jump_with(f, GLECMA_OP_IteratorStep, lead, exit_label);
   } else {
@@ -3809,10 +4085,18 @@ static void for_in_of_statement(Fn * f, const GLECMA_Node * n, const GLECMA_Node
       uint32_t test = alloc_slot(f), plain = new_label(f);
       emit4(f, GLECMA_OP_StrictEqualImm, test, fin.sel, 1, new_site(f, GLECMA_OP_StrictEqualImm));
       jump_to(f, GLECMA_OP_JumpIfFalse, test, plain);
-      emit2(f, GLECMA_OP_IteratorClose, state, 1);
+      if (is_await) {
+        emit_async_close(f, state, true);
+      } else {
+        emit2(f, GLECMA_OP_IteratorClose, state, 1);
+      }
       emit1(f, GLECMA_OP_Rethrow, fin.val);
       bind_label(f, plain);
-      emit2(f, GLECMA_OP_IteratorClose, state, 0);
+      if (is_await) {
+        emit_async_close(f, state, false);
+      } else {
+        emit2(f, GLECMA_OP_IteratorClose, state, 0);
+      }
       for (uint32_t i = 0; i < fin.exit_count && !failed(c); i++) {
         uint32_t skip = new_label(f);
         emit4(f, GLECMA_OP_StrictEqualImm, test, fin.sel, (int64_t)(2u + i), new_site(f, GLECMA_OP_StrictEqualImm));
@@ -4055,6 +4339,12 @@ static void stmt_with_labels(Fn * f, const GLECMA_Node * n, const GLECMA_Node **
       emit1(f, GLECMA_OP_LoadUndefined, r);
     } else {
       r = (uint32_t)expr(f, a, -1);
+      if (in_async(f) && in_generator(f)) {
+        /* `return v` in an async generator awaits v (clause 14.10.1). */
+        uint32_t awaited = alloc_slot(f);
+        emit_await(f, awaited, r);
+        r = awaited;
+      }
     }
     emit_exit(f, FIN_RETURN, NULL, r, n);
     break;
@@ -4319,10 +4609,6 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
     unbuilt(c, "a with statement");
     return;
   }
-  if ((glecma_node_flags(node) & (GLECMA_NODEF_ASYNC | GLECMA_NODEF_GENERATOR)) != 0) {
-    unbuilt(c, "a generator or async function");
-    return;
-  }
   /* A sloppy function with a simple parameter list that names `arguments` gets a mapped arguments object. */
   uint32_t arguments_decl = f.arrow ? GLECMA_NO_DECL : glecma_analysis_find(c->an, scope, glecma_analysis_symbol(c->an, (const uint16_t[]){'a','r','g','u','m','e','n','t','s'}, 9));
   if (arguments_decl != GLECMA_NO_DECL && c->an->decls[arguments_decl].kind != GLECMA_ADECL_ARGUMENTS &&
@@ -4365,6 +4651,18 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
   }
   set_position(&f, node, GLECMA_LOCATION_STATEMENT);
   emit0(&f, GLECMA_OP_Entry);
+  /* An async function's body, from its parameters on, is under a handler that rejects its promise (clause 27.7.5.1):
+   * whatever leaves it by a throw is the rejection. */
+  const bool settles = (u->flags & (GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) == GLECMA_UNIT_ASYNC;
+  uint32_t rejection = 0, rejection_handler = 0;
+  if (settles) {
+    rejection = alloc_slot(&f);
+    if (reserve_handler(&f, &rejection_handler, GLECMA_HANDLER_CATCH, rejection) == NULL) {
+      glecma_unit_release(u);
+      fn_release(c, &f);
+      return;
+    }
+  }
   if (unit_kind == GLECMA_FNKIND_CONSTRUCTOR) {
     // A base class's object gets the class's fields and private methods before the body runs (clause 10.2.2 step 6.b).
     uint32_t t = alloc_slot(&f);
@@ -4442,8 +4740,7 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
   }
   if (expression_body) {
     int32_t v = expr(&f, body, -1);
-    set_position(&f, body, GLECMA_LOCATION_RETURN);
-    emit1(&f, GLECMA_OP_Return, v);
+    emit_return(&f, (uint32_t)v, body);
   } else {
     Frame body_frame;
     if (body_scope != GLECMA_NO_SCOPE && !failed(c)) {
@@ -4472,6 +4769,10 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
       }
     }
     hoist_functions(&f, body, 0, f.var_scope);
+    if ((u->flags & GLECMA_UNIT_GENERATOR) != 0) {
+      /* The generator object is made once the declarations are instantiated (clause 27.5.3.1). */
+      emit0(&f, GLECMA_OP_InitialYield);
+    }
     stmt_list(&f, body, 0);
     uint32_t t = alloc_slot(&f);
     emit1(&f, GLECMA_OP_LoadUndefined, t);
@@ -4481,6 +4782,12 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
     }
   }
   frame_end(&f, &fr, false);
+  if (settles && !failed(c)) {
+    GLECMA_Handler * h = &f.unit->handlers[rejection_handler];
+    h->end = f.unit->code_size;
+    h->target = f.unit->code_size;
+    emit2(&f, GLECMA_OP_AsyncSettle, rejection, 1);
+  }
   bool ok = finish_unit(&f);
   bool overflow = f.overflow;
   fn_release(c, &f);
@@ -4568,6 +4875,8 @@ static bool fill_uncompiled(Fn * f, const GLECMA_Node * node, uint32_t unit_kind
       (glecma_node_flags(node) & GLECMA_NODEF_STRICT) != 0;
   k->flags = (f->ctx & GLECMA_CONTEXT_FUNCTION_MASK) | (strict ? GLECMA_CONTEXT_STRICT : 0u) |
       (kind_of(node) == GLECMA_NODE_FUNCTION_DECLARATION ? GLECMA_FNCTX_DECLARATION : 0u);
+  k->suspends = ((glecma_node_flags(node) & GLECMA_NODEF_GENERATOR) != 0 ? GLECMA_UNIT_GENERATOR : 0u) |
+      ((glecma_node_flags(node) & GLECMA_NODEF_ASYNC) != 0 ? GLECMA_UNIT_ASYNC : 0u);
   k->summary = sc->flags & GLECMA_SUMMARY_MASK;
   if ((sc->flags & GLECMA_SF_SUPER_CALL) != 0) {
     k->summary |= GLECMA_SUMMARY_SUPER;

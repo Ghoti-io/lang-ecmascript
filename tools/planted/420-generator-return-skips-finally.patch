@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -3544,7 +3544,7 @@
+   if (in_async(f)) {
+     emit_await(f, value, value);
+   }
+-  emit_exit(f, FIN_RETURN, NULL, value, NULL);
++  emit_return(f, value, NULL);
+   bind_label(f, not_return);
+ }
+ 

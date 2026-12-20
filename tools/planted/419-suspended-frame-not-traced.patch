@@ -1,0 +1,11 @@
+--- a/src/interp/coroutine.c
++++ b/src/interp/coroutine.c
+@@ -46,7 +46,7 @@
+     return;
+   }
+   for (uint32_t i = 0; i < c->count; i++) {
+-    if (word_is_value(c->unit, i)) {
++    if (word_is_value(c->unit, i) && i < GLECMA_FRAME_OPERATION) {
+       grheap_trace_word(tracer, &glecma_coroutine_words(c)[i]);
+     }
+   }

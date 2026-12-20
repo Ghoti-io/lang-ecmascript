@@ -478,11 +478,13 @@ static bool check_suspension(V * v, const GLECMA_Instruction * in) {
   switch (in->opcode) {
     case GLECMA_OP_InitialYield:
     case GLECMA_OP_Yield:
-    case GLECMA_OP_YieldDelegate:
     case GLECMA_OP_GeneratorReturn:
       return (flags & GLECMA_UNIT_GENERATOR) != 0 || refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
     case GLECMA_OP_Await:
       return (flags & GLECMA_UNIT_ASYNC) != 0 || refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
+    case GLECMA_OP_AsyncSettle:
+      return (flags & (GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) == GLECMA_UNIT_ASYNC ||
+          refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
     case GLECMA_OP_ImportMeta:
       return (flags & GLECMA_UNIT_MODULE_CODE) != 0 || refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
     case GLECMA_OP_TailCall:
@@ -764,6 +766,7 @@ static bool check_uncompiled(V * v, const GLECMA_Uncompiled * f) {
       f->kind < GLECMA_FNKIND_FUNCTION || f->kind >= GLECMA_FNKIND_COUNT ||
       !glecma_context_flags_valid(context, GLECMA_CONTEXT_FUNCTION_MASK) ||
       (declaration && f->kind > GLECMA_FNKIND_ASYNC_GENERATOR) || (f->summary & ~GLECMA_SUMMARY_MASK) != 0 ||
+      (f->suspends & ~(GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) != 0 || !kind_flags_agree(f->kind, f->suspends) ||
       !names_in_range(u, f->private_names, f->private_name_count) ||
       !free_in_range(u, f->free, f->free_count) || f->compiler_cap >= GLECMA_CAP_COUNT || f->ordinal <= u->ordinal ||
       (u->level != 0 && f->level != u->level + 1u)) {

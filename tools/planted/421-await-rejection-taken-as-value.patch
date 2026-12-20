@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -3474,7 +3474,7 @@
+   uint32_t rejected = alloc_slot(f);
+   emit3(f, GLECMA_OP_Await, dst, rejected, value);
+   uint32_t ok = new_label(f);
+-  jump_to(f, GLECMA_OP_JumpIfFalse, rejected, ok);
++  jump_to(f, GLECMA_OP_Jump, 0, ok);
+   emit1(f, GLECMA_OP_Throw, dst);
+   bind_label(f, ok);
+   f->next_slot = mark;

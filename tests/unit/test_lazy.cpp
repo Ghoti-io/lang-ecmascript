@@ -1070,13 +1070,13 @@ TEST(Lazy, ATerminateRequestStopsALongCompile) {
 }
 
 TEST(Lazy, AConstructTheCompilerDoesNotBuildYetEndsTheRunAtTheFirstCall) {
-  // Lazy mode finds an unbuilt construct (here a generator) when it compiles the function, at its first call.
+  // Lazy mode finds an unbuilt construct (here a regular expression literal) when it compiles the function, at its first call.
   Options o;
   o.mode = GLECMA_COMPILE_LAZY;
-  Seen s = run("function* g() { yield 1; } var a = 1; a;", o);
+  Seen s = run("function g() { return /a/; } var a = 1; a;", o);
   EXPECT_EQ(s.compiled, GLECMA_OK) << "never called, never compiled";
   EXPECT_EQ(s.text, "1");
-  Seen called = run("function* g() { yield 1; } g();", o);
+  Seen called = run("function g() { return /a/; } g();", o);
   EXPECT_EQ(called.compiled, GLECMA_OK);
   EXPECT_NE(called.result, GRCORE_OK);
   EXPECT_EQ(called.stats.function_compiles, 1u);

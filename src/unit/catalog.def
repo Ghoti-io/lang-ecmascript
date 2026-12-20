@@ -318,6 +318,9 @@ GLECMA_OP(IteratorStep, 145, CORE, OPS4(W, R, R, JUMP), 5, STEPS1("IteratorStepV
 /* IteratorClose (clause 7.4.11); FLAGS says whether a completion that throws
  * is already in hand, which its own errors never replace. */
 GLECMA_OP(IteratorClose, 146, CORE, OPS2(R, FLAGS), 5, STEPS1("IteratorClose: return (clause 7.4.11)"), THROW | RUN | ALLOC, ALL, ALL, CALL, NONE, NONE, NEXT)
+/* Whether an iterator result is done (clause 7.4.6), a TypeError for a result that is no object; FLAGS 1 checks
+ * the object alone and reads nothing (AsyncIteratorClose, clause 7.4.13). */
+GLECMA_OP(IteratorDone, 231, CORE, OPS3(W, R, FLAGS), 5, STEPS1("IteratorComplete: done (clause 7.4.6)"), THROW | RUN | ALLOC, ALL, ALL, CALL, NONE, NONE, NEXT)
 /* The key list of for-in (clause 14.7.5.6), then each key that is still there. */
 GLECMA_OP(ForInPrepare, 147, CORE, OPS2(W, R), 5, STEPS1("EnumerateObjectProperties: Proxy traps (clause 14.7.5.9)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
 GLECMA_OP(ForInNext, 148, CORE, OPS3(W, R, JUMP), 2, STEPS1("the next enumerated key: Proxy traps (clause 14.7.5.9)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, BRANCH)
@@ -325,13 +328,15 @@ GLECMA_OP(ForInNext, 148, CORE, OPS3(W, R, JUMP), 2, STEPS1("the next enumerated
 /* ---- Suspension -------------------------------------------------------------- */
 /* The suspension before a generator's body (clause 27.5.3.1). */
 GLECMA_OP(InitialYield, 149, CORE, OPS0(), 5, STEPS0(), THROW | ALLOC, FRAME | ENV, FRAME | AGENT, NONE, NONE, NONE, NEXT)
-/* Yields a value; the resumption writes its value and, raw, its kind. */
-GLECMA_OP(Yield, 150, CORE, OPS3(W, RAW_W, R), 5, STEPS0(), THROW | ALLOC, FRAME | AGENT, FRAME | AGENT, RESUMPTION, NONE, NONE, NEXT)
-/* One round of yield* (clause 15.5.5): yields the inner result, resumed with
- * a value and a kind. */
-GLECMA_OP(YieldDelegate, 151, CORE, OPS4(W, RAW_W, R, R), 5, STEPS0(), THROW | ALLOC, FRAME | AGENT, FRAME | AGENT, RESUMPTION, NONE, NONE, NEXT)
-GLECMA_OP(Await, 152, CORE, OPS2(W, R), 5, STEPS1("Await: the resolution of the value (clause 27.7.5.3)"), THROW | RUN | ALLOC, ALL, ALL, RESUMPTION, NONE, NONE, NEXT)
+/* Yields a value as it is; the resumption writes its value and its kind (0 next, 1 return, 2 throw). */
+GLECMA_OP(Yield, 150, CORE, OPS3(W, W, R), 5, STEPS0(), NONE, FRAME | AGENT, FRAME | AGENT, RESUMPTION, NONE, NONE, NEXT)
+/* Awaits a value; the resumption writes it (or the reason) and whether it was a rejection. */
+GLECMA_OP(Await, 152, CORE, OPS3(W, W, R), 5, STEPS1("Await: the resolution of the value (clause 27.7.5.3)"), THROW | RUN | ALLOC, ALL, ALL, RESUMPTION, NONE, NONE, NEXT)
 GLECMA_OP(GeneratorReturn, 153, CORE, OPS1(R), 5, STEPS0(), ALLOC | THROW, FRAME, FRAME | AGENT, RETURN, NONE, NONE, END)
+
+/* The end of an async function: its promise is resolved with the value (kind 0) or rejected (kind 1), and the
+ * promise is what the frame returns. */
+GLECMA_OP(AsyncSettle, 232, CORE, OPS2(R, IMM), 5, STEPS1("the settling of the async function's promise (clause 27.7.5.2)"), THROW | RUN | ALLOC, ALL, ALL, RETURN, NONE, NONE, END)
 
 /* ---- Debugger ----------------------------------------------------------------- */
 /* The debugger statement (clause 14.16.1): a no-op until a break patch is

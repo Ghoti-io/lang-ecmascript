@@ -1,6 +1,6 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -1412,6 +1412,11 @@
+@@ -1436,6 +1436,11 @@
  }
  
  static Flow do_return(Run * r, GLECMA_Value value);
@@ -9,6 +9,6 @@
 +{
 +  return run_frames(r);
 +}
+ static Flow leave_frame(Run * r, GLECMA_Value value);
  static Flow next_job(Run * r);
- static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result);
- static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
+ static Flow await_suspend(Run * r, uint32_t pc, GLECMA_Value answer);

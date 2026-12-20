@@ -288,7 +288,7 @@ TEST(Agent, EveryAllocationOfAttachFailingInTurnIsOutOfMemoryAndLeavesNothing) {
     EXPECT_EQ(r, GLECMA_ERR_OOM) << "allocation " << fail;
     EXPECT_EQ(failure.limit, nullptr);
     EXPECT_TRUE(ContextState::of(w) == before) << "allocation " << fail;
-    ASSERT_LT(fail, 16u);
+    ASSERT_LT(fail, 32u); // one allocation per registration, and the heap types are many
   }
 }
 

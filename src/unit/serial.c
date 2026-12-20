@@ -197,6 +197,7 @@ static void w_unit(W * w, const GLECMA_Unit * u, const uint32_t * children) {
         w32(w, f->flags);
         w_indices(w, f->private_names, f->private_name_count);
         w32(w, f->summary);
+        w32(w, f->suspends);
         w32(w, f->free_count);
         for (uint32_t b = 0; b < f->free_count; b++) {
           w32(w, f->free[b].name);
@@ -506,6 +507,7 @@ static void r_constant(R * r, GLECMA_Unit * u) {
       f->flags = r32(r);
       r_indices(r, u, &f->private_names, &f->private_name_count);
       f->summary = r32(r);
+      f->suspends = r32(r);
       uint32_t free_count = r_count(r, 16);
       if (free_count != 0) {
         f->free = r_array(r, u, free_count, sizeof(*f->free));

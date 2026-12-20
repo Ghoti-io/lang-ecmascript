@@ -61,6 +61,7 @@ typedef enum {
   GLECMA_FRAME_ENVIRONMENT, ///< Value: the running lexical environment.
   GLECMA_FRAME_EVALUATION,  ///< Value: the evaluation record.
   GLECMA_FRAME_UNIT_RECORD, ///< Value: the unit record.
+  GLECMA_FRAME_COROUTINE,   ///< Value: the suspended-frame cell of a generator or async function, or undefined.
   GLECMA_FRAME_OPERATION,   ///< Raw: the offset of the operation in progress, and its dispatch step.
   GLECMA_FRAME_ARGUMENTS,   ///< Raw: the frame's kind and the argument count.
   GLECMA_FRAME_NUMBER,      ///< Raw: the unit record's number, the `function` of every poll identity.

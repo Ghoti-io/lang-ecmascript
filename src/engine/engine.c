@@ -30,6 +30,7 @@
 
 #include "core/core_internal.h"
 #include "engine/engine.h"
+#include "interp/coroutine.h"
 #include "interp/interp.h"
 #include "unit/frame.h"
 #include "unit/unit.h"
@@ -86,6 +87,10 @@ static void glecma_frame_unwind(GRCORE_Context * context, const GRCORE_AbstractF
     return;
   }
   uint64_t * slots = grcore_stack_slots(stack, frame->frame);
+  // A generator or async function whose frame is abandoned is over: nothing resumes it.
+  if (slots != NULL && glecma_value_is_object((GLECMA_Value)slots[GLECMA_FRAME_COROUTINE])) {
+    glecma_coroutine_finish(grheap_heap_get(context), glecma_value_cell((GLECMA_Value)slots[GLECMA_FRAME_COROUTINE]));
+  }
   if (slots != NULL && slots[GLECMA_FRAME_UNIT] != 0) {
     GLECMA_Unit * unit = (GLECMA_Unit *)(uintptr_t)slots[GLECMA_FRAME_UNIT];
     slots[GLECMA_FRAME_UNIT] = 0;

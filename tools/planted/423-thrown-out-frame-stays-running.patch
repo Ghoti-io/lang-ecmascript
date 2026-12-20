@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1052,7 +1052,7 @@
+     // The exception leaves this frame: a generator or an async function it belongs to is over.
+     GLECMA_Coroutine * leaving = glecma_coroutine_of(r->agent, (GLECMA_Value)r->S[GLECMA_FRAME_COROUTINE]);
+     if (leaving != NULL) {
+-      glecma_coroutine_finish(glecma_agent_heap(r->agent), leaving);
++      (void)leaving;
+     }
+     if (grcore_stack_frame_count(r->stack) <= r->base + 1) {
+       if (r->nested) {

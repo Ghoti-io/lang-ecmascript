@@ -890,13 +890,12 @@ TEST(Verifier, RefusesATailCallInsideAProtectedRangeOrInSloppyCode) {
 TEST(Verifier, RefusesASuspensionInAUnitWhoseKindDoesNotAllowIt) {
   std::function<void(Asm &)> breaks[] = {
       [](Asm & a) { a.emit(GLECMA_OP_InitialYield); },
-      [](Asm & a) { a.emit(GLECMA_OP_Yield, {0, 7, 1}); },
-      [](Asm & a) { a.emit(GLECMA_OP_Await, {0, 1}); },
+      [](Asm & a) { a.emit(GLECMA_OP_Yield, {0, 2, 1}); },
+      [](Asm & a) { a.emit(GLECMA_OP_Await, {0, 2, 1}); },
       [](Asm & a) { a.emit(GLECMA_OP_ImportMeta, {0}); },
   };
   for (auto & spoil : breaks) {
     Asm a;
-    a.raw(7);
     a.emit(GLECMA_OP_Entry);
     spoil(a);
     a.emit(GLECMA_OP_Return, {0});
@@ -926,6 +925,10 @@ TEST(Verifier, RefusesAConstantThatIsNotCanonical) {
 
 TEST(Verifier, RefusesAnUncompiledFunctionThatDoesNotFitItsUnit) {
   std::function<void(GLECMA_Uncompiled *)> breaks[] = {
+      // What the function suspends must be what its kind says.
+      [](GLECMA_Uncompiled * f) { f->suspends = GLECMA_UNIT_GENERATOR; },
+      [](GLECMA_Uncompiled * f) { f->kind = GLECMA_FNKIND_GENERATOR; },
+      [](GLECMA_Uncompiled * f) { f->kind = GLECMA_FNKIND_METHOD; f->suspends = 0x80000000u; },
       [](GLECMA_Uncompiled * f) { f->end = 2000; },
       [](GLECMA_Uncompiled * f) { f->start = f->end + 1; },
       [](GLECMA_Uncompiled * f) { f->kind = 0; },

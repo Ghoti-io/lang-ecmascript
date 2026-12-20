@@ -434,3 +434,13 @@
 415|lazy-function-kind-ignores-flags|A generator or async function left to be compiled records the kind of a plain function, so it is read again as another one|415-lazy-function-kind-ignores-flags.patch|check-lazy
 416|declare-globals-keeps-handles|A script's global declarations keep every name's handles, so a script with many names ends with the internal reason|416-declare-globals-keeps-handles.patch|check-lazy
 417|super-into-builtin-refused|The construct seam takes only an object with its own [[Construct]] as a new target, so super() into a built-in constructor ends the run with the internal reason|417-super-into-builtin-refused.patch|check-builtins
+418|resumption-kind-lost|Every resumption reads as a next, so a return or a throw into a generator is its yield value|418-resumption-kind-lost.patch|check-builtins
+419|suspended-frame-not-traced|A suspended frame keeps no value of its frame alive or in place across a collection|419-suspended-frame-not-traced.patch|check-coroutines
+420|generator-return-skips-finally|A return into a suspended generator leaves without running the finally blocks around the yield|420-generator-return-skips-finally.patch|check-builtins
+421|await-rejection-taken-as-value|An await of a rejected promise gives the reason as its value instead of throwing it|421-await-rejection-taken-as-value.patch|check-builtins
+422|unfinished-frame-taken-into-an-image|A heap image is taken of an unfinished computation, which it cannot resume|422-unfinished-frame-taken-into-an-image.patch|check-coroutines
+423|thrown-out-frame-stays-running|An exception leaving a generator does not complete it, so it stays running|423-thrown-out-frame-stays-running.patch|check-builtins
+424|delegated-return-not-forwarded|A return while yield* delegates does not call the delegate's return|424-delegated-return-not-forwarded.patch|check-builtins
+425|completed-frame-keeps-its-unit|A completed computation keeps its code unit until it is collected|425-completed-frame-keeps-its-unit.patch|check-coroutines
+426|promise-realm-not-recorded|A promise is made without its creation realm|426-promise-realm-not-recorded.patch|check-coroutines
+427|async-generator-queue-newest-first|An async generator answers its newest request with its oldest result|427-async-generator-queue-newest-first.patch|check-builtins

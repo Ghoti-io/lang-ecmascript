@@ -1,0 +1,11 @@
+--- a/src/interp/coroutine.c
++++ b/src/interp/coroutine.c
+@@ -64,7 +64,7 @@
+   (void)context;
+   (void)writer;
+   const GLECMA_Coroutine * c = payload;
+-  return c->unit == NULL ? GRHEAP_OK : GRHEAP_ERR_INVALID;
++  return c->unit == NULL || c->unit != NULL ? GRHEAP_OK : GRHEAP_ERR_INVALID;
+ }
+ 
+ static GRHEAP_Result coroutine_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,

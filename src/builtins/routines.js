@@ -1543,6 +1543,8 @@ function _routine_promise_create(proto) {
   %SetSlot(p, 7, 5, 0);
   %SetSlot(p, 7, 7, []);
   %SetSlot(p, 7, 8, []);
+  // The creation realm, written once: what a host is told of an unhandled rejection names it.
+  %SetSlot(p, 7, 24, %CurrentRealm());
   return p;
 }
 
@@ -1786,4 +1788,474 @@ function _routine_initialize_instance_elements(O, elements) {
     }
   }
   return undefined;
+}
+
+// ---- Generators (clause 27.5) -------------------------------------------------------------------------------------
+//
+// A generator object names its suspended frame (interp/coroutine.h); the kernel coroutine_state answers its state: 0
+// not started, 1 suspended at a yield, 2 running, 3 completed, 4 suspended at an await, -1 for no generator of the
+// brand asked for. %ResumeGenerator(object, kind, value) resumes the frame with a next (0), return (1) or throw (2)
+// and answers what it yields or returns, or throws what leaves it.
+
+function builtin_generator_next(thisv, newTarget, callee, data, args, value) {
+  const state = %coroutine_state(thisv, 1);
+  if (state === -1) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (state === 2) {
+    %Throw("GENERATOR_RUNNING");
+  }
+  if (state === 3) {
+    return {value: undefined, done: true};
+  }
+  const result = %ResumeGenerator(thisv, 0, value);
+  return result;
+}
+
+function builtin_generator_return(thisv, newTarget, callee, data, args, value) {
+  const state = %coroutine_state(thisv, 1);
+  if (state === -1) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (state === 2) {
+    %Throw("GENERATOR_RUNNING");
+  }
+  if (state === 1) {
+    const result = %ResumeGenerator(thisv, 1, value);
+    return result;
+  }
+  %coroutine_close(thisv);
+  return {value: value, done: true};
+}
+
+function builtin_generator_throw(thisv, newTarget, callee, data, args, exception) {
+  const state = %coroutine_state(thisv, 1);
+  if (state === -1) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (state === 2) {
+    %Throw("GENERATOR_RUNNING");
+  }
+  if (state === 1) {
+    const result = %ResumeGenerator(thisv, 2, exception);
+    return result;
+  }
+  %coroutine_close(thisv);
+  throw exception;
+}
+
+// ---- Await and async functions (clause 27.7) ----------------------------------------------------------------------
+
+// PromiseResolve(%Promise%, x) (clause 27.2.4.7.1).
+function _routine_promise_resolve_value(x) {
+  if (x !== null && typeof x === "object" && %GetSlot(x, 7, 5) !== undefined && x.constructor === %Get("%Promise%")) {
+    return x;
+  }
+  const p = %Routine("promise_create", %Get("%Promise.prototype%"));
+  %Routine("promise_resolve", p, x);
+  return p;
+}
+
+// What Await needs of script: the value becomes a promise, whose settling resumes the frame. An async generator's
+// frame is resumed by its driver; an async function's by the resumption alone, and the function's promise is what the
+// frame leaves behind.
+function _routine_async_await(co, value) {
+  const awaited = %Routine("promise_resolve_value", value);
+  if (%GetSlot(co, 7, 22) !== undefined) {
+    %Routine("promise_perform_then", awaited, %hidden_function("builtin_async_generator_await_fulfilled", co, undefined, undefined),
+        %hidden_function("builtin_async_generator_await_rejected", co, undefined, undefined), undefined);
+    return undefined;
+  }
+  let promise = %GetSlot(co, 7, 20);
+  if (promise === undefined) {
+    promise = %Routine("promise_create", %Get("%Promise.prototype%"));
+    %SetSlot(co, 7, 20, promise);
+  }
+  %Routine("promise_perform_then", awaited, %hidden_function("builtin_await_fulfilled", co, undefined, undefined),
+      %hidden_function("builtin_await_rejected", co, undefined, undefined), undefined);
+  return promise;
+}
+
+function builtin_await_fulfilled(thisv, newTarget, callee, data, args, value) {
+  %ResumeGenerator(%GetSlot(callee, 7, 10), 0, value);
+  return undefined;
+}
+
+function builtin_await_rejected(thisv, newTarget, callee, data, args, reason) {
+  %ResumeGenerator(%GetSlot(callee, 7, 10), 2, reason);
+  return undefined;
+}
+
+// The end of an async function: its promise is resolved (kind 0) or rejected (kind 1). `co` is undefined for a
+// function that never awaited, whose promise is made here.
+function _routine_async_settle(co, value, kind) {
+  let promise;
+  if (co !== undefined) {
+    promise = %GetSlot(co, 7, 20);
+  }
+  if (promise === undefined) {
+    promise = %Routine("promise_create", %Get("%Promise.prototype%"));
+  }
+  if (kind === 0) {
+    %Routine("promise_resolve", promise, value);
+  } else {
+    %Routine("promise_settle", promise, 2, value);
+  }
+  return promise;
+}
+
+// ---- Async generators (clause 27.6) -------------------------------------------------------------------------------
+//
+// Slot 21 is the queue of requests, each [kind, value, promise]; slot 22 is 1 while the generator is executing,
+// awaiting or draining its queue, and 0 while it waits for a request.
+
+// AsyncGeneratorCompleteStep (clause 27.6.3.5): the oldest request is answered and leaves the queue.
+function _routine_async_generator_complete_step(gen, thrown, value, done) {
+  const queue = %GetSlot(gen, 7, 21);
+  const request = queue[0];
+  const length = %InternalMethod("Get", queue, "length", queue);
+  const rest = [];
+  for (let i = 1; i < length; i++) {
+    %CreateDataPropertyOrThrow(rest, i - 1, %InternalMethod("Get", queue, %ToPropertyKey(i), queue));
+  }
+  %SetSlot(gen, 7, 21, rest);
+  if (thrown) {
+    %Routine("promise_settle", request[2], 2, value);
+  } else {
+    %Routine("promise_resolve", request[2], {value: value, done: done});
+  }
+}
+
+// Resumes the frame with a request's completion and answers requests as it yields, until it awaits, completes or has
+// nothing left to do.
+function _routine_async_generator_step(gen, kind, value) {
+  for (;;) {
+    %SetSlot(gen, 7, 22, 1);
+    let result;
+    try {
+      // The kind of a resumption is part of the instruction, so there is one for each.
+      if (kind === 0) {
+        result = %ResumeGenerator(gen, 0, value);
+      } else if (kind === 1) {
+        result = %ResumeGenerator(gen, 1, value);
+      } else {
+        result = %ResumeGenerator(gen, 2, value);
+      }
+    } catch (e) {
+      %Routine("async_generator_complete_step", gen, true, e, true);
+      if (%coroutine_state(gen, 2) === 3) {
+        %Routine("async_generator_drain", gen);
+      } else {
+        %SetSlot(gen, 7, 22, 0);
+      }
+      return undefined;
+    }
+    const state = %coroutine_state(gen, 2);
+    if (state === 4) {
+      return undefined;
+    }
+    if (state === 3) {
+      %Routine("async_generator_complete_step", gen, false, result, true);
+      %Routine("async_generator_drain", gen);
+      return undefined;
+    }
+    %Routine("async_generator_complete_step", gen, false, result, false);
+    const queue = %GetSlot(gen, 7, 21);
+    if (%InternalMethod("Get", queue, "length", queue) === 0) {
+      %SetSlot(gen, 7, 22, 0);
+      return undefined;
+    }
+    const head = queue[0];
+    kind = head[0];
+    value = head[1];
+  }
+}
+
+// AsyncGeneratorDrainQueue (clause 27.6.3.10): a completed generator answers what is queued.
+function _routine_async_generator_drain(gen) {
+  for (;;) {
+    const queue = %GetSlot(gen, 7, 21);
+    if (%InternalMethod("Get", queue, "length", queue) === 0) {
+      %SetSlot(gen, 7, 22, 0);
+      return undefined;
+    }
+    const head = queue[0];
+    if (head[0] === 1) {
+      %Routine("async_generator_await_return", gen);
+      return undefined;
+    }
+    if (head[0] === 2) {
+      %Routine("async_generator_complete_step", gen, true, head[1], true);
+    } else {
+      %Routine("async_generator_complete_step", gen, false, undefined, true);
+    }
+  }
+}
+
+// AsyncGeneratorAwaitReturn (clause 27.6.3.9): the oldest request is a return to a completed generator.
+function _routine_async_generator_await_return(gen) {
+  const queue = %GetSlot(gen, 7, 21);
+  const head = queue[0];
+  let awaited;
+  try {
+    awaited = %Routine("promise_resolve_value", head[1]);
+  } catch (e) {
+    %Routine("async_generator_complete_step", gen, true, e, true);
+    %Routine("async_generator_drain", gen);
+    return undefined;
+  }
+  %Routine("promise_perform_then", awaited, %hidden_function("builtin_async_generator_return_fulfilled", gen, undefined, undefined),
+      %hidden_function("builtin_async_generator_return_rejected", gen, undefined, undefined), undefined);
+  return undefined;
+}
+
+function builtin_async_generator_await_fulfilled(thisv, newTarget, callee, data, args, value) {
+  %Routine("async_generator_step", %GetSlot(callee, 7, 10), 0, value);
+  return undefined;
+}
+
+function builtin_async_generator_await_rejected(thisv, newTarget, callee, data, args, reason) {
+  %Routine("async_generator_step", %GetSlot(callee, 7, 10), 2, reason);
+  return undefined;
+}
+
+function builtin_async_generator_return_fulfilled(thisv, newTarget, callee, data, args, value) {
+  const gen = %GetSlot(callee, 7, 10);
+  %Routine("async_generator_complete_step", gen, false, value, true);
+  %Routine("async_generator_drain", gen);
+  return undefined;
+}
+
+function builtin_async_generator_return_rejected(thisv, newTarget, callee, data, args, reason) {
+  const gen = %GetSlot(callee, 7, 10);
+  %Routine("async_generator_complete_step", gen, true, reason, true);
+  %Routine("async_generator_drain", gen);
+  return undefined;
+}
+
+// AsyncGeneratorEnqueue (clause 27.6.3.4). A receiver that is no async generator is a rejected promise.
+function _routine_async_generator_enqueue(gen, kind, value, promise) {
+  let queue = %GetSlot(gen, 7, 21);
+  if (queue === undefined) {
+    queue = [];
+    %SetSlot(gen, 7, 21, queue);
+    %SetSlot(gen, 7, 22, 0);
+  }
+  %CreateDataPropertyOrThrow(queue, %ToPropertyKey(%InternalMethod("Get", queue, "length", queue)), [kind, value, promise]);
+}
+
+function _routine_async_generator_brand_failure(promise) {
+  try {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  } catch (e) {
+    %Routine("promise_settle", promise, 2, e);
+  }
+}
+
+function builtin_async_generator_next(thisv, newTarget, callee, data, args, value) {
+  const promise = %Routine("promise_create", %Get("%Promise.prototype%"));
+  const state = %coroutine_state(thisv, 2);
+  if (state === -1) {
+    %Routine("async_generator_brand_failure", promise);
+    return promise;
+  }
+  const busy = %GetSlot(thisv, 7, 22) === 1;
+  if (!busy && state === 3) {
+    %Routine("promise_resolve", promise, {value: undefined, done: true});
+    return promise;
+  }
+  %Routine("async_generator_enqueue", thisv, 0, value, promise);
+  if (!busy) {
+    %Routine("async_generator_step", thisv, 0, value);
+  }
+  return promise;
+}
+
+function builtin_async_generator_return(thisv, newTarget, callee, data, args, value) {
+  const promise = %Routine("promise_create", %Get("%Promise.prototype%"));
+  const state = %coroutine_state(thisv, 2);
+  if (state === -1) {
+    %Routine("async_generator_brand_failure", promise);
+    return promise;
+  }
+  const busy = %GetSlot(thisv, 7, 22) === 1;
+  %Routine("async_generator_enqueue", thisv, 1, value, promise);
+  if (!busy) {
+    if (state === 1) {
+      %Routine("async_generator_step", thisv, 1, value);
+    } else {
+      %coroutine_close(thisv);
+      %SetSlot(thisv, 7, 22, 1);
+      %Routine("async_generator_await_return", thisv);
+    }
+  }
+  return promise;
+}
+
+function builtin_async_generator_throw(thisv, newTarget, callee, data, args, exception) {
+  const promise = %Routine("promise_create", %Get("%Promise.prototype%"));
+  const state = %coroutine_state(thisv, 2);
+  if (state === -1) {
+    %Routine("async_generator_brand_failure", promise);
+    return promise;
+  }
+  const busy = %GetSlot(thisv, 7, 22) === 1;
+  if (!busy && state !== 1) {
+    %coroutine_close(thisv);
+    %Routine("promise_settle", promise, 2, exception);
+    return promise;
+  }
+  %Routine("async_generator_enqueue", thisv, 2, exception, promise);
+  if (!busy) {
+    %Routine("async_generator_step", thisv, 2, exception);
+  }
+  return promise;
+}
+
+function builtin_async_iterator_self(thisv) {
+  return thisv;
+}
+
+// ---- Async-from-sync iterators (clause 27.1.5) --------------------------------------------------------------------
+//
+// Slot 23 holds [the sync iterator, its next method]. Only the delegation and for-await loops the compiler writes hold
+// one.
+
+// GetIterator(obj, async) (clause 7.4.4).
+function _routine_get_async_iterator(iterable) {
+  const method = %GetMethod(iterable, %WellKnown("Symbol.asyncIterator"));
+  if (method === undefined) {
+    const syncMethod = %GetMethod(iterable, %WellKnown("Symbol.iterator"));
+    if (syncMethod === undefined) {
+      %Throw("NOT_ITERABLE");
+    }
+    const sync = %Call(syncMethod, iterable);
+    if ((typeof sync !== "object" || sync === null) && typeof sync !== "function") {
+      %Throw("NOT_AN_OBJECT");
+    }
+    const record = [sync, %InternalMethod("Get", sync, "next", sync)];
+    const adapter = {};
+    %InternalMethod("SetPrototypeOf", adapter, %Get("%AsyncFromSyncIteratorPrototype%"));
+    %SetSlot(adapter, 7, 23, record);
+    return %Ordinary("ListPair", adapter, %InternalMethod("Get", adapter, "next", adapter));
+  }
+  const iterator = %Call(method, iterable);
+  if ((typeof iterator !== "object" || iterator === null) && typeof iterator !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  return %Ordinary("ListPair", iterator, %InternalMethod("Get", iterator, "next", iterator));
+}
+
+// IteratorComplete (clause 7.4.6) of a result that must be an object; `checkOnly` reads nothing of it.
+function _routine_iterator_done(result, checkOnly) {
+  if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+    %Throw("ITERATOR_RESULT_NOT_OBJECT");
+  }
+  if (checkOnly === 1) {
+    return false;
+  }
+  return result.done ? true : false;
+}
+
+// AsyncFromSyncIteratorContinuation (clause 27.1.5.4): `promise` follows the sync result's value, awaited.
+function _routine_async_from_sync_continuation(result, promise, iterator, closeOnRejection) {
+  let done;
+  let value;
+  let wrapper;
+  try {
+    %Routine("iterator_done", result, 1);
+    done = result.done ? true : false;
+    value = result.value;
+  } catch (e) {
+    %Routine("promise_settle", promise, 2, e);
+    return promise;
+  }
+  try {
+    wrapper = %Routine("promise_resolve_value", value);
+  } catch (e) {
+    if (!done && closeOnRejection) {
+      %Routine("iterator_close", iterator, 1);
+    }
+    %Routine("promise_settle", promise, 2, e);
+    return promise;
+  }
+  let onRejected;
+  if (!done && closeOnRejection) {
+    onRejected = %hidden_function("builtin_async_from_sync_close", iterator, undefined, undefined);
+  }
+  %Routine("promise_perform_then", wrapper, %hidden_function("builtin_async_from_sync_unwrap", done, undefined, undefined),
+      onRejected, promise);
+  return promise;
+}
+
+function builtin_async_from_sync_unwrap(thisv, newTarget, callee, data, args, value) {
+  return {value: value, done: %GetSlot(callee, 7, 10)};
+}
+
+function builtin_async_from_sync_close(thisv, newTarget, callee, data, args, error) {
+  %Routine("iterator_close", %GetSlot(callee, 7, 10), 1);
+  throw error;
+}
+
+function builtin_async_from_sync_next(thisv, newTarget, callee, data, args, value) {
+  const record = %GetSlot(thisv, 7, 23);
+  const promise = %Routine("promise_create", %Get("%Promise.prototype%"));
+  let result;
+  try {
+    if (%Ordinary("ListLength", args) === 0) {
+      result = %Call(record[1], record[0]);
+    } else {
+      result = %Call(record[1], record[0], value);
+    }
+  } catch (e) {
+    %Routine("promise_settle", promise, 2, e);
+    return promise;
+  }
+  return %Routine("async_from_sync_continuation", result, promise, record[0], true);
+}
+
+function builtin_async_from_sync_return(thisv, newTarget, callee, data, args, value) {
+  const record = %GetSlot(thisv, 7, 23);
+  const promise = %Routine("promise_create", %Get("%Promise.prototype%"));
+  let result;
+  try {
+    const method = %GetMethod(record[0], "return");
+    if (method === undefined) {
+      %Routine("promise_resolve", promise, {value: value, done: true});
+      return promise;
+    }
+    if (%Ordinary("ListLength", args) === 0) {
+      result = %Call(method, record[0]);
+    } else {
+      result = %Call(method, record[0], value);
+    }
+    %Routine("iterator_done", result, 1);
+  } catch (e) {
+    %Routine("promise_settle", promise, 2, e);
+    return promise;
+  }
+  return %Routine("async_from_sync_continuation", result, promise, record[0], false);
+}
+
+function builtin_async_from_sync_throw(thisv, newTarget, callee, data, args, exception) {
+  const record = %GetSlot(thisv, 7, 23);
+  const promise = %Routine("promise_create", %Get("%Promise.prototype%"));
+  let result;
+  try {
+    const method = %GetMethod(record[0], "throw");
+    if (method === undefined) {
+      %Routine("iterator_close", record[0], 0);
+      %Throw("ITERATOR_NO_THROW");
+    }
+    if (%Ordinary("ListLength", args) === 0) {
+      result = %Call(method, record[0]);
+    } else {
+      result = %Call(method, record[0], exception);
+    }
+    %Routine("iterator_done", result, 1);
+  } catch (e) {
+    %Routine("promise_settle", promise, 2, e);
+    return promise;
+  }
+  return %Routine("async_from_sync_continuation", result, promise, record[0], true);
 }

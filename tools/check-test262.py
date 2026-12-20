@@ -697,7 +697,6 @@ BARE_OUTSIDE = re.compile(r"(?<![\w$.])(Math|Date|JSON|RegExp|Map|Set|WeakMap|We
                           r"|\bthis\.(parseInt|parseFloat|isNaN|isFinite)\b|\.(toFixed|forEach|concat|slice|indexOf|map|filter"
                           r"|reduce|split|replace|charAt|keys|toLowerCase|toUpperCase)\("
                           r"|\b(Proxy|Reflect)\b")
-GENERATOR_OR_ASYNC = re.compile(r"\basync\s+function\b|\bfunction\s*\*|\basync\s*\*|\*\s*[\w$]+\s*\(|\basync\s*\(|\basync\s+[\w$]+\s*=>")
 PARAMETER_SCOPE = re.compile(r"dflt-params-ref|params-dflt|paramsbody|arguments-with-arguments|scope-body-lex-open|"
                              r"scope-param|S13_A15_T4")
 
@@ -712,8 +711,6 @@ def failure_cause(root, name, detail):
     if re.search(r"restricted-properties|13\.2-\d+-s", name) or ("TypeError to be thrown" in detail and
                                                                  re.search(r"\.(caller|arguments)\b", text)):
         return "outside the table: %ThrowTypeError% and the restricted properties of functions (M4 story 2)"
-    if GENERATOR_OR_ASYNC.search(text) or "prototype-relation-to-function" in name:
-        return "not built: a generator or async function (M3 story 7)"
     if BARE_OUTSIDE.search(text) or re.search(r"\bsymA\b.*valueOf|valueOf\(\).*\bsymA\b", text, re.S):
         return "outside the table: a built-in the minimal intrinsics do not list (M4)"
     if "is not a constructor" in detail and ".bind(" in text:
@@ -724,7 +721,9 @@ def failure_cause(root, name, detail):
         return "outside the table: Object(symbol), the Symbol wrapper object (M4)"
     if "[object Arguments]" in detail:
         return "outside the table: Object.prototype.toString and the Arguments class tag (M4)"
-    if "the value is not iterable" in detail and "/for-of/arguments-" in name:
+    if "/builtin-objects/GeneratorFunction/" in name:
+        return "outside the table: the GeneratorFunction constructor (M4)"
+    if "the value is not iterable" in detail and ("/for-of/arguments-" in name or "...arguments]" in text):
         return "outside the table: the arguments object's @@iterator, %Array.prototype.values% (M4)"
     if name.endswith("assign-to-global-undefined.js"):
         return "not built: a reference to an unresolvable global is resolved before the right-hand side (M3 story 5)"

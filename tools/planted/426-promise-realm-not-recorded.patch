@@ -1,0 +1,10 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -1544,7 +1544,6 @@
+   %SetSlot(p, 7, 7, []);
+   %SetSlot(p, 7, 8, []);
+   // The creation realm, written once: what a host is told of an unhandled rejection names it.
+-  %SetSlot(p, 7, 24, %CurrentRealm());
+   return p;
+ }
+ 

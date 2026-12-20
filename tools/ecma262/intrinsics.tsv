@@ -29,7 +29,7 @@
 %Array%	ARRAY	table	-	M2
 %ArrayBuffer%	ARRAY_BUFFER	table	-	M4 s11
 %ArrayIteratorPrototype%	ARRAY_ITERATOR_PROTOTYPE	table	-	M2
-%AsyncFromSyncIteratorPrototype%	ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE	table	-	M4 s7
+%AsyncFromSyncIteratorPrototype%	ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE	table	-	M3
 %AsyncFunction%	ASYNC_FUNCTION	table	-	M4 s8
 %AsyncGeneratorFunction%	ASYNC_GENERATOR_FUNCTION	table	-	M4 s7
 %AsyncGeneratorPrototype%	ASYNC_GENERATOR_PROTOTYPE	table	-	M3
@@ -102,8 +102,8 @@
 %AggregateError.prototype%	AGGREGATE_ERROR_PROTOTYPE	named	-	M4 s2
 %Array.prototype%	ARRAY_PROTOTYPE	named	-	M2
 %ArrayBuffer.prototype%	ARRAY_BUFFER_PROTOTYPE	named	-	M4 s11
-%AsyncFunction.prototype%	ASYNC_FUNCTION_PROTOTYPE	named	-	M4 s8
-%AsyncGeneratorFunction.prototype%	ASYNC_GENERATOR_FUNCTION_PROTOTYPE	named	-	M4 s7
+%AsyncFunction.prototype%	ASYNC_FUNCTION_PROTOTYPE	named	-	M3
+%AsyncGeneratorFunction.prototype%	ASYNC_GENERATOR_FUNCTION_PROTOTYPE	named	-	M3
 %BigInt.prototype%	BIG_INT_PROTOTYPE	named	-	M2
 %Boolean.prototype%	BOOLEAN_PROTOTYPE	named	-	M2
 %DataView.prototype%	DATA_VIEW_PROTOTYPE	named	-	M4 s11
@@ -112,7 +112,7 @@
 %EvalError.prototype%	EVAL_ERROR_PROTOTYPE	named	-	M2
 %FinalizationRegistry.prototype%	FINALIZATION_REGISTRY_PROTOTYPE	named	-	M4 s9
 %Function.prototype%	FUNCTION_PROTOTYPE	named	-	M2
-%GeneratorFunction.prototype%	GENERATOR_FUNCTION_PROTOTYPE	named	-	M4 s7
+%GeneratorFunction.prototype%	GENERATOR_FUNCTION_PROTOTYPE	named	-	M3
 %Iterator.prototype%	ITERATOR_PROTOTYPE	named	-	M2
 %Map.prototype%	MAP_PROTOTYPE	named	-	M4 s9
 %Number.prototype%	NUMBER_PROTOTYPE	named	-	M2

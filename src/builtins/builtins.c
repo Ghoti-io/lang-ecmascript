@@ -568,6 +568,18 @@ static const NamedProto error_names[] = {
     {GLECMA_INTRINSIC_URI_ERROR_PROTOTYPE, "URIError"},
 };
 
+typedef struct {
+  GLECMA_Intrinsic which;
+  GLECMA_Intrinsic parent;
+} PlainPrototype;
+
+// A generator function's prototype object and its generators' prototype name each other (clauses 27.3.3 and 27.4.3):
+// neither property is writable or enumerable.
+static const PlainPrototype generator_pairs[] = {
+    {GLECMA_INTRINSIC_GENERATOR_FUNCTION_PROTOTYPE, GLECMA_INTRINSIC_GENERATOR_PROTOTYPE},
+    {GLECMA_INTRINSIC_ASYNC_GENERATOR_FUNCTION_PROTOTYPE, GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE},
+};
+
 static GLECMA_Result install_values(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle global,
     GLECMA_Failure * failure) {
   GLECMA_Handle v;
@@ -618,6 +630,9 @@ static GLECMA_Result install_values(GLECMA_Agent * agent, GLECMA_Handle realm, G
       {GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE, "AsyncGenerator"},
       {GLECMA_INTRINSIC_BIG_INT_PROTOTYPE, "BigInt"},
       {GLECMA_INTRINSIC_PROMISE_PROTOTYPE, "Promise"},
+      {GLECMA_INTRINSIC_GENERATOR_FUNCTION_PROTOTYPE, "GeneratorFunction"},
+      {GLECMA_INTRINSIC_ASYNC_FUNCTION_PROTOTYPE, "AsyncFunction"},
+      {GLECMA_INTRINSIC_ASYNC_GENERATOR_FUNCTION_PROTOTYPE, "AsyncGeneratorFunction"},
   };
   for (size_t i = 0; r == GLECMA_OK && i < sizeof(tags) / sizeof(tags[0]); i++) {
     GLECMA_Handle proto, text;
@@ -629,16 +644,25 @@ static GLECMA_Result install_values(GLECMA_Agent * agent, GLECMA_Handle realm, G
       r = define_named(agent, proto, "@@toStringTag", text, false, false, true, failure);
     }
   }
+  for (size_t i = 0; r == GLECMA_OK && i < sizeof(generator_pairs) / sizeof(generator_pairs[0]); i++) {
+    GLECMA_Handle outer, inner;
+    r = glecma_realm_intrinsic(agent, realm, generator_pairs[i].which, &outer, NULL, failure);
+    if (r == GLECMA_OK) {
+      r = glecma_realm_intrinsic(agent, realm, generator_pairs[i].parent, &inner, NULL, failure);
+    }
+    if (r == GLECMA_OK) {
+      r = define_named(agent, outer, "prototype", inner, false, false, true, failure);
+    }
+    if (r == GLECMA_OK) {
+      r = define_named(agent, inner, "constructor", outer, false, false, true, failure);
+    }
+  }
   return r;
 }
 
 // The prototype objects the wrappers, the iterators and the constructors above need, each an ordinary object whose
 // prototype is the intrinsic named beside it. (%String.prototype% and %Array.prototype% are exotic objects: made with
 // their types, below.)
-typedef struct {
-  GLECMA_Intrinsic which;
-  GLECMA_Intrinsic parent;
-} PlainPrototype;
 
 static const PlainPrototype plain_prototypes[] = {
     {GLECMA_INTRINSIC_BOOLEAN_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
@@ -652,6 +676,10 @@ static const PlainPrototype plain_prototypes[] = {
     {GLECMA_INTRINSIC_STRING_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ITERATOR_PROTOTYPE},
     {GLECMA_INTRINSIC_GENERATOR_PROTOTYPE, GLECMA_INTRINSIC_ITERATOR_PROTOTYPE},
     {GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE, GLECMA_INTRINSIC_ASYNC_ITERATOR_PROTOTYPE},
+    {GLECMA_INTRINSIC_ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ASYNC_ITERATOR_PROTOTYPE},
+    {GLECMA_INTRINSIC_GENERATOR_FUNCTION_PROTOTYPE, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE},
+    {GLECMA_INTRINSIC_ASYNC_FUNCTION_PROTOTYPE, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE},
+    {GLECMA_INTRINSIC_ASYNC_GENERATOR_FUNCTION_PROTOTYPE, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE},
 };
 
 static GLECMA_Result install_prototypes(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {

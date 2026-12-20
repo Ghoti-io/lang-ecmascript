@@ -211,8 +211,6 @@ TEST(CompileEntry, TheUnitHeaderRecordsTheFeatureSet) {
 
 TEST(CompileEntry, ConstructsNoStoryHasLoweredYetAreRefusedByName) {
   struct Row { const char * source; const char * message; } rows[] = {
-      {"class A { *g() {} }", "a generator or async function"},
-      {"function* g() {}", "a generator or async function"},
       {"with (o) {}", "a with statement"},
       {"function f() { eval('1'); }", "a direct eval"},
   };

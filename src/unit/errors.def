@@ -46,3 +46,5 @@ GLECMA_ERROR(CANNOT_CONVERT_TO_BIGINT, "TypeError", "Cannot convert the value to
 GLECMA_ERROR(PROMISE_SELF_RESOLUTION, "TypeError", "Chaining cycle detected for promise")
 GLECMA_ERROR(INVALID_ASSIGNMENT_TARGET, "ReferenceError", "Invalid left-hand side in assignment")
 GLECMA_ERROR(DELETE_SUPER_PROPERTY, "ReferenceError", "Unsupported reference to 'super'")
+GLECMA_ERROR(ITERATOR_NO_THROW, "TypeError", "the delegated iterator has no throw method")
+GLECMA_ERROR(GENERATOR_RUNNING, "TypeError", "Generator is already running")

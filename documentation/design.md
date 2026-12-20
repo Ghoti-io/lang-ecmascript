@@ -3543,8 +3543,9 @@ internal). There are three kinds: **script**, a frame of a code unit;
 **native**, an opaque host function; and **boundary**, runtime-core's
 continuation record, which this library does not define. A script frame is a
 header followed by the unit's slots: the function, `this`, `new.target`, the
-environment, the evaluation record and the unit record (values the collector
-traces), then two raw words, the offset of the operation in progress with its
+environment, the evaluation record, the unit record and the suspended-frame
+cell of a generator or async function (values the collector traces), then two
+raw words, the offset of the operation in progress with its
 dispatch step, and the frame's kind with the argument count.
 
 A **poll identity** is (unit record number, bytecode offset, dispatch step,
@@ -3556,6 +3557,43 @@ continuation says which of its bodies is running; runtime-core keeps all
 three. While a callback waits for a guest call, the continuation record on top
 carries the identity of the operation it continues; a poll made there (a callee
 with no guest frame) has the record's. A test reads the identity at each.
+
+## Suspendable frames and jobs
+
+A generator, an async function and an async generator run on the guest stack like any function, and can leave it in the
+middle and come back (`src/interp/coroutine.h`, `coroutine.c`, `coroutine.inc`).
+
+**The suspended frame** is a heap object, "lang-ecmascript suspended frame": the state, a counted reference to the
+frame's code unit, and a copy of the frame's words (header and slots). It holds no code address: the operation word is
+an offset and a dispatch step. Its words are traced by the header's fixed layout and the unit's slot types, as a frame
+on the stack is, so a moving collection rewrites them; an abandoned computation is collected with the object that owns
+it and lets its unit go. A completed one holds neither unit nor words. A heap image holds no code, so an image of a heap
+with an unfinished computation is refused; a completed one is in the image. A frame that has a cell names it in its
+header, so that an exception or an unwind that leaves the frame completes the computation.
+
+**The instructions.** `InitialYield`, after the declarations are instantiated, makes the generator object (its
+prototype the function's `prototype`, or the realm's intrinsic when that is no object), saves the frame and answers the
+object. `Yield` saves the frame and delivers its operand to whatever resumed it, and on resumption writes the value and
+the kind (next, return, throw) to two slots; the compiled code after it throws, returns through every enclosing
+`finally`, or goes on. It allocates nothing. `Await` saves the frame the same way, after a routine has arranged the
+reaction that resumes it, and writes the value and whether it is a rejection. `GeneratorReturn` completes the
+computation; `AsyncSettle` resolves or rejects an async function's promise, made at its first `await`, or at its end if
+it has none. `IntrinsicResumeGenerator` is how the dialect resumes: it pushes the saved words as a frame, and the step
+it resumes at takes a poll, so a run can pause, and a collection run, at every resumption.
+
+**What is compiled.** `yield*` is a loop over the ordinary call and property-read instructions that forwards next,
+return and throw to the delegate; `for await` is the `for-of` loop with an `Await` after each step and an awaited close.
+Neither has machinery of its own in C. An async function's body, from its parameters on, is under a catch handler that
+rejects its promise.
+
+**What is dialect code.** `Generator.prototype.next`, `return` and `throw`; the async generator's methods, its request
+queue (arrays in the generator object's internal slots) and the steps of clause 27.6.3; the reactions that resume a
+frame after an await; and the async-from-sync iterator of clause 27.1.5. A return to a generator that has not started,
+or has finished, runs no frame.
+
+**Jobs** are the run's (see "The internal dialect"): each is a bottom frame the run pushes, so a pause inside one
+returns from the run and resuming goes on with the same drain, and no C frame is held under a job. An exception that
+escapes a resumption made by a job rejects a promise; nothing else changes the run's result.
 
 ## Unit records and evaluation records
 
@@ -3750,7 +3788,7 @@ Memory exhaustion is not an exception and runs neither a catch clause nor a fina
 
 ### What the compiler does not lower yet
 
-A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": generators and async functions, `with`, direct `eval`, and import and export. This is an interim answer,
+A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": `with`, direct `eval`, and import and export. This is an interim answer,
 never a public one; each construct is lowered by the story that builds its instructions and the test of the refusal
 moves to the instruction's own test then. The recursion of the compiler is bounded by `native_stack_bytes`: the check
 compares the stack used with the limit before it descends, a deeper program is `GLECMA_ERR_LIMIT` naming the field, and
@@ -3775,8 +3813,7 @@ declines. Number to string is `math`'s shortest decimal; string to number is the
 (see "The internal dialect"). What still ends the run with the internal unsupported reason (the core's limit result, the
 engine reason "unsupported"; never public, never catchable, never reported as a pass) is the construct that arrives with
 a later story: arrays and template objects (no Array object exists before the built-ins), regular expression literals,
-BigInt operators, a primitive receiver of a property access or spread (wrapper objects), generators and async
-functions.
+BigInt operators, a primitive receiver of a property access or spread (wrapper objects).
 
 **Classes.** A class is compiled whole by `class_value`: the class scope (its inner name binding is an immutable
 binding in its dead zone until the class is made, which is why it is a lexical declaration of the analysis), the
@@ -3967,7 +4004,8 @@ The decisions that a reader may overrule:
 - Promise (clause 27.2) is dialect code over internal slots: the state, the result, the two reaction lists (plain
   arrays of `[derived promise, kind, handler]`) and the handled flag. A resolving function or a job is a function the
   engine makes over a built-in of `builtins.def` whose owner is `HIDDEN` (no object holds it), by the kernel
-  `hidden_function`, with its values in the function's own slots; the dialect has no closures. The resolving functions of
+  `hidden_function`, with its values in the function's own slots; the dialect has no closures. A promise names the realm it
+  was made in, in a slot written once when it is made, for the host's rejection hook. The resolving functions of
   one promise share an array holding the already-resolved flag. The constructor, `then`, `catch`, `Promise.resolve` and
   `Promise.reject` build the intrinsic capability only: a subclass, a species constructor or another receiver of
   `Promise.resolve` needs a construct with an explicit new target from the dialect and ends the run with the unsupported

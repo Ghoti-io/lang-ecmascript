@@ -230,6 +230,10 @@ static void constant(Out * o, const GLECMA_Unit * u, uint32_t i, const uint32_t 
         text(o, " ");
         quoted(o, &u->names[f->private_names[p]]);
       }
+      if (f->suspends != 0) {
+        text(o, "\n      suspends");
+        bits(o, f->suspends, unit_flags, sizeof(unit_flags) / sizeof(unit_flags[0]));
+      }
       text(o, "\n      summary");
       bits(o, f->summary, summary_flags, sizeof(summary_flags) / sizeof(summary_flags[0]));
       text(o, " free");

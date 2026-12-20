@@ -548,9 +548,11 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     break;
   }
+  case GLECMA_OP_IntrinsicResumeGenerator:
+    p = resume_coroutine(r, pc, SLOT(r, in->operands[1]), (uint32_t)in->operands[2], SLOT(r, in->operands[3]), &result);
+    break;
   default:
-    // IntrinsicConstruct and IntrinsicResumeGenerator: a constructor call with an explicit new target and a
-    // generator's resumption belong to the constructors' and generators' stories.
+    // IntrinsicConstruct: a constructor call with an explicit new target.
     (void)h3;
     (void)glecma_scope_close(agent);
     return unsupported(r);

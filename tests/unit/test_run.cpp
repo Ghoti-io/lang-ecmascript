@@ -30,11 +30,14 @@
 #include "../compile_mode.h"
 #include "interp/interp.h"
 #include "object/function.h"
+#include "object/islots.h"
+#include "interp/coroutine.h"
 #include "realm/realm.h"
 #include "string/str.h"
 #include "unit/records.h"
 #include "value/value.h"
 
+#include <cstdlib>
 #include <ghoti.io/runtime-core/b/run.h>
 
 #include <gtest/gtest.h>
@@ -459,7 +462,9 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(23), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROMISE_SELF_RESOLUTION));
   EXPECT_EQ(glecma_error_code_of_name(24), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_ASSIGNMENT_TARGET));
   EXPECT_EQ(glecma_error_code_of_name(25), static_cast<uint32_t>(GLECMA_ERROR_CODE_DELETE_SUPER_PROPERTY));
-  EXPECT_EQ(glecma_error_code_of_name(26), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(26), static_cast<uint32_t>(GLECMA_ERROR_CODE_ITERATOR_NO_THROW));
+  EXPECT_EQ(glecma_error_code_of_name(27), static_cast<uint32_t>(GLECMA_ERROR_CODE_GENERATOR_RUNNING));
+  EXPECT_EQ(glecma_error_code_of_name(28), 0u);
 }
 
 // A machine whose engine options hold the given caps (0: the default).
@@ -835,6 +840,134 @@ TEST(Run, TheSameAnswersUnderCollectionTortureAndRelocation) {
                                     << static_cast<int>(r.reason);
       EXPECT_EQ(r.text, program.expect) << "arm " << arm << ": " << program.source;
     }
+  }
+}
+
+/* ---- Suspendable frames --------------------------------------------------------------------------------------- */
+
+namespace {
+
+// Programs whose jobs set `out`: the script's own run drains the queue, and a second script reads the answer.
+const struct {
+  const char * source;
+  const char * expect;
+} suspending[] = {
+    {"function* g(a) { var o = {a: a}; var s = 't' + a; var x = yield o.a; o.x = x; yield s; return o; } "
+     "var it = g(1), r = it.next().value; r += it.next('q').value; var l = it.next().value; var out = r + l.x;",
+        "1t1q"},
+    {"function* count(n) { for (let i = 0; i < n; i++) { yield () => i; } } "
+     "function* all() { yield* count(3); } var out = ''; for (var f of all()) { out += f(); }",
+        "012"},
+    {"var out = ''; async function f(a) { var o = {a: a}; var v = await o; var w = await ('s' + v.a); "
+     "try { await Promise.reject(w + '!'); } catch (e) { out += e; } return o.a; } "
+     "f(7).then((v) => { out += v; });",
+        "s7!7"},
+    {"var out = ''; async function* g() { var k = {k: 'k'}; yield k.k; yield Promise.resolve(k.k + 2); return 'r'; } "
+     "async function f() { var it = g(); for (;;) { var r = await it.next(); out += r.value; if (r.done) break; } "
+     "for await (var v of ['a', Promise.resolve('b')]) { out += v; } } f();",
+        "kk2rab"},
+    {"var out = ''; async function f() { return 1; } f(); function* g() { yield 1; yield 2; } var kept = g(); "
+     "kept.next(); out = '' + kept.next().value;",
+        "2"},
+};
+
+}  // namespace
+
+TEST(Coroutines, SuspendedFramesSurviveCollectionAndRelocation) {
+  for (int arm = 0; arm < 4; arm++) {
+    for (const auto & program : suspending) {
+      WorldConfig c;
+      c.torture = arm == 1 || arm == 3 ? 1 : -1;
+      c.relocate = arm >= 2 ? 1 : -1;
+      c.mark_torture = arm == 3 ? 1 : -1;
+      Machine m(c);
+      if (arm >= 2) {
+        grcore_stack_set_always_move(grcore_context_stack(m.w.ctx), true);
+      }
+      Ran r = m.Run(program.source);
+      ASSERT_EQ(r.result, GRCORE_OK) << "arm " << arm << ": " << program.source << " reason "
+                                     << static_cast<int>(r.reason);
+      EXPECT_EQ(Eval(m, "out;"), program.expect) << "arm " << arm << ": " << program.source;
+    }
+  }
+}
+
+// A suspended frame holds a counted reference to its code unit: a completed one lets it go as it completes, and an
+// abandoned one when it is collected.
+TEST(Coroutines, AnAbandonedOrFinishedFrameLetsItsUnitGo) {
+  Machine m;
+  Ran made = m.Run("var held = []; function* g() { yield 1; } for (var i = 0; i < 20; i++) { held[i] = g(); "
+      "held[i].next(); } held[0];");
+  ASSERT_EQ(made.result, GRCORE_OK);
+  GLECMA_Value cv = GLECMA_UNDEFINED;
+  ASSERT_TRUE(glecma_islot_get(m.w.agent, made.value, GLECMA_ISLOT_COROUTINE, &cv));
+  const GLECMA_Coroutine * cell = glecma_coroutine_of(m.w.agent, cv);
+  ASSERT_NE(cell, nullptr);
+  const GLECMA_Unit * unit = cell->unit; // the generator function's, compiled by now
+  collect(m.w);
+  size_t suspended = glecma_unit_refcount(unit);
+  ASSERT_EQ(Eval(m, "for (var i = 0; i < 20; i++) { held[i].next(); } 0;"), "0");
+  EXPECT_EQ(glecma_unit_refcount(unit), suspended - 20u) << "a completed frame holds nothing";
+  ASSERT_EQ(Eval(m, "for (var i = 0; i < 20; i++) { g().next(); } 0;"), "0");
+  collect(m.w);
+  EXPECT_EQ(glecma_unit_refcount(unit), suspended - 20u) << "abandoned frames are collected with their generators";
+}
+
+// Every promise names the realm it was made in: the constructor's, an async function's and an async generator's.
+TEST(Coroutines, APromiseNamesTheRealmItWasMadeIn) {
+  Machine m;
+  GLECMA_Handle first = m.realm, second = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_realm_create(m.w.agent, GLECMA_REALM_HOST_HELD, nullptr, &second, nullptr), GLECMA_OK);
+  for (const char * source : {"new Promise(function () {});", "async function f() { await 1; } f();",
+           "async function* g() {} g().next();", "async function h() {} h();", "Promise.resolve(1).then();"}) {
+    for (GLECMA_Handle realm : {first, second}) {
+      ASSERT_EQ(glecma_realm_set_current(m.w.agent, realm, nullptr), GLECMA_OK);
+      m.realm = realm;
+      Ran r = m.Run(source);
+      ASSERT_EQ(r.result, GRCORE_OK) << source;
+      GLECMA_Value made = GLECMA_UNDEFINED;
+      ASSERT_TRUE(glecma_islot_get(m.w.agent, r.value, GLECMA_ISLOT_PROMISE_REALM, &made)) << source;
+      EXPECT_EQ(made, get(m.w.agent, realm)) << source;
+    }
+  }
+}
+
+// Every allocation of runs that suspend and resume refused in turn: the run pauses for memory and goes on to the right
+// answer, or ends with the memory unwind with nothing left on the stack and nothing a script could catch.
+TEST(Coroutines, EveryAllocationOfSuspendingRunsRefusedInTurn) {
+  // Under the heap's collection torture every allocation collects, so a sweep of every one of them runs past the
+  // binary's time limit: that arm refuses the first ones and then every thirteenth. The plain arm refuses them all.
+  const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+  const uint64_t stride = tortured ? 13 : 1;
+  for (const auto & program : suspending) {
+    uint64_t unwound = 0, clean = 0;
+    for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
+      uint64_t past = 0;
+      for (uint64_t n = 1; n <= 4000; n += n < 40 ? 1 : stride) {
+        WorldConfig c;
+        c.reserve = 0;
+        Machine m(c);
+        Ran r = m.Run(program.source, false, kind, n);
+        if (r.result == GRCORE_OK) {
+          ASSERT_EQ(Eval(m, "out;"), program.expect) << "kind " << kind << " n " << n << ": " << program.source;
+          clean++;
+          past = m.pauses == 0 ? past + 1 : 0;
+          if (past > (tortured ? 4u : 40u)) {
+            break; // past the run's last allocation
+          }
+        } else {
+          past = 0;
+          ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY)
+              << "kind " << kind << " n " << n << " result " << r.result << " reason " << static_cast<int>(r.reason)
+              << ": " << program.source;
+          EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
+          ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
+          unwound++;
+        }
+      }
+    }
+    EXPECT_GT(unwound, 0u) << program.source;
+    EXPECT_GT(clean, 0u) << program.source;
   }
 }
 

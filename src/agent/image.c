@@ -33,6 +33,7 @@
 #include "bigint/bigint.h"
 #include "env/env.h"
 #include "heap/heap.h"
+#include "interp/coroutine.h"
 #include "key/key.h"
 #include "key/key_internal.h"
 #include "object/elements.h"
@@ -116,6 +117,7 @@ static const TypeFn type_fns[] = {
     glecma_feedback_type,
     glecma_evaluation_type,
     glecma_script_function_heap_type,
+    glecma_coroutine_heap_type,
     glecma_realm_table_type,
     glecma_arguments_heap_type,
 };

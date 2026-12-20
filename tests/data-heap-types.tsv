@@ -47,3 +47,4 @@ lang-ecmascript feedback slots	UnitRecords.AFeedbackSlotKeepsNothingAliveAndHasI
 lang-ecmascript evaluation record	Evaluations.OneProgramBoundTwiceHasDistinctTemplateObjectsForOneSite
 lang-ecmascript script function	FunctionObjects.MakingAndCollectingThemLeavesTheUnitsReferenceCountAlone
 lang-ecmascript mapped arguments	Run.ArgumentsObjects
+lang-ecmascript suspended frame	Coroutines.SuspendedFramesSurviveCollectionAndRelocation

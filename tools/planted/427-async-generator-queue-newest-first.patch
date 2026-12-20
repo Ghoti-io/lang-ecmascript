@@ -1,0 +1,12 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -1912,8 +1912,8 @@
+ // AsyncGeneratorCompleteStep (clause 27.6.3.5): the oldest request is answered and leaves the queue.
+ function _routine_async_generator_complete_step(gen, thrown, value, done) {
+   const queue = %GetSlot(gen, 7, 21);
+-  const request = queue[0];
+   const length = %InternalMethod("Get", queue, "length", queue);
++  const request = %InternalMethod("Get", queue, %ToPropertyKey(length - 1), queue);
+   const rest = [];
+   for (let i = 1; i < length; i++) {
+     %CreateDataPropertyOrThrow(rest, i - 1, %InternalMethod("Get", queue, %ToPropertyKey(i), queue));

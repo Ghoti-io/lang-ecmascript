@@ -194,3 +194,5 @@
 228 IntrinsicAddPrivateField
 229 IntrinsicAddPrivateMethod
 230 IntrinsicAddPrivateAccessor
+231 IteratorDone
+232 AsyncSettle

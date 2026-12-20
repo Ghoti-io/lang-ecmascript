@@ -177,6 +177,7 @@ typedef struct GLECMA_Uncompiled {
   uint32_t private_name_count;
   uint32_t * private_names; ///< Indices into the unit's name table.
   uint32_t summary;         ///< GLECMA_SUMMARY_ bits.
+  uint32_t suspends;        ///< GLECMA_UNIT_GENERATOR and GLECMA_UNIT_ASYNC: what kind of function object it makes.
   uint32_t free_count;
   GLECMA_FreeBinding * free; ///< The free names, sorted by name's text, each resolved.
   uint32_t compiler_cap;    ///< 0, or the cap a compile met (a ::GLECMA_CompilerCap); written by the eager mode.

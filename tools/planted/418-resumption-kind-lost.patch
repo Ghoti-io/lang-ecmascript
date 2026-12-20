@@ -1,0 +1,11 @@
+--- a/src/interp/coroutine.inc
++++ b/src/interp/coroutine.inc
+@@ -229,7 +229,7 @@
+   }
+   if (in.opcode == GLECMA_OP_Yield || in.opcode == GLECMA_OP_Await) {
+     S[GLECMA_FRAME_HEADER_SLOTS + in.operands[0]] = value;
+-    S[GLECMA_FRAME_HEADER_SLOTS + in.operands[1]] = in.opcode == GLECMA_OP_Yield ? glecma_number((double)kind)
++    S[GLECMA_FRAME_HEADER_SLOTS + in.operands[1]] = in.opcode == GLECMA_OP_Yield ? glecma_number(0.0)
+         : glecma_value_from_bool(kind == RESUME_THROW);
+   }
+   S[GLECMA_FRAME_OPERATION] = glecma_frame_operation(at + in.length, STEP_RESUMED);

@@ -37,6 +37,7 @@
 #include "engine/engine.h"
 #include "env/env.h"
 #include "interp/convert.h"
+#include "interp/coroutine.h"
 #include "builtins/image.h"
 #include "interp/kernel.h"
 #include "unit/records.h"
@@ -123,7 +124,8 @@ struct GLECMA_Interp {
  * taking it twice. Identity readers mask it. */
 #define STEP_POLLED UINT32_C(0x80000000)
 #define STEP_THROWING UINT32_C(0x40000000)
-#define STEP_MASK UINT32_C(0x3fffffff)
+#define STEP_RESUMED UINT32_C(0x20000000) /* pushed by a resumption: the entry poll is owed */
+#define STEP_MASK UINT32_C(0x1fffffff)
 
 /* ---- The two request keys ------------------------------------------------------------------- */
 
@@ -373,7 +375,8 @@ static GLECMA_Result push_frame(GLECMA_Agent * agent, GLECMA_Unit * unit, GLECMA
   gc_point(agent, GRHEAP_GC_POINT_FRAME_PUSH);
   uint64_t * S = grcore_stack_slots(stack, frame);
   GLECMA_Value v = GLECMA_UNDEFINED;
-  GLECMA_Handle hs[GLECMA_FRAME_OPERATION] = {function, this_value, new_target, GLECMA_NO_HANDLE, evaluation, record};
+  GLECMA_Handle hs[GLECMA_FRAME_OPERATION] = {function, this_value, new_target, GLECMA_NO_HANDLE, evaluation, record,
+      GLECMA_NO_HANDLE};
   for (uint32_t i = 0; i < GLECMA_FRAME_OPERATION; i++) {
     v = GLECMA_UNDEFINED;
     if (hs[i] != GLECMA_NO_HANDLE) {
@@ -1046,6 +1049,11 @@ static Flow throw_current(Run * r) {
       save_op(r, h->target, 0);
       return F_SWITCH;
     }
+    // The exception leaves this frame: a generator or an async function it belongs to is over.
+    GLECMA_Coroutine * leaving = glecma_coroutine_of(r->agent, (GLECMA_Value)r->S[GLECMA_FRAME_COROUTINE]);
+    if (leaving != NULL) {
+      glecma_coroutine_finish(glecma_agent_heap(r->agent), leaving);
+    }
     if (grcore_stack_frame_count(r->stack) <= r->base + 1) {
       if (r->nested) {
         pop_top(r);
@@ -1428,7 +1436,11 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
 }
 
 static Flow do_return(Run * r, GLECMA_Value value);
+static Flow leave_frame(Run * r, GLECMA_Value value);
 static Flow next_job(Run * r);
+static Flow await_suspend(Run * r, uint32_t pc, GLECMA_Value answer);
+static Performed resume_coroutine(Run * r, uint32_t pc, GLECMA_Value object, uint32_t kind, GLECMA_Value value,
+    GLECMA_Result * result);
 static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result);
 static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
 
@@ -1476,6 +1488,8 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_IntrinsicInternalMethod:
   case GLECMA_OP_IntrinsicOrdinary:
   case GLECMA_OP_IntrinsicRoutine:
+  case GLECMA_OP_IntrinsicResumeGenerator:
+  case GLECMA_OP_IteratorDone:
   case GLECMA_OP_CallHostOperation:
     SLOT(r, in.operands[0]) = value;
     break;
@@ -1535,6 +1549,17 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
     }
     SLOT(r, in.operands[0]) = value;
     break;
+  case GLECMA_OP_Await:
+    return await_suspend(r, pc, value);
+  case GLECMA_OP_AsyncSettle: {
+    // The routine settled the async function's promise and answered it: the function is over, and returns it.
+    GLECMA_Coroutine * cell = glecma_coroutine_of(r->agent, (GLECMA_Value)r->S[GLECMA_FRAME_COROUTINE]);
+    if (cell != NULL) {
+      glecma_coroutine_finish(glecma_agent_heap(r->agent), cell);
+    }
+    return do_return(r, value);
+  }
+  case GLECMA_OP_GetAsyncIterator:
   case GLECMA_OP_GetIterator: {
     // The routine answers the iterator and its next method as a pair of words.
     uint32_t n = 0;
@@ -1938,6 +1963,11 @@ static Flow do_return(Run * r, GLECMA_Value value) {
     (void)glecma_scope_close(r->agent);
     return p == P_THREW ? throw_top(r) : end_out_of_memory(r);
   }
+  return leave_frame(r, value);
+}
+
+/* The frame on top leaves the stack with `value` for what is below it: a return, or a suspension. */
+static Flow leave_frame(Run * r, GLECMA_Value value) {
   flush_fuel(r);
   if (grcore_stack_frame_count(r->stack) <= r->base + 1) {
     if (r->nested) {
@@ -3058,12 +3088,14 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
   const GLECMA_Constant * c = &r->unit->constants[k];
   // What the closure needs of the function is in the constant, compiled or not: its unit record is bound, and
   // numbered, at its first call, in both compile modes.
-  uint32_t ordinal, kind, formal_length;
+  uint32_t ordinal, kind, formal_length, suspends;
   if (c->type == GLECMA_CONSTANT_UNIT) {
+    suspends = c->u.unit->flags & (GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC);
     ordinal = c->u.unit->ordinal;
     kind = c->u.unit->kind;
     formal_length = c->u.unit->formal_length;
   } else if (c->type == GLECMA_CONSTANT_UNCOMPILED) {
+    suspends = c->u.uncompiled.suspends;
     ordinal = c->u.uncompiled.ordinal;
     kind = c->u.uncompiled.kind;
     formal_length = c->u.uncompiled.formal_length;
@@ -3080,7 +3112,11 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
     }
   }
   if (t == GLECMA_OK) {
-    t = realm_intrinsic(r, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &proto);
+    // A generator, async or async generator function inherits from the prototype of its sort (clause 27).
+    t = realm_intrinsic(r, suspends == GLECMA_UNIT_GENERATOR ? GLECMA_INTRINSIC_GENERATOR_FUNCTION_PROTOTYPE
+        : suspends == GLECMA_UNIT_ASYNC ? GLECMA_INTRINSIC_ASYNC_FUNCTION_PROTOTYPE
+        : suspends != 0 ? GLECMA_INTRINSIC_ASYNC_GENERATOR_FUNCTION_PROTOTYPE : GLECMA_INTRINSIC_FUNCTION_PROTOTYPE,
+        &proto);
   }
   if (t == GLECMA_OK) {
     t = glecma_script_function_new(agent, evaluation, ordinal, proto, &fn, NULL);
@@ -3141,11 +3177,11 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
       t = define_named_data(r, fn, "prototype", prototype, true, false, false);
     }
   }
-  if (t == GLECMA_OK && (kind == GLECMA_FNKIND_GENERATOR || kind == GLECMA_FNKIND_ASYNC_GENERATOR)) {
+  if (t == GLECMA_OK && (suspends & GLECMA_UNIT_GENERATOR) != 0) {
     // A generator function's `prototype` (clauses 15.5.4 and 15.6.4) inherits from the generator prototype of its
     // kind and has no `constructor`.
     GLECMA_Handle generator_proto, prototype;
-    t = realm_intrinsic(r, kind == GLECMA_FNKIND_GENERATOR ? GLECMA_INTRINSIC_GENERATOR_PROTOTYPE
+    t = realm_intrinsic(r, suspends == GLECMA_UNIT_GENERATOR ? GLECMA_INTRINSIC_GENERATOR_PROTOTYPE
         : GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE, &generator_proto);
     if (t == GLECMA_OK) {
       t = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, generator_proto, &prototype, NULL);
@@ -4535,12 +4571,25 @@ static Flow kernel_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
 }
 
 #include "interp/story5.inc"
+#include "interp/coroutine.inc"
 
 static Flow step_frame(Run * r) {
   uint64_t op = r->S[GLECMA_FRAME_OPERATION];
   uint32_t pc = glecma_frame_operation_offset(op);
   uint32_t stp = glecma_frame_operation_step(op);
   bool polled = (stp & STEP_POLLED) != 0;
+  if ((stp & STEP_RESUMED) != 0) {
+    // A resumption passes the unit's entry poll, at the instruction it goes on with.
+    if (!polled) {
+      Flow f = take_poll(r, GLECMA_POLLED_ENTRY);
+      if (f != F_NEXT) {
+        return f;
+      }
+    }
+    save_op(r, pc, 0);
+    stp = 0;
+    polled = false;
+  }
   if (stp != 0) {
     if ((stp & STEP_THROWING) != 0) {
       if (!polled) {
@@ -4756,10 +4805,35 @@ static Flow step_frame(Run * r) {
   }
   case GLECMA_OP_DefineMethod: case GLECMA_OP_SetFunctionName:
     return function_property_op(r, &in, pc);
+  case GLECMA_OP_InitialYield:
+    return initial_yield(r, &in, pc);
+  case GLECMA_OP_Yield:
+    return yield_op(r, &in, pc);
+  case GLECMA_OP_GeneratorReturn:
+    return generator_return(r, &in);
+  case GLECMA_OP_Await:
+    return await_op(r, &in, pc);
+  case GLECMA_OP_AsyncSettle: {
+    GLECMA_Coroutine * cell = glecma_coroutine_of(r->agent, (GLECMA_Value)r->S[GLECMA_FRAME_COROUTINE]);
+    GLECMA_Value av[3] = {cell != NULL ? cell->owner : GLECMA_UNDEFINED, SLOT(r, in.operands[0]),
+        glecma_number((double)in.operands[1])};
+    return operator_delegate(r, &in, pc, GLECMA_ROUTINE_ASYNC_SETTLE, av, 3, UINT32_MAX,
+        grcore_context_memory_refusals(r->context));
+  }
+  case GLECMA_OP_GetAsyncIterator: {
+    GLECMA_Value av[1] = {SLOT(r, in.operands[2])};
+    return operator_delegate(r, &in, pc, GLECMA_ROUTINE_GET_ASYNC_ITERATOR, av, 1, UINT32_MAX,
+        grcore_context_memory_refusals(r->context));
+  }
+  case GLECMA_OP_IteratorDone: {
+    GLECMA_Value av[2] = {SLOT(r, in.operands[1]), glecma_number((double)in.operands[2])};
+    return operator_delegate(r, &in, pc, GLECMA_ROUTINE_ITERATOR_DONE, av, 2, UINT32_MAX,
+        grcore_context_memory_refusals(r->context));
+  }
   default:
     if ((in.opcode >= GLECMA_OP_IntrinsicToObject && in.opcode <= GLECMA_OP_IntrinsicThrow) ||
         in.opcode == GLECMA_OP_IntrinsicWellKnown || in.opcode == GLECMA_OP_IntrinsicRoutine ||
-        in.opcode == GLECMA_OP_CallHostOperation) {
+        in.opcode == GLECMA_OP_CallHostOperation || in.opcode == GLECMA_OP_IntrinsicResumeGenerator) {
       return intrinsic_op(r, &in, pc);
     }
     if (in.opcode == GLECMA_OP_IntrinsicUnsupported) {
