@@ -826,6 +826,8 @@ TEST(Run, TheSameAnswersUnderCollectionTortureAndRelocation) {
       {"'ab' + 'cd' + 1 + typeof 2;", "abcd1number"},
       {"function f(a, b) { arguments[1] = 4; a = a + 10; return arguments[0] + b; } f(1, 2);", "15"},
       {"'use strict'; function f(n, a) { return n === 0 ? a.length : f(n - 1, a + 'x'); } f(30, '');", "30"},
+      {"var o = {n: 1, m() { return this.n; }}; with (o) { n += 2; var r = m() + typeof zz; } r + o.n;",
+          "3undefined3"},
   };
   for (int arm = 0; arm < 3; arm++) {
     WorldConfig c;
@@ -1046,6 +1048,174 @@ TEST(Run, EveryAllocationOfTailCallsRefusedInTurn) {
         ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
         EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
         ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
+        unwound++;
+      }
+    }
+  }
+  EXPECT_GT(unwound, 0u);
+  EXPECT_GT(clean, 0u);
+}
+
+// A `with` over an object whose every step is script: unscopables, a getter and a setter, and a call that takes the
+// object as `this`.
+const char kWith[] =
+    "var k = 0; var o = { get [Symbol.unscopables]() { k++; return { hidden: true }; }, "
+    "get a() { return this.b + 1; }, set a(v) { this.b = v; }, b: 1, c: 1, f() { return this.b; }, hidden: 'o' }; "
+    "var hidden = 'g'; var r = ''; with (o) { a += 1; var v = f(); c++; delete c; r = v + hidden + typeof c + a; "
+    "(function () { r += b; u = `${a}`; })(); } r + u + (k > 0);";
+
+TEST(Run, AWithRunsItsObjectsOwnSteps) {
+  Machine m;
+  EXPECT_EQ(Eval(m, kWith), "3gundefined4" "3" "4true");
+  Machine strict;
+  EXPECT_EQ(Eval(strict,
+                "var o = {p: 1}, got = 'none'; with (o) { var f = function () { 'use strict'; try { gone = 1; } catch (e) "
+                "{ got = e.name; } }; } f(); got;"),
+      "ReferenceError");
+}
+
+TEST(Run, EveryAllocationOfAWithRefusedInTurn) {
+  const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+  uint64_t unwound = 0, clean = 0;
+  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
+    uint64_t past = 0;
+    for (uint64_t n = 1; n <= 3000; n += n < 40 ? 1 : tortured ? 13 : 1) {
+      WorldConfig c;
+      c.reserve = 0;
+      Machine m(c);
+      Ran r = m.Run(kWith, false, kind, n);
+      if (r.result == GRCORE_OK) {
+        ASSERT_EQ(r.text, "3gundefined434true") << "kind " << kind << " n " << n;
+        clean++;
+        past = m.pauses == 0 ? past + 1 : 0;
+        if (past > (tortured ? 4u : 40u)) {
+          break;
+        }
+      } else {
+        past = 0;
+        ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
+        EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
+        ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
+        unwound++;
+      }
+    }
+  }
+  EXPECT_GT(unwound, 0u);
+  EXPECT_GT(clean, 0u);
+}
+
+// ---- The text `eval` and a dynamic function compile --------------------------------------------
+
+// Calls `code` through indirect eval or Function and answers "ok" or the error's name, with its code checked.
+void expect_cap(Machine & m, const std::string & call, GLECMA_ErrorCode code) {
+  m.keep_pending = true;
+  Ran r = m.Run(call);
+  ASSERT_EQ(r.result, GRCORE_ERR_GUEST) << call;
+  GLECMA_ErrorKind kind = GLECMA_ERROR_PLAIN;
+  ASSERT_TRUE(glecma_error_kind(m.w.agent, r.thrown, &kind)) << call;
+  EXPECT_EQ(kind, GLECMA_ERROR_RANGE) << call;
+  EXPECT_EQ(glecma_error_code(m.w.agent, r.thrown), static_cast<uint32_t>(code)) << call;
+}
+
+TEST(Run, AFrontEndCapMetAtRunTimeIsACatchableRangeErrorNamingIt) {
+  // Each row: the cap, the text at the cap and the text one past it, evaluated by both forms.
+  const struct {
+    uint64_t GLECMA_Limits::*member;
+    uint64_t cap;
+    const char * within;
+    const char * past;
+    GLECMA_ErrorCode code;
+  } rows[] = {
+      // Function reads the assembled function's text, so the cap leaves room for what it puts around the body.
+      {&GLECMA_Limits::source_units, 64, "1 + 1 /* 0123456789 */",
+          "1 + 1 /* 012345678901234567890123456789012345678901234567890123456789 */",
+          GLECMA_ERROR_CODE_CAP_SOURCE_UNITS},
+      {&GLECMA_Limits::tokens, 40, "1+1+1", "1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1", GLECMA_ERROR_CODE_CAP_TOKENS},
+      {&GLECMA_Limits::literal_length, 24, "'0123456789'", "'0123456789012345678901234567890'",
+          GLECMA_ERROR_CODE_CAP_LITERAL_LENGTH},
+      {&GLECMA_Limits::nesting, 12, "[[1]]", "[[[[[[[[[[[[[[1]]]]]]]]]]]]]]", GLECMA_ERROR_CODE_CAP_NESTING},
+      {&GLECMA_Limits::nodes, 24, "1+1", "[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]",
+          GLECMA_ERROR_CODE_CAP_NODES},
+  };
+  for (const auto & row : rows) {
+    for (const std::string form : {"(0, eval)", "Function"}) {
+      Machine m;
+      m.w.agent->run_limits.*row.member = row.cap;
+      EXPECT_EQ(Eval(m, form + "(\"" + row.within + "\"); 'ok';"), "ok") << form << " " << row.within;
+      EXPECT_EQ(Eval(m, "var r; try { " + form + "(\"" + row.past + "\"); r = 'ok'; } catch (e) { r = e.name; } r;"),
+          "RangeError")
+          << form << " " << row.past;
+      expect_cap(m, form + "(\"" + row.past + "\");", row.code);
+    }
+  }
+}
+
+// What the context's native limit word leaves is what the compile inside a run may use.
+TEST(Run, RunTimeTextIsCompiledInTheNativeStackTheContextLeaves) {
+  auto world = [](uint64_t bytes) {
+    WorldConfig c;
+    c.engine_options = [bytes](GRCORE_Options * o) { (void)grcore_options_set_native_stack_bytes(o, bytes); };
+    return c;
+  };
+  // Arrays nested to the parser's nesting cap, less what Function and the script around them take.
+  const std::string deep = std::string(250, '[') + "1" + std::string(250, ']');
+  const std::string call = "var t = '" + deep + "'; (0, eval)(t).length + Function('return ' + t)().length;";
+  Machine wide(world(512u * 1024u));
+  EXPECT_EQ(Eval(wide, call), "2");
+  Machine narrow(world(16u * 1024u));
+  expect_cap(narrow, call, GLECMA_ERROR_CODE_CAP_NATIVE_STACK);
+}
+
+TEST(Run, CompilingRunTimeTextIsChargedByItsLengthWhateverTheResult) {
+  auto fuel = [](const std::string & text) {
+    Machine m;
+    EXPECT_EQ(Eval(m, "1;"), "1");
+    const uint64_t before = grcore_context_fuel_used(m.w.ctx);
+    (void)m.Run("try { (0, eval)('" + text + "'); } catch (e) {}");
+    return grcore_context_fuel_used(m.w.ctx) - before;
+  };
+  // Both pad to one length; neither runs anything, and one is refused at its last character.
+  const std::string pad(100000, ' ');
+  const uint64_t compiles = fuel("0;" + pad + ";");
+  const uint64_t refused = fuel("0;" + pad + ")");
+  // Sixteen work units to a fuel, taken by the whole poll interval of 4096; the rest is the instruction's own cost.
+  EXPECT_GE(compiles, pad.size() / 4096u * 256u);
+  EXPECT_LT(compiles > refused ? compiles - refused : refused - compiles, 512u)
+      << "compiled " << compiles << " refused " << refused;
+}
+
+TEST(Run, EachEvalAndDynamicFunctionCallMakesItsOwnEvaluation) {
+  Machine m;
+  // One text twice: the same site gives two template objects. One function called twice gives one.
+  EXPECT_EQ(Eval(m, "function t(s) { return s; } var text = 't`x`'; String((0, eval)(text) === (0, eval)(text));"),
+      "false");
+  EXPECT_EQ(Eval(m, "var f = Function('return t`y`'), g = Function('return t`y`'); (f() === g()) + ' ' + (f() === f());"),
+      "false true");
+}
+
+TEST(Run, EveryAllocationOfRunTimeCompilesRefusedInTurn) {
+  const std::string program = "var f = Function('a', 'return function () { return a + 1; }'); f(1)() + (0, eval)('var q = 3; q');";
+  const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+  uint64_t unwound = 0, clean = 0;
+  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
+    uint64_t past = 0;
+    for (uint64_t n = 1; n <= 3000; n += n < 40 ? 1 : tortured ? 13 : 1) {
+      WorldConfig c;
+      c.reserve = 0;
+      Machine m(c);
+      Ran r = m.Run(program, false, kind, n);
+      if (r.result == GRCORE_OK) {
+        ASSERT_EQ(r.text, "5") << "kind " << kind << " n " << n;
+        clean++;
+        past = m.pauses == 0 ? past + 1 : 0;
+        if (past > (tortured ? 4u : 40u)) {
+          break;
+        }
+      } else {
+        past = 0;
+        ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY)
+            << "kind " << kind << " n " << n << " reason " << static_cast<int>(r.reason);
+        EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
         unwound++;
       }
     }

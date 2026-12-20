@@ -28,6 +28,7 @@
 #ifndef GHOTI_IO_GLECMA_SRC_AGENT_AGENT_INTERNAL_H
 #define GHOTI_IO_GLECMA_SRC_AGENT_AGENT_INTERNAL_H
 
+#include <ghoti.io/lang-ecmascript/limits.h>
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "agent/agent.h"
@@ -97,6 +98,9 @@ struct GLECMA_Agent {
   GRCORE_Context * context;
   GRHEAP_Heap * heap;
   const GRCORE_Allocator * allocator; ///< The context's counting allocator.
+
+  /** The front-end caps of the text `eval` and a dynamic function compile: the defaults. A test lowers them. */
+  GLECMA_Limits run_limits;
 
   /** The six agent root slots, reported first by the root source. */
   GLECMA_Value roots[GLECMA_ROOT_COUNT];

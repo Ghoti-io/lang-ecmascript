@@ -843,6 +843,82 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     break;
   }
+  case IO_ENV_KIND: {
+    GLECMA_EnvKind kind = GLECMA_ENV_DECLARATIVE;
+    if (!glecma_value_is_env(agent, w[0], &kind)) {
+      s = GLECMA_ERR_INVALID;
+      break;
+    }
+    s = glecma_handle_new(agent, glecma_number((double)kind), &value, NULL);
+    break;
+  }
+  case IO_ENV_OUTER: {
+    // A function's outermost environment has no [[OuterEnv]] in this engine: the global environment is what follows.
+    GLECMA_EnvKind kind = GLECMA_ENV_DECLARATIVE;
+    GLECMA_Value v = GLECMA_UNDEFINED;
+    s = glecma_env_outer(agent, a[0], &value, NULL);
+    if (s == GLECMA_OK && value != GLECMA_NO_HANDLE) {
+      (void)glecma_handle_get(agent, value, &v);
+    }
+    if (s == GLECMA_OK && !glecma_value_is_env(agent, v, NULL)) {
+      if (glecma_value_is_env(agent, w[0], &kind) && kind == GLECMA_ENV_GLOBAL) {
+        s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
+      } else {
+        s = global_env(r, &value);
+      }
+    }
+    break;
+  }
+  case IO_ENV_HAS_LOCAL:
+  case IO_ENV_GET:
+  case IO_ENV_SET:
+  case IO_ENV_DELETE: {
+    // The declarative part of a record: none of these reaches a binding object, so none delegates.
+    GLECMA_EnvKind kind = GLECMA_ENV_DECLARATIVE;
+    if (!glecma_value_is_env(agent, w[0], &kind) || kind == GLECMA_ENV_OBJECT) {
+      s = GLECMA_ERR_INVALID;
+      break;
+    }
+    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+    s = glecma_outcome_prepare(agent, &o, NULL);
+    if (s != GLECMA_OK) {
+      break;
+    }
+    if (id == IO_ENV_HAS_LOCAL) {
+      if (kind == GLECMA_ENV_GLOBAL) {
+        bool has = false;
+        s = glecma_env_has_lexical_declaration(agent, a[0], a[1], &has, NULL);
+        o.completion = GLECMA_DONE;
+        o.boolean = has;
+      } else {
+        s = glecma_env_has_binding(agent, a[0], a[1], &o, NULL);
+      }
+    } else if (id == IO_ENV_GET) {
+      s = glecma_env_get_binding_value(agent, a[0], a[1], w[2] == GLECMA_TRUE, &o, NULL);
+    } else if (id == IO_ENV_SET) {
+      s = glecma_env_set_mutable_binding(agent, a[0], a[1], a[2], w[3] == GLECMA_TRUE, &o, NULL);
+    } else {
+      s = glecma_env_delete_binding(agent, a[0], a[1], &o, NULL);
+    }
+    refresh(r);
+    if (s == GLECMA_OK && o.completion == GLECMA_DONE && id != IO_ENV_GET) {
+      s = glecma_handle_new(agent, glecma_value_from_bool(o.boolean), &value, NULL);
+      p = s == GLECMA_OK ? P_DONE : P_REFUSED;
+      result = s;
+      goto finish;
+    }
+    p = settle_outcome(r, pc, s, &o, &value, &result);
+    goto finish;
+  }
+  case IO_ENV_GLOBAL_OBJECT: {
+    GLECMA_Handle genv;
+    bool with = false;
+    s = global_env(r, &genv);
+    if (s == GLECMA_OK) {
+      s = glecma_env_binding_object(agent, genv, &value, &with, NULL);
+    }
+    break;
+  }
   default:
     (void)glecma_scope_close(agent);
     return engine_limit(r, GLECMA_REASON_INTERNAL);

@@ -304,6 +304,122 @@ function _routine_test_integrity_level_at(O, level, keys, from) {
   return true;
 }
 
+// HasBinding of the object record `env` over its binding object `bo` (clause 9.1.1.2.1).
+function _routine_name_has(env, bo, name) {
+  if (!%InternalMethod("HasProperty", bo, name)) {
+    return false;
+  }
+  if (!%Ordinary("EnvIsWith", env)) {
+    return true;
+  }
+  const unscopables = %InternalMethod("Get", bo, %WellKnown("Symbol.unscopables"), bo);
+  if ((typeof unscopables !== "object" && typeof unscopables !== "function") || unscopables === null) {
+    return true;
+  }
+  return !%InternalMethod("Get", unscopables, name, unscopables);
+}
+
+// GetValue of a reference whose base is the Environment Record `env` (clause 6.2.5.5). An object record, and the
+// object record of the global one, ask their object again before they read it (clause 9.1.1.2.6).
+function _routine_name_get(env, name, strict) {
+  const kind = %Ordinary("EnvKind", env);
+  if (kind === 3 || (kind === 4 && !%Ordinary("EnvHasLocal", env, name))) {
+    const bo = %Ordinary("EnvBindingObject", env);
+    if (!%InternalMethod("HasProperty", bo, name)) {
+      if (strict) {
+        %Throw("NOT_DEFINED", name);
+      }
+      return undefined;
+    }
+    return %InternalMethod("Get", bo, name, bo);
+  }
+  return %Ordinary("EnvGet", env, name, strict);
+}
+
+// The references of code whose names are not known until it runs: inside `with`, and where `eval` can add bindings
+// (clauses 9.4.2, 9.1 and 6.2.5). `op`: 0 ResolveBinding (the answer is the base Environment Record, or undefined), 1 the
+// value, 2 the value `typeof` reads, 3 delete; with the base already resolved in `env`, 4 GetValue and 5 PutValue of
+// `value`; 6 the value and the `this` of a call (clause 13.3.6.2), as a list of the two.
+function _routine_name(env, name, op, value, strict) {
+  if (op === 4) {
+    if (env === undefined) {
+      %Throw("NOT_DEFINED", name);
+    }
+    return %Routine("name_get", env, name, strict);
+  }
+  if (op === 5) {
+    if (env === undefined) {
+      if (strict) {
+        %Throw("NOT_DEFINED", name);
+      }
+      const global = %Ordinary("EnvGlobalObject");
+      %InternalMethod("Set", global, name, value, global);
+      return undefined;
+    }
+    const kind = %Ordinary("EnvKind", env);
+    if (kind === 3 || (kind === 4 && !%Ordinary("EnvHasLocal", env, name))) {
+      const bo = %Ordinary("EnvBindingObject", env);
+      const exists = %InternalMethod("HasProperty", bo, name);
+      if (!exists && strict) {
+        %Throw("NOT_DEFINED", name);
+      }
+      if (!%InternalMethod("Set", bo, name, value, bo) && strict) {
+        %Throw("CANNOT_ASSIGN_READ_ONLY");
+      }
+      return undefined;
+    }
+    %Ordinary("EnvSet", env, name, value, strict);
+    return undefined;
+  }
+  let base = env;
+  while (base !== undefined) {
+    const kind = %Ordinary("EnvKind", base);
+    if (kind === 3) {
+      if (%Routine("name_has", base, %Ordinary("EnvBindingObject", base), name)) {
+        break;
+      }
+    } else if (%Ordinary("EnvHasLocal", base, name)) {
+      break;
+    } else if (kind === 4 && %InternalMethod("HasProperty", %Ordinary("EnvBindingObject", base), name)) {
+      break;
+    }
+    base = %Ordinary("EnvOuter", base);
+  }
+  if (op === 0) {
+    return base;
+  }
+  if (op === 3) {
+    if (base === undefined) {
+      return true;
+    }
+    const kind = %Ordinary("EnvKind", base);
+    if (kind === 3) {
+      return %InternalMethod("Delete", %Ordinary("EnvBindingObject", base), name);
+    }
+    if (kind === 4 && !%Ordinary("EnvHasLocal", base, name)) {
+      const bo = %Ordinary("EnvBindingObject", base);
+      if (%InternalMethod("GetOwnProperty", bo, name) === undefined) {
+        return true;
+      }
+      return %InternalMethod("Delete", bo, name);
+    }
+    return %Ordinary("EnvDelete", base, name);
+  }
+  if (base === undefined) {
+    if (op === 2) {
+      return undefined;
+    }
+    %Throw("NOT_DEFINED", name);
+  }
+  const result = %Routine("name_get", base, name, strict);
+  if (op !== 6) {
+    return result;
+  }
+  // WithBaseObject (clause 9.1.1.2.10).
+  const withObject = %Ordinary("EnvKind", base) === 3 && %Ordinary("EnvIsWith", base);
+  return %Ordinary("ListPair", result, withObject ? %Ordinary("EnvBindingObject", base) : undefined);
+}
+
 // The remainder of an object or global environment record's operation (clauses 9.1.1.2 and 9.1.1.4): `op` is one of
 // object/../env/env.h's GLECMA_ENV_OP_*, `stage` the object operation the C routine stopped before, `carry` what
 // it had found.

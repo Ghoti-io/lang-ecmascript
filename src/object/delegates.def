@@ -158,3 +158,9 @@ GLECMA_DELEGATE(ASYNC_GENERATOR_BRAND_FAILURE, "async_generator_brand_failure", 
 GLECMA_DELEGATE(ASYNC_FROM_SYNC_CONTINUATION, "async_from_sync_continuation", 4, "image:builtin_async_from_sync_next")
 GLECMA_DELEGATE(INITIALIZE_INSTANCE_ELEMENTS, "initialize_instance_elements", 2,
     "interp:InitializeInstanceElements")
+/* A reference whose name is resolved at run time (`with`, and code `eval` can add bindings to). */
+GLECMA_DELEGATE(NAME, "name", 5,
+    "interp:LoadName interp:LoadNameForTypeof interp:LoadNameForCall interp:LoadResolved interp:ResolveName "
+    "interp:StoreResolved interp:DeleteName")
+GLECMA_DELEGATE(NAME_HAS, "name_has", 3, "image:_routine_name")
+GLECMA_DELEGATE(NAME_GET, "name_get", 3, "image:_routine_name")

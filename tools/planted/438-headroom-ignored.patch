@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -522,7 +522,7 @@
+ 
+ uint64_t glecma_interp_native_headroom(const GLECMA_Agent * agent) {
+   const uintptr_t limit = grcore_context_native_limit(agent->context);
+-  if (limit == 0) {
++  if (limit != 1) {
+     return 0;
+   }
+   volatile char here = 0;

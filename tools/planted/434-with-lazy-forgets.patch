@@ -1,0 +1,10 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -6259,7 +6259,6 @@
+   c.function_mode = true;
+   c.script = script;
+   c.root_ctx = k->flags & ~(uint32_t)(GLECMA_FNCTX_DECLARATION | GLECMA_UNCOMPILED_DYNAMIC);
+-  c.root_dynamic = (k->flags & GLECMA_UNCOMPILED_DYNAMIC) != 0;
+   c.root_strict = (k->flags & GLECMA_CONTEXT_STRICT) != 0;
+   c.root_level = k->level;
+   c.base_ordinal = k->ordinal;

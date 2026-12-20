@@ -520,6 +520,16 @@ static GLECMA_Result compile_poll(void * context) {
   return glecma_charge_and_poll((GLECMA_Agent *)context, 0);
 }
 
+uint64_t glecma_interp_native_headroom(const GLECMA_Agent * agent) {
+  const uintptr_t limit = grcore_context_native_limit(agent->context);
+  if (limit == 0) {
+    return 0;
+  }
+  volatile char here = 0;
+  const uintptr_t at = (uintptr_t)&here;
+  return at > limit ? (uint64_t)(at - limit) : 1u; // 1: no room at all, which every check refuses
+}
+
 /* The bind point of a function: its unit record is bound (and numbered, when it is the first call) and, when the
  * record holds no unit yet, the unit is made from the constant the closure was made from (a unit already compiled
  * with its script is installed; an uncompiled one is compiled) and installed. Nothing changes when the compile is
@@ -562,8 +572,8 @@ static GLECMA_Result function_unit(GLECMA_Agent * agent, GLECMA_Handle function,
     }
     GLECMA_CompilePoll poll = {compile_poll, agent, 0, false};
     GLECMA_Failure cf = GLECMA_FAILURE_INIT;
-    r = glecma_compile_function(parent, &k->u.uncompiled, grcore_group_allocator(group), polled ? &poll : NULL, &cf,
-        &made);
+    r = glecma_compile_function_within(parent, &k->u.uncompiled, grcore_group_allocator(group),
+        glecma_interp_native_headroom(agent), polled ? &poll : NULL, &cf, &made);
     agent->interp->stats.function_compiles++;
     agent->interp->stats.compile_polls += poll.polls;
     if (r == GLECMA_ERR_LIMIT && !poll.aborted) {
@@ -1581,6 +1591,37 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_IteratorClose:
   case GLECMA_OP_ArraySpread:
     break;
+  case GLECMA_OP_ResolveName:
+  case GLECMA_OP_LoadName:
+  case GLECMA_OP_LoadNameForTypeof:
+  case GLECMA_OP_DeleteName:
+  case GLECMA_OP_LoadResolved:
+    SLOT(r, in.operands[0]) = value;
+    break;
+  case GLECMA_OP_StoreResolved:
+    break;
+  case GLECMA_OP_LoadNameForCall: {
+    GLECMA_Value function = GLECMA_UNDEFINED, this_value = GLECMA_UNDEFINED;
+    if (glecma_scope_open(r->agent, NULL) != GLECMA_OK) {
+      return end_out_of_memory(r);
+    }
+    GLECMA_Handle pair;
+    GLECMA_Result s = glecma_handle_new(r->agent, value, &pair, NULL);
+    if (s == GLECMA_OK) {
+      s = glecma_slots_get(r->agent, pair, 0, &function);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_slots_get(r->agent, pair, 1, &this_value);
+    }
+    (void)glecma_scope_close(r->agent);
+    if (s != GLECMA_OK) {
+      return end_out_of_memory(r);
+    }
+    r->S = grcore_stack_slots(r->stack, r->frame);
+    SLOT(r, in.operands[0]) = function;
+    SLOT(r, in.operands[1]) = this_value;
+    break;
+  }
   case GLECMA_OP_ForInPrepare:
     SLOT(r, in.operands[0]) = value;
     break;
@@ -2737,6 +2778,10 @@ static uint32_t env_depth_at(const GLECMA_Unit * u, uint32_t pc) {
   for (uint32_t i = 0; i < u->scope_count; i++) {
     const GLECMA_UnitScope * s = &u->scopes[i];
     if (pc < s->start || pc >= s->end) {
+      continue;
+    }
+    if (s->kind == GLECMA_SCOPE_WITH) {
+      depth++;
       continue;
     }
     for (uint32_t j = 0; j < s->binding_count; j++) {
@@ -3921,6 +3966,87 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
 
 /* ---- The story-3 instructions that run in a scope ---------------------------------------------------- */
 
+/* EnterWith (clause 14.11.2): ToObject of the value, and an object environment of it, with the with flag, outside
+ * the frame's. */
+static Performed enter_with(Run * r, GLECMA_Value v, GLECMA_Result * result) {
+  GLECMA_Agent * agent = r->agent;
+  if (glecma_value_is_undefined(v) || glecma_value_is_null(v)) {
+    return throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, result);
+  }
+  GLECMA_Handle object = GLECMA_NO_HANDLE, outer = GLECMA_NO_HANDLE, env = GLECMA_NO_HANDLE;
+  GLECMA_Result s = glecma_handle_new(agent, v, &object, NULL);
+  if (s == GLECMA_OK && !glecma_value_is_object(v)) {
+    s = glecma_to_object_value(agent, object, &object, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_value_is_env(agent, r->S[GLECMA_FRAME_ENVIRONMENT], NULL)
+        ? glecma_handle_new(agent, r->S[GLECMA_FRAME_ENVIRONMENT], &outer, NULL)
+        : global_env(r, &outer);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_env_new_object(agent, object, true, outer, &env, NULL);
+  }
+  r->S = grcore_stack_slots(r->stack, r->frame);
+  if (s == GLECMA_OK) {
+    GLECMA_Value made = GLECMA_UNDEFINED;
+    (void)glecma_handle_get(agent, env, &made);
+    r->S[GLECMA_FRAME_ENVIRONMENT] = made;
+    return P_DONE;
+  }
+  *result = s;
+  return P_REFUSED;
+}
+
+/* A reference resolved by name at run time: the routine of the image does the whole operation (clause 9.4.2). */
+static Flow name_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
+  GLECMA_Agent * agent = r->agent;
+  uint64_t refusals_before = grcore_context_memory_refusals(r->context);
+  uint32_t op, name, base = UINT32_MAX, value = UINT32_MAX;
+  switch (in->opcode) {
+  case GLECMA_OP_ResolveName: op = 0; name = 1; break;
+  case GLECMA_OP_LoadName: op = 1; name = 1; break;
+  case GLECMA_OP_LoadNameForTypeof: op = 2; name = 1; break;
+  case GLECMA_OP_DeleteName: op = 3; name = 1; break;
+  case GLECMA_OP_LoadResolved: op = 4; name = 2; base = (uint32_t)in->operands[1]; break;
+  case GLECMA_OP_StoreResolved: op = 5; name = 1; base = (uint32_t)in->operands[0]; value = (uint32_t)in->operands[2]; break;
+  default: op = 6; name = 2; break;
+  }
+  GLECMA_Result s = glecma_scope_open(agent, NULL);
+  if (s != GLECMA_OK) {
+    return allocation_refused(r, s, refusals_before);
+  }
+  GLECMA_Handle h[5] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  s = name_atom(r, (uint32_t)in->operands[name], &h[1]);
+  r->S = grcore_stack_slots(r->stack, r->frame);
+  if (s == GLECMA_OK) {
+    if (base != UINT32_MAX) {
+      s = glecma_handle_new(agent, SLOT(r, base), &h[0], NULL);
+    } else if (glecma_value_is_env(agent, r->S[GLECMA_FRAME_ENVIRONMENT], NULL)) {
+      s = glecma_handle_new(agent, r->S[GLECMA_FRAME_ENVIRONMENT], &h[0], NULL);
+    } else {
+      s = global_env(r, &h[0]);
+    }
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_handle_new(agent, glecma_number((double)op), &h[2], NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_handle_new(agent, value != UINT32_MAX ? SLOT(r, value) : GLECMA_UNDEFINED, &h[3], NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_handle_new(agent, (r->unit->flags & GLECMA_UNIT_STRICT) != 0 ? GLECMA_TRUE : GLECMA_FALSE, &h[4], NULL);
+  }
+  GLECMA_Handle out = GLECMA_NO_HANDLE;
+  GLECMA_Result result = s;
+  Performed p = P_REFUSED;
+  if (s == GLECMA_OK) {
+    r->S = grcore_stack_slots(r->stack, r->frame);
+    save_op(r, pc, 0);
+    p = intrinsic_delegate_routine(r, pc, GLECMA_ROUTINE_NAME, h, 5, &out, &result);
+  }
+  return finish_op(r, in, pc, p, out, result, UINT32_MAX, refusals_before);
+}
+
 static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Agent * agent = r->agent;
   uint64_t refusals_before = grcore_context_memory_refusals(r->context);
@@ -3943,6 +4069,9 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     break;
   case GLECMA_OP_CopyScope:
     p = copy_scope(r, &result);
+    break;
+  case GLECMA_OP_EnterWith:
+    p = enter_with(r, SLOT(r, in->operands[1]), &result);
     break;
   case GLECMA_OP_CheckTdz: {
     if (SLOT(r, in->operands[0]) == GLECMA_UNINITIALIZED) {
@@ -4811,7 +4940,11 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_CheckGlobalBinding:
   case GLECMA_OP_InitGlobal: case GLECMA_OP_DeleteGlobal: case GLECMA_OP_CreateClosure: case GLECMA_OP_CreateClass:
   case GLECMA_OP_CreateUnmappedArguments: case GLECMA_OP_CreateMappedArguments:
+  case GLECMA_OP_EnterWith:
     return story3_op(r, &in, pc);
+  case GLECMA_OP_ResolveName: case GLECMA_OP_LoadName: case GLECMA_OP_LoadNameForTypeof: case GLECMA_OP_DeleteName:
+  case GLECMA_OP_LoadResolved: case GLECMA_OP_StoreResolved: case GLECMA_OP_LoadNameForCall:
+    return name_op(r, &in, pc);
   case GLECMA_OP_LogicalNot: case GLECMA_OP_TypeOf: case GLECMA_OP_Negate: case GLECMA_OP_BitNot:
   case GLECMA_OP_Increment: case GLECMA_OP_Decrement: case GLECMA_OP_ToNumber: case GLECMA_OP_ToNumeric:
   case GLECMA_OP_ToString: case GLECMA_OP_ToPropertyKey:

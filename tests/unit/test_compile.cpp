@@ -92,6 +92,7 @@ const Case corpus[] = {
     {"a?.b.c; a?.(); a?.[0];", "JumpIfNullish"},
     {"function f() { 'use strict'; return this; }", "LoadThis"},
     {"var x = 10n ** 2n; x = 0x1Fn;", "bigint"},
+    {"var o = {}; with (o) { x = y; var z = typeof w; delete v; f(); u += 1; }", "LoadNameForCall"},
 };
 
 } // namespace
@@ -115,6 +116,21 @@ TEST(CompileCorpus, EveryProgramCompilesAndSeals) {
     }
     free(list);
   }
+}
+
+TEST(CompilePlacement, OnlyCodeAWithReachesLooksNamesUpAtRunTime) {
+  Compiled plain;
+  CompileText("var g; function f(a) { var b = a + g; return function () { return b + a + h; }; } f(1);", plain);
+  ASSERT_EQ(plain.result, GLECMA_OK);
+  for (const char * dynamic : {"LoadName", "ResolveName", "StoreResolved", "LoadResolved", "DeleteName", "EnterWith"}) {
+    EXPECT_FALSE(Has(plain.dump, dynamic)) << dynamic << "\n" << plain.dump;
+  }
+  // Inside `with`, a name declared between the `with` and its use keeps its static home.
+  Compiled inside;
+  CompileText("with ({}) { let k = 1; (function () { return k; })(); }", inside);
+  ASSERT_EQ(inside.result, GLECMA_OK);
+  EXPECT_TRUE(Has(inside.dump, "EnterWith")) << inside.dump;
+  EXPECT_FALSE(Has(inside.dump, "LoadName ")) << inside.dump;
 }
 
 TEST(CompilePlacement, CapturedBindingsLiveInEnvironmentsAndOthersInSlots) {
@@ -211,7 +227,6 @@ TEST(CompileEntry, TheUnitHeaderRecordsTheFeatureSet) {
 
 TEST(CompileEntry, ConstructsNoStoryHasLoweredYetAreRefusedByName) {
   struct Row { const char * source; const char * message; } rows[] = {
-      {"with (o) {}", "a with statement"},
       {"function f() { eval('1'); }", "a direct eval"},
   };
   for (const Row & row : rows) {

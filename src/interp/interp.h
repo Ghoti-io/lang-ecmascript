@@ -121,6 +121,9 @@ GLECMA_INTERNAL_API GLECMA_EngineReason glecma_interp_reason(const GLECMA_Agent 
  *  the instruction the interpreter declined; NULL when none. A literal, valid for the life of the library. */
 GLECMA_INTERNAL_API const char * glecma_interp_unsupported_what(const GLECMA_Agent * agent);
 
+/** @brief The native stack left below this call, as the context's limit word has it; 0 when the context has none. */
+GLECMA_INTERNAL_API uint64_t glecma_interp_native_headroom(const GLECMA_Agent * agent);
+
 /** @brief Names what a native that ended the run as unsupported lacked, for the test host's record of the pair:
  *  a literal valid for the life of the library. */
 GLECMA_INTERNAL_API void glecma_interp_note_unsupported(GLECMA_Agent * agent, const char * what);

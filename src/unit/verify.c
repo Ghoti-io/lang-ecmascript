@@ -761,7 +761,7 @@ static bool free_in_range(const GLECMA_Unit * u, const GLECMA_FreeBinding * free
 static bool check_uncompiled(V * v, const GLECMA_Uncompiled * f) {
   const GLECMA_Unit * u = v->u;
   bool declaration = (f->flags & GLECMA_FNCTX_DECLARATION) != 0;
-  uint32_t context = f->flags & ~GLECMA_FNCTX_DECLARATION;
+  uint32_t context = f->flags & ~(GLECMA_FNCTX_DECLARATION | GLECMA_UNCOMPILED_DYNAMIC);
   if (f->start > f->end || f->start < u->source_start || f->end > u->source_end ||
       f->kind < GLECMA_FNKIND_FUNCTION || f->kind >= GLECMA_FNKIND_COUNT ||
       !glecma_context_flags_valid(context, GLECMA_CONTEXT_FUNCTION_MASK) ||

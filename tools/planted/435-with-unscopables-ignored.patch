@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -316,7 +316,7 @@
+   if ((typeof unscopables !== "object" && typeof unscopables !== "function") || unscopables === null) {
+     return true;
+   }
+-  return !%InternalMethod("Get", unscopables, name, unscopables);
++  return true;
+ }
+ 
+ // GetValue of a reference whose base is the Environment Record `env` (clause 6.2.5.5). An object record, and the

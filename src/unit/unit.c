@@ -284,6 +284,12 @@ static const char * const cap_limits[GLECMA_CAP_COUNT] = {
   [GLECMA_CAP_SLOTS] = "slots",
   [GLECMA_CAP_HANDLERS] = "handlers",
   [GLECMA_CAP_FUNCTION_DEPTH] = "function_depth",
+  [GLECMA_CAP_NATIVE_STACK] = "native_stack_bytes",
+  [GLECMA_CAP_SOURCE_UNITS] = "source_units",
+  [GLECMA_CAP_TOKENS] = "tokens",
+  [GLECMA_CAP_LITERAL_LENGTH] = "literal_length",
+  [GLECMA_CAP_NESTING] = "nesting",
+  [GLECMA_CAP_NODES] = "nodes",
 };
 
 uint32_t glecma_compiler_cap_of_limit(const char * limit) {

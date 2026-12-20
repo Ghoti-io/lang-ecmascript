@@ -128,6 +128,12 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_compile_function(const GLECMA_Unit * pa
     const GLECMA_Uncompiled * constant, const GLECMA_Allocator * allocator, GLECMA_CompilePoll * poll,
     GLECMA_Failure * failure, GLECMA_Unit ** out);
 
+/** @brief ::glecma_compile_function where the caller runs on a native stack of its own: `native_stack_bytes`, when not
+ * zero, is what that stack has left, and takes the place of the script's limit for the re-read and the compile. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_compile_function_within(const GLECMA_Unit * parent,
+    const GLECMA_Uncompiled * constant, const GLECMA_Allocator * allocator, uint64_t native_stack_bytes,
+    GLECMA_CompilePoll * poll, GLECMA_Failure * failure, GLECMA_Unit ** out);
+
 /**
  * @brief Compiles the built-in dialect: a Script parsed with ::GLECMA_PARSE_INTERNAL_BUILTIN, whose top-level
  *   functions are the image's routines, each a unit of the privileged set, with no feature set, no locations

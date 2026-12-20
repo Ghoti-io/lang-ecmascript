@@ -16,7 +16,12 @@ count=0
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 for f in tests/data/builtins/*.js; do
-  for mode in sloppy strict; do
+  modes="sloppy strict"
+  # A script of sloppy code only (`with`, an arguments object that maps its parameters) says so on its first line.
+  if head -n 1 "$f" | grep -q '^// flags: noStrict'; then
+    modes=sloppy
+  fi
+  for mode in $modes; do
     flags=-
     # A script that settles through the job queue says so on its first line, and reports through $DONE as test262's do.
     if head -n 1 "$f" | grep -q '^// flags: async'; then

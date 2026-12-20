@@ -450,3 +450,9 @@
 430|tail-call-keeps-frame|A tail call keeps its caller's frame|430-tail-call-keeps-frame.patch|check-test262-exec
 431|tail-inside-catch|A call inside a try block with a catch clause is compiled as a tail call|431-tail-inside-catch.patch|check-tail-calls
 432|tail-replaces-construct|A construct's frame is dropped by a tail call, losing the object it made|432-tail-replaces-construct.patch|check-tail-calls
+433|with-ignored|A name written under a with is resolved as if the with were not there|433-with-ignored.patch|check-builtins
+434|with-lazy-forgets|A function written under a with is compiled at its first call as if it were not|434-with-lazy-forgets.patch|check-builtins
+435|with-unscopables-ignored|A with object's Symbol.unscopables is not read|435-with-unscopables-ignored.patch|check-builtins
+436|front-end-cap-is-memory|A front-end cap met by eval or Function is taken for a refused allocation|436-front-end-cap-is-memory.patch|check-dynamic-code
+437|run-time-caps-default|Text compiled at run time is held to the default caps, not the agent's|437-run-time-caps-default.patch|check-dynamic-code
+438|headroom-ignored|Text compiled at run time may use more native stack than the context leaves|438-headroom-ignored.patch|check-dynamic-code

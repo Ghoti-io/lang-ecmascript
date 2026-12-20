@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_function.c
++++ b/src/interp/kernel_function.c
+@@ -215,7 +215,7 @@
+   uint16_t *units_a = NULL, *units_b = NULL, *wrapper = NULL;
+   // What the text is read and compiled under: the agent's caps, with no more native stack than is left, out of the
+   // context's counting allocator, so that a refusal by the budget is told from a true failure of the allocator.
+-  GLECMA_Limits limits = agent->run_limits;
++  GLECMA_Limits limits = GLECMA_LIMITS_INIT;
+   const uint64_t headroom = glecma_interp_native_headroom(agent);
+   if (headroom != 0) {
+     limits.native_stack_bytes = headroom;

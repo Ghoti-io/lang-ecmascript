@@ -159,6 +159,10 @@ typedef struct GLECMA_FreeBinding {
   uint8_t reserved; ///< Zero.
 } GLECMA_FreeBinding;
 
+/** A bit of GLECMA_Uncompiled::flags beside the parser's: the function is written inside a `with`, so a name it
+ * declares nowhere, and no free binding lists, is looked up at run time. */
+#define GLECMA_UNCOMPILED_DYNAMIC 0x400u
+
 /**
  * @brief The uncompiled-function constant: exactly the inputs of the function
  *   re-parse goal (::GLECMA_FunctionContext) and the scope summary. Its
@@ -186,7 +190,8 @@ typedef struct GLECMA_Uncompiled {
   uint32_t formal_length;   ///< The function's `length`.
 } GLECMA_Uncompiled;
 
-/** @brief The compiler caps a function can meet, each a catchable RangeError at its first call. */
+/** @brief The caps a function can meet at its first call, and the text of an `eval` or a dynamic function when it is
+ * read and compiled, each a catchable RangeError. */
 typedef enum GLECMA_CompilerCap {
   GLECMA_CAP_NONE = 0,
   GLECMA_CAP_INSTRUCTION_BYTES = 1,
@@ -194,7 +199,13 @@ typedef enum GLECMA_CompilerCap {
   GLECMA_CAP_SLOTS = 3,
   GLECMA_CAP_HANDLERS = 4,
   GLECMA_CAP_FUNCTION_DEPTH = 5,
-  GLECMA_CAP_COUNT = 6,
+  GLECMA_CAP_NATIVE_STACK = 6,
+  GLECMA_CAP_SOURCE_UNITS = 7,
+  GLECMA_CAP_TOKENS = 8,
+  GLECMA_CAP_LITERAL_LENGTH = 9,
+  GLECMA_CAP_NESTING = 10,
+  GLECMA_CAP_NODES = 11,
+  GLECMA_CAP_COUNT = 12,
 } GLECMA_CompilerCap;
 
 /** @brief The cap a limit's name is (as ::GLECMA_Failure::limit spells it), or ::GLECMA_CAP_NONE. */

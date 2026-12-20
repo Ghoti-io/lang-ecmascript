@@ -1,0 +1,12 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -988,9 +988,6 @@
+     if (d != GLECMA_NO_DECL && decl_visible(f, &an->decls[d])) {
+       return false;
+     }
+-    if (an->scopes[s].kind == GLECMA_BSCOPE_WITH) {
+-      return true;
+-    }
+   }
+   return f->c->root_dynamic;
+ }

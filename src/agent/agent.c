@@ -303,6 +303,7 @@ static GLECMA_Result attach(GRCORE_Context * context, GLECMA_Failure * failure, 
   agent->context = context;
   agent->heap = heap;
   agent->allocator = allocator;
+  agent->run_limits = (GLECMA_Limits)GLECMA_LIMITS_INIT;
   for (unsigned i = 0; i < GLECMA_ROOT_COUNT; i++) {
     agent->roots[i] = GLECMA_UNDEFINED;
   }

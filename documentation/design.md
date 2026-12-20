@@ -3803,9 +3803,36 @@ table is sorted by start with an outer range before the ranges it holds, so a st
 before it compiles the block (a nested `try` inside a block was out of order before); an empty block drops it again.
 Memory exhaustion is not an exception and runs neither a catch clause nor a finalizer: the run is unwound.
 
+### `with` and names resolved at run time
+
+`with` (clause 14.11) makes an object environment of its value's object (`EnterWith`) for the statement it governs.
+Which names the object has is not known until it runs, so a reference written under a `with` is compiled to look the
+name up: `LoadName`, `ResolveName` with `LoadResolved`, `StoreResolved` and `DeleteName`, and `LoadNameForCall`, which
+also gives the call its `this` (the object the name was found on). Only a name declared between the `with` and the
+reference keeps its static home, and code no `with` reaches keeps static resolution for every name, which a test asserts
+through the dump. An assignment resolves its reference before it evaluates the right-hand side and writes to the record
+it resolved (`var x = v` inside `with` included), and the write asks the record again whether the property is still
+there, as SetMutableBinding does. The object record's operations run script (a getter of `Symbol.unscopables`, a
+property's own accessors), so each is one built-in routine reached as a delegate, and can pause, throw and resume like
+any call. A function written under a `with` carries one bit in its uncompiled-function constant, so compiling it at its
+first call looks up the same names the eager mode does.
+
+### The text `eval` and `Function` compile
+
+Indirect `eval` and the `Function` constructor hand their text to one kernel, `compile_source`, which reads and compiles
+it inside the run. It charges one work unit for each code unit of the text before it reads it, so the fuel is a function
+of the text's length and not of the outcome, and the functions written in the text are compiled at their first calls,
+which charge nothing. Each call makes its own evaluation record, so one text evaluated twice has two sets of template
+objects. The text is held to the agent's copy of `GLECMA_Limits` (the defaults; only a test changes them), with
+`native_stack_bytes` replaced by what the context's native limit word leaves when it has one, as a first-call compile is.
+A cap met there is a catchable `RangeError` whose code names it (`GLECMA_ERROR_CODE_CAP_SOURCE_UNITS`, `_TOKENS`,
+`_LITERAL_LENGTH`, `_NESTING`, `_NODES`, `_NATIVE_STACK`, and the code-unit caps). The tree and the unit are allocated
+from the context's counting allocator: an allocation the budget refuses is the calling instruction's allocation poll, and
+memory running out is never an exception.
+
 ### What the compiler does not lower yet
 
-A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": `with`, direct `eval`, and import and export. This is an interim answer,
+A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": direct `eval`, and import and export. This is an interim answer,
 never a public one; each construct is lowered by the story that builds its instructions and the test of the refusal
 moves to the instruction's own test then. The recursion of the compiler is bounded by `native_stack_bytes`: the check
 compares the stack used with the limit before it descends, a deeper program is `GLECMA_ERR_LIMIT` naming the field, and

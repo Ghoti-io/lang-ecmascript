@@ -213,6 +213,14 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
   GLECMA_Tree *dynamic = NULL, *tree = NULL;
   GLECMA_Unit * unit = NULL;
   uint16_t *units_a = NULL, *units_b = NULL, *wrapper = NULL;
+  // What the text is read and compiled under: the agent's caps, with no more native stack than is left, out of the
+  // context's counting allocator, so that a refusal by the budget is told from a true failure of the allocator.
+  GLECMA_Limits limits = agent->run_limits;
+  const uint64_t headroom = glecma_interp_native_headroom(agent);
+  if (headroom != 0) {
+    limits.native_stack_bytes = headroom;
+  }
+  const GLECMA_Allocator * allocator = grcore_group_allocator(grcore_context_group(agent->context));
   size_t na = 0, nb = 0;
   units_a = string_units(agent, av, &na);
   if (function) {
@@ -226,19 +234,20 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
     status = GLECMA_KSTATUS_UNWIND;
     goto done;
   }
-  GLECMA_Result r = glecma_source_create_utf16(units_a, na, NULL, NULL, &f, &first);
+  GLECMA_Result r = glecma_source_create_utf16(units_a, na, &limits, allocator, &f, &first);
   if (r != GLECMA_OK) {
     status = refuse_compile(call, r, &f);
     goto done;
   }
   GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
+  options.limits = &limits;
   if (function) {
-    r = glecma_source_create_utf16(units_b, nb, NULL, NULL, &f, &second);
+    r = glecma_source_create_utf16(units_b, nb, &limits, allocator, &f, &second);
     GLECMA_DynamicFunction df = GLECMA_DYNAMIC_FUNCTION_INIT;
     df.parameters = first;
     df.body = second;
     if (r == GLECMA_OK) {
-      r = glecma_parse_dynamic_function(&df, NULL, NULL, &f, &dynamic);
+      r = glecma_parse_dynamic_function(&df, &options, allocator, &f, &dynamic);
     }
     if (r != GLECMA_OK) {
       status = refuse_compile(call, r, &f);
@@ -266,7 +275,7 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
       }
     }
     wrapper[n++] = ')';
-    r = glecma_source_create_utf16(wrapper, n, NULL, NULL, &f, &wrapped);
+    r = glecma_source_create_utf16(wrapper, n, &limits, allocator, &f, &wrapped);
     options.goal = GLECMA_PARSE_SCRIPT;
   } else {
     wrapped = first;
@@ -274,10 +283,10 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
     options.goal = GLECMA_PARSE_INDIRECT_EVAL;
   }
   if (r == GLECMA_OK) {
-    r = glecma_parse(wrapped, &options, NULL, &f, &tree);
+    r = glecma_parse(wrapped, &options, allocator, &f, &tree);
   }
   if (r == GLECMA_OK) {
-    r = glecma_compile(tree, NULL, NULL, NULL, &f, &unit);
+    r = glecma_compile(tree, allocator, NULL, &limits, &f, &unit);
   }
   if (r != GLECMA_OK) {
     status = refuse_compile(call, r, &f);

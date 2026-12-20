@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_function.c
++++ b/src/interp/kernel_function.c
+@@ -175,7 +175,7 @@
+     call->failure = GLECMA_ERR_UNSUPPORTED;
+     return GLECMA_KSTATUS_RETRY_MEMORY;
+   }
+-  if (r == GLECMA_ERR_LIMIT && f->limit != NULL && glecma_compiler_cap_of_limit(f->limit) != GLECMA_CAP_NONE) {
++  if (r == GLECMA_ERR_LIMIT && f->limit != NULL && glecma_compiler_cap_of_limit(f->limit) != GLECMA_CAP_NONE && glecma_compiler_cap_of_limit(f->limit) < GLECMA_CAP_SOURCE_UNITS) {
+     GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+     if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
+         glecma_throw_code(call->agent, &o, GLECMA_ERROR_CODE_CAP_BASE + glecma_compiler_cap_of_limit(f->limit), NULL,

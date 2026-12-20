@@ -332,6 +332,8 @@ const char * const kCorpus[] = {
     "return {}; } }; } }) { throw 1; } } catch (e) { } g;",
     "'use strict'; function f(n) { return n === 0 ? 'end' : f(n - 1); } const g = (n) => n > 0 && g(n - 1) || f(n); "
     "function o(n) { return o.p?.(n) ?? (0, f(n)); } g(5) + o(4);",
+    "var o = { a: 1, m() { return this.a; } }, b = 2; with (o) { let k = 3; var h = function () { a += b + k; u = a; return m(); }; "
+    "} h() + u + (typeof nothing);",
 };
 
 TEST(Lazy, EveryProgramRunsTheSameInBothModes) {

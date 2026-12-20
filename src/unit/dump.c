@@ -168,6 +168,7 @@ static const Bit context_flags[] = {
     {GLECMA_CONTEXT_AWAIT, "await"},
     {GLECMA_CONTEXT_MODULE, "module"},
     {GLECMA_FNCTX_DECLARATION, "declaration"},
+    {GLECMA_UNCOMPILED_DYNAMIC, "dynamic"},
 };
 
 static const Bit summary_flags[] = {

@@ -337,6 +337,8 @@ GLECMA_OP(GeneratorReturn, 153, CORE, OPS1(R), 5, STEPS0(), ALLOC | THROW, FRAME
 /* The end of an async function: its promise is resolved with the value (kind 0) or rejected (kind 1), and the
  * promise is what the frame returns. */
 GLECMA_OP(AsyncSettle, 232, CORE, OPS2(R, IMM), 5, STEPS1("the settling of the async function's promise (clause 27.7.5.2)"), THROW | RUN | ALLOC, ALL, ALL, RETURN, NONE, NONE, END)
+/* GetValue of a reference ResolveName resolved: a compound assignment or update inside `with`. */
+GLECMA_OP(LoadResolved, 233, CORE, OPS3(W, R, NAME), 2, STEPS1("GetValue of the resolved reference (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
 
 /* ---- Debugger ----------------------------------------------------------------- */
 /* The debugger statement (clause 14.16.1): a no-op until a break patch is
