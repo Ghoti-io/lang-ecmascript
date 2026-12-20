@@ -780,6 +780,22 @@ static bool check_constants(V * v) {
   u->depth = 1;
   for (uint32_t i = 0; i < u->constant_count; i++) {
     const GLECMA_Constant * k = &u->constants[i];
+    // A text range belongs to a function constant, encloses that function and lies in this unit's own range.
+    if (k->text_start != 0 || k->text_end != 0) {
+      uint64_t start = 0, end = 0;
+      if (k->type == GLECMA_CONSTANT_UNCOMPILED) {
+        start = k->u.uncompiled.start;
+        end = k->u.uncompiled.end;
+      } else if (k->type == GLECMA_CONSTANT_UNIT && k->u.unit != NULL) {
+        start = k->u.unit->source_start;
+        end = k->u.unit->source_end;
+      } else {
+        return refuse(v, GLECMA_VERIFY_CONSTANTS, 0);
+      }
+      if (k->text_start > start || end > k->text_end || k->text_start < u->source_start || k->text_end > u->source_end) {
+        return refuse(v, GLECMA_VERIFY_NESTED, 0);
+      }
+    }
     switch (k->type) {
       case GLECMA_CONSTANT_NUMBER:
       case GLECMA_CONSTANT_STRING:

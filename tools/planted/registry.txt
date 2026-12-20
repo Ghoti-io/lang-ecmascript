@@ -444,3 +444,6 @@
 425|completed-frame-keeps-its-unit|A completed computation keeps its code unit until it is collected|425-completed-frame-keeps-its-unit.patch|check-coroutines
 426|promise-realm-not-recorded|A promise is made without its creation realm|426-promise-realm-not-recorded.patch|check-coroutines
 427|async-generator-queue-newest-first|An async generator answers its newest request with its oldest result|427-async-generator-queue-newest-first.patch|check-builtins
+# Milestone 3 story 8 (eval, with, Annex B, tail calls, modules) registers 428 onward.
+428|class-text-range-dropped|A class with a written constructor keeps the constructor's own range as its source text|428-class-text-range-dropped.patch|check-builtins
+429|text-range-unchecked|The verifier accepts a source text range that does not enclose its function|429-text-range-unchecked.patch|test

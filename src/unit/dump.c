@@ -214,6 +214,9 @@ static void constant(Out * o, const GLECMA_Unit * u, uint32_t i, const uint32_t 
       break;
     case GLECMA_CONSTANT_UNIT:
       say(o, "unit u%" PRIu32, child_number[i]);
+      if (k->text_end != 0) {
+        say(o, " text %" PRIu64 "..%" PRIu64, k->text_start, k->text_end);
+      }
       break;
     case GLECMA_CONSTANT_TABLE:
       text(o, "table");
@@ -223,7 +226,11 @@ static void constant(Out * o, const GLECMA_Unit * u, uint32_t i, const uint32_t 
       break;
     case GLECMA_CONSTANT_UNCOMPILED: {
       const GLECMA_Uncompiled * f = &k->u.uncompiled;
-      say(o, "uncompiled range %" PRIu64 "..%" PRIu64 " kind %s context", f->start, f->end, kind_name(f->kind));
+      say(o, "uncompiled range %" PRIu64 "..%" PRIu64, f->start, f->end);
+      if (k->text_end != 0) {
+        say(o, " text %" PRIu64 "..%" PRIu64, k->text_start, k->text_end);
+      }
+      say(o, " kind %s context", kind_name(f->kind));
       bits(o, f->flags, context_flags, sizeof(context_flags) / sizeof(context_flags[0]));
       text(o, "\n      private");
       for (uint32_t p = 0; p < f->private_name_count; p++) {

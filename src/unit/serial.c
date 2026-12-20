@@ -185,6 +185,8 @@ static void w_unit(W * w, const GLECMA_Unit * u, const uint32_t * children) {
         break;
       case GLECMA_CONSTANT_UNIT:
         w32(w, children[child++]);
+        w64(w, k->text_start);
+        w64(w, k->text_end);
         break;
       case GLECMA_CONSTANT_TABLE:
         w_indices(w, k->u.table.targets, k->u.table.count);
@@ -212,6 +214,8 @@ static void w_unit(W * w, const GLECMA_Unit * u, const uint32_t * children) {
         w32(w, f->ordinal);
         w32(w, f->level);
         w32(w, f->formal_length);
+        w64(w, k->text_start);
+        w64(w, k->text_end);
         break;
       }
       default:
@@ -495,6 +499,8 @@ static void r_constant(R * r, GLECMA_Unit * u) {
     case GLECMA_CONSTANT_UNIT:
       k->type = CONSTANT_PENDING;
       k->u.number_bits = r32(r);
+      k->text_start = r64(r);
+      k->text_end = r64(r);
       break;
     case GLECMA_CONSTANT_TABLE:
       r_indices(r, u, &k->u.table.targets, &k->u.table.count);
@@ -529,6 +535,8 @@ static void r_constant(R * r, GLECMA_Unit * u) {
       f->ordinal = r32(r);
       f->level = r32(r);
       f->formal_length = r32(r);
+      k->text_start = r64(r);
+      k->text_end = r64(r);
       break;
     }
     default:

@@ -1,0 +1,10 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -5492,7 +5492,6 @@
+   // range stays what a first call parses again.
+   if (!failed(c) && ctor != NULL) {
+     f->unit->constants[constant].text_start = glecma_node_start(n);
+-    f->unit->constants[constant].text_end = glecma_node_end(n);
+   }
+   if (failed(c)) {
+     gcu_allocator_free(c->allocator, privates);

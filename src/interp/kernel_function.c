@@ -82,6 +82,10 @@ GLECMA_KernelStatus glecma_kernel_function_source_text(GLECMA_KernelCall * call)
     call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
     return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
   }
+  if (k->text_end != 0) {
+    start = k->text_start;
+    end = k->text_end;
+  }
   const GLECMA_Source * source = parent->script != NULL ? glecma_script_source(parent->script) : NULL;
   GLECMA_SourceCursor cursor;
   if (source == NULL || start > end || end > source->units || glecma_source_cursor_seek(&cursor, source, (size_t)start) != GLECMA_OK) {

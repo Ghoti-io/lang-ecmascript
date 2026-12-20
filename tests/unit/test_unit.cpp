@@ -975,6 +975,36 @@ TEST(Verifier, RefusesANestedUnitThatIsNotPartOfItsSource) {
   }
 }
 
+TEST(Verifier, RefusesATextRangeThatDoesNotEncloseItsFunction) {
+  // A nested function over 10..20 whose source text is wider (a class's constructor): the text holds the function.
+  struct Case {
+    uint64_t start, end;
+    bool ok;
+  };
+  const Case cases[] = {{5, 30, true}, {10, 20, true}, {11, 30, false}, {5, 19, false}, {5, 2000, false}};
+  for (const Case & c : cases) {
+    Asm child(4);
+    GLECMA_Unit * nested = child_of(child);
+    Asm a;
+    const uint32_t k = a.unit(nested);
+    a.u->constants[k].text_start = c.start;
+    a.u->constants[k].text_end = c.end;
+    minimal(a);
+    if (c.ok) {
+      EXPECT_EQ(a.seal(), GLECMA_OK) << c.start << ".." << c.end << " " << glecma_verify_rule_name(a.error.rule);
+    } else {
+      expect_rule(a, GLECMA_VERIFY_NESTED);
+    }
+  }
+  // A constant that is no function has no source text.
+  Asm a;
+  uint32_t k;
+  GLECMA_Constant * number = a.constant(GLECMA_CONSTANT_NUMBER, &k);
+  number->text_end = 1;
+  minimal(a);
+  expect_rule(a, GLECMA_VERIFY_CONSTANTS);
+}
+
 // ---- Privilege ---------------------------------------------------------------------------------
 
 // A privileged unit that reads an internal slot.

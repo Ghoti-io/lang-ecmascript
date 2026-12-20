@@ -21,3 +21,14 @@ check(FP.toString.call(Object.prototype.hasOwnProperty) === "function hasOwnProp
 threw = false;
 try { FP.toString.call({}); } catch (e) { threw = e instanceof TypeError; }
 check(threw, "toString of a non-function");
+// The source text of a class is the whole class's, with a constructor written or not (clause 15.7.14); a method's is its own.
+var written = class Written extends Object { m() { return 1; } constructor(a) { super(); this.a = a; } static s() {} };
+check(written.toString() === "class Written extends Object { m() { return 1; } constructor(a) { super(); this.a = a; } static s() {} }",
+      "a class with a constructor");
+class Plain { constructor() {} get g() { return 0; } }
+check(Plain.toString() === "class Plain { constructor() {} get g() { return 0; } }", "a class declaration with a constructor");
+check(class { x = 1; }.toString() === "class { x = 1; }", "a class without a constructor");
+check(written.prototype.m.toString() === "m() { return 1; }", "a method");
+check(written.s.toString() === "s() {}", "a static method, without static");
+var inner = function () { return class Inner { constructor() { return; } }; };
+check(inner().toString() === "class Inner { constructor() { return; } }", "a class in a function compiled on its first call");

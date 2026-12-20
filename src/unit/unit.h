@@ -211,6 +211,10 @@ typedef struct GLECMA_Unit GLECMA_Unit;
 /** @brief One constant of the pool. */
 typedef struct GLECMA_Constant {
   uint32_t type; ///< A ::GLECMA_ConstantType.
+  /* A function constant whose source text is wider than its own range: a class's constructor, whose [[SourceText]] is the
+   * whole class (clause 15.7.14). Both are 0 when the text is the function's own range. */
+  uint64_t text_start;
+  uint64_t text_end;
   union {
     uint64_t number_bits; ///< The IEEE 754 bits.
     struct {

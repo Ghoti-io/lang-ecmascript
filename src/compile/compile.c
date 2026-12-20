@@ -5488,6 +5488,12 @@ static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t n
         ? compile_function_kind(f, ctor, derived ? GLECMA_FNKIND_DERIVED_CONSTRUCTOR : GLECMA_FNKIND_CONSTRUCTOR)
         : default_constructor(f, n, derived);
   }
+  // The constructor's [[SourceText]] is the whole class's (clause 15.7.14), whether it is written or not; its own
+  // range stays what a first call parses again.
+  if (!failed(c) && ctor != NULL) {
+    f->unit->constants[constant].text_start = glecma_node_start(n);
+    f->unit->constants[constant].text_end = glecma_node_end(n);
+  }
   if (failed(c)) {
     gcu_allocator_free(c->allocator, privates);
     gcu_allocator_free(c->allocator, elements);
