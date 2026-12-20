@@ -810,9 +810,11 @@ BENCH_SOURCES := $(shell find bench -type f -name '*.c' 2>/dev/null | sort)
 BENCH_EXECUTABLES := $(patsubst bench/%.c,$(APP_DIR)/bench/%$(EXE_EXTENSION),$(BENCH_SOURCES))
 -include $(patsubst bench/%.c,$(APP_DIR)/bench/%.d,$(BENCH_SOURCES))
 
+# The libraries after the archive that needs them: a linker that drops an unreferenced one (--as-needed) would
+# otherwise lose libm, which only the engine's objects name.
 $(APP_DIR)/bench/%$(EXE_EXTENSION): bench/%.c $(APP_DIR)/$(STATIC_TARGET) $(FLAGS_STAMP) | $(LIBVER_GEN)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDE) -MMD -MP -MF $(@D)/$(*F).d -o $@ $< $(LDFLAGS) $(ECMALIBRARY)
+	$(CC) $(CFLAGS) $(INCLUDE) -MMD -MP -MF $(@D)/$(*F).d -o $@ $< $(ECMALIBRARY) $(LDFLAGS)
 
 bench: $(BENCH_EXECUTABLES) ## Run the benchmark harness (prints a calibration result first)
 	@if [ -z "$(strip $(BENCH_EXECUTABLES))" ]; then \

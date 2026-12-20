@@ -251,15 +251,24 @@ static void to_utf16(File * f) {
   f->units = out;
 }
 
-static void load_corpus(void) {
-  if (file_count > 0) {
-    return;
-  }
+/* One row of the corpus table: the file it names, what to call it and its goal. */
+typedef struct {
+  char path[512];
+  char name[160];
+  bool module;
+} Row;
+
+static FILE * open_table(void) {
   FILE * table = fopen(table_path, "r");
   if (table == NULL) {
     fprintf(stderr, "bench_corpus: cannot open %s (run from the library root, or pass --table)\n", table_path);
     exit(1);
   }
+  return table;
+}
+
+/* The next row of the table; false at its end. */
+static bool next_row(FILE * table, Row * row) {
   char line[2048];
   while (fgets(line, sizeof line, table) != NULL) {
     if (line[0] == '#' || line[0] == '\n') {
@@ -279,9 +288,6 @@ static void load_corpus(void) {
     if (n < 6) {
       fail("a row of the corpus table has too few fields");
     }
-    if (file_count == MAX_FILES) {
-      fail("too many corpus files");
-    }
     char directory[160];
     snprintf(directory, sizeof directory, "%s-%s", fields[0], fields[1]);
     for (char * c = directory; *c != '\0'; c++) {
@@ -289,19 +295,63 @@ static void load_corpus(void) {
         *c = '_';
       }
     }
-    char path[512];
-    if (snprintf(path, sizeof path, "%s/%s/%s", corpus_dir, directory, fields[3]) >= (int)sizeof path) {
+    if (snprintf(row->path, sizeof row->path, "%s/%s/%s", corpus_dir, directory, fields[3]) >= (int)sizeof row->path) {
       fail("a corpus path is too long");
     }
-    File * f = &files[file_count];
-    f->utf8 = read_file(path, &f->bytes);
-    if (f->utf8 == NULL || f->bytes == 0) {
-      fprintf(stderr, "bench_corpus: cannot read %s: fetch the corpus with `make fetch-corpus` "
-          "(tools/corpus/fetch.sh)\n", path);
-      exit(1);
+    snprintf(row->name, sizeof row->name, "%s/%s", fields[0], fields[3]);
+    row->module = strcmp(fields[5], "module") == 0;
+    return true;
+  }
+  return false;
+}
+
+/* The bytes of a row's file, without reading it; 0 for one that is not there. */
+static size_t row_bytes(const Row * row) {
+  FILE * f = fopen(row->path, "rb");
+  if (f == NULL) {
+    return 0;
+  }
+  const long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+  fclose(f);
+  return size > 0 ? (size_t)size : 0;
+}
+
+static _Noreturn void missing(const char * path) {
+  fprintf(stderr, "bench_corpus: cannot read %s: fetch the corpus with `make fetch-corpus` "
+      "(tools/corpus/fetch.sh)\n", path);
+  exit(1);
+}
+
+/* Every file the table names is there. Run before anything is measured, so that a corpus not yet fetched is said to be
+ * that, and not a failed measurement. It loads nothing. */
+static void require_corpus(void) {
+  FILE * table = open_table();
+  Row row;
+  while (next_row(table, &row)) {
+    if (row_bytes(&row) == 0) {
+      missing(row.path);
     }
-    snprintf(f->name, sizeof f->name, "%s/%s", fields[0], fields[3]);
-    f->module = strcmp(fields[5], "module") == 0;
+  }
+  fclose(table);
+}
+
+static void load_corpus(void) {
+  if (file_count > 0) {
+    return;
+  }
+  FILE * table = open_table();
+  Row row;
+  while (next_row(table, &row)) {
+    if (file_count == MAX_FILES) {
+      fail("too many corpus files");
+    }
+    File * f = &files[file_count];
+    f->utf8 = read_file(row.path, &f->bytes);
+    if (f->utf8 == NULL || f->bytes == 0) {
+      missing(row.path);
+    }
+    snprintf(f->name, sizeof f->name, "%s", row.name);
+    f->module = row.module;
     to_utf16(f);
     file_count++;
   }
@@ -502,62 +552,28 @@ static void report_rss(const Case * c) {
   if (pid == 0) {
     /* Only this file is loaded: the others are read and dropped one by one, which leaves a high-water
      * mark of the whole corpus, so this reads the table and then the one file it wants. */
-    FILE * table = fopen(table_path, "r");
-    if (table == NULL) {
-      _exit(1);
-    }
-    char line[2048];
+    FILE * table = open_table();
+    Row row, best;
     size_t best_bytes = 0;
-    char best_path[512] = "";
-    char best_name[160] = "";
-    bool best_module = false;
-    while (fgets(line, sizeof line, table) != NULL) {
-      if (line[0] == '#' || line[0] == '\n') {
-        continue;
-      }
-      char * fields[10];
-      size_t n = 0;
-      for (char * p = line; n < 10;) {
-        fields[n++] = p;
-        char * tab = strchr(p, '\t');
-        if (tab == NULL) {
-          break;
-        }
-        *tab = '\0';
-        p = tab + 1;
-      }
-      char directory[160];
-      snprintf(directory, sizeof directory, "%s-%s", fields[0], fields[1]);
-      for (char * p = directory; *p != '\0'; p++) {
-        if (*p == '/') {
-          *p = '_';
-        }
-      }
-      char path[512];
-      snprintf(path, sizeof path, "%s/%s/%s", corpus_dir, directory, fields[3]);
-      FILE * f = fopen(path, "rb");
-      if (f == NULL) {
-        continue;
-      }
-      fseek(f, 0, SEEK_END);
-      long size = ftell(f);
-      fclose(f);
-      if (size > 0 && (size_t)size > best_bytes) {
-        best_bytes = (size_t)size;
-        snprintf(best_path, sizeof best_path, "%s", path);
-        snprintf(best_name, sizeof best_name, "%s/%s", fields[0], fields[3]);
-        best_module = strcmp(fields[5], "module") == 0;
+    while (next_row(table, &row)) {
+      const size_t size = row_bytes(&row);
+      if (size > best_bytes) {
+        best_bytes = size;
+        best = row;
       }
     }
     fclose(table);
+    if (best_bytes == 0) {
+      _exit(1);
+    }
     File f;
     memset(&f, 0, sizeof f);
-    f.utf8 = read_file(best_path, &f.bytes);
+    f.utf8 = read_file(best.path, &f.bytes);
     if (f.utf8 == NULL) {
       _exit(1);
     }
-    snprintf(f.name, sizeof f.name, "%s", best_name);
-    f.module = best_module;
+    snprintf(f.name, sizeof f.name, "%s", best.name);
+    f.module = best.module;
     if (c->utf16) {
       to_utf16(&f);
     }
@@ -599,6 +615,7 @@ int main(int argc, char ** argv) {
       return 2;
     }
   }
+  require_corpus();
   /* The process measurements first, in children of a process that has loaded nothing. */
   printf("lang-ecmascript %s, process peak memory, a fresh process per case over the largest file of the corpus\n",
       glecma_version_string());
