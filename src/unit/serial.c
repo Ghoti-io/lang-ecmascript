@@ -286,6 +286,26 @@ static void w_unit(W * w, const GLECMA_Unit * u, const uint32_t * children) {
   }
   w32(w, u->feedback_count);
   w_bytes(w, u->feedback, u->feedback_count);
+  w32(w, u->module_request_count);
+  for (uint32_t i = 0; i < u->module_request_count; i++) {
+    const GLECMA_ModuleRequest * m = &u->module_requests[i];
+    w32(w, m->specifier);
+    w32(w, m->attribute_first);
+    w32(w, m->attribute_count);
+  }
+  w32(w, u->module_attribute_count);
+  for (uint32_t i = 0; i < u->module_attribute_count; i++) {
+    w32(w, u->module_attributes[i].key);
+    w32(w, u->module_attributes[i].value);
+  }
+  w32(w, u->module_entry_count);
+  for (uint32_t i = 0; i < u->module_entry_count; i++) {
+    const GLECMA_ModuleEntry * e = &u->module_entries[i];
+    w8(w, e->kind);
+    w32(w, e->request);
+    w32(w, e->name);
+    w32(w, e->local);
+  }
 }
 
 GLECMA_Result glecma_unit_serialize(const GLECMA_Unit * unit, GLECMA_SerialPurpose purpose,
@@ -704,6 +724,30 @@ static void r_unit(R * r, GLECMA_Unit * u) {
     if (glecma_unit_add_feedback(u, (GLECMA_SiteKind)site) != GLECMA_OK) {
       r_fail(r, GLECMA_ERR_OOM);
     }
+  }
+  n = r_count(r, 12);
+  for (uint32_t i = 0; i < n && r->result == GLECMA_OK; i++) {
+    GLECMA_ModuleRequest * m;
+    R_ADD(m, glecma_unit_add_module_request, u);
+    m->specifier = r32(r);
+    m->attribute_first = r32(r);
+    m->attribute_count = r32(r);
+  }
+  n = r_count(r, 8);
+  for (uint32_t i = 0; i < n && r->result == GLECMA_OK; i++) {
+    GLECMA_ModuleAttribute * m;
+    R_ADD(m, glecma_unit_add_module_attribute, u);
+    m->key = r32(r);
+    m->value = r32(r);
+  }
+  n = r_count(r, 13);
+  for (uint32_t i = 0; i < n && r->result == GLECMA_OK; i++) {
+    GLECMA_ModuleEntry * e;
+    R_ADD(e, glecma_unit_add_module_entry, u);
+    e->kind = (uint8_t)r8(r);
+    e->request = r32(r);
+    e->name = r32(r);
+    e->local = r32(r);
   }
 }
 

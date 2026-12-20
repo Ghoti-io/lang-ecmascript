@@ -21,10 +21,17 @@ for f in tests/data/builtins/*.js; do
   if head -n 1 "$f" | grep -q '^// flags: noStrict'; then
     modes=sloppy
   fi
+  # A module (one that imports nothing: linking is not built) says so on its first line, and has no sloppy form.
+  if head -n 1 "$f" | grep -q '^// flags: module'; then
+    modes=module
+  fi
   for mode in $modes; do
     flags=-
     # A script that settles through the job queue says so on its first line, and reports through $DONE as test262's do.
     if head -n 1 "$f" | grep -q '^// flags: async'; then
+      flags=async
+    fi
+    if head -n 1 "$f" | grep -q '^// flags: module async'; then
       flags=async
     fi
     # A script that runs a nested script ($262.evalScript, createRealm) is in an opaque host operation, which declares a C

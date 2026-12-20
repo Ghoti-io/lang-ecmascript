@@ -54,14 +54,17 @@ typedef struct {
  */
 typedef struct {
   uint32_t size;
-  uint32_t flags;      ///< GLECMA_OPTIONS_HASH_SEED_SET.
+  uint32_t flags;      ///< GLECMA_OPTIONS_HASH_SEED_SET, GLECMA_OPTIONS_RUN_LIMITS_SET.
   uint64_t values[GLECMA_OPTION_COUNT];
   uint64_t hash_seed;  ///< The host's hash seed, when the flag says so.
+  GLECMA_Limits run_limits; ///< The host's caps on text compiled at run time, resolved, when the flag says so.
 } GLECMA_OptionsBytes;
 
 /** @brief The flag of ::GLECMA_OptionsBytes that says the host supplied the
  *  hash seed (any value, zero included). */
 #define GLECMA_OPTIONS_HASH_SEED_SET 0x1u
+/** @brief The flag that says the host set the caps on text compiled at run time. */
+#define GLECMA_OPTIONS_RUN_LIMITS_SET 0x2u
 
 struct GLECMA_ObjectMethods;
 struct GRCORE_HostType;
@@ -101,6 +104,7 @@ struct GLECMA_Agent {
 
   /** The front-end caps of the text `eval` and a dynamic function compile: the defaults. A test lowers them. */
   GLECMA_Limits run_limits;
+  bool run_limits_set; ///< The host set them (else the defaults).
 
   /** The six agent root slots, reported first by the root source. */
   GLECMA_Value roots[GLECMA_ROOT_COUNT];

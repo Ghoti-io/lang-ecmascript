@@ -667,6 +667,15 @@ GLECMA_RealmKind glecma_realm_kind(const GLECMA_Agent * agent, GLECMA_Handle rea
   return rc == NULL ? GLECMA_REALM_HOST_HELD : (GLECMA_RealmKind)rc->kind;
 }
 
+void glecma_realm_features(const GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_FeatureSet * out) {
+  const RealmCell * rc = realm_h(agent, realm);
+  if (rc != NULL) {
+    *out = rc->features;
+  } else {
+    *out = (GLECMA_FeatureSet)GLECMA_FEATURE_SET_INIT;
+  }
+}
+
 bool glecma_realm_has_feature(const GLECMA_Agent * agent, GLECMA_Handle realm, const char * name) {
   const RealmCell * rc = realm_h(agent, realm);
   return rc != NULL && glecma_feature_set_has(&rc->features, name);

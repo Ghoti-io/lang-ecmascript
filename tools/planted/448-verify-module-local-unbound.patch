@@ -1,0 +1,11 @@
+--- a/src/unit/verify.c
++++ b/src/unit/verify.c
+@@ -257,7 +257,7 @@
+     ok = e->kind < GLECMA_MODULE_ENTRY_COUNT &&
+         (has_request ? e->request < requests : e->request == GLECMA_NO_INDEX) &&
+         (has_name ? e->name < names : e->name == GLECMA_NO_INDEX) &&
+-        (has_local ? e->local < names : e->local == GLECMA_NO_INDEX) && (!local_binding || bound[e->local] != 0);
++        (has_local ? e->local < names : e->local == GLECMA_NO_INDEX) && (bound[0] <= 1);
+   }
+   u->allocator->free_fn(u->allocator->ctx, bound);
+   return ok || refuse(v, GLECMA_VERIFY_MODULE, 0);

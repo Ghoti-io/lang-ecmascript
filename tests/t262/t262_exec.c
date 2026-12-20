@@ -545,6 +545,16 @@ static const char * missing_host_member(const char * text) {
   return NULL;
 }
 
+/* Whether the promise a run answered with is rejected, and why. */
+static bool promise_rejection(GLECMA_Agent * agent, GLECMA_Value * out_reason) {
+  const GLECMA_Value promise = glecma_agent_root(agent, GLECMA_ROOT_RUN_RESULT);
+  GLECMA_Value state = GLECMA_UNDEFINED;
+  return glecma_value_is_object(promise) &&
+      glecma_islot_get(agent, promise, GLECMA_ISLOT_PROMISE_STATE, &state) && glecma_value_is_number(state) &&
+      glecma_number_value(state) == 2.0 &&
+      glecma_islot_get(agent, promise, GLECMA_ISLOT_PROMISE_RESULT, out_reason);
+}
+
 static void run_pair(char * mode, char * path, char * includes, char * flags, char * negative) {
   bool strict = strcmp(mode, "strict") == 0, module = strcmp(mode, "module") == 0;
   bool is_async = strstr(flags, "async") != NULL;
@@ -620,12 +630,6 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
     glecma_source_release(source);
     return;
   }
-  if (module) {
-    answer("PENDING", "module goal is not run until M5");
-    glecma_tree_destroy(tree);
-    glecma_source_release(source);
-    return;
-  }
   async_verdict[0] = '\0';
   World w;
   current_world = &w;
@@ -661,9 +665,17 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
     goto done;
   }
   if (glecma_unit_record_bind(agent, realm, unit->identity, unit->ordinal, &record, NULL) != GLECMA_OK ||
-      glecma_unit_record_install(agent, record, unit, NULL) != GLECMA_OK ||
-      glecma_run_prepare_script(agent, record, global, NULL) != GLECMA_OK) {
+      glecma_unit_record_install(agent, record, unit, NULL) != GLECMA_OK) {
     answer("FAIL", "the run could not be prepared");
+    goto done;
+  }
+  s = glecma_run_prepare_script(agent, record, global, NULL);
+  if (s != GLECMA_OK) {
+    if (module && s == GLECMA_ERR_UNSUPPORTED) {
+      answer("PENDING", "module resolution (M5)");
+    } else {
+      answer("FAIL", "the run could not be prepared");
+    }
     goto done;
   }
   {
@@ -678,6 +690,10 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
       r = grcore_resume(w.ctx, &outcome);
     }
     bool runtime_negative = strncmp(negative, "runtime:", 8) == 0;
+    /* A module that awaits answers with its promise, which the host reads: a rejection is the module's throw. */
+    GLECMA_Value rejected = GLECMA_UNDEFINED;
+    const bool module_threw = module && r == GRCORE_OK && outcome == GRCORE_OUTCOME_FINISHED &&
+        (unit->flags & GLECMA_UNIT_ASYNC) != 0 && promise_rejection(agent, &rejected);
     if (r == GRCORE_OK && outcome == GRCORE_OUTCOME_FINISHED && is_async && !runtime_negative) {
       // The verdict is what $DONE printed once the job queue was drained.
       if (strcmp(async_verdict, "Test262:AsyncTestComplete") == 0) {
@@ -686,6 +702,16 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
         answer("FAIL", async_verdict + 25);
       } else {
         answer("FAIL", "the async test never called $DONE");
+      }
+    } else if (module_threw) {
+      char name[80], message[160];
+      thrown_name(agent, rejected, name, sizeof(name));
+      thrown_message(agent, rejected, message, sizeof(message));
+      if (runtime_negative && strcmp(name, negative + 8) == 0) {
+        answer("PASS", NULL);
+      } else {
+        snprintf(detail, sizeof(detail), "threw %s: %s", name, message);
+        answer("FAIL", detail);
       }
     } else if (r == GRCORE_OK && outcome == GRCORE_OUTCOME_FINISHED) {
       answer(runtime_negative ? "FAIL" : "PASS", runtime_negative ? "expected a throw and none came" : NULL);

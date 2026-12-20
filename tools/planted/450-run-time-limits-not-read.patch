@@ -1,0 +1,11 @@
+--- a/src/agent/agent.c
++++ b/src/agent/agent.c
+@@ -304,7 +304,7 @@
+   agent->heap = heap;
+   agent->allocator = allocator;
+   agent->run_limits = (GLECMA_Limits)GLECMA_LIMITS_INIT;
+-  agent->run_limits_set = glecma_options_read_run_limits(grcore_context_options(context), &agent->run_limits);
++  agent->run_limits_set = false;
+   for (unsigned i = 0; i < GLECMA_ROOT_COUNT; i++) {
+     agent->roots[i] = GLECMA_UNDEFINED;
+   }

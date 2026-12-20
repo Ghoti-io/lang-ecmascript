@@ -58,6 +58,7 @@
 // engine.h
 #define glecma_engine_descriptor GHOTIIO_LANG_ECMASCRIPT(glecma_engine_descriptor)
 #define glecma_engine_find GHOTIIO_LANG_ECMASCRIPT(glecma_engine_find)
+#define glecma_engine_set_run_time_limits GHOTIIO_LANG_ECMASCRIPT(glecma_engine_set_run_time_limits)
 #define glecma_engine_register GHOTIIO_LANG_ECMASCRIPT(glecma_engine_register)
 
 // goals.h
@@ -165,6 +166,7 @@
 #define glecma_options_get GHOTIIO_LANG_ECMASCRIPT(glecma_options_get)
 #define glecma_agent_option GHOTIIO_LANG_ECMASCRIPT(glecma_agent_option)
 #define glecma_options_read GHOTIIO_LANG_ECMASCRIPT(glecma_options_read)
+#define glecma_options_read_run_limits GHOTIIO_LANG_ECMASCRIPT(glecma_options_read_run_limits)
 #define glecma_agent_alloc_failed GHOTIIO_LANG_ECMASCRIPT(glecma_agent_alloc_failed)
 #define glecma_agent_heap_result GHOTIIO_LANG_ECMASCRIPT(glecma_agent_heap_result)
 #define glecma_agent_handles_release GHOTIIO_LANG_ECMASCRIPT(glecma_agent_handles_release)

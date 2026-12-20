@@ -88,6 +88,11 @@ ADD(glecma_unit_add_handler, GLECMA_Handler, handlers, handler_count, handler_ca
 ADD(glecma_unit_add_position, GLECMA_Position, positions, position_count, position_capacity)
 ADD(glecma_unit_add_poll, uint32_t, polls, poll_count, poll_capacity)
 ADD(glecma_unit_add_block_range, GLECMA_BlockRange, blocks, block_count, block_capacity)
+ADD(glecma_unit_add_module_request, GLECMA_ModuleRequest, module_requests, module_request_count,
+    module_request_capacity)
+ADD(glecma_unit_add_module_attribute, GLECMA_ModuleAttribute, module_attributes, module_attribute_count,
+    module_attribute_capacity)
+ADD(glecma_unit_add_module_entry, GLECMA_ModuleEntry, module_entries, module_entry_count, module_entry_capacity)
 
 GLECMA_Result glecma_unit_add_feedback(GLECMA_Unit * unit, GLECMA_SiteKind site) {
   void * base = unit->feedback;
@@ -218,6 +223,9 @@ static void unit_destroy(GLECMA_Unit * unit) {
   unit_free(unit, unit->polls);
   unit_free(unit, unit->written_params);
   unit_free(unit, unit->blocks);
+  unit_free(unit, unit->module_requests);
+  unit_free(unit, unit->module_attributes);
+  unit_free(unit, unit->module_entries);
   unit_free(unit, unit->feedback);
   unit_free(unit, unit->block_starts);
   unit_free(unit, unit->live_in);

@@ -333,6 +333,46 @@ TEST(Verifier, RefusesAnUnknownSetAndAKnownOneAtAHigherVersionByName) {
   }
 }
 
+TEST(Verifier, RefusesAModuleRecordThatPointsNowhere) {
+  // A module unit with one export of one of its module scope's bindings, then one fault each.
+  auto record = [](Asm & a) {
+    minimal(a);
+    a.u->kind = GLECMA_UNITKIND_MODULE;
+    a.u->flags |= GLECMA_UNIT_STRICT | GLECMA_UNIT_MODULE_CODE;
+    const uint16_t x[] = {'x'};
+    const uint32_t name = a.u->name_count;
+    GLECMA_UString * s = glecma_unit_add_name(a.u);
+    ASSERT_NE(s, nullptr);
+    ASSERT_EQ(glecma_unit_string(a.u, s, x, 1), GLECMA_OK);
+    GLECMA_ModuleRequest * r = glecma_unit_add_module_request(a.u);
+    ASSERT_NE(r, nullptr);
+    *r = {name, 0, 0};
+    GLECMA_ModuleEntry * e = glecma_unit_add_module_entry(a.u);
+    ASSERT_NE(e, nullptr);
+    *e = {GLECMA_MODULE_IMPORT, 0, name, name};
+  };
+  std::function<void(GLECMA_Unit *)> breaks[] = {
+      [](GLECMA_Unit *) {}, // the local name of an import is no binding of a module scope
+      [](GLECMA_Unit * u) { u->module_entries[0].kind = GLECMA_MODULE_ENTRY_COUNT; },
+      [](GLECMA_Unit * u) { u->module_entries[0].request = 1; },
+      [](GLECMA_Unit * u) { u->module_entries[0].name = GLECMA_NO_INDEX; },
+      [](GLECMA_Unit * u) { u->module_requests[0].specifier = u->name_count; },
+      [](GLECMA_Unit * u) { u->module_requests[0].attribute_count = 1; },
+      [](GLECMA_Unit * u) { u->kind = GLECMA_UNITKIND_SCRIPT; u->flags &= ~GLECMA_UNIT_MODULE_CODE; },
+  };
+  for (auto & spoil : breaks) {
+    Asm a;
+    record(a);
+    spoil(a.u);
+    expect_rule(a, GLECMA_VERIFY_MODULE);
+  }
+  // The same record with the entry made an indirect export, which names no binding, is accepted.
+  Asm a;
+  record(a);
+  a.u->module_entries[0].kind = GLECMA_MODULE_EXPORT_INDIRECT;
+  EXPECT_EQ(a.seal(), GLECMA_OK) << glecma_verify_rule_name(a.error.rule);
+}
+
 TEST(Verifier, RefusesAFeatureTheBuildLacks) {
   Asm a;
   minimal(a);

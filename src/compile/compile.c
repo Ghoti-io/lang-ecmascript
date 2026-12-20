@@ -56,6 +56,7 @@
 #include <ghoti.io/cutil/allocator.h>
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* The compiler's own stack use, per level of recursion, is measured per target by tests/unit/test_compile.cpp
@@ -243,6 +244,9 @@ struct Compiler {
   bool eval;              /* Indirect eval code (clause 19.2.1.1): a unit of the eval kind. */
   bool builtin;           /* The built-in mode: the dialect of the image (glecma_compile_builtin). */
   bool eager;             /* Every function is compiled with the script (a test's mode, and the image's). */
+  bool module;            /* The tree is a Module's. */
+  bool module_default;    /* It has an `export default` of no name of its own, which `*default*` holds. */
+  uint32_t default_index; /* The place of `*default*` in the module's environment. */
   GLECMA_Script * script; /* The script record every unit holds; NULL for the image. */
   /* One function compiled alone, from its constant (glecma_compile_function). */
   bool function_mode;
@@ -720,7 +724,7 @@ static uint32_t find_scope(Compiler * c, uint32_t kind, size_t start) {
 
 static bool is_lexical_decl(const GLECMA_Decl * d) {
   return d->kind == GLECMA_BDECL_LET || d->kind == GLECMA_BDECL_CONST || d->kind == GLECMA_BDECL_CLASS ||
-      d->kind == GLECMA_BDECL_CLASS_NAME;
+      d->kind == GLECMA_BDECL_CLASS_NAME || d->kind == GLECMA_BDECL_IMPORT;
 }
 
 /* Whether a read of the binding can find it uninitialized: a let, const or class, a block function, and a parameter
@@ -747,6 +751,7 @@ static uint8_t binding_kind(const GLECMA_Decl * d) {
   switch (d->kind) {
   case GLECMA_BDECL_LET: return BKIND_LET;
   case GLECMA_BDECL_CONST: return BKIND_CONST;
+  case GLECMA_BDECL_IMPORT: return BKIND_CONST; // immutable; linking makes it the other module's binding
   case GLECMA_BDECL_CLASS_NAME: return BKIND_CONST; // a class's inner name: immutable, and in its dead zone until the class is made
   case GLECMA_BDECL_CLASS: return BKIND_CLASS;
   case GLECMA_BDECL_PARAM: return BKIND_PARAM;
@@ -830,7 +835,8 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
   fr->unit_scope = GLECMA_NO_INDEX;
   fr->env_count = 0;
   const bool root = f->script && sc->kind == GLECMA_BSCOPE_SCRIPT;
-  const bool global = root && !c->eval;
+  const bool module_scope = scope == 0 && c->module;
+  const bool global = (root && !c->eval) && !c->module;
   /* Sloppy eval code declares its vars and functions in the caller's VariableEnvironment (clause 19.2.1.1 step 16). */
   const bool eval_vars = root && c->eval && !f->strict;
   const uint32_t marks = c->marks[scope];
@@ -864,12 +870,14 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
     }
   }
   /* The lexical environment of sloppy eval code is its own whatever it holds: DeclareEval starts its checks outside it. */
+  const uint32_t star_default_count = module_scope && c->module_default ? 1u : 0u;
   fr->has_env = env_bindings != 0 || (marks & MARK_ENV) != 0 || eval_var_count != 0 || annex_count != 0;
   f->top = fr;
   GLECMA_Binding * table = NULL;
   uint32_t table_count = 0;
-  if ((sc->decl_count != 0 || mapped_here || annex_count != 0) && (fr->has_env || global)) {
-    table = glecma_unit_alloc(f->unit, sc->decl_count + (mapped_here ? f->param_total : 0u) + annex_count,
+  if ((sc->decl_count != 0 || mapped_here || annex_count != 0 || star_default_count != 0) && (fr->has_env || global)) {
+    table = glecma_unit_alloc(f->unit,
+        sc->decl_count + (mapped_here ? f->param_total : 0u) + annex_count + star_default_count,
         sizeof(GLECMA_Binding));
     if (table == NULL) {
       fail_oom(c);
@@ -923,7 +931,8 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
       b->home = HOME_ENV;
       b->index = param_position(f, d->symbol);
       b->frame = fr;
-    } else if ((d->flags & GLECMA_DF_CAPTURED) != 0) {
+    } else if ((d->flags & GLECMA_DF_CAPTURED) != 0 || module_scope) {
+      /* A module's bindings are all in its environment, where another module can be linked to them. */
       b->home = HOME_ENV;
       b->index = fr->env_count++;
       b->frame = fr;
@@ -946,6 +955,15 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
           b->home == HOME_SLOT ? GLECMA_HOME_SLOT : GLECMA_HOME_ENVIRONMENT, lexical, binding_kind(d));
     }
   }
+  if (star_default_count != 0 && !failed(c)) {
+    /* `*default*` (clause 16.2.3.7): the binding an `export default` of no name of its own initializes. */
+    static const uint16_t star_default[] = {'*', 'd', 'e', 'f', 'a', 'u', 'l', 't', '*'};
+    c->default_index = fr->env_count++;
+    if (table != NULL) {
+      table_entry(f, table, &table_count, name_index_text(f, star_default, 9), c->default_index, GLECMA_HOME_ENVIRONMENT,
+          true, BKIND_CONST);
+    }
+  }
   for (uint32_t i = 0; table != NULL && annex_count != 0 && i < an->decl_count && !failed(c); i++) {
     const GLECMA_Decl * d = &an->decls[i];
     if ((d->flags & GLECMA_DF_ANNEX_B) == 0 || an->scopes[d->scope].var_scope != scope) {
@@ -962,6 +980,7 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
     }
   }
   if (failed(c)) {
+    gcu_allocator_free(f->unit->allocator, table); /* no scope holds it yet */
     return;
   }
   if (fr->has_env || global) {
@@ -969,9 +988,11 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
     GLECMA_UnitScope * us = glecma_unit_add_scope(f->unit);
     if (us == NULL) {
       fail_oom(c);
+      gcu_allocator_free(f->unit->allocator, table);
       return;
     }
     us->kind = global ? GLECMA_SCOPE_GLOBAL
+        : module_scope ? GLECMA_SCOPE_MODULE
         : (marks & MARK_VAR) != 0 ||
                 ((marks & MARK_NOT_VAR) == 0 && (sc->kind == GLECMA_BSCOPE_FUNCTION || sc->kind == GLECMA_BSCOPE_ARROW))
             ? GLECMA_SCOPE_FUNCTION
@@ -1031,6 +1052,7 @@ static void synthetic_frame(Fn * f, Frame * fr, uint32_t scope, uint32_t kind, u
   GLECMA_UnitScope * us = glecma_unit_add_scope(f->unit);
   if (us == NULL) {
     fail_oom(c);
+    gcu_allocator_free(f->unit->allocator, table);
     return;
   }
   us->kind = kind;
@@ -1183,7 +1205,7 @@ static void store_decl(Fn * f, uint32_t decl, uint32_t src, bool init, uint32_t 
   BindInfo * b = &c->bind[decl];
   const bool lexical = bind_lexical(d, b);
   if (!init) {
-    if (d->kind == GLECMA_BDECL_CONST || d->kind == GLECMA_BDECL_CLASS_NAME) {
+    if (d->kind == GLECMA_BDECL_CONST || d->kind == GLECMA_BDECL_CLASS_NAME || d->kind == GLECMA_BDECL_IMPORT) {
       if (lexical && (!b->initialized || b->no_elide)) {
         if (b->home == HOME_SLOT) {
           emit2(f, GLECMA_OP_CheckTdz, b->index, name_index_symbol(f, name_symbol));
@@ -3819,6 +3841,8 @@ static void completion_undefined(Fn * f) {
   }
 }
 
+static const uint16_t default_units[] = {'d', 'e', 'f', 'a', 'u', 'l', 't'};
+
 /* The function declarations a statement list holds directly (through labels) get their closures at scope entry. */
 static void hoist_functions(Fn * f, const GLECMA_Node * parent, size_t first, uint32_t scope) {
   Compiler * c = f->c;
@@ -3828,11 +3852,22 @@ static void hoist_functions(Fn * f, const GLECMA_Node * parent, size_t first, ui
     while (kind_of(s) == GLECMA_NODE_LABELLED_STATEMENT) {
       s = glecma_node_child(s, 1);
     }
-    if (kind_of(s) == GLECMA_NODE_EXPORT_DECLARATION || kind_of(s) != GLECMA_NODE_FUNCTION_DECLARATION) {
+    if (kind_of(s) == GLECMA_NODE_EXPORT_DECLARATION || kind_of(s) == GLECMA_NODE_EXPORT_DEFAULT) {
+      s = glecma_node_child(s, 0);
+    }
+    if (kind_of(s) != GLECMA_NODE_FUNCTION_DECLARATION) {
       continue;
     }
     const GLECMA_Node * id = glecma_node_child(s, 0);
     if (id == NULL) {
+      /* `export default function () {}`: the function is made with the module's other functions. */
+      uint32_t mark = f->next_slot;
+      int32_t v = closure_value(f, s, -1, default_units, 7u, true);
+      if (failed(c)) {
+        return;
+      }
+      emit3(f, GLECMA_OP_InitEnv, 0, c->default_index, (uint32_t)v);
+      f->next_slot = mark;
       continue;
     }
     uint32_t symbol = symbol_of_node(c, id);
@@ -5022,12 +5057,41 @@ static void stmt_with_labels(Fn * f, const GLECMA_Node * n, const GLECMA_Node **
     break;
   }
   case GLECMA_NODE_IMPORT_DECLARATION:
-  case GLECMA_NODE_EXPORT_DECLARATION:
-  case GLECMA_NODE_EXPORT_DEFAULT:
   case GLECMA_NODE_EXPORT_NAMED:
   case GLECMA_NODE_EXPORT_ALL:
-    unbuilt(c, "a module item");
+    break; /* in the unit's module record; nothing runs */
+  case GLECMA_NODE_EXPORT_DECLARATION:
+    stmt_with_labels(f, glecma_node_child(n, 0), NULL, 0);
     break;
+  case GLECMA_NODE_EXPORT_DEFAULT: {
+    const GLECMA_Node * value = glecma_node_child(n, 0);
+    const uint32_t vk = kind_of(value);
+    if (vk == GLECMA_NODE_FUNCTION_DECLARATION) {
+      break; /* made at instantiation */
+    }
+    if (vk == GLECMA_NODE_CLASS_DECLARATION && glecma_node_child(value, 0) != NULL) {
+      stmt_with_labels(f, value, NULL, 0);
+      break;
+    }
+    set_position(f, n, GLECMA_LOCATION_STATEMENT);
+    int32_t v;
+    if (vk == GLECMA_NODE_CLASS_DECLARATION || ((vk == GLECMA_NODE_FUNCTION_EXPRESSION ||
+            vk == GLECMA_NODE_CLASS_EXPRESSION) && glecma_node_child(value, 0) == NULL) ||
+        vk == GLECMA_NODE_ARROW_FUNCTION) {
+      /* An anonymous definition takes the name `default` (clause 16.2.3.7). */
+      if (vk == GLECMA_NODE_CLASS_DECLARATION) {
+        const uint32_t name_reg = alloc_slot(f);
+        load_string(f, name_reg, default_units, 7u);
+        v = class_value(f, value, -1, (int32_t)name_reg);
+      } else {
+        v = closure_value(f, value, -1, default_units, 7u, true);
+      }
+    } else {
+      v = expr(f, value, -1);
+    }
+    emit3(f, GLECMA_OP_InitEnv, f->env_depth - 1u, c->default_index, (uint32_t)v);
+    break;
+  }
   default:
     unbuilt(c, "a statement form");
     break;
@@ -6420,6 +6484,282 @@ static int32_t class_value(Fn * f, const GLECMA_Node * n, int32_t dst, int32_t n
 }
 
 /* The script's own unit. */
+/* ---- A Module's record (clause 16.2.1.7) --------------------------------------------------------- */
+
+/* Whether the module's own code, outside every function in it, awaits. */
+static bool awaits_at_top(Compiler * c, const GLECMA_Node * n) {
+  const uint32_t k = kind_of(n);
+  if (k == GLECMA_NODE_AWAIT_EXPRESSION ||
+      (k == GLECMA_NODE_FOR_OF_STATEMENT && (glecma_node_flags(n) & GLECMA_NODEF_AWAIT) != 0)) {
+    return true;
+  }
+  if (k == GLECMA_NODE_FUNCTION_DECLARATION || k == GLECMA_NODE_FUNCTION_EXPRESSION || k == GLECMA_NODE_ARROW_FUNCTION ||
+      k == GLECMA_NODE_STATIC_BLOCK || !check_stack(c)) {
+    return false;
+  }
+  const size_t count = glecma_node_child_count(n);
+  for (size_t i = 0; i < count; i++) {
+    const GLECMA_Node * child = glecma_node_child(n, i);
+    if (child != NULL && awaits_at_top(c, child)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* What the record is built with: for each name (by its index) the first request of that specifier and the import entry
+ * that binds it, each plus one; and the chain of requests of one specifier. */
+typedef struct ModuleBuild {
+  uint32_t *request_of, *import_of, *next_request;
+  uint32_t name_capacity, request_capacity;
+} ModuleBuild;
+
+static bool module_reserve(Fn * f, ModuleBuild * m, uint32_t names, uint32_t requests) {
+  Compiler * c = f->c;
+  if (names >= m->name_capacity) {
+    const uint32_t next = names * 2u + 16u;
+    uint32_t * a = gcu_allocator_calloc(c->allocator, next, sizeof(uint32_t));
+    uint32_t * b = gcu_allocator_calloc(c->allocator, next, sizeof(uint32_t));
+    if (a == NULL || b == NULL) {
+      gcu_allocator_free(c->allocator, a);
+      gcu_allocator_free(c->allocator, b);
+      fail_oom(c);
+      return false;
+    }
+    if (m->name_capacity != 0) {
+      memcpy(a, m->request_of, m->name_capacity * sizeof(uint32_t));
+      memcpy(b, m->import_of, m->name_capacity * sizeof(uint32_t));
+    }
+    gcu_allocator_free(c->allocator, m->request_of);
+    gcu_allocator_free(c->allocator, m->import_of);
+    m->request_of = a;
+    m->import_of = b;
+    m->name_capacity = next;
+  }
+  if (requests >= m->request_capacity) {
+    const uint32_t next = requests * 2u + 16u;
+    uint32_t * a = gcu_allocator_calloc(c->allocator, next, sizeof(uint32_t));
+    if (a == NULL) {
+      fail_oom(c);
+      return false;
+    }
+    if (m->request_capacity != 0) {
+      memcpy(a, m->next_request, m->request_capacity * sizeof(uint32_t));
+    }
+    gcu_allocator_free(c->allocator, m->next_request);
+    m->next_request = a;
+    m->request_capacity = next;
+  }
+  return true;
+}
+
+/* The index in the unit's names of an identifier's or a string's text. */
+static uint32_t module_name(Fn * f, const GLECMA_Node * n) {
+  const uint16_t * units;
+  size_t length;
+  (void)text_of(n, 0, &units, &length);
+  return name_index_text(f, units, length);
+}
+
+static int attribute_order(const void * a, const void * b) {
+  const uint32_t x = ((const GLECMA_ModuleAttribute *)a)->key, y = ((const GLECMA_ModuleAttribute *)b)->key;
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/* The request of `source` with `attributes` (NULL when there are none): an equal one already asked for, or a new one.
+ * Two are equal with one specifier and one set of attributes. */
+static uint32_t module_request(Fn * f, ModuleBuild * m, const GLECMA_Node * source, const GLECMA_Node * attributes) {
+  Compiler * c = f->c;
+  GLECMA_Unit * u = f->unit;
+  const uint32_t specifier = module_name(f, source);
+  const uint32_t first = u->module_attribute_count;
+  const size_t count = attributes == NULL ? 0 : glecma_node_child_count(attributes);
+  for (size_t i = 0; i < count && !failed(c); i++) {
+    const GLECMA_Node * a = glecma_node_child(attributes, i);
+    const uint32_t key = module_name(f, glecma_node_child(a, 0)), value = module_name(f, glecma_node_child(a, 1));
+    GLECMA_ModuleAttribute * out = glecma_unit_add_module_attribute(u);
+    if (out == NULL) {
+      fail_oom(c);
+      break;
+    }
+    out->key = key;
+    out->value = value;
+  }
+  if (failed(c) || !module_reserve(f, m, u->name_count, u->module_request_count)) {
+    return 0;
+  }
+  if (count > 1) {
+    qsort(u->module_attributes + first, count, sizeof(*u->module_attributes), attribute_order);
+  }
+  for (uint32_t i = m->request_of[specifier]; i != 0; i = m->next_request[i - 1u]) {
+    const GLECMA_ModuleRequest * r = &u->module_requests[i - 1u];
+    if (r->attribute_count == count && (count == 0 ||
+            memcmp(u->module_attributes + r->attribute_first, u->module_attributes + first,
+                count * sizeof(*u->module_attributes)) == 0)) {
+      u->module_attribute_count = first;
+      return i - 1u;
+    }
+  }
+  const uint32_t index = u->module_request_count;
+  GLECMA_ModuleRequest * r = glecma_unit_add_module_request(u);
+  if (r == NULL) {
+    fail_oom(c);
+    return 0;
+  }
+  r->specifier = specifier;
+  r->attribute_first = first;
+  r->attribute_count = (uint32_t)count;
+  m->next_request[index] = m->request_of[specifier];
+  m->request_of[specifier] = index + 1u;
+  return index;
+}
+
+static void module_entry(Fn * f, GLECMA_ModuleEntryKind kind, uint32_t request, uint32_t name, uint32_t local) {
+  GLECMA_ModuleEntry * e = glecma_unit_add_module_entry(f->unit);
+  if (e == NULL) {
+    fail_oom(f->c);
+    return;
+  }
+  e->kind = (uint8_t)kind;
+  e->request = request;
+  e->name = name;
+  e->local = local;
+}
+
+/* A local export: of a binding the module declares, or one it imports, which is passed on as the other module's. */
+static void module_export(Fn * f, ModuleBuild * m, uint32_t name, uint32_t local) {
+  const uint32_t at = local < m->name_capacity ? m->import_of[local] : 0u;
+  if (at != 0) {
+    const GLECMA_ModuleEntry imported = f->unit->module_entries[at - 1u];
+    if (imported.kind == GLECMA_MODULE_IMPORT) {
+      module_entry(f, GLECMA_MODULE_EXPORT_INDIRECT, imported.request, name, imported.name);
+      return;
+    }
+  }
+  module_entry(f, GLECMA_MODULE_EXPORT_LOCAL, GLECMA_NO_INDEX, name, local);
+}
+
+/* The names a binding target declares, each exported as itself. */
+static void module_export_names(Fn * f, ModuleBuild * m, const GLECMA_Node * target) {
+  if (target == NULL || failed(f->c) || !check_stack(f->c)) {
+    return;
+  }
+  switch (kind_of(target)) {
+  case GLECMA_NODE_IDENTIFIER: {
+    const uint32_t name = module_name(f, target);
+    module_export(f, m, name, name);
+    return;
+  }
+  case GLECMA_NODE_ASSIGNMENT_PATTERN:
+  case GLECMA_NODE_REST_ELEMENT:
+    module_export_names(f, m, glecma_node_child(target, 0));
+    return;
+  case GLECMA_NODE_PATTERN_PROPERTY:
+    module_export_names(f, m, glecma_node_child(target, 1));
+    return;
+  default:
+    for (size_t i = 0; i < glecma_node_child_count(target); i++) {
+      module_export_names(f, m, glecma_node_child(target, i));
+    }
+  }
+}
+
+/* ParseModule's entries: the imports first, since an export may name one that is declared after it. */
+static void module_record(Fn * f, const GLECMA_Node * root) {
+  Compiler * c = f->c;
+  ModuleBuild m = {NULL, NULL, NULL, 0, 0};
+  const size_t items = glecma_node_child_count(root);
+  for (size_t i = 0; i < items && !failed(c); i++) {
+    const GLECMA_Node * n = glecma_node_child(root, i);
+    if (kind_of(n) != GLECMA_NODE_IMPORT_DECLARATION) {
+      continue;
+    }
+    const uint32_t request = module_request(f, &m, glecma_node_child(n, 0), glecma_node_child(n, 1));
+    for (size_t j = 2; j < glecma_node_child_count(n) && !failed(c); j++) {
+      const GLECMA_Node * s = glecma_node_child(n, j);
+      tick(c, 1u);
+      const uint32_t at = f->unit->module_entry_count;
+      uint32_t local;
+      if (kind_of(s) == GLECMA_NODE_IMPORT_NAMESPACE_SPECIFIER) {
+        local = module_name(f, glecma_node_child(s, 0));
+        module_entry(f, GLECMA_MODULE_IMPORT_NAMESPACE, request, GLECMA_NO_INDEX, local);
+      } else if (kind_of(s) == GLECMA_NODE_IMPORT_DEFAULT_SPECIFIER) {
+        local = module_name(f, glecma_node_child(s, 0));
+        module_entry(f, GLECMA_MODULE_IMPORT, request, name_index_text(f, default_units, 7u), local);
+      } else {
+        const uint32_t imported = module_name(f, glecma_node_child(s, 0));
+        local = module_name(f, glecma_node_child(s, 1));
+        module_entry(f, GLECMA_MODULE_IMPORT, request, imported, local);
+      }
+      if (module_reserve(f, &m, f->unit->name_count, f->unit->module_request_count)) {
+        m.import_of[local] = at + 1u;
+      }
+    }
+  }
+  for (size_t i = 0; i < items && !failed(c); i++) {
+    const GLECMA_Node * n = glecma_node_child(root, i);
+    tick(c, 1u);
+    switch (kind_of(n)) {
+    case GLECMA_NODE_EXPORT_DECLARATION: {
+      const GLECMA_Node * d = glecma_node_child(n, 0);
+      if (kind_of(d) == GLECMA_NODE_VARIABLE_DECLARATION) {
+        for (size_t j = 0; j < glecma_node_child_count(d); j++) {
+          module_export_names(f, &m, glecma_node_child(glecma_node_child(d, j), 0));
+        }
+      } else {
+        module_export_names(f, &m, glecma_node_child(d, 0));
+      }
+      break;
+    }
+    case GLECMA_NODE_EXPORT_DEFAULT: {
+      const GLECMA_Node * d = glecma_node_child(n, 0);
+      const uint32_t dk = kind_of(d);
+      const uint32_t name = name_index_text(f, default_units, 7u);
+      if ((dk == GLECMA_NODE_FUNCTION_DECLARATION || dk == GLECMA_NODE_CLASS_DECLARATION) &&
+          glecma_node_child(d, 0) != NULL) {
+        module_export(f, &m, name, module_name(f, glecma_node_child(d, 0)));
+      } else {
+        static const uint16_t star_default[] = {'*', 'd', 'e', 'f', 'a', 'u', 'l', 't', '*'};
+        module_entry(f, GLECMA_MODULE_EXPORT_LOCAL, GLECMA_NO_INDEX, name, name_index_text(f, star_default, 9u));
+      }
+      break;
+    }
+    case GLECMA_NODE_EXPORT_NAMED: {
+      const GLECMA_Node * source = glecma_node_child(n, 0);
+      const uint32_t request =
+          source == NULL ? GLECMA_NO_INDEX : module_request(f, &m, source, glecma_node_child(n, 1));
+      for (size_t j = 2; j < glecma_node_child_count(n) && !failed(c); j++) {
+        const GLECMA_Node * s = glecma_node_child(n, j);
+        tick(c, 1u);
+        const uint32_t local = module_name(f, glecma_node_child(s, 0));
+        const uint32_t name = module_name(f, glecma_node_child(s, 1));
+        if (source == NULL) {
+          module_export(f, &m, name, local);
+        } else {
+          module_entry(f, GLECMA_MODULE_EXPORT_INDIRECT, request, name, local);
+        }
+      }
+      break;
+    }
+    case GLECMA_NODE_EXPORT_ALL: {
+      const uint32_t request = module_request(f, &m, glecma_node_child(n, 0), glecma_node_child(n, 1));
+      const GLECMA_Node * exported = glecma_node_child(n, 2);
+      if (exported == NULL) {
+        module_entry(f, GLECMA_MODULE_EXPORT_STAR, request, GLECMA_NO_INDEX, GLECMA_NO_INDEX);
+      } else {
+        module_entry(f, GLECMA_MODULE_EXPORT_NAMESPACE, request, module_name(f, exported), GLECMA_NO_INDEX);
+      }
+      break;
+    }
+    default:
+      break;
+    }
+  }
+  gcu_allocator_free(c->allocator, m.request_of);
+  gcu_allocator_free(c->allocator, m.import_of);
+  gcu_allocator_free(c->allocator, m.next_request);
+}
+
 static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, Attempt * att) {
   Fn f;
   memset(&f, 0, sizeof(f));
@@ -6429,7 +6769,7 @@ static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, At
   f.script = true;
   f.scope = 0;
   f.var_scope = 0;
-  f.kind = c->eval ? GLECMA_UNITKIND_EVAL : GLECMA_UNITKIND_SCRIPT;
+  f.kind = c->module ? GLECMA_UNITKIND_MODULE : c->eval ? GLECMA_UNITKIND_EVAL : GLECMA_UNITKIND_SCRIPT;
   f.wide_jumps = wide;
   f.strict = glecma_tree_strict(c->tree);
   f.ctx = c->root_ctx | (f.strict ? GLECMA_CONTEXT_STRICT : 0u);
@@ -6437,7 +6777,7 @@ static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, At
   f.chain_nullish = NO_LABEL;
   f.function_node = root;
   const GLECMA_ScopeInfo * sc = &c->an->scopes[0];
-  c->marks[0] = 0;
+  c->marks[0] = c->module ? MARK_ENV : 0;
   if (c->eval) {
     memset(c->annex_slot, 0, (c->an->symbol_count + 1u) * sizeof(*c->annex_slot));
   }
@@ -6459,15 +6799,29 @@ static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, At
   unit_header(&f, f.kind, 0, c->source_end, sc->flags);
   u->param_count = 0;
   u->formal_length = 0;
+  if (c->module) {
+    u->flags |= GLECMA_UNIT_MODULE_CODE | (awaits_at_top(c, root) ? GLECMA_UNIT_ASYNC : 0u);
+  }
   f.completion = alloc_slot(&f);
   set_position(&f, root, GLECMA_LOCATION_STATEMENT);
   emit0(&f, GLECMA_OP_Entry);
   emit1(&f, GLECMA_OP_LoadUndefined, f.completion);
+  /* A module that awaits is an async function's body: whatever leaves it by a throw rejects its promise. */
+  const bool settles = (u->flags & GLECMA_UNIT_ASYNC) != 0;
+  uint32_t rejection = 0, rejection_handler = 0;
+  if (settles) {
+    rejection = alloc_slot(&f);
+    if (reserve_handler(&f, &rejection_handler, GLECMA_HANDLER_CATCH, rejection) == NULL) {
+      glecma_unit_release(u);
+      fn_release(c, &f);
+      return;
+    }
+  }
   Frame fr;
   frame_begin(&f, &fr, 0, true);
   begin_region(&f);
   frame_initialize_slots(&f, &fr); /* Eval code's own lexical bindings; a script's are the global environment's. */
-  if (!c->eval && fr.unit_scope != GLECMA_NO_INDEX && u->scopes[fr.unit_scope].binding_count != 0) {
+  if (!c->eval && !c->module && fr.unit_scope != GLECMA_NO_INDEX && u->scopes[fr.unit_scope].binding_count != 0) {
     emit1(&f, GLECMA_OP_DeclareGlobals, fr.unit_scope);
     u->scopes[fr.unit_scope].start = u->code_size;
   }
@@ -6482,6 +6836,9 @@ static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, At
       emit1(&f, GLECMA_OP_DeclareEval, fr.unit_scope);
     }
   }
+  if (c->module) {
+    module_record(&f, root);
+  }
   hoist_functions(&f, root, 0, 0);
   stmt_list(&f, root, 0);
   if (fr.unit_scope != GLECMA_NO_INDEX) {
@@ -6490,7 +6847,20 @@ static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, At
   if (fr.has_env) {
     f.env_depth--;
   }
-  emit1(&f, GLECMA_OP_Return, f.completion);
+  if (c->module) {
+    emit1(&f, GLECMA_OP_LoadUndefined, f.completion); /* a module's evaluation has no completion value */
+  }
+  if (settles) {
+    emit2(&f, GLECMA_OP_AsyncSettle, f.completion, 0);
+    if (!failed(c)) {
+      GLECMA_Handler * h = &f.unit->handlers[rejection_handler];
+      h->end = f.unit->code_size;
+      h->target = f.unit->code_size;
+      emit2(&f, GLECMA_OP_AsyncSettle, rejection, 1);
+    }
+  } else {
+    emit1(&f, GLECMA_OP_Return, f.completion);
+  }
   f.top = NULL;
   bool ok = finish_unit(&f);
   bool overflow = f.overflow;
@@ -6543,11 +6913,26 @@ static GLECMA_Result compile_tree(const GLECMA_Tree * tree, const GLECMA_Allocat
     return GLECMA_ERR_INVALID;
   }
   uint32_t goal = glecma_tree_goal(tree);
-  if (goal != GLECMA_PARSE_SCRIPT && goal != GLECMA_PARSE_INDIRECT_EVAL && goal != GLECMA_PARSE_DIRECT_EVAL) {
-    glecma_failure_set(failure, GLECMA_ERR_INVALID, "the tree is not a Script", NULL, NULL, 0, NULL);
+  if (goal != GLECMA_PARSE_SCRIPT && goal != GLECMA_PARSE_MODULE && goal != GLECMA_PARSE_INDIRECT_EVAL &&
+      goal != GLECMA_PARSE_DIRECT_EVAL) {
+    glecma_failure_set(failure, GLECMA_ERR_INVALID, "the tree is no Script and no Module", NULL, NULL, 0, NULL);
     return GLECMA_ERR_INVALID;
   }
-  c.eval = goal != GLECMA_PARSE_SCRIPT;
+  c.module = goal == GLECMA_PARSE_MODULE;
+  c.eval = goal == GLECMA_PARSE_INDIRECT_EVAL || goal == GLECMA_PARSE_DIRECT_EVAL;
+  if (c.module) {
+    /* AWAIT: a computed key at a module's top level may await, and a method read again is read with its key. */
+    c.root_ctx = GLECMA_CONTEXT_STRICT | GLECMA_CONTEXT_MODULE | GLECMA_CONTEXT_AWAIT;
+    const GLECMA_Node * items = glecma_tree_root(tree);
+    for (size_t i = 0; i < glecma_node_child_count(items); i++) {
+      const GLECMA_Node * n = glecma_node_child(items, i);
+      if (kind_of(n) == GLECMA_NODE_EXPORT_DEFAULT) {
+        const GLECMA_Node * d = glecma_node_child(n, 0);
+        c.module_default = !((kind_of(d) == GLECMA_NODE_FUNCTION_DECLARATION ||
+                                 kind_of(d) == GLECMA_NODE_CLASS_DECLARATION) && glecma_node_child(d, 0) != NULL);
+      }
+    }
+  }
   if (c.eval) {
     /* Eval code's names are looked up from the environments it runs in (clause 19.2.1.1). */
     c.root_dynamic = true;

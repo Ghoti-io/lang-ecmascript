@@ -1223,6 +1223,31 @@ under wine, which is not a Windows stack); a real Windows machine is the place
 for it.
 
 
+### The smallest supported native stack
+
+With the default limits, the smallest native stack the library supports for a
+context that compiles text at run time is **a thread of 1 MiB whose context
+grants 896 KiB of it** (`grcore_options_set_native_stack_bytes`). That is the
+stack a Windows main thread starts with and the default
+`native_stack_bytes`, and it holds the worst shape at the `nesting` cap on
+every target measured above (723 KB on s390x, the largest), with the reserve
+and the frames above the compile. There, every text the cap admits is read and
+compiled by `eval` and `Function`, and one level past it meets the nesting cap
+and not the stack (`Run.TheNestingCapIsCompiledAtRunTimeOnTheSmallestSupportedStack`).
+A sanitizer build's frames are several times larger and the test gives it four
+times the stack.
+
+*Running* script needs far less, since a call pushes a guest frame and no C
+frame: a script recurses to the depth cap on a 128 KiB thread
+(`Run.AScriptRecursesToTheDepthCapOnASmallNativeStack`). A host with less than
+1 MiB (a musl or macOS secondary thread) is supported by lowering `nesting`
+with the stack, for its own source through the limits it parses with and for
+run-time text with `glecma_engine_set_run_time_limits`; without that, deeper
+text is refused by naming the stack, never a fault. *Rejected:* supporting the
+default `nesting` on a 512 KiB thread (the worst shape alone takes 549 KB on
+x86-64), and lowering the default cap for it (the cap bounds what a program may
+say, and no host should lose it to the smallest one).
+
 ## Fuzzing
 
 Seven harnesses, five of them over source text: `tests/fuzz/fuzz_tokenizer.c`, `fuzz_source.c`, `fuzz_parser.c`,
@@ -3617,6 +3642,44 @@ minor collection scans no list of loaded code.
 - A **function object** holds its evaluation record and its ordinal, and no
   reference to a unit. Calling one waits for the interpreter.
 
+## Compiling a Module
+
+The compile entry takes a Module's tree as it takes a Script's. The root unit
+is of kind `MODULE`, strict, with a `MODULE_CODE` flag, and carries the
+module's record (clause 16.2.1.7.2, ParseModule) in three tables: the
+**requests** (a specifier and its import attributes, sorted by key; two
+declarations with one specifier and one set of attributes make one request),
+the **attributes**, and the **entries**. An entry is an import (by name, or the
+namespace), or an export that is local, indirect, a namespace re-export or
+`export *`. An export of an imported name is indirect, except an imported
+namespace, which is a local binding. The verifier checks every index, and that
+the local name of an import or a local export is a binding of the module's
+scope; the serializer carries the tables, and the dump prints them.
+
+Every binding of a module's scope is in its environment, imports as immutable
+bindings, where linking can connect them to another module's. An
+`export default` of an expression or of an anonymous function or class binds
+`*default*`; an anonymous function declaration is instantiated with the
+module's other functions, and an anonymous definition is named `default`. A
+module that awaits at its top level is compiled as an async function's body:
+its run answers the promise, which is rejected by what would otherwise be an
+uncaught throw.
+
+**Running.** A module that requests no other runs as it stands, with `this`
+undefined. One that requests another is refused by
+`glecma_run_prepare_script` with `GLECMA_ERR_UNSUPPORTED` until modules are
+linked and loaded; linking, namespace objects, `import()` and `import.meta`
+are not built. A module's top level is read with `await` as an operator, so a
+method with an awaited computed key, which is read again from its source at its
+first call, is read with that flag too.
+
+**What `GLECMA_ERR_UNSUPPORTED` means.** A code unit with a set or a set
+version this build does not know, a feature the build lacks, a unit whose
+features its realm lacks, a dependency of another version at attach, a heap
+whose mode or address range the engine cannot use, an operation a stream cannot
+do, and a module that needs linking. `tools/check-unsupported.sh` names every
+file that may answer it.
+
 ## The compiler
 
 The compiler turns a tree (the front end's output) into a tree of code units. It takes the tree, an allocator and the
@@ -3852,8 +3915,15 @@ Indirect `eval` and the `Function` constructor hand their text to one kernel, `c
 `direct_eval_source`; both read and compile it inside the run. It charges one work unit for each code unit of the text before it reads it, so the fuel is a function
 of the text's length and not of the outcome, and the functions written in the text are compiled at their first calls,
 which charge nothing. Each call makes its own evaluation record, so one text evaluated twice has two sets of template
-objects. The text is held to the agent's copy of `GLECMA_Limits` (the defaults; only a test changes them), with
-`native_stack_bytes` replaced by what the context's native limit word leaves when it has one, as a first-call compile is.
+objects. The text is held to the agent's copy of `GLECMA_Limits`, with `native_stack_bytes` replaced by what the
+context's native limit word leaves when it has one, as a first-call compile is. It is read and compiled under the
+current realm's feature set.
+
+**A host sets these caps** with `glecma_engine_set_run_time_limits` on the options a context is made with; they are read
+once, at attach, like every engine option. The caps are `GLECMA_Limits` under its ordinary rules: size-first, any value
+accepted, no separate ceiling, so a host that trusts its scripts can also raise one. A host's `native_stack_bytes` only
+lowers what the context has left. A first-call compile of a function in that text is held to the same caps, which the
+compiled script keeps.
 A cap met there is a catchable `RangeError` whose code names it (`GLECMA_ERROR_CODE_CAP_SOURCE_UNITS`, `_TOKENS`,
 `_LITERAL_LENGTH`, `_NESTING`, `_NODES`, `_NATIVE_STACK`, and the code-unit caps). The tree and the unit are allocated
 from the context's counting allocator: an allocation the budget refuses is the calling instruction's allocation poll, and
@@ -3861,7 +3931,7 @@ memory running out is never an exception.
 
 ### What the compiler does not lower yet
 
-A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": import and export. This is an interim answer,
+A construct the compiler does not lower returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": `import()` and `import.meta`. This is an interim answer,
 never a public one; each construct is lowered by the story that builds its instructions and the test of the refusal
 moves to the instruction's own test then. The recursion of the compiler is bounded by `native_stack_bytes`: the check
 compares the stack used with the limit before it descends, a deeper program is `GLECMA_ERR_LIMIT` naming the field, and

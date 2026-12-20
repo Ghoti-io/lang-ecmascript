@@ -360,6 +360,41 @@ typedef struct GLECMA_BlockRange {
  * @brief The unit. Read its members; write them only before it is sealed, and
  *   through the functions below.
  */
+/**
+ * @brief What an entry of a Module unit's record says (clause 16.2.1.7.2, ParseModule). Every name is an index into the
+ *   unit's names, every request an index into its requests; ::GLECMA_NO_INDEX where a member does not apply.
+ */
+typedef enum GLECMA_ModuleEntryKind {
+  GLECMA_MODULE_IMPORT = 0,        ///< `import {name as local} from`: request, the imported name, the local binding.
+  GLECMA_MODULE_IMPORT_NAMESPACE,  ///< `import * as local from`: request, the local binding.
+  GLECMA_MODULE_EXPORT_LOCAL,      ///< A local export: the exported name, the local binding.
+  GLECMA_MODULE_EXPORT_INDIRECT,   ///< `export {local as name} from`, or an import passed on: request, the exported name, the imported name (in `local`).
+  GLECMA_MODULE_EXPORT_NAMESPACE,  ///< `export * as name from`: request, the exported name.
+  GLECMA_MODULE_EXPORT_STAR,       ///< `export * from`: request.
+  GLECMA_MODULE_ENTRY_COUNT
+} GLECMA_ModuleEntryKind;
+
+/** @brief A module the unit's code asks for, with its import attributes (a range of the unit's attributes). */
+typedef struct GLECMA_ModuleRequest {
+  uint32_t specifier; ///< The module specifier.
+  uint32_t attribute_first;
+  uint32_t attribute_count;
+} GLECMA_ModuleRequest;
+
+/** @brief One import attribute of a request. */
+typedef struct GLECMA_ModuleAttribute {
+  uint32_t key;
+  uint32_t value;
+} GLECMA_ModuleAttribute;
+
+/** @brief One import or export entry of a Module unit. */
+typedef struct GLECMA_ModuleEntry {
+  uint8_t kind; ///< ::GLECMA_ModuleEntryKind.
+  uint32_t request;
+  uint32_t name;
+  uint32_t local;
+} GLECMA_ModuleEntry;
+
 struct GLECMA_Unit {
   const GLECMA_Allocator * allocator;
   GRCORE_Code * code; ///< The counted handle; NULL until the unit is sealed.
@@ -411,6 +446,13 @@ struct GLECMA_Unit {
   uint32_t * written_params;
   uint32_t block_count;
   GLECMA_BlockRange * blocks;
+  /* A Module's imports and exports; all empty in every other kind of unit. Requests are in source order, each once. */
+  uint32_t module_request_count;
+  GLECMA_ModuleRequest * module_requests;
+  uint32_t module_attribute_count;
+  GLECMA_ModuleAttribute * module_attributes;
+  uint32_t module_entry_count;
+  GLECMA_ModuleEntry * module_entries;
   uint32_t counter_count;
   uint32_t feedback_count;
   uint8_t * feedback; ///< For each feedback slot, its ::GLECMA_SiteKind.
@@ -432,6 +474,7 @@ struct GLECMA_Unit {
   uint32_t position_capacity;
   uint32_t poll_capacity;
   uint32_t block_capacity;
+  uint32_t module_request_capacity, module_attribute_capacity, module_entry_capacity;
   uint32_t feedback_capacity;
 };
 
@@ -512,6 +555,9 @@ GLECMA_INTERNAL_API GLECMA_Handler * glecma_unit_add_handler(GLECMA_Unit * unit)
 GLECMA_INTERNAL_API GLECMA_Position * glecma_unit_add_position(GLECMA_Unit * unit);
 GLECMA_INTERNAL_API uint32_t * glecma_unit_add_poll(GLECMA_Unit * unit);
 GLECMA_INTERNAL_API GLECMA_BlockRange * glecma_unit_add_block_range(GLECMA_Unit * unit);
+GLECMA_INTERNAL_API GLECMA_ModuleRequest * glecma_unit_add_module_request(GLECMA_Unit * unit);
+GLECMA_INTERNAL_API GLECMA_ModuleAttribute * glecma_unit_add_module_attribute(GLECMA_Unit * unit);
+GLECMA_INTERNAL_API GLECMA_ModuleEntry * glecma_unit_add_module_entry(GLECMA_Unit * unit);
 /** @brief Appends a feedback slot of a site kind; its index is the old count. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_unit_add_feedback(GLECMA_Unit * unit, GLECMA_SiteKind site);
 /** @brief Declares an extension set; a second declaration of an id is kept, and refused. */

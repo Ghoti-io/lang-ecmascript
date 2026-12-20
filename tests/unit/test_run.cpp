@@ -25,6 +25,7 @@
 #include "../driver.h"
 #include "../frame_trace.h"
 #include "../parse_test_support.h"
+#include <ghoti.io/lang-ecmascript/engine.h>
 
 #include "agent/agent_internal.h"
 #include "compile/compile.h"
@@ -44,6 +45,9 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#ifndef _WIN32
+#include <pthread.h>
+#endif
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -798,6 +802,70 @@ TEST(Run, ArgumentsObjects) {
   EXPECT_EQ(Eval(m, "function f(a) { return arguments[0]; } f(8, 9);"), "8");
 }
 
+// A unit needs its features from the realm it runs in, and text compiled at run time is compiled under the realm's
+// features, which the compile entry refuses when the build lacks one (contract 14).
+TEST(Run, AUnitNeedsItsFeaturesFromItsRealm) {
+  Machine m;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  GLECMA_FeatureSet features = GLECMA_FEATURE_SET_INIT;
+  ASSERT_EQ(glecma_feature_set_add(&features, "decorators"), GLECMA_OK);
+  // No unit with a feature can be made by this build, so one is given a feature after it is installed.
+  Parsed p = Parse("1;", false);
+  GLECMA_Unit * unit = nullptr;
+  ASSERT_EQ(glecma_test_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK);
+  m.units.push_back(unit);
+  GLECMA_Handle record = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_unit_record_bind(m.w.agent, m.realm, unit->identity, unit->ordinal, &record, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_unit_record_install(m.w.agent, record, unit, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_feature_set_add(&unit->features, "decorators"), GLECMA_OK);
+  EXPECT_EQ(glecma_run_prepare_script(m.w.agent, record, GLECMA_NO_HANDLE, &failure), GLECMA_ERR_UNSUPPORTED);
+  EXPECT_STREQ(failure.feature, "decorators");
+  // A realm that has the feature runs it; text it evals there is refused, since no build has the feature yet.
+  GLECMA_Handle realm = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_realm_create(m.w.agent, GLECMA_REALM_HOST_HELD, &features, &realm, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_realm_set_current(m.w.agent, realm, nullptr), GLECMA_OK);
+  unit->features = GLECMA_FEATURE_SET_INIT;
+  EXPECT_EQ(glecma_run_prepare_script(m.w.agent, record, GLECMA_NO_HANDLE, &failure), GLECMA_OK);
+  GRCORE_Outcome outcome = GRCORE_OUTCOME_PAUSED;
+  EXPECT_EQ(grcore_run(m.w.ctx, glecma_agent_entry, m.w.agent, &outcome), GRCORE_OK);
+  const Ran r = m.Run("(0, eval)('1');");
+  EXPECT_EQ(r.result, GRCORE_ERR_LIMIT);
+  EXPECT_EQ(r.reason, GLECMA_REASON_UNSUPPORTED);
+}
+
+// A Module that asks for another cannot run until modules are linked and loaded; one that asks for none runs.
+TEST(Run, AModuleThatNeedsLinkingIsRefused) {
+  const struct {
+    const char * source;
+    GLECMA_Result answer;
+  } rows[] = {
+      {"import 'm';", GLECMA_ERR_UNSUPPORTED},
+      {"import {a} from 'm';", GLECMA_ERR_UNSUPPORTED},
+      {"export * from 'm';", GLECMA_ERR_UNSUPPORTED},
+      {"export {a} from 'm';", GLECMA_ERR_UNSUPPORTED},
+      {"export * as n from 'm';", GLECMA_ERR_UNSUPPORTED},
+      {"export const a = 1; export default this;", GLECMA_OK},
+  };
+  for (const auto & row : rows) {
+    Machine m;
+    Parsed p = ParseModule(row.source);
+    ASSERT_EQ(p.result, GLECMA_OK) << row.source;
+    GLECMA_Unit * unit = nullptr;
+    GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+    ASSERT_EQ(glecma_test_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK) << row.source;
+    m.units.push_back(unit);
+    GLECMA_Handle record = GLECMA_NO_HANDLE;
+    ASSERT_EQ(glecma_unit_record_bind(m.w.agent, m.realm, unit->identity, unit->ordinal, &record, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_unit_record_install(m.w.agent, record, unit, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_run_prepare_script(m.w.agent, record, GLECMA_NO_HANDLE, &failure), row.answer) << row.source;
+    if (row.answer == GLECMA_OK) {
+      GRCORE_Outcome outcome = GRCORE_OUTCOME_PAUSED;
+      EXPECT_EQ(grcore_run(m.w.ctx, glecma_agent_entry, m.w.agent, &outcome), GRCORE_OK) << row.source;
+      EXPECT_EQ(outcome, GRCORE_OUTCOME_FINISHED) << row.source;
+    }
+  }
+}
+
 TEST(Run, AnUnbuiltConstructEndsTheRunAsUnsupported) {
   Machine m;
   Ran r = m.Run("/a/;");
@@ -1150,6 +1218,60 @@ TEST(Run, AFrontEndCapMetAtRunTimeIsACatchableRangeErrorNamingIt) {
   }
 }
 
+// The public way a host holds run-time text to less than the defaults (or more): set on the options, read at attach.
+TEST(Run, AHostSetsTheCapsOnTextCompiledAtRunTime) {
+  auto world = [](const GLECMA_Limits * limits) {
+    WorldConfig c;
+    c.engine_options = [limits](GRCORE_Options * o) {
+      EXPECT_EQ(glecma_engine_set_run_time_limits(o, limits), GLECMA_OK);
+    };
+    return c;
+  };
+  GLECMA_Limits tight = GLECMA_LIMITS_INIT;
+  tight.literal_length = 24;
+  const std::string past = "'0123456789012345678901234567890'";
+  for (const std::string form : {"eval", "(0, eval)", "Function"}) {
+    Machine held(world(&tight));
+    expect_cap(held, form + "(\"" + past + "\");", GLECMA_ERROR_CODE_CAP_LITERAL_LENGTH);
+  }
+  // The host's own source is not held to them, and a NULL gives the defaults back.
+  Machine source(world(&tight));
+  EXPECT_EQ(Eval(source, past + ".length;"), "31");
+  Machine none(world(nullptr));
+  EXPECT_EQ(Eval(none, "eval(\"" + past + "\").length;"), "31");
+  // A struct of an older size sets the members it has.
+  GLECMA_Limits older = GLECMA_LIMITS_INIT;
+  older.size = static_cast<uint32_t>(offsetof(GLECMA_Limits, literal_length));
+  older.literal_length = 1;
+  Machine partial(world(&older));
+  EXPECT_EQ(Eval(partial, "eval(\"" + past + "\").length;"), "31");
+  // A cap met only when a function of the text is compiled, at its first call, holds too.
+  GLECMA_Limits shallow = GLECMA_LIMITS_INIT;
+  shallow.function_depth = 2;
+  Machine depth(world(&shallow));
+  expect_cap(depth, "(0, eval)('(function () { return function () { return function () {}; }; })')()()();",
+      GLECMA_ERROR_CODE_CAP_FUNCTION_DEPTH);
+  // Native stack: the smaller of the host's cap and what the context has left.
+  GLECMA_Limits flat = GLECMA_LIMITS_INIT;
+  flat.native_stack_bytes = 8u * 1024u;
+  WorldConfig both = world(&flat);
+  both.engine_options = [&flat](GRCORE_Options * o) {
+    EXPECT_EQ(glecma_engine_set_run_time_limits(o, &flat), GLECMA_OK);
+    EXPECT_EQ(grcore_options_set_native_stack_bytes(o, 512u * 1024u), GRCORE_OK);
+  };
+  Machine narrow(both);
+  const std::string deep = std::string(200, '[') + "1" + std::string(200, ']');
+  expect_cap(narrow, "(0, eval)('" + deep + "');", GLECMA_ERROR_CODE_CAP_NATIVE_STACK);
+  // Refusals.
+  GRCORE_Options * o = nullptr;
+  ASSERT_EQ(grcore_options_create(nullptr, &o), GRCORE_OK);
+  EXPECT_EQ(glecma_engine_set_run_time_limits(nullptr, &tight), GLECMA_ERR_INVALID);
+  GLECMA_Limits small = GLECMA_LIMITS_INIT;
+  small.size = 4;
+  EXPECT_EQ(glecma_engine_set_run_time_limits(o, &small), GLECMA_ERR_INVALID);
+  grcore_options_destroy(o);
+}
+
 // What the context's native limit word leaves is what the compile inside a run may use.
 TEST(Run, RunTimeTextIsCompiledInTheNativeStackTheContextLeaves) {
   auto world = [](uint64_t bytes) {
@@ -1165,6 +1287,92 @@ TEST(Run, RunTimeTextIsCompiledInTheNativeStackTheContextLeaves) {
   Machine narrow(world(16u * 1024u));
   expect_cap(narrow, call, GLECMA_ERROR_CODE_CAP_NATIVE_STACK);
 }
+
+#if !defined(_WIN32)
+// Runs `body` on a thread whose whole stack is `bytes`.
+static void OnThreadOf(size_t bytes, const std::function<void()> & body) {
+  pthread_attr_t attr;
+  ASSERT_EQ(pthread_attr_init(&attr), 0);
+  ASSERT_EQ(pthread_attr_setstacksize(&attr, bytes), 0);
+  pthread_t thread;
+  ASSERT_EQ(pthread_create(&thread, &attr,
+                [](void * arg) -> void * {
+                  (*static_cast<const std::function<void()> *>(arg))();
+                  return nullptr;
+                },
+                const_cast<std::function<void()> *>(&body)),
+      0);
+  pthread_join(thread, nullptr);
+  pthread_attr_destroy(&attr);
+}
+
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+static constexpr size_t kStackScale = 4; // a sanitizer's frames are several times larger
+#else
+static constexpr size_t kStackScale = 1;
+#endif
+
+/* The smallest native stack the library supports with its default limits: a thread of 1 MiB whose context grants
+ * 896 KiB of it. Every text the parser's nesting cap admits is read and compiled inside a run there, and one level
+ * past the cap meets that cap and not the stack. */
+TEST(Run, TheNestingCapIsCompiledAtRunTimeOnTheSmallestSupportedStack) {
+  auto repeat = [](const std::string & open, const std::string & mid, const std::string & close, size_t n) {
+    std::string out;
+    for (size_t i = 0; i < n; i++) {
+      out += open;
+    }
+    out += mid;
+    for (size_t i = 0; i < n; i++) {
+      out += close;
+    }
+    return out;
+  };
+  const struct {
+    const char * open;
+    const char * mid;
+    const char * close;
+    const char * tail;
+  } shapes[] = {
+      {"(", "1", ")", ""}, {"[", "1", "]", ""}, {"({a:", "1", "})", ""}, {"() => ", "1", "", ""}, {"f(", "1", ")", ""},
+      {"`${", "1", "}`", ""}, {"[", "x", "]", " = [1]"}, {"(a = ", "1", ") => 0", ""},
+      {"function f() {", "", "}", ""}, {"class A { m() {", "", "}}", ""}, {"{", "", "}", ""}, {"if (1) ", "1;", "", ""},
+  };
+  OnThreadOf(kStackScale * 1024u * 1024u, [&] {
+    WorldConfig c;
+    c.engine_options = [](GRCORE_Options * o) {
+      EXPECT_EQ(grcore_options_set_native_stack_bytes(o, kStackScale * 896u * 1024u), GRCORE_OK);
+    };
+    for (const auto & shape : shapes) {
+      auto text = [&](size_t n) { return repeat(shape.open, shape.mid, shape.close, n) + shape.tail; };
+      size_t low = 1, high = 400;
+      while (low + 1 < high) {
+        const size_t middle = (low + high) / 2;
+        (Parse(text(middle), false).result == GLECMA_OK ? low : high) = middle;
+      }
+      ASSERT_GT(low, 40u) << shape.open;
+      for (const std::string form : {"(0, eval)", "eval", "Function"}) {
+        Machine m(c);
+        // Function reads its text inside a function in parentheses, which takes a few levels of the cap.
+        const size_t depth = form == "Function" ? low - 5 : low;
+        EXPECT_EQ(Eval(m, "var r = 'ok'; try { " + form + "(\"" + text(depth) + "\"); } catch (e) { if (e.name === "
+                          "'RangeError' || e.name === 'SyntaxError') r = e.name; } r;"),
+            "ok")
+            << form << " " << shape.open << " " << depth;
+        expect_cap(m, form + "(\"" + text(low + 1) + "\");", GLECMA_ERROR_CODE_CAP_NESTING);
+      }
+    }
+  });
+}
+
+// A script recurses to the engine's depth cap on a thread with a small native stack: a call pushes a guest frame.
+TEST(Run, AScriptRecursesToTheDepthCapOnASmallNativeStack) {
+  OnThreadOf(kStackScale * 128u * 1024u, [&] {
+    Machine m;
+    EXPECT_EQ(Eval(m, "var n = 0; function r() { n++; r(); } try { r(); } catch (e) { e.name; }"), "RangeError");
+    EXPECT_EQ(Eval(m, "n > 9000;"), "true");
+  });
+}
+#endif
 
 TEST(Run, CompilingRunTimeTextIsChargedByItsLengthWhateverTheResult) {
   auto fuel = [](const std::string & text) {

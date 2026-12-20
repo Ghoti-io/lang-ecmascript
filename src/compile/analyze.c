@@ -253,7 +253,7 @@ uint32_t glecma_analysis_find(const GLECMA_Analysis * analysis, uint32_t scope, 
 }
 
 static bool is_lexical(uint32_t kind, uint32_t flags) {
-  return kind == GLECMA_BDECL_LET || kind == GLECMA_BDECL_CONST || kind == GLECMA_BDECL_CLASS ||
+  return kind == GLECMA_BDECL_LET || kind == GLECMA_BDECL_CONST || kind == GLECMA_BDECL_CLASS || kind == GLECMA_BDECL_IMPORT ||
       (flags & GLECMA_DF_BLOCK_FUNCTION) != 0;
 }
 

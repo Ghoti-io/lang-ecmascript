@@ -136,6 +136,10 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_realm_drop(GLECMA_Agent * agent, GLECMA
 /** @brief Whether a word is a realm of this agent. */
 GLECMA_INTERNAL_API bool glecma_value_is_realm(const GLECMA_Agent * agent, GLECMA_Value v);
 
+/** @brief The realm's feature set, which code compiled at run time in it is read and compiled under. An empty set for
+ *  what is no realm. */
+GLECMA_INTERNAL_API void glecma_realm_features(const GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_FeatureSet * out);
+
 /** @brief A realm's ordinal, kind (how it is held now) and feature set. Zero,
  *  host-held and NULL for a handle that is not a realm. */
 GLECMA_INTERNAL_API uint64_t glecma_realm_ordinal(const GLECMA_Agent * agent, GLECMA_Handle realm);

@@ -28,7 +28,10 @@
 
 #include <ghoti.io/lang-ecmascript/macros.h>
 
+#include <ghoti.io/lang-ecmascript/engine.h>
+
 #include "agent/agent_internal.h"
+#include "core/core_internal.h"
 
 #include <string.h>
 
@@ -122,6 +125,39 @@ GLECMA_Result glecma_options_set_hash_seed(GRCORE_Options * options, uint64_t se
     return GLECMA_ERR_OOM;
   }
   return r == GRCORE_OK ? GLECMA_OK : GLECMA_ERR_INVALID;
+}
+
+GLECMA_Result glecma_engine_set_run_time_limits(GRCORE_Options * options, const GLECMA_Limits * limits) {
+  if (options == NULL) {
+    return GLECMA_ERR_INVALID;
+  }
+  GLECMA_OptionsBytes bytes;
+  if (!read_bytes(options, &bytes)) {
+    return GLECMA_ERR_INVALID;
+  }
+  if (limits == NULL) {
+    bytes.flags &= ~GLECMA_OPTIONS_RUN_LIMITS_SET;
+    memset(&bytes.run_limits, 0, sizeof(bytes.run_limits));
+  } else {
+    if (!glecma_limits_resolve(limits, &bytes.run_limits)) {
+      return GLECMA_ERR_INVALID;
+    }
+    bytes.flags |= GLECMA_OPTIONS_RUN_LIMITS_SET;
+  }
+  GRCORE_Result r = grcore_options_set_keyed(options, glecma_agent_key(), &bytes, sizeof(bytes));
+  if (r == GRCORE_ERR_OOM) {
+    return GLECMA_ERR_OOM;
+  }
+  return r == GRCORE_OK ? GLECMA_OK : GLECMA_ERR_INVALID;
+}
+
+bool glecma_options_read_run_limits(const GRCORE_Options * options, GLECMA_Limits * out) {
+  GLECMA_OptionsBytes bytes;
+  if (!read_bytes(options, &bytes) || (bytes.flags & GLECMA_OPTIONS_RUN_LIMITS_SET) == 0) {
+    return false;
+  }
+  *out = bytes.run_limits;
+  return true;
 }
 
 bool glecma_options_read_hash_seed(const GRCORE_Options * options, uint64_t * out_seed) {

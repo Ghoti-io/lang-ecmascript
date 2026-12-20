@@ -25,6 +25,7 @@
 #include "../compile_mode.h"
 
 #include "../parse_test_support.h"
+#include "../test_helpers.h"
 
 #include <gtest/gtest.h>
 
@@ -35,6 +36,7 @@
 
 using glecma_test::Parse;
 using glecma_test::Parsed;
+using glecma_test::ParseModule;
 
 namespace {
 
@@ -131,6 +133,93 @@ TEST(CompilePlacement, OnlyCodeAWithReachesLooksNamesUpAtRunTime) {
   ASSERT_EQ(inside.result, GLECMA_OK);
   EXPECT_TRUE(Has(inside.dump, "EnterWith")) << inside.dump;
   EXPECT_FALSE(Has(inside.dump, "LoadName ")) << inside.dump;
+}
+
+// The module record (clause 16.2.1.7.2, ParseModule): every import and export entry, and each request once.
+TEST(CompileModule, TheUnitDescribesItsImportsAndExports) {
+  Parsed p = ParseModule(
+      "import d, {a as b, 'c d' as e} from 'm'; import * as ns from 'n' with { type: 'json' }; import {f} from 'm';"
+      "export {b, f as g, ns, local}; export * from 'n'; export * as all from 'm'; export {h as i, j} from 'o';"
+      "let local; export var [q, {x: y} = {}] = []; export function fn() {} export default 1;");
+  ASSERT_EQ(p.result, GLECMA_OK);
+  GLECMA_Unit * unit = nullptr;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  ASSERT_EQ(glecma_test_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK)
+      << (failure.message ? failure.message : "");
+  auto name = [&](uint32_t i) {
+    std::string out;
+    if (i == GLECMA_NO_INDEX) {
+      return std::string("-");
+    }
+    for (uint32_t j = 0; j < unit->names[i].length; j++) {
+      out += static_cast<char>(unit->names[i].units[j]);
+    }
+    return out;
+  };
+  std::string got;
+  for (uint32_t i = 0; i < unit->module_request_count; i++) {
+    const GLECMA_ModuleRequest & r = unit->module_requests[i];
+    got += name(r.specifier);
+    for (uint32_t j = 0; j < r.attribute_count; j++) {
+      const GLECMA_ModuleAttribute & a = unit->module_attributes[r.attribute_first + j];
+      got += " " + name(a.key) + "=" + name(a.value);
+    }
+    got += ";";
+  }
+  // `n` with its attribute and `n` without are two requests; `m` is asked for three times and is one.
+  EXPECT_EQ(got, "m;n type=json;n;o;");
+  got.clear();
+  for (uint32_t i = 0; i < unit->module_entry_count; i++) {
+    const GLECMA_ModuleEntry & e = unit->module_entries[i];
+    got += std::to_string(e.kind) + " " +
+        (e.request == GLECMA_NO_INDEX ? std::string("-") : std::to_string(e.request)) + " " + name(e.name) + " " +
+        name(e.local) + ";";
+  }
+  EXPECT_EQ(got,
+      "0 0 default d;0 0 a b;0 0 c d e;1 1 - ns;0 0 f f;"
+      // An import passed on is the other module's (indirect), except a namespace, which is a local binding.
+      "3 0 b a;3 0 g f;2 - ns ns;2 - local local;"
+      "5 2 - -;4 0 all -;3 3 i h;3 3 j j;"
+      "2 - q q;2 - y y;2 - fn fn;2 - default *default*;");
+  EXPECT_EQ(unit->kind, static_cast<uint32_t>(GLECMA_UNITKIND_MODULE));
+  EXPECT_EQ(unit->flags & GLECMA_UNIT_ASYNC, 0u);
+  // The record is read back from the serialized unit.
+  uint8_t * bytes = nullptr;
+  size_t size = 0;
+  ASSERT_EQ(glecma_unit_serialize(unit, GLECMA_SERIAL_CACHE, nullptr, &bytes, &size, &failure), GLECMA_OK);
+  GLECMA_Unit * loaded = nullptr;
+  GLECMA_VerifyError verify;
+  ASSERT_EQ(glecma_unit_deserialize(bytes, size, GLECMA_ORIGIN_COMPILER, nullptr, nullptr, &loaded, &verify, &failure),
+      GLECMA_OK)
+      << (failure.message ? failure.message : "");
+  ASSERT_EQ(loaded->module_entry_count, unit->module_entry_count);
+  EXPECT_EQ(std::memcmp(loaded->module_entries, unit->module_entries,
+                sizeof(*unit->module_entries) * unit->module_entry_count),
+      0);
+  EXPECT_EQ(loaded->module_request_count, unit->module_request_count);
+  EXPECT_EQ(loaded->module_attribute_count, unit->module_attribute_count);
+  glecma_allocator_default()->free_fn(glecma_allocator_default()->ctx, bytes);
+  glecma_unit_release(loaded);
+  glecma_unit_release(unit);
+  // Every allocation of the compile refused in turn: out of memory, and nothing left held.
+  size_t total = 0;
+  {
+    glecma_test::CountingAllocator counting;
+    ASSERT_EQ(glecma_test_compile(p.tree, counting.get(), nullptr, nullptr, &failure, &unit), GLECMA_OK);
+    total = counting.calls();
+    glecma_unit_release(unit);
+    EXPECT_EQ(counting.live(), 0u);
+  }
+  ASSERT_GT(total, 10u);
+  for (size_t i = 0; i < total; i++) {
+    glecma_test::CountingAllocator counting;
+    counting.fail_at(i);
+    unit = nullptr;
+    EXPECT_EQ(glecma_test_compile(p.tree, counting.get(), nullptr, nullptr, &failure, &unit), GLECMA_ERR_OOM)
+        << "allocation " << i << " of " << total;
+    EXPECT_EQ(unit, nullptr);
+    EXPECT_EQ(counting.live(), 0u) << i;
+  }
 }
 
 TEST(CompilePlacement, OnlyCodeADirectEvalReachesLooksNamesUpAtRunTime) {

@@ -364,6 +364,32 @@ static void unit_text(Out * o, const GLECMA_Unit * u, uint32_t number, const uin
       say(o, " %" PRIu32, i);
     }
   }
+  if (u->kind == GLECMA_UNITKIND_MODULE) {
+    static const char * const kinds[] = {"import", "import-namespace", "export", "export-from", "export-namespace",
+        "export-star"};
+    text(o, "\nmodule");
+    for (uint32_t i = 0; i < u->module_request_count; i++) {
+      const GLECMA_ModuleRequest * m = &u->module_requests[i];
+      say(o, "\n  request %" PRIu32 " n%" PRIu32, i, m->specifier);
+      for (uint32_t j = 0; j < m->attribute_count; j++) {
+        const GLECMA_ModuleAttribute * a = &u->module_attributes[m->attribute_first + j];
+        say(o, " n%" PRIu32 "=n%" PRIu32, a->key, a->value);
+      }
+    }
+    for (uint32_t i = 0; i < u->module_entry_count; i++) {
+      const GLECMA_ModuleEntry * e = &u->module_entries[i];
+      say(o, "\n  %s", e->kind < GLECMA_MODULE_ENTRY_COUNT ? kinds[e->kind] : "?");
+      if (e->request != GLECMA_NO_INDEX) {
+        say(o, " request %" PRIu32, e->request);
+      }
+      if (e->name != GLECMA_NO_INDEX) {
+        say(o, " name n%" PRIu32, e->name);
+      }
+      if (e->local != GLECMA_NO_INDEX) {
+        say(o, " local n%" PRIu32, e->local);
+      }
+    }
+  }
   text(o, "\nwritten-params");
   for (uint32_t i = 0; i < u->written_param_count; i++) {
     say(o, " %" PRIu32, u->written_params[i]);

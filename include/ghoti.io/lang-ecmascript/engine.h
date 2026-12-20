@@ -47,8 +47,10 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include <ghoti.io/lang-ecmascript/core.h>
+#include <ghoti.io/lang-ecmascript/limits.h>
 #include <ghoti.io/runtime-core/a/engine.h>
 #include <ghoti.io/runtime-core/b/context.h>
+#include <ghoti.io/runtime-core/b/options.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -109,6 +111,33 @@ GLECMA_API GLECMA_Result glecma_engine_register(GRCORE_Context * context,
  */
 GLECMA_API GLECMA_Result glecma_engine_find(const GRCORE_Context * context,
     GRCORE_EngineId * out_id);
+
+/**
+ * @brief Sets the caps on text a script compiles while it runs: the code of
+ *   `eval`, direct and indirect, and the text `Function` and its relatives are
+ *   given.
+ *
+ * Such text is chosen by the script, so a host that runs script it does not
+ * trust can hold it to less than the source it supplies itself. The caps are
+ * those of ::GLECMA_Limits, read by the rules every entry that takes one
+ * follows: a member beyond the struct's `size` takes its default, and any
+ * value is accepted (a host may also raise one). Without this call the
+ * defaults hold. A text past a cap ends the `eval` or `Function` call with a
+ * `RangeError`; `native_stack_bytes` never grants more native stack than the
+ * running context has left.
+ *
+ * Call it on the options before the context is made: they are read once, when
+ * the engine attaches to the context, and changing them afterwards changes
+ * nothing. A later call replaces an earlier one.
+ *
+ * @param options The options the context will be made with.
+ * @param limits The caps; NULL restores the defaults.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for NULL options, a `limits`
+ *   whose `size` is below its header, or options that another build of this
+ *   library wrote; ::GLECMA_ERR_OOM. A refusal changes nothing.
+ */
+GLECMA_API GLECMA_Result glecma_engine_set_run_time_limits(GRCORE_Options * options,
+    const GLECMA_Limits * limits);
 
 #ifdef __cplusplus
 }

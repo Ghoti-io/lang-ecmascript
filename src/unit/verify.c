@@ -207,6 +207,62 @@ static bool check_limits(V * v) {
   return true;
 }
 
+/* A Module's record: only a Module unit has one, every index is of the unit, each entry has the members its kind has,
+ * and a local name is a binding of the module's scope. */
+static bool check_module(V * v) {
+  const GLECMA_Unit * u = v->u;
+  if (u->kind != GLECMA_UNITKIND_MODULE) {
+    return (u->module_request_count | u->module_attribute_count | u->module_entry_count) == 0 ||
+        refuse(v, GLECMA_VERIFY_MODULE, 0);
+  }
+  const uint32_t names = u->name_count, requests = u->module_request_count, attributes = u->module_attribute_count;
+  for (uint32_t i = 0; i < requests; i++) {
+    const GLECMA_ModuleRequest * m = &u->module_requests[i];
+    if (m->specifier >= names || m->attribute_first > attributes ||
+        m->attribute_count > attributes - m->attribute_first) {
+      return refuse(v, GLECMA_VERIFY_MODULE, 0);
+    }
+  }
+  for (uint32_t i = 0; i < attributes; i++) {
+    if (u->module_attributes[i].key >= names || u->module_attributes[i].value >= names) {
+      return refuse(v, GLECMA_VERIFY_MODULE, 0);
+    }
+  }
+  const GLECMA_UnitScope * scope = NULL;
+  for (uint32_t i = 0; i < u->scope_count; i++) {
+    if (u->scopes[i].kind == GLECMA_SCOPE_MODULE) {
+      scope = &u->scopes[i];
+    }
+  }
+  /* One mark per name: a binding of the module's scope. */
+  uint8_t * bound = u->allocator->calloc_fn(u->allocator->ctx, (size_t)names + 1u, 1u);
+  if (bound == NULL) {
+    v->result = GLECMA_ERR_OOM;
+    glecma_failure_set(v->failure, GLECMA_ERR_OOM, "Out of memory verifying a module", NULL, NULL, 0, NULL);
+    return false;
+  }
+  for (uint32_t i = 0; scope != NULL && i < scope->binding_count; i++) {
+    if (scope->bindings[i].name < names) {
+      bound[scope->bindings[i].name] = 1;
+    }
+  }
+  bool ok = true;
+  for (uint32_t i = 0; i < u->module_entry_count && ok; i++) {
+    const GLECMA_ModuleEntry * e = &u->module_entries[i];
+    const bool has_request = e->kind != GLECMA_MODULE_EXPORT_LOCAL;
+    const bool has_name = e->kind != GLECMA_MODULE_IMPORT_NAMESPACE && e->kind != GLECMA_MODULE_EXPORT_STAR;
+    const bool local_binding = e->kind == GLECMA_MODULE_IMPORT || e->kind == GLECMA_MODULE_IMPORT_NAMESPACE ||
+        e->kind == GLECMA_MODULE_EXPORT_LOCAL;
+    const bool has_local = local_binding || e->kind == GLECMA_MODULE_EXPORT_INDIRECT;
+    ok = e->kind < GLECMA_MODULE_ENTRY_COUNT &&
+        (has_request ? e->request < requests : e->request == GLECMA_NO_INDEX) &&
+        (has_name ? e->name < names : e->name == GLECMA_NO_INDEX) &&
+        (has_local ? e->local < names : e->local == GLECMA_NO_INDEX) && (!local_binding || bound[e->local] != 0);
+  }
+  u->allocator->free_fn(u->allocator->ctx, bound);
+  return ok || refuse(v, GLECMA_VERIFY_MODULE, 0);
+}
+
 /* Whether the kind of a unit and its generator and async flags agree. */
 static bool kind_flags_agree(uint32_t kind, uint32_t flags) {
   bool generator = (flags & GLECMA_UNIT_GENERATOR) != 0;
@@ -1085,7 +1141,7 @@ GLECMA_Result glecma_unit_verify(GLECMA_Unit * unit, const GLECMA_SealOptions * 
   unit->block_total = 0;
   if (check_sets(&v) && check_limits(&v) && check_header(&v) && decode_all(&v) && check_handlers(&v) &&
       check_constants(&v) && check_instructions(&v) && check_loops(&v) && check_scopes(&v) &&
-      check_positions(&v) && check_blocks(&v) && make_liveness(&v)) {
+      check_positions(&v) && check_blocks(&v) && check_module(&v) && make_liveness(&v)) {
     glecma_failure_set(failure, GLECMA_OK, NULL, NULL, NULL, 0, NULL);
   }
   a->free_fn(a->ctx, v.offsets);

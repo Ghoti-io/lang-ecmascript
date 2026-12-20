@@ -41,6 +41,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include <ghoti.io/lang-ecmascript/core.h>
+#include <ghoti.io/lang-ecmascript/limits.h>
 #include <ghoti.io/runtime-core/b/context.h>
 #include <ghoti.io/runtime-core/b/key.h>
 #include <ghoti.io/runtime-core/b/options.h>
@@ -288,6 +289,9 @@ GLECMA_INTERNAL_API uint64_t glecma_option_max(GLECMA_Option option);
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_options_set(GRCORE_Options * options,
     GLECMA_Option option, uint64_t value);
+
+/** @brief The caps on run-time text as the options hold them; false, and `out` untouched, when the host set none. */
+GLECMA_INTERNAL_API bool glecma_options_read_run_limits(const GRCORE_Options * options, GLECMA_Limits * out);
 
 /** @brief An engine option as the options hold it: the default when unset. */
 GLECMA_INTERNAL_API uint64_t glecma_options_get(const GRCORE_Options * options,

@@ -443,6 +443,30 @@ GLECMA_Result glecma_run_prepare_script(GLECMA_Agent * agent, GLECMA_Handle reco
   if (glecma_unit_record_view(agent, record, &view) != GLECMA_OK || view.unit == NULL) {
     return bad_prepare(failure, "Not a unit record that holds a unit");
   }
+  /* A unit needs every feature it was compiled with from the realm it runs in. */
+  {
+    GLECMA_Handle realm = GLECMA_NO_HANDLE;
+    r = glecma_realm_current(agent, &realm, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+    const size_t held = view.unit->features.count < 16u ? view.unit->features.count : 16u;
+    for (size_t i = 0; i < held; i++) {
+      if (!glecma_realm_has_feature(agent, realm, view.unit->features.names[i])) {
+        glecma_failure_set(failure, GLECMA_ERR_UNSUPPORTED, "The code unit needs a feature the realm lacks", NULL, NULL,
+            0, view.unit->features.names[i]);
+        return GLECMA_ERR_UNSUPPORTED;
+      }
+    }
+  }
+  if (view.unit->kind == GLECMA_UNITKIND_MODULE) {
+    /* Linking and loading are not built: only a module that asks for no other can be run. */
+    if (view.unit->module_request_count != 0) {
+      glecma_failure_set(failure, GLECMA_ERR_UNSUPPORTED, "The module needs linking", NULL, NULL, 0, NULL);
+      return GLECMA_ERR_UNSUPPORTED;
+    }
+    this_value = GLECMA_NO_HANDLE; /* a module's `this` is undefined (clause 9.1.1.5.3) */
+  }
   GRCORE_FrameRef frame;
   glecma_agent_set_root(agent, GLECMA_ROOT_RUN_RESULT, GLECMA_UNDEFINED);
   agent->interp->draining = false;

@@ -20,7 +20,8 @@ test/language/expressions/dynamic-import/	*	import() and import.meta (M5)	M5 s8
 test/language/expressions/import.meta/	*	import() and import.meta (M5)	M5 s8
 test/language/expressions/in/	*	import() and import.meta (M5)	M5 s8
 test/language/expressions/instanceof/	*	import() and import.meta (M5)	M5 s8
-test/language/module-code/namespace/	*	module goal is not run until M5	M5 s8
+test/language/module-code/ambiguous-export-bindings/	*	module resolution (M5)	M5 s8
+test/language/module-code/namespace/	*	module resolution (M5)	M5 s8
 test/annexB/language/expressions/assignment/	*	host: $262.IsHTMLDDA	M4 s1b
 test/annexB/language/expressions/coalesce/	*	host: $262.IsHTMLDDA	M4 s1b
 test/annexB/language/expressions/conditional/	*	host: $262.IsHTMLDDA	M4 s1b
@@ -201,7 +202,6 @@ test/language/comments/S7.4_A1_T1.js	*	outside the table: isNaN	M4 (the story of
 test/language/comments/S7.4_A2_T1.js	*	outside the table: isNaN	M4 (the story of that built-in's group)
 test/language/comments/S7.4_A5.js	*	outside the table: String.fromCharCode	M4 (the story of that built-in's group)
 test/language/comments/S7.4_A6.js	*	outside the table: String.fromCharCode	M4 (the story of that built-in's group)
-test/language/comments/hashbang/module.js	*	module goal is not run until M5	M5 s8
 test/language/computed-property-names/class/method/generator.js	*	outside the table: Object.keys	M4 (the story of that built-in's group)
 test/language/computed-property-names/class/method/number.js	*	outside the table: Object.keys	M4 (the story of that built-in's group)
 test/language/computed-property-names/class/method/string.js	*	outside the table: Object.keys	M4 (the story of that built-in's group)
@@ -227,8 +227,6 @@ test/language/destructuring/binding/keyed-destructuring-property-reference-targe
 test/language/destructuring/binding/syntax/destructuring-array-parameters-function-arguments-length.js	*	outside the table: Function.length	M4 (the story of that built-in's group)
 test/language/destructuring/binding/syntax/destructuring-object-parameters-function-arguments-length.js	*	outside the table: Function.length	M4 (the story of that built-in's group)
 test/language/destructuring/binding/typedarray-backed-by-resizable-buffer.js	*	outside the table: Uint8Array	M4 (the story of that built-in's group)
-test/language/eval-code/direct/export.js	*	module goal is not run until M5	M5 s8
-test/language/eval-code/direct/import.js	*	module goal is not run until M5	M5 s8
 test/language/eval-code/direct/non-definable-global-var.js	*	outside the table: Object.preventExtensions	M4 (the story of that built-in's group)
 test/language/eval-code/direct/super-prop-method.js	*	outside the table: Object.setPrototypeOf	M4 (the story of that built-in's group)
 test/language/eval-code/direct/var-env-func-init-global-new.js	*	outside the table: Math	M4 (the story of that built-in's group)
@@ -236,8 +234,6 @@ test/language/eval-code/direct/var-env-func-init-global-update-configurable.js	*
 test/language/eval-code/direct/var-env-func-init-global-update-non-configurable.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/eval-code/direct/var-env-var-init-global-exstng.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/eval-code/direct/var-env-var-init-global-new.js	*	outside the table: Math	M4 (the story of that built-in's group)
-test/language/eval-code/indirect/export.js	*	module goal is not run until M5	M5 s8
-test/language/eval-code/indirect/import.js	*	module goal is not run until M5	M5 s8
 test/language/eval-code/indirect/non-definable-global-var.js	*	outside the table: Object.preventExtensions	M4 (the story of that built-in's group)
 test/language/eval-code/indirect/realm.js	*	outside the table: a built-in the minimal intrinsics do not list (M4)	M4 (the story of that built-in's group)
 test/language/eval-code/indirect/var-env-func-init-global-new.js	*	outside the table: Math	M4 (the story of that built-in's group)
@@ -422,10 +418,6 @@ test/language/expressions/class/async-gen-method/yield-star-next-non-object-igno
 test/language/expressions/class/async-gen-method/yield-star-sync-next.js	*	outside the table: a built-in the minimal intrinsics do not list (M4)	M4 (the story of that built-in's group)
 test/language/expressions/class/async-gen-method/yield-star-sync-return.js	*	outside the table: a built-in the minimal intrinsics do not list (M4)	M4 (the story of that built-in's group)
 test/language/expressions/class/async-gen-method/yield-star-sync-throw.js	*	outside the table: a built-in the minimal intrinsics do not list (M4)	M4 (the story of that built-in's group)
-test/language/expressions/class/cpn-class-expr-accessors-computed-property-name-from-await-expression.js	*	module goal is not run until M5	M5 s8
-test/language/expressions/class/cpn-class-expr-computed-property-name-from-await-expression.js	*	module goal is not run until M5	M5 s8
-test/language/expressions/class/cpn-class-expr-fields-computed-property-name-from-await-expression.js	*	module goal is not run until M5	M5 s8
-test/language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-await-expression.js	*	module goal is not run until M5	M5 s8
 test/language/expressions/class/dstr/async-gen-meth-dflt-obj-ptrn-rest-getter.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/expressions/class/dstr/async-gen-meth-dflt-obj-ptrn-rest-skip-non-enumerable.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/expressions/class/dstr/async-gen-meth-dflt-obj-ptrn-rest-val-obj.js	*	outside the table: Math	M4 (the story of that built-in's group)
@@ -754,7 +746,6 @@ test/language/expressions/class/elements/async-gen-private-method/yield-star-nex
 test/language/expressions/class/elements/async-gen-private-method/yield-star-sync-next.js	*	outside the table: a built-in the minimal intrinsics do not list (M4)	M4 (the story of that built-in's group)
 test/language/expressions/class/elements/async-gen-private-method/yield-star-sync-return.js	*	outside the table: a built-in the minimal intrinsics do not list (M4)	M4 (the story of that built-in's group)
 test/language/expressions/class/elements/async-gen-private-method/yield-star-sync-throw.js	*	outside the table: a built-in the minimal intrinsics do not list (M4)	M4 (the story of that built-in's group)
-test/language/expressions/class/elements/class-name-static-initializer-default-export.js	*	module goal is not run until M5	M5 s8
 test/language/expressions/class/elements/computed-name-toprimitive-symbol.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/expressions/class/elements/computed-name-toprimitive.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/expressions/class/elements/field-declaration.js	*	outside the table: Math	M4 (the story of that built-in's group)
@@ -1466,7 +1457,6 @@ test/language/expressions/object/accessor-name-computed-in.js	*	outside the tabl
 test/language/expressions/object/accessor-name-computed.js	*	outside the table: Array.prototype.toString (M4)	M4 (the story of that built-in's group)
 test/language/expressions/object/computed-property-evaluation-order.js	*	outside the table: Object.getOwnPropertyNames	M4 (the story of that built-in's group)
 test/language/expressions/object/concise-generator.js	*	outside the table: Object.setPrototypeOf	M4 (the story of that built-in's group)
-test/language/expressions/object/cpn-obj-lit-computed-property-name-from-await-expression.js	*	module goal is not run until M5	M5 s8
 test/language/expressions/object/dstr/async-gen-meth-dflt-obj-ptrn-rest-getter.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/expressions/object/dstr/async-gen-meth-dflt-obj-ptrn-rest-skip-non-enumerable.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/expressions/object/dstr/async-gen-meth-dflt-obj-ptrn-rest-val-obj.js	*	outside the table: Math	M4 (the story of that built-in's group)
@@ -1684,18 +1674,18 @@ test/language/global-code/script-decl-lex.js	*	outside the table: Object.prevent
 test/language/global-code/script-decl-var-err.js	*	outside the table: Object.preventExtensions	M4 (the story of that built-in's group)
 test/language/global-code/script-decl-var.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/identifier-resolution/S11.1.2_A1_T1.js	*	outside the table: isNaN	M4 (the story of that built-in's group)
-test/language/import/import-attributes/json-extensibility-array.js	*	module goal is not run until M5	M5 s8
-test/language/import/import-attributes/json-extensibility-object.js	*	module goal is not run until M5	M5 s8
+test/language/import/import-attributes/json-extensibility-array.js	*	module resolution (M5)	M5 s8
+test/language/import/import-attributes/json-extensibility-object.js	*	module resolution (M5)	M5 s8
 test/language/import/import-attributes/json-idempotency.js	*	import() and import.meta (M5)	M5 s8
 test/language/import/import-attributes/json-invalid.js	*	module resolution (M5)	M5 s8
 test/language/import/import-attributes/json-named-bindings.js	*	module resolution (M5)	M5 s8
-test/language/import/import-attributes/json-value-array.js	*	module goal is not run until M5	M5 s8
-test/language/import/import-attributes/json-value-boolean.js	*	module goal is not run until M5	M5 s8
-test/language/import/import-attributes/json-value-null.js	*	module goal is not run until M5	M5 s8
-test/language/import/import-attributes/json-value-number.js	*	module goal is not run until M5	M5 s8
-test/language/import/import-attributes/json-value-object.js	*	module goal is not run until M5	M5 s8
-test/language/import/import-attributes/json-value-string.js	*	module goal is not run until M5	M5 s8
-test/language/import/import-attributes/json-via-namespace.js	*	module goal is not run until M5	M5 s8
+test/language/import/import-attributes/json-value-array.js	*	module resolution (M5)	M5 s8
+test/language/import/import-attributes/json-value-boolean.js	*	module resolution (M5)	M5 s8
+test/language/import/import-attributes/json-value-null.js	*	module resolution (M5)	M5 s8
+test/language/import/import-attributes/json-value-number.js	*	module resolution (M5)	M5 s8
+test/language/import/import-attributes/json-value-object.js	*	module resolution (M5)	M5 s8
+test/language/import/import-attributes/json-value-string.js	*	module resolution (M5)	M5 s8
+test/language/import/import-attributes/json-via-namespace.js	*	module resolution (M5)	M5 s8
 test/language/literals/null/S7.8.1_A1_T2.js	*	outside the table: RegExp	M4 (the story of that built-in's group)
 test/language/literals/regexp/7.8.5-2gs.js	*	outside the table: RegExp	M4 (the story of that built-in's group)
 test/language/literals/regexp/S7.8.5_A1.1_T1.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
@@ -1741,67 +1731,37 @@ test/language/literals/string/S7.8.4_A6.1_T1.js	*	outside the table: String.from
 test/language/literals/string/S7.8.4_A6.3_T1.js	*	outside the table: String.fromCharCode	M4 (the story of that built-in's group)
 test/language/literals/string/S7.8.4_A7.1_T1.js	*	outside the table: String.fromCharCode	M4 (the story of that built-in's group)
 test/language/literals/string/S7.8.4_A7.3_T1.js	*	outside the table: String.fromCharCode	M4 (the story of that built-in's group)
-test/language/module-code/ambiguous-export-bindings/error-export-from-named-as.js	*	module resolution (M5)	M5 s8
-test/language/module-code/ambiguous-export-bindings/error-export-from-named.js	*	module resolution (M5)	M5 s8
-test/language/module-code/ambiguous-export-bindings/error-import-named-as.js	*	module resolution (M5)	M5 s8
-test/language/module-code/ambiguous-export-bindings/error-import-named.js	*	module resolution (M5)	M5 s8
-test/language/module-code/ambiguous-export-bindings/import-and-export-propagates-binding.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-export-star-as-from-and-import-star-as-and-export.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-export-star-as-from.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-import-star-as-and-export.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/ambiguous-export-bindings/omitted-from-namespace.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-cls-semi.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-cls-anon-semi.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-cls-anon.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-cls-name-meth.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-cls-named-semi.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-cls-named.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-expr-cls-anon.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-expr-cls-name-meth.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-expr-cls-named.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-expr-err-eval.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-expr-err-get-value.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-expr-fn-anon.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-expr-fn-named.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-expr-gen-anon.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-expr-gen-named.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-expr-in.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-fun-anon-semi.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-fun-named-semi.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-gen-anon-semi.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-dflt-gen-named-semi.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-fun-semi.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-export-gen-semi.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-gtbndng-indirect-trlng-comma.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-gtbndng-indirect-update-as.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-gtbndng-indirect-update-dflt.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-gtbndng-indirect-update.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-gtbndng-local-bndng-cls.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-gtbndng-local-bndng-const.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-gtbndng-local-bndng-let.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-gtbndng-local-bndng-var.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-rqstd-abrupt.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-rqstd-once.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-rqstd-order.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-self-abrupt.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-self-once.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/eval-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-default-asyncfunction-declaration-binding.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-default-asyncgenerator-declaration-binding.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-default-function-declaration-binding.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-default-generator-declaration-binding.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-expname-binding-index.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-expname-binding-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-expname-from-binding-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-expname-from-star-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-expname-from-star.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-expname-from-string-binding.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-expname-from-string-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-expname-from-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-expname-import-string-binding.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/export-star-as-dflt.js	*	module goal is not run until M5	M5 s8
+test/language/module-code/eval-export-dflt-cls-anon.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-export-dflt-cls-name-meth.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-export-dflt-cls-named.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-export-dflt-expr-cls-anon.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-export-dflt-expr-cls-name-meth.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-export-dflt-expr-cls-named.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-export-dflt-expr-fn-anon.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-export-dflt-expr-fn-named.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-export-dflt-expr-gen-anon.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-export-dflt-expr-gen-named.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-export-dflt-expr-in.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-gtbndng-indirect-trlng-comma.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-gtbndng-indirect-update-as.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-gtbndng-indirect-update-dflt.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-gtbndng-indirect-update.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-rqstd-abrupt.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-rqstd-once.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-rqstd-order.js	*	module resolution (M5)	M5 s8
+test/language/module-code/eval-self-once.js	*	module resolution (M5)	M5 s8
+test/language/module-code/export-expname-binding-index.js	*	module resolution (M5)	M5 s8
+test/language/module-code/export-expname-binding-string.js	*	module resolution (M5)	M5 s8
+test/language/module-code/export-expname-from-binding-string.js	*	module resolution (M5)	M5 s8
+test/language/module-code/export-expname-from-star-string.js	*	module resolution (M5)	M5 s8
+test/language/module-code/export-expname-from-star.js	*	module resolution (M5)	M5 s8
+test/language/module-code/export-expname-from-string-binding.js	*	module resolution (M5)	M5 s8
+test/language/module-code/export-expname-from-string-string.js	*	module resolution (M5)	M5 s8
+test/language/module-code/export-expname-from-string.js	*	module resolution (M5)	M5 s8
+test/language/module-code/export-expname-import-string-binding.js	*	module resolution (M5)	M5 s8
+test/language/module-code/export-star-as-dflt.js	*	module resolution (M5)	M5 s8
 test/language/module-code/import-attributes/allow-nlt-before-with.js	*	module resolution (M5)	M5 s8
-test/language/module-code/import-attributes/import-attribute-empty.js	*	module goal is not run until M5	M5 s8
+test/language/module-code/import-attributes/import-attribute-empty.js	*	module resolution (M5)	M5 s8
 test/language/module-code/import-attributes/import-attribute-key-identifiername.js	*	module resolution (M5)	M5 s8
 test/language/module-code/import-attributes/import-attribute-key-string-double.js	*	module resolution (M5)	M5 s8
 test/language/module-code/import-attributes/import-attribute-key-string-single.js	*	module resolution (M5)	M5 s8
@@ -1810,86 +1770,66 @@ test/language/module-code/import-attributes/import-attribute-newlines.js	*	modul
 test/language/module-code/import-attributes/import-attribute-trlng-comma.js	*	module resolution (M5)	M5 s8
 test/language/module-code/import-attributes/import-attribute-value-string-double.js	*	module resolution (M5)	M5 s8
 test/language/module-code/import-attributes/import-attribute-value-string-single.js	*	module resolution (M5)	M5 s8
-test/language/module-code/instn-iee-bndng-cls.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-iee-bndng-const.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-iee-bndng-fun.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-iee-bndng-gen.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-iee-bndng-let.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-iee-bndng-var.js	*	module goal is not run until M5	M5 s8
+test/language/module-code/instn-iee-bndng-cls.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-iee-bndng-const.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-iee-bndng-fun.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-iee-bndng-gen.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-iee-bndng-let.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-iee-bndng-var.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-iee-err-circular-as.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-iee-err-circular.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-iee-err-dflt-thru-star-as.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-iee-err-dflt-thru-star.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-iee-err-not-found-as.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-iee-err-not-found.js	*	module resolution (M5)	M5 s8
-test/language/module-code/instn-iee-iee-cycle.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-iee-star-cycle.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-iee-trlng-comma.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-cls.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-const.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-export-cls.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-export-const.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-export-fun.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-export-gen.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-export-let.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-export-var.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-for-dup.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-for.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-fun.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-gen.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-let.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-var-dup.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-local-bndng-var.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-cls.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-const.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-dflt-cls.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-dflt-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-dflt-fun-anon.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-dflt-fun-named.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-dflt-gen-anon.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-dflt-gen-named.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-dflt-named.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-dflt-star.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-fun.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-gen.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-let.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-trlng-comma.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-bndng-var.js	*	module goal is not run until M5	M5 s8
+test/language/module-code/instn-iee-iee-cycle.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-iee-star-cycle.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-iee-trlng-comma.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-cls.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-const.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-dflt-cls.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-dflt-expr.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-dflt-fun-anon.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-dflt-fun-named.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-dflt-gen-anon.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-dflt-gen-named.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-dflt-named.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-dflt-star.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-fun.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-gen.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-let.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-trlng-comma.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-bndng-var.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-named-err-dflt-thru-star-as.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-named-err-dflt-thru-star-dflt.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-named-err-not-found-as.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-named-err-not-found-dflt.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-named-err-not-found.js	*	module resolution (M5)	M5 s8
-test/language/module-code/instn-named-id-name.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-iee-cycle.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-named-star-cycle.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-once.js	*	module goal is not run until M5	M5 s8
+test/language/module-code/instn-named-id-name.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-iee-cycle.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-named-star-cycle.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-once.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-resolve-empty-export.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-resolve-empty-import.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-resolve-err-syntax-1.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-resolve-err-syntax-2.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-resolve-order-depth.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-resolve-order-src.js	*	module resolution (M5)	M5 s8
-test/language/module-code/instn-same-global.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-star-as-props-dflt-skip.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-star-binding.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-star-equality.js	*	module goal is not run until M5	M5 s8
+test/language/module-code/instn-same-global.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-star-as-props-dflt-skip.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-star-binding.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-star-equality.js	*	module resolution (M5)	M5 s8
 test/language/module-code/instn-star-err-not-found.js	*	module resolution (M5)	M5 s8
-test/language/module-code/instn-star-id-name.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-star-iee-cycle.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-star-props-circular.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-star-props-dflt-keep-indirect.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-star-props-dflt-keep-local.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-star-props-dflt-skip.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-star-props-nrml.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-star-star-cycle.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/instn-uniq-env-rec.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/parse-export-empty.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/privatename-valid-no-earlyerr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/async-module-does-not-block-sibling-modules.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/await-awaits-thenable-not-callable.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/await-awaits-thenables-that-throw.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/await-awaits-thenables.js	*	module goal is not run until M5	M5 s8
+test/language/module-code/instn-star-id-name.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-star-iee-cycle.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-star-props-circular.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-star-props-dflt-keep-indirect.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-star-props-dflt-keep-local.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-star-props-dflt-skip.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-star-props-nrml.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-star-star-cycle.js	*	module resolution (M5)	M5 s8
+test/language/module-code/instn-uniq-env-rec.js	*	module resolution (M5)	M5 s8
+test/language/module-code/top-level-await/async-module-does-not-block-sibling-modules.js	*	module resolution (M5)	M5 s8
 test/language/module-code/top-level-await/await-dynamic-import-rejection.js	*	import() and import.meta (M5)	M5 s8
 test/language/module-code/top-level-await/await-dynamic-import-resolution.js	*	import() and import.meta (M5)	M5 s8
 test/language/module-code/top-level-await/await-expr-func-expression.js	*	import() and import.meta (M5)	M5 s8
@@ -1906,226 +1846,36 @@ test/language/module-code/top-level-await/dynamic-import-resolution.js	*	import(
 test/language/module-code/top-level-await/early-errors-await-not-simple-assignment-target.js	*	import() and import.meta (M5)	M5 s8
 test/language/module-code/top-level-await/fulfillment-order.js	*	import() and import.meta (M5)	M5 s8
 test/language/module-code/top-level-await/if-await-expr.js	*	import() and import.meta (M5)	M5 s8
-test/language/module-code/top-level-await/module-async-import-async-resolution-ticks.js	*	module goal is not run until M5	M5 s8
+test/language/module-code/top-level-await/module-async-import-async-resolution-ticks.js	*	module resolution (M5)	M5 s8
 test/language/module-code/top-level-await/module-graphs-does-not-hang.js	*	import() and import.meta (M5)	M5 s8
-test/language/module-code/top-level-await/module-import-rejection-body.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/module-import-rejection-tick.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/module-import-rejection.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/module-import-resolution.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/module-import-unwrapped.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/module-self-import-async-resolution-ticks.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/module-sync-import-async-resolution-ticks.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/new-await-parens.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/pending-async-dep-from-cycle.js	*	module goal is not run until M5	M5 s8
+test/language/module-code/top-level-await/module-import-rejection-body.js	*	module resolution (M5)	M5 s8
+test/language/module-code/top-level-await/module-import-rejection-tick.js	*	module resolution (M5)	M5 s8
+test/language/module-code/top-level-await/module-import-rejection.js	*	module resolution (M5)	M5 s8
+test/language/module-code/top-level-await/module-import-resolution.js	*	module resolution (M5)	M5 s8
+test/language/module-code/top-level-await/module-import-unwrapped.js	*	module resolution (M5)	M5 s8
+test/language/module-code/top-level-await/module-self-import-async-resolution-ticks.js	*	module resolution (M5)	M5 s8
+test/language/module-code/top-level-await/module-sync-import-async-resolution-ticks.js	*	module resolution (M5)	M5 s8
+test/language/module-code/top-level-await/new-await-parens.js	*	outside the table: a built-in the minimal intrinsics do not list (M4)	M4 (the story of that built-in's group)
+test/language/module-code/top-level-await/pending-async-dep-from-cycle.js	*	module resolution (M5)	M5 s8
 test/language/module-code/top-level-await/rejection-order.js	*	import() and import.meta (M5)	M5 s8
 test/language/module-code/top-level-await/syntax/await-expr-dyn-import.js	*	import() and import.meta (M5)	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/block-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/catch-parameter.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/export-var-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-in-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/for-of-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-block-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/if-expr-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/top-level-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/try-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/typeof-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/void-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-array-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-func-expression.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-identifier.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-literal-number.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-literal-string.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-nested.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-new-expr.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-null.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-obj-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-regexp.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-template-literal.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/syntax/while-await-expr-this.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/top-level-ticks-2.js	*	module goal is not run until M5	M5 s8
-test/language/module-code/top-level-await/top-level-ticks.js	*	module goal is not run until M5	M5 s8
+test/language/module-code/top-level-await/syntax/block-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/export-class-decl-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/export-dflt-assign-expr-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/export-dft-class-decl-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/export-lex-decl-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/export-var-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/for-await-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/for-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/for-in-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/for-of-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/if-block-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/if-expr-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/top-level-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/try-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/typeof-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/void-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
+test/language/module-code/top-level-await/syntax/while-await-expr-regexp.js	*	not built: RegExpLiteral	M3 (must be empty at the close of story 9)
 test/language/module-code/top-level-await/unobservable-global-async-evaluation-count-reset.js	*	import() and import.meta (M5)	M5 s8
 test/language/module-code/top-level-await/void-await-expr.js	*	import() and import.meta (M5)	M5 s8
 test/language/module-code/top-level-await/while-dynamic-evaluation.js	*	import() and import.meta (M5)	M5 s8
@@ -2187,10 +1937,6 @@ test/language/statements/class/async-gen-method/yield-star-next-non-object-ignor
 test/language/statements/class/async-gen-method/yield-star-sync-next.js	*	outside the table: a built-in the minimal intrinsics do not list (M4)	M4 (the story of that built-in's group)
 test/language/statements/class/async-gen-method/yield-star-sync-return.js	*	outside the table: a built-in the minimal intrinsics do not list (M4)	M4 (the story of that built-in's group)
 test/language/statements/class/async-gen-method/yield-star-sync-throw.js	*	outside the table: a built-in the minimal intrinsics do not list (M4)	M4 (the story of that built-in's group)
-test/language/statements/class/cpn-class-decl-accessors-computed-property-name-from-await-expression.js	*	module goal is not run until M5	M5 s8
-test/language/statements/class/cpn-class-decl-computed-property-name-from-await-expression.js	*	module goal is not run until M5	M5 s8
-test/language/statements/class/cpn-class-decl-fields-computed-property-name-from-await-expression.js	*	module goal is not run until M5	M5 s8
-test/language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-await-expression.js	*	module goal is not run until M5	M5 s8
 test/language/statements/class/definition/fn-length-static-precedence-order.js	*	outside the table: Object.getOwnPropertyNames	M4 (the story of that built-in's group)
 test/language/statements/class/definition/fn-name-accessor-get.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/statements/class/definition/fn-name-accessor-set.js	*	outside the table: Math	M4 (the story of that built-in's group)

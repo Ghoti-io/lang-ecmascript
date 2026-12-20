@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -6631,7 +6631,7 @@
+   const uint32_t at = local < m->name_capacity ? m->import_of[local] : 0u;
+   if (at != 0) {
+     const GLECMA_ModuleEntry imported = f->unit->module_entries[at - 1u];
+-    if (imported.kind == GLECMA_MODULE_IMPORT) {
++    if (imported.kind == GLECMA_MODULE_IMPORT_NAMESPACE) {
+       module_entry(f, GLECMA_MODULE_EXPORT_INDIRECT, imported.request, name, imported.name);
+       return;
+     }

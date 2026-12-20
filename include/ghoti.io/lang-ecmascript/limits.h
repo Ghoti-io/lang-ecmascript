@@ -109,7 +109,9 @@ extern "C" {
  * the stack a Windows main thread starts with, and less than the 8 MiB of a
  * Linux main thread or a glibc thread. A host that parses on a smaller stack
  * (a macOS secondary thread has 512 KiB, a musl thread 128 KiB) must say so,
- * because the library cannot see how much stack a caller really has.
+ * because the library cannot see how much stack a caller really has. A context
+ * that runs script (`eval`, `Function`) with the default limits needs a thread
+ * of 1 MiB with 896 KiB of it granted to the context.
  */
 #define GLECMA_LIMIT_NATIVE_STACK_BYTES_DEFAULT (UINT64_C(1) * 1024 * 1024)
 

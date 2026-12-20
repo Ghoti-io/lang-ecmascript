@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_function.c
++++ b/src/interp/kernel_function.c
+@@ -235,7 +235,7 @@
+   GLECMA_Handle realm = GLECMA_NO_HANDLE;
+   GLECMA_FeatureSet features = GLECMA_FEATURE_SET_INIT;
+   if (glecma_realm_current(agent, &realm, NULL) == GLECMA_OK) {
+-    glecma_realm_features(agent, realm, &features);
++    (void)realm;
+   }
+   return features;
+ }

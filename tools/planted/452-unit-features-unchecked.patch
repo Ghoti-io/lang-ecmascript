@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -452,7 +452,7 @@
+     }
+     const size_t held = view.unit->features.count < 16u ? view.unit->features.count : 16u;
+     for (size_t i = 0; i < held; i++) {
+-      if (!glecma_realm_has_feature(agent, realm, view.unit->features.names[i])) {
++      if (view.unit->features.names[i][0] == 0 && !glecma_realm_has_feature(agent, realm, view.unit->features.names[i])) {
+         glecma_failure_set(failure, GLECMA_ERR_UNSUPPORTED, "The code unit needs a feature the realm lacks", NULL, NULL,
+             0, view.unit->features.names[i]);
+         return GLECMA_ERR_UNSUPPORTED;

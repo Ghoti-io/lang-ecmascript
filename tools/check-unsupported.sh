@@ -9,8 +9,9 @@
 # (a name in a feature set the build lacks, answered by the parse and tokenizer
 # entries), an operation a kind of stream cannot do (a seek or a size on a
 # callback stream), or a context's heap the engine cannot attach to (its mode,
-# its address range, a dependency's version), or a well-formed code unit this
-# build cannot use, and nothing else. So the source files that mention it are
+# its address range, a dependency's version), a well-formed code unit this
+# build cannot use or whose features its realm lacks, or a module that needs
+# linking before it can run, and nothing else. So the source files that mention it are
 # named here, one by one, with the reason, and a file that mentions it and is
 # not named fails; so does a named file that no longer mentions it (a stale
 # row says a path is there that is not).
@@ -26,7 +27,9 @@ cd "$ROOT"
 
 # file: why it may say GLECMA_ERR_UNSUPPORTED
 allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/source/stream.c src/agent/agent.c src/agent/agent.h src/engine/engine.c src/engine/engine.h src/interp/interp.c src/unit/verify.c src/unit/serial.c src/compile/compile.c src/compile/compile.h src/builtins/builtins.c src/object/wrapper.c src/interp/kernel_function.c"
-# (core.c: the name of the result and the conversion of runtime-core's own;
+# (interp.c: also a unit whose
+#  features its realm lacks, and a module that needs linking, which is not built until modules are linked.
+# core.c: the name of the result and the conversion of runtime-core's own;
 #  entry.c, lexer.c and lexer.h: a feature set naming a feature the build
 #  lacks; stream.c: seek and size on a callback stream; agent.c and agent.h:
 #  a refused attach to a heap whose mode or address range the engine cannot

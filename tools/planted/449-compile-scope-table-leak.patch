@@ -1,0 +1,10 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -980,7 +980,6 @@
+     }
+   }
+   if (failed(c)) {
+-    gcu_allocator_free(f->unit->allocator, table); /* no scope holds it yet */
+     return;
+   }
+   if (fr->has_env || global) {

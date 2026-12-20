@@ -461,3 +461,14 @@
 441|eval-lexical-without-dead-zone|A lexical binding of eval code reads as undefined before its declaration|441-eval-lexical-without-dead-zone.patch|check-builtins
 442|eval-in-field-initializer-unmarked|Code a field initializer evals may name arguments|442-eval-in-field-initializer-unmarked.patch|check-builtins
 443|finally-completion-stale|A finalizer left by a jump with no value of its own completes with the value of the try block|443-finally-completion-stale.patch|check-builtins
+444|module-declares-globals|A module declares its bindings on the global object as a script does|444-module-declares-globals.patch|check-builtins
+445|module-method-read-without-await|A method with an awaited computed key is read again as if await could not be written there|445-module-method-read-without-await.patch|check-builtins
+446|module-reexport-not-indirect|An exported import is recorded as a binding of the module's own|446-module-reexport-not-indirect.patch|test-quiet
+447|module-run-without-linking|A module that asks for others is run without them|447-module-run-without-linking.patch|test-quiet
+448|verify-module-local-unbound|The verifier accepts a module entry whose local name the module does not bind|448-verify-module-local-unbound.patch|test-quiet
+449|compile-scope-table-leak|A compile out of memory leaks the binding table no scope holds yet|449-compile-scope-table-leak.patch|test-quiet
+450|run-time-limits-not-read|A host's caps on text compiled at run time are not read at attach|450-run-time-limits-not-read.patch|test-quiet
+451|run-time-native-cap-overridden|A host's native stack cap on run-time text is replaced by what the context has left|451-run-time-native-cap-overridden.patch|test-quiet
+452|unit-features-unchecked|A unit runs in a realm that lacks a feature it needs|452-unit-features-unchecked.patch|test-quiet
+453|run-time-features-dropped|Text compiled at run time is not compiled under the realm's features|453-run-time-features-dropped.patch|test-quiet
+454|run-time-headroom-quartered|Text compiled at run time is given a quarter of the native stack that is left|454-run-time-headroom-quartered.patch|test-quiet

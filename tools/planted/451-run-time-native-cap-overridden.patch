@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_function.c
++++ b/src/interp/kernel_function.c
+@@ -224,7 +224,7 @@
+ static GLECMA_Limits run_time_limits(GLECMA_Agent * agent) {
+   GLECMA_Limits limits = agent->run_limits;
+   const uint64_t headroom = glecma_interp_native_headroom(agent);
+-  if (headroom != 0 && (!agent->run_limits_set || headroom < limits.native_stack_bytes)) {
++  if (headroom != 0 && (!agent->run_limits_set || headroom != 0)) {
+     limits.native_stack_bytes = headroom;
+   }
+   return limits;

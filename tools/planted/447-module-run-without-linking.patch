@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -445,7 +445,7 @@
+   }
+   if (view.unit->kind == GLECMA_UNITKIND_MODULE) {
+     /* Linking and loading are not built: only a module that asks for no other can be run. */
+-    if (view.unit->module_request_count != 0) {
++    if (view.unit->module_request_count > 1u) {
+       glecma_failure_set(failure, GLECMA_ERR_UNSUPPORTED, "The module needs linking", NULL, NULL, 0, NULL);
+       return GLECMA_ERR_UNSUPPORTED;
+     }

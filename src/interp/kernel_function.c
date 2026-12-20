@@ -219,15 +219,25 @@ static GLECMA_Result closure_of_code(GLECMA_Agent * agent, GLECMA_Unit * unit, G
   return r;
 }
 
-/* The limits text compiled at run time is read and compiled under: the agent's caps, with no more native stack than
- * is left. */
+/* The limits text compiled at run time is read and compiled under: the agent's caps (the defaults, or the host's from
+ * glecma_engine_set_run_time_limits), with the native stack that is left, and no more of it than a host's cap says. */
 static GLECMA_Limits run_time_limits(GLECMA_Agent * agent) {
   GLECMA_Limits limits = agent->run_limits;
   const uint64_t headroom = glecma_interp_native_headroom(agent);
-  if (headroom != 0) {
+  if (headroom != 0 && (!agent->run_limits_set || headroom < limits.native_stack_bytes)) {
     limits.native_stack_bytes = headroom;
   }
   return limits;
+}
+
+/* The feature set of the current realm, which text compiled at run time is read and compiled under. */
+static GLECMA_FeatureSet run_time_features(GLECMA_Agent * agent) {
+  GLECMA_Handle realm = GLECMA_NO_HANDLE;
+  GLECMA_FeatureSet features = GLECMA_FEATURE_SET_INIT;
+  if (glecma_realm_current(agent, &realm, NULL) == GLECMA_OK) {
+    glecma_realm_features(agent, realm, &features);
+  }
+  return features;
 }
 
 /* compile_source(kind, a, b): the code of a string as a function that runs it, in the current realm. Kind 0 is indirect
@@ -280,6 +290,8 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
   }
   GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
   options.limits = &limits;
+  const GLECMA_FeatureSet features = run_time_features(agent);
+  options.features = &features;
   if (function) {
     r = glecma_source_create_utf16(units_b, nb, &limits, allocator, &f, &second);
     GLECMA_DynamicFunction df = GLECMA_DYNAMIC_FUNCTION_INIT;
@@ -325,7 +337,7 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
     r = glecma_parse(wrapped, &options, allocator, &f, &tree);
   }
   if (r == GLECMA_OK) {
-    r = glecma_compile(tree, allocator, NULL, &limits, &f, &unit);
+    r = glecma_compile(tree, allocator, &features, &limits, &f, &unit);
   }
   if (r != GLECMA_OK) {
     status = refuse_compile(call, r, &f);
@@ -435,11 +447,13 @@ GLECMA_KernelStatus glecma_kernel_direct_eval_source(GLECMA_KernelCall * call) {
   context.private_names = names;
   GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
   options.limits = &limits;
+  const GLECMA_FeatureSet features = run_time_features(agent);
+  options.features = &features;
   options.goal = GLECMA_PARSE_DIRECT_EVAL;
   options.eval_context = &context;
   r = glecma_parse(source, &options, allocator, &f, &tree);
   if (r == GLECMA_OK) {
-    r = glecma_compile(tree, allocator, NULL, &limits, &f, &unit);
+    r = glecma_compile(tree, allocator, &features, &limits, &f, &unit);
   }
   if (r != GLECMA_OK) {
     status = refuse_compile(call, r, &f);
