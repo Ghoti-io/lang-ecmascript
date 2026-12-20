@@ -58,7 +58,7 @@ typedef struct {
   uint32_t used;        ///< Entries ever handed out, free ones included.
   uint32_t live;        ///< Entries in use.
   int32_t free_head;    ///< The first free entry, or -1.
-  uint32_t reserved;
+  uint32_t marks;       ///< GLECMA_ENV_MARK_ bits.
   GLECMA_Value w[ENV_WORDS];
 } EnvCell;
 
@@ -432,7 +432,7 @@ static GLECMA_Result env_make(GLECMA_Agent * agent, GLECMA_EnvKind kind, GLECMA_
   c->used = 0;
   c->live = 0;
   c->free_head = -1;
-  c->reserved = 0;
+  c->marks = 0;
   for (unsigned i = 0; i < ENV_WORDS; i++) {
     glecma_store(agent, c, &c->w[i], GLECMA_UNDEFINED);
   }
@@ -1767,6 +1767,31 @@ GLECMA_Result glecma_env_find_slot(GLECMA_Agent * agent, GLECMA_Handle env, GLEC
   }
   (void)glecma_scope_close(agent);
   return r;
+}
+
+void glecma_env_set_marks(GLECMA_Agent * agent, GLECMA_Handle env, uint32_t marks) {
+  EnvCell * c = env_h(agent, env, NULL);
+  if (c != NULL) {
+    c->marks = marks;
+  }
+}
+
+uint32_t glecma_env_marks(const GLECMA_Agent * agent, GLECMA_Value v) {
+  const EnvCell * c = env_ptr(agent, v, NULL);
+  return c != NULL ? c->marks : 0u;
+}
+
+void glecma_env_mark_lexical(GLECMA_Agent * agent, GLECMA_Handle env, GLECMA_Handle name) {
+  EnvCell * c = slot_record(agent, env);
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  if (c == NULL || glecma_handle_get(agent, name, &v) != GLECMA_OK) {
+    return;
+  }
+  int64_t e = find_entry(agent, c, v);
+  if (e >= 0) {
+    tstore(agent, c->w[W_TABLE], (uint32_t)e * E_WORDS + E_META,
+        num(entry_meta(c, (uint32_t)e) | GLECMA_BINDING_LEXICAL));
+  }
 }
 
 GLECMA_Result glecma_env_slot_name(GLECMA_Agent * agent, GLECMA_Handle env, uint32_t slot, GLECMA_Handle * out_name,

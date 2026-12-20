@@ -180,6 +180,22 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_env_new_object(GLECMA_Agent * agent, GL
 GLECMA_INTERNAL_API GLECMA_Result glecma_env_new_global(GLECMA_Agent * agent, GLECMA_Handle global_object,
     GLECMA_Handle this_value, GLECMA_Handle * out_env, GLECMA_Failure * failure);
 
+/** @name Marks of an environment record, which EvalDeclarationInstantiation reads (clause 19.2.1.3). */
+///@{
+#define GLECMA_ENV_MARK_VAR 0x1u   ///< A function's VariableEnvironment: where a sloppy direct eval's variables go.
+#define GLECMA_ENV_MARK_CATCH 0x2u ///< A Catch clause's environment, which a `var` of the same name passes (Annex B.3.4).
+///@}
+
+/** @brief Sets an environment record's marks. */
+GLECMA_INTERNAL_API void glecma_env_set_marks(GLECMA_Agent * agent, GLECMA_Handle env, uint32_t marks);
+
+/** @brief The marks of the environment record `v`; 0 for anything else. */
+GLECMA_INTERNAL_API uint32_t glecma_env_marks(const GLECMA_Agent * agent, GLECMA_Value v);
+
+/** @brief Marks the binding `name` of a declarative-like record as a `let`, `const` or `class` declaration's
+ *  (::GLECMA_BINDING_LEXICAL); nothing when the record has no such binding. */
+GLECMA_INTERNAL_API void glecma_env_mark_lexical(GLECMA_Agent * agent, GLECMA_Handle env, GLECMA_Handle name);
+
 /** @brief The environment's [[OuterEnv]] (null for none), in a new handle. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_env_outer(GLECMA_Agent * agent, GLECMA_Handle env, GLECMA_Handle * out_outer,
     GLECMA_Failure * failure);
@@ -370,6 +386,7 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_env_slot_set(GLECMA_Agent * agent, GLEC
 #define GLECMA_BINDING_MUTABLE 0x1u
 #define GLECMA_BINDING_STRICT 0x2u
 #define GLECMA_BINDING_DELETABLE 0x4u
+#define GLECMA_BINDING_LEXICAL 0x10u ///< A lexical declaration's: a sloppy eval may not declare a var over it.
 #define GLECMA_BINDING_INDIRECT 0x8u
 GLECMA_INTERNAL_API bool glecma_env_slot_info(const GLECMA_Agent * agent, GLECMA_Handle env, uint32_t slot,
     bool * out_initialized, uint32_t * out_flags);

@@ -334,6 +334,7 @@ static int64_t small_limit(uint32_t opcode, uint32_t operand) {
       return 2;
     case GLECMA_OP_IteratorClose:
     case GLECMA_OP_CheckHeritage:
+    case GLECMA_OP_DirectEval:
       return 1;
     case GLECMA_OP_IntrinsicDefinePropertyOrThrow:
       return 63; /* Writable, enumerable, configurable and which are present. */
@@ -671,7 +672,7 @@ static bool check_scopes(V * v) {
       if (b->name >= u->name_count || b->tdz > 1u || !home) {
         return refuse(v, GLECMA_VERIFY_SCOPES, s->start);
       }
-      if (b->kind >= GLECMA_BKIND_COUNT) {
+      if (b->kind >= GLECMA_BKIND_COUNT || (b->kind == GLECMA_BKIND_ANNEX_B && b->home != GLECMA_HOME_SLOT)) {
         return refuse(v, GLECMA_VERIFY_SCOPES, s->start);
       }
     }

@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -5169,7 +5169,7 @@
+     if (!call_unit(r, active, &evaluation, &record, &unit, &p, &result)) {
+       return finish_op(r, in, pc, p, value, result, UINT32_MAX, refusals_before);
+     }
+-    field_initializer = unit->kind == GLECMA_FNKIND_FIELD_INITIALIZER;
++    field_initializer = unit->kind == GLECMA_FNKIND_COUNT;
+   }
+   if (s == GLECMA_OK) {
+     s = glecma_handle_new(agent, glecma_value_from_bool(field_initializer), &args[5], NULL);

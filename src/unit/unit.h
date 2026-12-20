@@ -281,7 +281,8 @@ typedef enum GLECMA_BindingKind {
   GLECMA_BKIND_FUNCTION_NAME = 6, ///< A function expression's own name: immutable, silently in sloppy code.
   GLECMA_BKIND_CATCH = 7,
   GLECMA_BKIND_ARGUMENTS = 8,
-  GLECMA_BKIND_COUNT = 9,
+  GLECMA_BKIND_ANNEX_B = 9,       ///< A block function of sloppy eval code (Annex B.3.3.3): its slot says whether its value is copied to the variable environment.
+  GLECMA_BKIND_COUNT = 10,
 } GLECMA_BindingKind;
 
 typedef struct GLECMA_Binding {

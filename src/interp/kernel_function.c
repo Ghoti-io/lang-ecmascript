@@ -35,6 +35,8 @@
 #include "object/function.h"
 #include "object/islots.h"
 #include "compile/compile.h"
+#include "core/core_internal.h"
+#include "env/env.h"
 #include "interp/interp.h"
 #include "object/methods.h"
 #include "realm/realm.h"
@@ -187,6 +189,47 @@ static GLECMA_KernelStatus refuse_compile(GLECMA_KernelCall * call, GLECMA_Resul
   return GLECMA_KSTATUS_RETRY_MEMORY;
 }
 
+/* The closure that runs a unit made at run time, in the current realm: its own evaluation record, over `env`,
+ * `this_value` and `new_target`. A second eval of the same text in the same context finds the unit record of the
+ * first. */
+static GLECMA_Result closure_of_code(GLECMA_Agent * agent, GLECMA_Unit * unit, GLECMA_Handle env,
+    GLECMA_Handle this_value, GLECMA_Handle new_target, GLECMA_Handle * out) {
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, record = GLECMA_NO_HANDLE, evaluation = GLECMA_NO_HANDLE,
+                proto = GLECMA_NO_HANDLE;
+  GLECMA_UnitRecordView view;
+  GLECMA_Result r = glecma_realm_current(agent, &realm, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_unit_record_bind(agent, realm, unit->identity, unit->ordinal, &record, NULL);
+  }
+  if (r == GLECMA_OK && glecma_unit_record_view(agent, record, &view) == GLECMA_OK && view.unit == NULL) {
+    r = glecma_unit_record_install(agent, record, unit, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_evaluation_new(agent, realm, unit->identity, &evaluation, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &proto, NULL, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_script_function_new(agent, evaluation, unit->ordinal, proto, out, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_script_function_set_captures(agent, *out, env, this_value, new_target);
+  }
+  return r;
+}
+
+/* The limits text compiled at run time is read and compiled under: the agent's caps, with no more native stack than
+ * is left. */
+static GLECMA_Limits run_time_limits(GLECMA_Agent * agent) {
+  GLECMA_Limits limits = agent->run_limits;
+  const uint64_t headroom = glecma_interp_native_headroom(agent);
+  if (headroom != 0) {
+    limits.native_stack_bytes = headroom;
+  }
+  return limits;
+}
+
 /* compile_source(kind, a, b): the code of a string as a function that runs it, in the current realm. Kind 0 is indirect
  * eval code (clause 19.2.1.1): `a` is the code, read as a Script of the eval goal; kind 1 is CreateDynamicFunction
  * (clause 20.2.1.1.1) for a plain function: `a` is the parameters' text and `b` the body, each read alone and then the
@@ -215,11 +258,7 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
   uint16_t *units_a = NULL, *units_b = NULL, *wrapper = NULL;
   // What the text is read and compiled under: the agent's caps, with no more native stack than is left, out of the
   // context's counting allocator, so that a refusal by the budget is told from a true failure of the allocator.
-  GLECMA_Limits limits = agent->run_limits;
-  const uint64_t headroom = glecma_interp_native_headroom(agent);
-  if (headroom != 0) {
-    limits.native_stack_bytes = headroom;
-  }
+  const GLECMA_Limits limits = run_time_limits(agent);
   const GLECMA_Allocator * allocator = grcore_group_allocator(grcore_context_group(agent->context));
   size_t na = 0, nb = 0;
   units_a = string_units(agent, av, &na);
@@ -292,31 +331,13 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
     status = refuse_compile(call, r, &f);
     goto done;
   }
-  // The closure of the unit, in the current realm.
-  GLECMA_Handle realm = GLECMA_NO_HANDLE, record = GLECMA_NO_HANDLE, evaluation = GLECMA_NO_HANDLE,
-                proto = GLECMA_NO_HANDLE, global = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE;
-  GLECMA_UnitRecordView view;
+  GLECMA_Handle global = GLECMA_NO_HANDLE, realm = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE;
   r = glecma_realm_current(agent, &realm, NULL);
-  if (r == GLECMA_OK) {
-    r = glecma_unit_record_bind(agent, realm, unit->identity, unit->ordinal, &record, NULL);
-  }
-  if (r == GLECMA_OK && glecma_unit_record_view(agent, record, &view) == GLECMA_OK && view.unit == NULL) {
-    r = glecma_unit_record_install(agent, record, unit, NULL);
-  }
-  if (r == GLECMA_OK) {
-    r = glecma_evaluation_new(agent, realm, unit->identity, &evaluation, NULL);
-  }
-  if (r == GLECMA_OK) {
-    r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &proto, NULL, NULL);
-  }
   if (r == GLECMA_OK) {
     r = glecma_realm_global_object(agent, realm, &global, NULL);
   }
   if (r == GLECMA_OK) {
-    r = glecma_script_function_new(agent, evaluation, unit->ordinal, proto, &fn, NULL);
-  }
-  if (r == GLECMA_OK) {
-    r = glecma_script_function_set_captures(agent, fn, GLECMA_NO_HANDLE, global, GLECMA_NO_HANDLE);
+    r = closure_of_code(agent, unit, GLECMA_NO_HANDLE, global, GLECMA_NO_HANDLE, &fn);
   }
   if (r != GLECMA_OK) {
     call->failure = r;
@@ -334,6 +355,112 @@ done:
   gcu_allocator_free(agent->allocator, wrapper);
   gcu_allocator_free(agent->allocator, units_b);
   gcu_allocator_free(agent->allocator, units_a);
+  return status;
+}
+
+/* direct_eval_source(x, site, env, this, new_target, field_initializer): the closure that runs the String `x` as a
+ * direct eval's code (clause 19.2.1.1): read as a Script of the direct eval goal in the context and with the private
+ * names `site` carries (the DirectEval instruction's string constant), compiled, over the caller's environment, `this`
+ * and new.target. `field_initializer` is false when the function the eval is in is no class field initializer, so that
+ * `arguments` is a name (PerformEval step 6). A SyntaxError is thrown for text that is no such code. Total over
+ * operands: an `x` or a `site` that is no String answers `undefined`. */
+GLECMA_KernelStatus glecma_kernel_direct_eval_source(GLECMA_KernelCall * call) {
+  GLECMA_Agent * agent = call->agent;
+  GLECMA_Value v[6];
+  if (call->argc != 6) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  for (uint32_t i = 0; i < 6; i++) {
+    if (glecma_handle_get(agent, call->args[i], &v[i]) != GLECMA_OK) {
+      return GLECMA_KSTATUS_NOT_APPLICABLE;
+    }
+  }
+  if (!glecma_value_is_string(v[0]) || !glecma_value_is_string(v[1]) || glecma_string_value_length(v[1]) == 0) {
+    call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
+    return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  GLECMA_KernelStatus status = GLECMA_KSTATUS_RETRY_MEMORY;
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  GLECMA_Source * source = NULL;
+  GLECMA_Tree * tree = NULL;
+  GLECMA_Unit * unit = NULL;
+  uint16_t *units = NULL, *site = NULL;
+  GLECMA_PrivateName * names = NULL;
+  const GLECMA_Limits limits = run_time_limits(agent);
+  const GLECMA_Allocator * allocator = grcore_group_allocator(grcore_context_group(agent->context));
+  size_t n = 0, site_length = 0;
+  units = string_units(agent, v[0], &n);
+  site = string_units(agent, v[1], &site_length);
+  if (units == NULL || site == NULL) {
+    call->failure = GLECMA_ERR_OOM;
+    goto done;
+  }
+  if (!glecma_kernel_work(call, (uint64_t)n)) {
+    status = GLECMA_KSTATUS_UNWIND;
+    goto done;
+  }
+  GLECMA_Result r = glecma_source_create_utf16(units, n, &limits, allocator, &f, &source);
+  if (r != GLECMA_OK) {
+    status = refuse_compile(call, r, &f);
+    goto done;
+  }
+  // The private names: each after the flags, ended by U+0000.
+  uint32_t count = 0;
+  for (size_t i = 1; i < site_length; i++) {
+    count += site[i] == 0 ? 1u : 0u;
+  }
+  if (count != 0) {
+    names = gcu_allocator_calloc(agent->allocator, count, sizeof(*names));
+    if (names == NULL) {
+      call->failure = GLECMA_ERR_OOM;
+      goto done;
+    }
+    uint32_t k = 0;
+    for (size_t i = 1, start = 1; i < site_length; i++) {
+      if (site[i] == 0) {
+        names[k].units = site + start;
+        names[k].length = (uint32_t)(i - start);
+        k++;
+        start = i + 1u;
+      }
+    }
+  }
+  GLECMA_EvalContext context = GLECMA_EVAL_CONTEXT_INIT;
+  uint32_t flags = site[0] & GLECMA_CONTEXT_EVAL_MASK;
+  if (v[5] == GLECMA_FALSE) {
+    flags &= ~(uint32_t)GLECMA_CONTEXT_FIELD_INITIALIZER;
+  }
+  context.flags = glecma_context_flags_valid(flags, GLECMA_CONTEXT_EVAL_MASK) ? flags : GLECMA_CONTEXT_STRICT;
+  context.private_name_count = count;
+  context.private_names = names;
+  GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
+  options.limits = &limits;
+  options.goal = GLECMA_PARSE_DIRECT_EVAL;
+  options.eval_context = &context;
+  r = glecma_parse(source, &options, allocator, &f, &tree);
+  if (r == GLECMA_OK) {
+    r = glecma_compile(tree, allocator, NULL, &limits, &f, &unit);
+  }
+  if (r != GLECMA_OK) {
+    status = refuse_compile(call, r, &f);
+    goto done;
+  }
+  GLECMA_Handle fn = GLECMA_NO_HANDLE;
+  r = closure_of_code(agent, unit, glecma_value_is_env(agent, v[2], NULL) ? call->args[2] : GLECMA_NO_HANDLE,
+      call->args[3], call->args[4], &fn);
+  if (r != GLECMA_OK) {
+    call->failure = r;
+    goto done;
+  }
+  call->result = fn;
+  status = GLECMA_KSTATUS_DONE;
+done:
+  glecma_unit_release(unit);
+  glecma_tree_destroy(tree);
+  glecma_source_release(source);
+  gcu_allocator_free(agent->allocator, names);
+  gcu_allocator_free(agent->allocator, site);
+  gcu_allocator_free(agent->allocator, units);
   return status;
 }
 

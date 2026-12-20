@@ -1,0 +1,10 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -4753,7 +4753,6 @@
+     saved = alloc_slot(f);
+     emit2(f, GLECMA_OP_Mov, saved, f->completion);
+   }
+-  completion_undefined(f); /* What an abrupt finalizer with no value of its own completes with. */
+   begin_region(f);
+   stmt_with_labels(f, finalizer, NULL, 0);
+   if (f->script) {

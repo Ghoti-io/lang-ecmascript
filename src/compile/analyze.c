@@ -643,6 +643,7 @@ GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_All
         s->uses[s->use_count].what = e->what;
         s->use_count++;
         mark_chain(s, cur, GLECMA_SF_EVAL);
+        a->scopes[a->scopes[cur].var_scope].direct_eval = true;
       } else if (e->what == GLECMA_BUSE_DERIVED_CONSTRUCTOR) {
         a->scopes[cur].flags |= GLECMA_SF_DERIVED;
         (void)declare(s, cur, s->this_symbol, GLECMA_BDECL_LET, 0, e->start);

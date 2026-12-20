@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -5341,7 +5341,7 @@
+     if (eval < 0) {
+       return end_out_of_memory(r);
+     }
+-    if (eval == 0) {
++    if (eval >= 0) {
+       next = (uint32_t)((int64_t)pc + in.operands[2]);
+     }
+     break;

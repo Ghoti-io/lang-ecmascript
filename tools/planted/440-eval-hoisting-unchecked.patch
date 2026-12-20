@@ -1,0 +1,12 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3336,9 +3336,6 @@
+         t = holds_binding(r, var_env, atom, &found, &flags);
+         found = found && (flags & GLECMA_BINDING_LEXICAL) != 0;
+       }
+-      if (t == GLECMA_OK && found) {
+-        return throw_row(r, GLECMA_ERROR_CODE_ALREADY_DECLARED_NAMED, name, result);
+-      }
+       break;
+     case EVAL_CAN_DECLARE:
+       if (global) {

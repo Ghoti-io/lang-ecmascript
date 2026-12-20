@@ -456,3 +456,8 @@
 436|front-end-cap-is-memory|A front-end cap met by eval or Function is taken for a refused allocation|436-front-end-cap-is-memory.patch|check-dynamic-code
 437|run-time-caps-default|Text compiled at run time is held to the default caps, not the agent's|437-run-time-caps-default.patch|check-dynamic-code
 438|headroom-ignored|Text compiled at run time may use more native stack than the context leaves|438-headroom-ignored.patch|check-dynamic-code
+439|direct-eval-is-indirect|A call of eval is compiled as an ordinary call: the text sees no local|439-direct-eval-is-indirect.patch|check-builtins
+440|eval-hoisting-unchecked|A var of eval code is hoisted past a lexical declaration of its name|440-eval-hoisting-unchecked.patch|check-builtins
+441|eval-lexical-without-dead-zone|A lexical binding of eval code reads as undefined before its declaration|441-eval-lexical-without-dead-zone.patch|check-builtins
+442|eval-in-field-initializer-unmarked|Code a field initializer evals may name arguments|442-eval-in-field-initializer-unmarked.patch|check-builtins
+443|finally-completion-stale|A finalizer left by a jump with no value of its own completes with the value of the try block|443-finally-completion-stale.patch|check-builtins

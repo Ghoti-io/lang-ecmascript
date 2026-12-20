@@ -1138,7 +1138,7 @@ TEST(Run, AFrontEndCapMetAtRunTimeIsACatchableRangeErrorNamingIt) {
           GLECMA_ERROR_CODE_CAP_NODES},
   };
   for (const auto & row : rows) {
-    for (const std::string form : {"(0, eval)", "Function"}) {
+    for (const std::string form : {"eval", "(0, eval)", "Function"}) {
       Machine m;
       m.w.agent->run_limits.*row.member = row.cap;
       EXPECT_EQ(Eval(m, form + "(\"" + row.within + "\"); 'ok';"), "ok") << form << " " << row.within;
@@ -1194,7 +1194,8 @@ TEST(Run, EachEvalAndDynamicFunctionCallMakesItsOwnEvaluation) {
 }
 
 TEST(Run, EveryAllocationOfRunTimeCompilesRefusedInTurn) {
-  const std::string program = "var f = Function('a', 'return function () { return a + 1; }'); f(1)() + (0, eval)('var q = 3; q');";
+  const std::string program = "var f = Function('a', 'return function () { return a + 1; }'); f(1)() + (0, eval)('var q = 3; q') + "
+      "(function () { var z = 1; return eval('var w = z; { function h() {} } w'); })() - 1;";
   const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
   uint64_t unwound = 0, clean = 0;
   for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {

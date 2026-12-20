@@ -133,6 +133,26 @@ TEST(CompilePlacement, OnlyCodeAWithReachesLooksNamesUpAtRunTime) {
   EXPECT_FALSE(Has(inside.dump, "LoadName ")) << inside.dump;
 }
 
+TEST(CompilePlacement, OnlyCodeADirectEvalReachesLooksNamesUpAtRunTime) {
+  // A function beside one that calls eval keeps every static home; a strict function with eval keeps its own too.
+  for (const char * source : {"var g; (function () { eval(''); }); function f(a) { var b = a + g; return function () "
+                              "{ return b + a + h; }; } f(1);",
+           "'use strict'; function f(a) { var b = a; eval(''); return b; } f(1);"}) {
+    Compiled out;
+    CompileText(source, out);
+    ASSERT_EQ(out.result, GLECMA_OK) << source;
+    for (const char * dynamic : {"LoadName ", "ResolveName", "StoreResolved", "DeclareEval", "VarEnv"}) {
+      EXPECT_FALSE(Has(out.dump, dynamic)) << dynamic << "\n" << out.dump;
+    }
+  }
+  // Under a sloppy function's eval, a name the eval could declare is looked up when it runs.
+  Compiled out;
+  CompileText("var g; function f() { eval(''); return g; }", out);
+  ASSERT_EQ(out.result, GLECMA_OK);
+  EXPECT_TRUE(Has(out.dump, "DirectEval")) << out.dump;
+  EXPECT_TRUE(Has(out.dump, "LoadName ")) << out.dump;
+}
+
 TEST(CompilePlacement, CapturedBindingsLiveInEnvironmentsAndOthersInSlots) {
   Compiled out;
   CompileText("function f(a, b) { var c = a; var d = b; return function() { return c; }; }", out);
@@ -223,22 +243,6 @@ TEST(CompileEntry, TheUnitHeaderRecordsTheFeatureSet) {
   ASSERT_EQ(glecma_test_compile_eager(p.tree, nullptr, &empty, nullptr, &failure, &unit), GLECMA_OK);
   EXPECT_EQ(unit->features.count, 0u);
   glecma_unit_release(unit);
-}
-
-TEST(CompileEntry, ConstructsNoStoryHasLoweredYetAreRefusedByName) {
-  struct Row { const char * source; const char * message; } rows[] = {
-      {"function f() { eval('1'); }", "a direct eval"},
-  };
-  for (const Row & row : rows) {
-    Compiled out;
-    CompileText(row.source, out);
-    EXPECT_EQ(out.result, GLECMA_ERR_LIMIT) << row.source;
-    EXPECT_EQ(out.unit, nullptr);
-    ASSERT_NE(out.failure.message, nullptr) << row.source;
-    EXPECT_STREQ(out.failure.message, row.message) << row.source;
-    EXPECT_STREQ(out.failure.reason, "unsupported") << row.source;
-    EXPECT_EQ(out.failure.limit, nullptr) << "no limit is named: this is work not built yet, not a cap";
-  }
 }
 
 namespace {

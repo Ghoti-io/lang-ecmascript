@@ -197,3 +197,8 @@
 231 IteratorDone
 232 AsyncSettle
 233 LoadResolved
+234 JumpIfNotEval
+235 DirectEval
+236 DeclareEval
+237 VarEnv
+238 BindThisByName

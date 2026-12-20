@@ -3817,10 +3817,39 @@ property's own accessors), so each is one built-in routine reached as a delegate
 any call. A function written under a `with` carries one bit in its uncompiled-function constant, so compiling it at its
 first call looks up the same names the eager mode does.
 
+### Direct eval
+
+A call written `eval(...)` (not through `?.`) is direct when the value of `eval` is this realm's `%eval%` when it runs,
+which no compiler can know: the arguments are evaluated once, `JumpIfNotEval` tests the callee, and the two arms are
+`DirectEval` and the ordinary call (a tail call where the position is one; `%eval%` itself is never a tail call). The
+site's string constant carries what PerformEval derives from the caller: the context flags and the names of the private
+names visible there. `this`, `new.target`, the home object and whether the code is a field initializer are the running
+frame's. The kernel reads and compiles the text as for indirect eval, at the direct eval goal, and the result is a
+function over the calling frame's environment that the instruction then calls.
+
+**Which names are static.** A function that holds a direct eval keeps every binding it declares in an environment the
+eval can reach. In sloppy code the eval may add bindings to the function's variable environment, so a reference that is
+not bound between itself and that function is compiled to look the name up when it runs, as under `with`. A function
+that no eval or `with` reaches keeps static resolution for every name, and so does strict code, whose eval declares
+nothing outside itself.
+
+**The environments made for it.** A named function expression whose body evals has its name in an environment of its
+own, so a `var` of the same name shadows it. A parameter list with expressions gives an eval in it an environment
+between the parameters and what is outside them, and an eval in the body one of its own around the body.
+
+**Declarations.** Eval code's lexical declarations are its own, in slots or an environment like any function's, with
+their dead zones. Sloppy eval code, direct and indirect, declares its `var` and function names by `DeclareEval`
+(clause 19.2.1.3): it walks from the frame's environment to the variable environment (the first one a function made for
+its variables, else the global environment), refuses a name a lexical declaration on the way holds (a `catch`
+parameter is passed, Annex B.3.4), asks the global object whether it can declare, and makes deletable bindings. The
+Annex B functions of eval code (B.3.3.3) are declared by the same instruction, which records in a slot whether each
+function's copy to the variable environment is to be made when its block runs. `VarEnv` and `BindThisByName` are the
+instructions eval code needs for that copy and for a `super()` whose `this` belongs to the constructor around it.
+
 ### The text `eval` and `Function` compile
 
-Indirect `eval` and the `Function` constructor hand their text to one kernel, `compile_source`, which reads and compiles
-it inside the run. It charges one work unit for each code unit of the text before it reads it, so the fuel is a function
+Indirect `eval` and the `Function` constructor hand their text to one kernel, `compile_source`, and direct eval to
+`direct_eval_source`; both read and compile it inside the run. It charges one work unit for each code unit of the text before it reads it, so the fuel is a function
 of the text's length and not of the outcome, and the functions written in the text are compiled at their first calls,
 which charge nothing. Each call makes its own evaluation record, so one text evaluated twice has two sets of template
 objects. The text is held to the agent's copy of `GLECMA_Limits` (the defaults; only a test changes them), with
@@ -3832,7 +3861,7 @@ memory running out is never an exception.
 
 ### What the compiler does not lower yet
 
-A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": direct `eval`, and import and export. This is an interim answer,
+A construct no story has built returns `GLECMA_ERR_LIMIT` with no limit named and the message "unsupported": import and export. This is an interim answer,
 never a public one; each construct is lowered by the story that builds its instructions and the test of the refusal
 moves to the instruction's own test then. The recursion of the compiler is bounded by `native_stack_bytes`: the check
 compares the stack used with the limit before it descends, a deeper program is `GLECMA_ERR_LIMIT` naming the field, and

@@ -334,6 +334,11 @@ const char * const kCorpus[] = {
     "function o(n) { return o.p?.(n) ?? (0, f(n)); } g(5) + o(4);",
     "var o = { a: 1, m() { return this.a; } }, b = 2; with (o) { let k = 3; var h = function () { a += b + k; u = a; return m(); }; "
     "} h() + u + (typeof nothing);",
+    "var x = 1; function f(a) { var b = 2; eval('var c = a + b; x += c; { function h() { return c; } }'); "
+    "return function () { return b + c + x + h(); }; } f(3)() + x + eval('let y = x; y');",
+    "class P { constructor() {} #x() { return 1; } m() { return eval('eval(\"this.#x()\")'); } } "
+    "new P().m() + (function (p = eval('var q = 2'), r = () => q) { eval('var s = 1'); return r() + s; })() + "
+    "(function self() { return eval('typeof self'); })();",
 };
 
 TEST(Lazy, EveryProgramRunsTheSameInBothModes) {
@@ -373,7 +378,10 @@ TEST(Lazy, EveryProgramRunsTheSameInBothModes) {
         EXPECT_EQ(e.identities[i].step, l.identities[i].step) << "poll " << i;
       }
       EXPECT_EQ(FrameTrace::first_difference(te, tl), -1) << "the frames at the polls";
-      EXPECT_EQ(e.stats.function_compiles, 0u);
+      // Text compiled at run time (here by eval) is compiled lazily whatever mode compiled the script.
+      if (std::strstr(source, "eval(") == nullptr) {
+        EXPECT_EQ(e.stats.function_compiles, 0u);
+      }
     }
   }
 }

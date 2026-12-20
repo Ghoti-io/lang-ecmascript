@@ -411,7 +411,7 @@ static void unit_text(Out * o, const GLECMA_Unit * u, uint32_t number, const uin
       text(o, "\n    ");
       quoted(o, &u->names[b->name]);
       static const char * const kinds[GLECMA_BKIND_COUNT] = {"var", "function", "let", "const", "class", "param",
-          "function-name", "catch", "arguments"};
+          "function-name", "catch", "arguments", "annex-b"};
       say(o, " %s %" PRIu32 " %s%s", b->home == GLECMA_HOME_SLOT ? "slot" : "env", b->index,
           b->kind < GLECMA_BKIND_COUNT ? kinds[b->kind] : "?", b->tdz != 0 ? " tdz" : "");
     }

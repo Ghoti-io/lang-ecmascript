@@ -1224,6 +1224,7 @@ static GLECMA_Result take_request(Run * r, uint32_t step, GLECMA_Handle * out_ca
 static Flow bigint_binary(Run * r, const GLECMA_Instruction * in, uint32_t pc, GLECMA_Value a, GLECMA_Value b,
     uint64_t refusals_before);
 static Flow bigint_unary(Run * r, const GLECMA_Instruction * in, uint32_t pc, GLECMA_Value a, uint64_t refusals_before);
+static Flow direct_eval_op(Run * r, const GLECMA_Instruction * in, uint32_t pc);
 static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result);
 static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
 
@@ -1596,6 +1597,7 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_LoadNameForTypeof:
   case GLECMA_OP_DeleteName:
   case GLECMA_OP_LoadResolved:
+  case GLECMA_OP_DirectEval:
     SLOT(r, in.operands[0]) = value;
     break;
   case GLECMA_OP_StoreResolved:
@@ -2884,6 +2886,10 @@ static Performed push_scope(Run * r, const GLECMA_UnitScope * s, GLECMA_Result *
   if (t == GLECMA_OK) {
     t = glecma_env_new_declarative(agent, outer, &env, NULL);
   }
+  if (t == GLECMA_OK) {
+    glecma_env_set_marks(agent, env, s->kind == GLECMA_SCOPE_FUNCTION ? GLECMA_ENV_MARK_VAR
+        : s->kind == GLECMA_SCOPE_CATCH ? GLECMA_ENV_MARK_CATCH : 0u);
+  }
   uint32_t count = 0;
   for (uint32_t j = 0; j < s->binding_count; j++) {
     count += s->bindings[j].home == GLECMA_HOME_ENVIRONMENT ? 1u : 0u;
@@ -2910,6 +2916,9 @@ static Performed push_scope(Run * r, const GLECMA_UnitScope * s, GLECMA_Result *
       t = glecma_env_create_immutable_binding(agent, env, name, false, &o, NULL);
     } else {
       t = glecma_env_create_mutable_binding(agent, env, name, false, &o, NULL);
+    }
+    if (t == GLECMA_OK && lexical) {
+      glecma_env_mark_lexical(agent, env, name);
     }
     if (t == GLECMA_OK && !lexical && b->kind != GLECMA_BKIND_FUNCTION_NAME) {
       GLECMA_Handle undef;
@@ -3157,6 +3166,343 @@ static Performed declare_globals(Run * r, const GLECMA_UnitScope * s, uint32_t p
     }
   }
   return P_DONE;
+}
+
+/* ---- Direct eval (clauses 19.2.1.1 and 19.2.1.3) ----------------------------------------------- */
+
+/* Whether the value is this realm's %eval%: 1 it is, 0 it is not, -1 the question could not be asked. */
+static int is_realm_eval(Run * r, uint32_t slot) {
+  GLECMA_Agent * agent = r->agent;
+  if (glecma_scope_open(agent, NULL) != GLECMA_OK) {
+    return -1;
+  }
+  GLECMA_Handle realm, eval = GLECMA_NO_HANDLE;
+  bool populated = false;
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  GLECMA_Result s = glecma_realm_current(agent, &realm, NULL);
+  if (s == GLECMA_OK) {
+    s = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_EVAL, &eval, &populated, NULL);
+  }
+  if (s == GLECMA_OK && populated) {
+    s = glecma_handle_get(agent, eval, &v);
+  }
+  (void)glecma_scope_close(agent);
+  refresh(r);
+  return s != GLECMA_OK ? -1 : (populated && SLOT(r, slot) == v) ? 1 : 0;
+}
+
+/* The VariableEnvironment of the code running over `env` (no handle: the global environment): the first environment a
+ * function made for its variables, else the global environment. */
+static GLECMA_Result variable_environment(Run * r, GLECMA_Handle env, GLECMA_Handle * out, bool * out_global) {
+  GLECMA_Agent * agent = r->agent;
+  GLECMA_Result s = GLECMA_OK;
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  *out_global = false;
+  while (s == GLECMA_OK && env != GLECMA_NO_HANDLE) {
+    s = glecma_handle_get(agent, env, &v);
+    if (s != GLECMA_OK || !glecma_value_is_env(agent, v, NULL)) {
+      break;
+    }
+    if ((glecma_env_marks(agent, v) & GLECMA_ENV_MARK_VAR) != 0) {
+      *out = env;
+      return GLECMA_OK;
+    }
+    GLECMA_Handle outer = GLECMA_NO_HANDLE;
+    s = glecma_env_outer(agent, env, &outer, NULL);
+    env = outer;
+  }
+  *out_global = true;
+  return s == GLECMA_OK ? global_env(r, out) : s;
+}
+
+/* Whether a declarative record holds the name, with the binding's flags. */
+static GLECMA_Result holds_binding(Run * r, GLECMA_Handle env, GLECMA_Handle name, bool * out_found,
+    uint32_t * out_flags) {
+  uint32_t slot = 0;
+  *out_flags = 0;
+  GLECMA_Result s = glecma_env_find_slot(r->agent, env, name, out_found, &slot, NULL);
+  if (s == GLECMA_OK && *out_found) {
+    (void)glecma_env_slot_info(r->agent, env, slot, NULL, out_flags);
+  }
+  return s;
+}
+
+/* Whether an environment between `env` and `var_env` (exclusive) binds the name: what a var of eval code may not be
+ * hoisted past. Object environments hold no lexical declaration, and a Catch clause's is passed (Annex B.3.4). */
+static GLECMA_Result bound_between(Run * r, GLECMA_Handle env, GLECMA_Handle var_env, GLECMA_Handle name,
+    bool * out_bound) {
+  GLECMA_Agent * agent = r->agent;
+  GLECMA_Result s = GLECMA_OK;
+  GLECMA_Value v = GLECMA_UNDEFINED, stop = GLECMA_UNDEFINED;
+  *out_bound = false;
+  (void)glecma_handle_get(agent, var_env, &stop);
+  while (s == GLECMA_OK && env != GLECMA_NO_HANDLE && !*out_bound) {
+    GLECMA_EnvKind kind = GLECMA_ENV_DECLARATIVE;
+    s = glecma_handle_get(agent, env, &v);
+    if (s != GLECMA_OK || v == stop || !glecma_value_is_env(agent, v, &kind)) {
+      break;
+    }
+    if (kind != GLECMA_ENV_OBJECT && kind != GLECMA_ENV_GLOBAL && (glecma_env_marks(agent, v) & GLECMA_ENV_MARK_CATCH) == 0) {
+      uint32_t flags = 0;
+      s = holds_binding(r, env, name, out_bound, &flags);
+    }
+    GLECMA_Handle outer = GLECMA_NO_HANDLE;
+    if (s == GLECMA_OK) {
+      s = glecma_env_outer(agent, env, &outer, NULL);
+    }
+    env = outer;
+  }
+  return s;
+}
+
+/* A deletable binding of undefined in a declarative VariableEnvironment, unless it has the name already. */
+static GLECMA_Result declare_eval_binding(Run * r, GLECMA_Handle var_env, GLECMA_Handle name) {
+  GLECMA_Agent * agent = r->agent;
+  bool found = false;
+  uint32_t flags = 0;
+  GLECMA_Handle undef;
+  GLECMA_Outcome o = GLECMA_OUTCOME_INIT, io = GLECMA_OUTCOME_INIT;
+  GLECMA_Result s = holds_binding(r, var_env, name, &found, &flags);
+  if (s != GLECMA_OK || found) {
+    return s;
+  }
+  s = glecma_outcome_prepare(agent, &o, NULL);
+  if (s == GLECMA_OK) {
+    s = glecma_env_create_mutable_binding(agent, var_env, name, true, &o, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_handle_new(agent, GLECMA_UNDEFINED, &undef, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_outcome_prepare(agent, &io, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_env_initialize_binding(agent, var_env, name, undef, &io, NULL);
+  }
+  return s;
+}
+
+/* Whether the scope declares a function (or, with `var_too`, anything by var or function) of the name. */
+static bool declares_name(const GLECMA_UnitScope * s, uint32_t name, bool var_too) {
+  for (uint32_t i = 0; i < s->binding_count; i++) {
+    if (s->bindings[i].name == name && (s->bindings[i].kind == GLECMA_BKIND_FUNCTION ||
+            (var_too && s->bindings[i].kind == GLECMA_BKIND_VAR))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* The passes of EvalDeclarationInstantiation over the scope's var-scoped names, in the clause's order: the first
+ * three only check, the rest make bindings. */
+enum { EVAL_GLOBAL_LEXICAL, EVAL_HOISTING, EVAL_CAN_DECLARE, EVAL_ANNEX_B, EVAL_FUNCTIONS, EVAL_VARS, EVAL_PASSES };
+
+/* One binding in one pass, in the caller's handle scope. */
+static Performed eval_declaration(Run * r, const GLECMA_UnitScope * sc, const GLECMA_Binding * b, int pass,
+    GLECMA_Handle lex_outer, GLECMA_Handle var_env, bool global, GLECMA_Result * result, bool * declined) {
+  GLECMA_Agent * agent = r->agent;
+  const bool is_function = b->kind == GLECMA_BKIND_FUNCTION;
+  const bool is_var = b->kind == GLECMA_BKIND_VAR;
+  const bool annex = b->kind == GLECMA_BKIND_ANNEX_B;
+  const bool wanted = pass == EVAL_ANNEX_B ? annex
+      : pass == EVAL_FUNCTIONS ? is_function
+      : pass == EVAL_VARS ? is_var && !declares_name(sc, b->name, false)
+      : is_function || (is_var && !declares_name(sc, b->name, false));
+  if (!wanted || (pass == EVAL_GLOBAL_LEXICAL && !global)) {
+    return P_DONE;
+  }
+  char name[96], text[160];
+  name_text(r, b->name, name, sizeof(name));
+  GLECMA_Handle atom;
+  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+  GLECMA_Result t = name_atom(r, b->name, &atom);
+  if (t == GLECMA_OK) {
+    t = glecma_outcome_prepare(agent, &o, NULL);
+  }
+  bool found = false;
+  uint32_t flags = 0;
+  if (t == GLECMA_OK) {
+    switch (pass) {
+    case EVAL_GLOBAL_LEXICAL:
+      t = glecma_env_has_lexical_declaration(agent, var_env, atom, &found, NULL);
+      if (t == GLECMA_OK && found) {
+        return throw_row(r, GLECMA_ERROR_CODE_ALREADY_DECLARED_NAMED, name, result);
+      }
+      break;
+    case EVAL_HOISTING:
+      t = bound_between(r, lex_outer, var_env, atom, &found);
+      if (t == GLECMA_OK && !found && !global) {
+        /* The VariableEnvironment holds the function's own lexical declarations too. */
+        t = holds_binding(r, var_env, atom, &found, &flags);
+        found = found && (flags & GLECMA_BINDING_LEXICAL) != 0;
+      }
+      if (t == GLECMA_OK && found) {
+        return throw_row(r, GLECMA_ERROR_CODE_ALREADY_DECLARED_NAMED, name, result);
+      }
+      break;
+    case EVAL_CAN_DECLARE:
+      if (global) {
+        t = is_function ? glecma_env_can_declare_global_function(agent, var_env, atom, &o, NULL)
+                        : glecma_env_can_declare_global_var(agent, var_env, atom, &o, NULL);
+        if (t == GLECMA_OK && o.completion != GLECMA_DONE) {
+          *declined = true;
+          return P_REFUSED;
+        }
+        if (t == GLECMA_OK && !o.boolean) {
+          snprintf(text, sizeof(text), "%s '%s'", is_function ? "function" : "variable", name);
+          return throw_row(r, GLECMA_ERROR_CODE_CANNOT_DECLARE_GLOBAL, text, result);
+        }
+      }
+      break;
+    case EVAL_ANNEX_B: {
+      t = bound_between(r, lex_outer, var_env, atom, &found);
+      bool definable = true;
+      if (t == GLECMA_OK && !found && !global) {
+        t = holds_binding(r, var_env, atom, &found, &flags);
+        found = found && (flags & GLECMA_BINDING_LEXICAL) != 0;
+      } else if (t == GLECMA_OK && !found) {
+        bool lexical = false;
+        t = glecma_env_has_lexical_declaration(agent, var_env, atom, &lexical, NULL);
+        if (t == GLECMA_OK && !lexical) {
+          t = glecma_env_can_declare_global_var(agent, var_env, atom, &o, NULL);
+          if (t == GLECMA_OK && o.completion != GLECMA_DONE) {
+            *declined = true;
+            return P_REFUSED;
+          }
+        }
+        definable = !lexical && o.boolean;
+      }
+      if (t != GLECMA_OK) {
+        break;
+      }
+      const bool copies = !found && definable;
+      if (copies && !declares_name(sc, b->name, true)) {
+        if (global) {
+          t = glecma_outcome_prepare(agent, &o, NULL);
+          if (t == GLECMA_OK) {
+            t = glecma_env_create_global_var_binding(agent, var_env, atom, true, &o, NULL);
+          }
+          if (t == GLECMA_OK && o.completion != GLECMA_DONE) {
+            *declined = true;
+            return P_REFUSED;
+          }
+        } else {
+          t = declare_eval_binding(r, var_env, atom);
+        }
+      }
+      refresh(r);
+      SLOT(r, b->index) = glecma_value_from_bool(copies);
+      break;
+    }
+    default:
+      if (!global) {
+        t = declare_eval_binding(r, var_env, atom);
+        break;
+      }
+      if (is_function) {
+        GLECMA_Handle undef;
+        t = glecma_handle_new(agent, GLECMA_UNDEFINED, &undef, NULL);
+        if (t == GLECMA_OK) {
+          t = glecma_env_create_global_function_binding(agent, var_env, atom, undef, true, &o, NULL);
+        }
+      } else {
+        t = glecma_env_create_global_var_binding(agent, var_env, atom, true, &o, NULL);
+      }
+      if (t == GLECMA_OK && o.completion != GLECMA_DONE) {
+        *declined = true;
+        return P_REFUSED;
+      }
+      break;
+    }
+  }
+  if (t != GLECMA_OK) {
+    *result = t;
+    return P_REFUSED;
+  }
+  return P_DONE;
+}
+
+/* EvalDeclarationInstantiation of sloppy eval code, whose lexical environment the frame's is. */
+static Performed declare_eval(Run * r, const GLECMA_UnitScope * sc, GLECMA_Result * result, bool * declined) {
+  GLECMA_Agent * agent = r->agent;
+  GLECMA_Handle lex, lex_outer = GLECMA_NO_HANDLE, var_env = GLECMA_NO_HANDLE;
+  bool global = false;
+  GLECMA_Result t = glecma_handle_new(agent, r->S[GLECMA_FRAME_ENVIRONMENT], &lex, NULL);
+  if (t == GLECMA_OK) {
+    t = glecma_env_outer(agent, lex, &lex_outer, NULL);
+  }
+  if (t == GLECMA_OK) {
+    t = variable_environment(r, lex_outer, &var_env, &global);
+  }
+  if (t != GLECMA_OK) {
+    *result = t;
+    return P_REFUSED;
+  }
+  for (int pass = 0; pass < EVAL_PASSES; pass++) {
+    for (uint32_t j = 0; j < sc->binding_count; j++) {
+      t = glecma_scope_open(agent, NULL);
+      if (t != GLECMA_OK) {
+        *result = t;
+        return P_REFUSED;
+      }
+      Performed p = eval_declaration(r, sc, &sc->bindings[j], pass, lex_outer, var_env, global, result, declined);
+      (void)glecma_scope_close(agent);
+      refresh(r);
+      if (p != P_DONE) {
+        return p;
+      }
+    }
+  }
+  return P_DONE;
+}
+
+/* BindThisValue for a super() in eval code: the constructor's binding of `this` is in an environment around. */
+static Performed bind_this_by_name(Run * r, uint32_t slot, GLECMA_Result * result) {
+  GLECMA_Agent * agent = r->agent;
+  GLECMA_Handle env, atom, value;
+  GLECMA_Result t = glecma_handle_new(agent, r->S[GLECMA_FRAME_ENVIRONMENT], &env, NULL);
+  if (t == GLECMA_OK) {
+    t = glecma_string_from_latin1(agent, (const uint8_t *)"this", 4, &atom, NULL);
+  }
+  if (t == GLECMA_OK) {
+    refresh(r);
+    t = glecma_handle_new(agent, SLOT(r, slot), &value, NULL);
+  }
+  while (t == GLECMA_OK && env != GLECMA_NO_HANDLE) {
+    GLECMA_Value v = GLECMA_UNDEFINED;
+    GLECMA_EnvKind kind = GLECMA_ENV_DECLARATIVE;
+    t = glecma_handle_get(agent, env, &v);
+    if (t != GLECMA_OK || !glecma_value_is_env(agent, v, &kind)) {
+      break;
+    }
+    if (kind != GLECMA_ENV_OBJECT && kind != GLECMA_ENV_GLOBAL) {
+      bool found = false, initialized = false;
+      uint32_t at = 0;
+      t = glecma_env_find_slot(agent, env, atom, &found, &at, NULL);
+      if (t == GLECMA_OK && found) {
+        (void)glecma_env_slot_info(agent, env, at, &initialized, NULL);
+        if (initialized) {
+          return throw_row(r, GLECMA_ERROR_CODE_SUPER_CALLED_TWICE, NULL, result);
+        }
+        GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+        t = glecma_outcome_prepare(agent, &o, NULL);
+        if (t == GLECMA_OK) {
+          t = glecma_env_initialize_binding(agent, env, atom, value, &o, NULL);
+        }
+        if (t == GLECMA_OK) {
+          return P_DONE;
+        }
+        break;
+      }
+    }
+    GLECMA_Handle outer = GLECMA_NO_HANDLE;
+    if (t == GLECMA_OK) {
+      t = glecma_env_outer(agent, env, &outer, NULL);
+    }
+    env = outer;
+  }
+  *result = t != GLECMA_OK ? t : GLECMA_ERR_INTERNAL;
+  return P_REFUSED;
 }
 
 /* ---- Closures and calls ---------------------------------------------------------------------------- */
@@ -4360,6 +4706,34 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     p = settle_outcome(r, pc, s, &o, &value, &result);
     break;
   }
+  case GLECMA_OP_DeclareEval: {
+    bool declined = false;
+    p = declare_eval(r, &r->unit->scopes[in->operands[0]], &result, &declined);
+    if (declined) {
+      return decline(r);
+    }
+    break;
+  }
+  case GLECMA_OP_VarEnv: {
+    GLECMA_Handle current = GLECMA_NO_HANDLE;
+    bool global = false;
+    if (glecma_value_is_env(agent, r->S[GLECMA_FRAME_ENVIRONMENT], NULL)) {
+      s = glecma_handle_new(agent, r->S[GLECMA_FRAME_ENVIRONMENT], &current, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = variable_environment(r, current, &value, &global);
+    }
+    if (s != GLECMA_OK) {
+      result = s;
+      p = P_REFUSED;
+      break;
+    }
+    dst = (uint32_t)in->operands[0];
+    break;
+  }
+  case GLECMA_OP_BindThisByName:
+    p = bind_this_by_name(r, (uint32_t)in->operands[0], &result);
+    break;
   case GLECMA_OP_DeclareGlobals: {
     bool declined = false;
     p = declare_globals(r, &r->unit->scopes[in->operands[0]], pc, &result, &declined);
@@ -4722,6 +5096,113 @@ static Performed kernel_perform(Run * r, const GLECMA_KernelInfo * info, GLECMA_
   return p;
 }
 
+/* DirectEval: PerformEval with strictCaller and direct true (clause 19.2.1.1), the callee being this realm's %eval%. A
+ * String is read, compiled and run as a function of this frame's environment, `this` and new.target; anything else is
+ * the result. */
+static Flow direct_eval_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
+  GLECMA_Agent * agent = r->agent;
+  uint64_t refusals_before = grcore_context_memory_refusals(r->context);
+  GLECMA_Result s = glecma_scope_open(agent, NULL);
+  if (s != GLECMA_OK) {
+    return allocation_refused(r, s, refusals_before);
+  }
+  GLECMA_Handle args[6] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE,
+      GLECMA_NO_HANDLE};
+  GLECMA_Handle value = GLECMA_NO_HANDLE, list = GLECMA_NO_HANDLE, active = GLECMA_NO_HANDLE, none = GLECMA_NO_HANDLE;
+  GLECMA_Result result = GLECMA_OK;
+  Performed p = P_DONE;
+  GLECMA_KernelStatus status = GLECMA_KSTATUS_DONE;
+  uint32_t dst = (uint32_t)in->operands[0];
+  GLECMA_Value x = SLOT(r, in->operands[1]);
+  s = glecma_handle_new(agent, x, &args[0], NULL);
+  if (s == GLECMA_OK && (in->operands[3] & 1) != 0) {
+    /* A spread call's argument list: its first element, or undefined. */
+    GLECMA_Handle array = args[0];
+    p = kernel_perform(r, glecma_kernel_info(KERNEL_ID_args_from_array), &array, 1, &list, &result, &status);
+    if (p != P_DONE) {
+      return finish_op(r, in, pc, p, value, result, UINT32_MAX, refusals_before);
+    }
+    x = GLECMA_UNDEFINED;
+    uint32_t length = 0;
+    s = glecma_slots_length(agent, list, &length);
+    if (s == GLECMA_OK && length != 0) {
+      s = glecma_slots_get(agent, list, 0, &x);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, x, &args[0], NULL);
+    }
+  }
+  if (s == GLECMA_OK) {
+    (void)glecma_handle_get(agent, args[0], &x);
+    if (!glecma_value_is_string(x)) {
+      return finish_op(r, in, pc, P_DONE, args[0], GLECMA_OK, dst, refusals_before);
+    }
+  }
+  const GLECMA_UString * site = &r->unit->constants[in->operands[2]].u.string;
+  bool field_initializer = false;
+  if (s == GLECMA_OK) {
+    s = glecma_string_from_utf16(agent, site->units, site->length, &args[1], NULL);
+  }
+  refresh(r);
+  if (s == GLECMA_OK) {
+    s = glecma_value_is_env(agent, r->S[GLECMA_FRAME_ENVIRONMENT], NULL)
+        ? glecma_handle_new(agent, r->S[GLECMA_FRAME_ENVIRONMENT], &args[2], NULL)
+        : glecma_handle_new(agent, GLECMA_UNDEFINED, &args[2], NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_handle_new(agent, r->S[GLECMA_FRAME_THIS], &args[3], NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_handle_new(agent, r->S[GLECMA_FRAME_NEW_TARGET], &args[4], NULL);
+  }
+  if (s == GLECMA_OK) {
+    /* The function whose `super` and `arguments` the code reads: an arrow's or an eval's is the one around it. */
+    GLECMA_Value cf = r->S[GLECMA_FRAME_FUNCTION], home = GLECMA_UNDEFINED, outer = GLECMA_UNDEFINED;
+    if (glecma_value_is_object(cf) && glecma_script_function_home(agent, cf, &home, &outer) == GLECMA_OK) {
+      s = glecma_handle_new(agent, glecma_value_is_object(outer) ? outer : cf, &active, NULL);
+    }
+  }
+  if (s == GLECMA_OK && active != GLECMA_NO_HANDLE && site->length != 0 &&
+      (site->units[0] & GLECMA_CONTEXT_FIELD_INITIALIZER) != 0) {
+    GLECMA_Handle evaluation, record;
+    GLECMA_Unit * unit = NULL;
+    if (!call_unit(r, active, &evaluation, &record, &unit, &p, &result)) {
+      return finish_op(r, in, pc, p, value, result, UINT32_MAX, refusals_before);
+    }
+    field_initializer = unit->kind == GLECMA_FNKIND_FIELD_INITIALIZER;
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_handle_new(agent, glecma_value_from_bool(field_initializer), &args[5], NULL);
+  }
+  if (s != GLECMA_OK) {
+    return finish_op(r, in, pc, P_REFUSED, value, s, UINT32_MAX, refusals_before);
+  }
+  refresh(r);
+  save_op(r, pc, 0);
+  GLECMA_Handle function = GLECMA_NO_HANDLE;
+  p = kernel_perform(r, glecma_kernel_info(KERNEL_ID_direct_eval_source), args, 6, &function, &result, &status);
+  if (p == P_DONE) {
+    s = active != GLECMA_NO_HANDLE
+        ? glecma_script_function_set_home(agent, function, GLECMA_NO_HANDLE, active)
+        : GLECMA_OK;
+    if (s == GLECMA_OK) {
+      s = glecma_slots_new(agent, 0, &list, NULL);
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &none, NULL);
+    }
+    if (s != GLECMA_OK) {
+      p = P_REFUSED;
+      result = s;
+    } else {
+      refresh(r);
+      r->tail_call = false;
+      p = perform_call(r, function, none, list, GLECMA_ROUTINE_NONE, 0, &value, &result);
+    }
+  }
+  return finish_op(r, in, pc, p, value, result, dst, refusals_before);
+}
+
 static Flow kernel_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Agent * agent = r->agent;
   uint64_t refusals_before = grcore_context_memory_refusals(r->context);
@@ -4855,6 +5336,16 @@ static Flow step_frame(Run * r) {
     }
     break;
   }
+  case GLECMA_OP_JumpIfNotEval: {
+    const int eval = is_realm_eval(r, (uint32_t)in.operands[0]);
+    if (eval < 0) {
+      return end_out_of_memory(r);
+    }
+    if (eval == 0) {
+      next = (uint32_t)((int64_t)pc + in.operands[2]);
+    }
+    break;
+  }
   case GLECMA_OP_JumpIfNullish:
   case GLECMA_OP_JumpIfNotNullish: {
     GLECMA_Value v = SLOT(r, in.operands[0]);
@@ -4940,8 +5431,10 @@ static Flow step_frame(Run * r) {
   case GLECMA_OP_CheckGlobalBinding:
   case GLECMA_OP_InitGlobal: case GLECMA_OP_DeleteGlobal: case GLECMA_OP_CreateClosure: case GLECMA_OP_CreateClass:
   case GLECMA_OP_CreateUnmappedArguments: case GLECMA_OP_CreateMappedArguments:
-  case GLECMA_OP_EnterWith:
+  case GLECMA_OP_EnterWith: case GLECMA_OP_DeclareEval: case GLECMA_OP_VarEnv: case GLECMA_OP_BindThisByName:
     return story3_op(r, &in, pc);
+  case GLECMA_OP_DirectEval:
+    return direct_eval_op(r, &in, pc);
   case GLECMA_OP_ResolveName: case GLECMA_OP_LoadName: case GLECMA_OP_LoadNameForTypeof: case GLECMA_OP_DeleteName:
   case GLECMA_OP_LoadResolved: case GLECMA_OP_StoreResolved: case GLECMA_OP_LoadNameForCall:
     return name_op(r, &in, pc);

@@ -79,7 +79,16 @@ enum {
   HOME_SLOT,
   HOME_ENV,
   HOME_GLOBAL,
+  HOME_EVAL_VAR, /* A var or function of sloppy eval code: in the variable environment, by name. */
 };
+
+/* What the compiler marks an analysis scope with, for the direct evals in it (Compiler::marks). */
+#define MARK_LEAKY 0x1u     /* A sloppy eval's variables land here: a name found outward may be shadowed. */
+#define MARK_SHADOW 0x2u    /* The same for the scope's own declarations: an expression body's eval over its parameters. */
+#define MARK_ENV 0x4u       /* The scope makes an environment whatever it declares. */
+#define MARK_VAR 0x8u       /* Its environment is a VariableEnvironment (a function's body scope). */
+#define MARK_NOT_VAR 0x10u  /* Its environment is not: a parameter list with its own eval variables outside it. */
+#define MARK_NAME_OUT 0x20u /* Its function-expression name is in an environment of its own, outside it. */
 
 /* What the compiler knows of one declaration, by analysis declaration index. */
 typedef struct BindInfo {
@@ -243,6 +252,11 @@ struct Compiler {
   uint32_t root_level;
   uint32_t base_ordinal;  /* Its own ordinal: pre-order below it follows. */
   Frame outer_frame;      /* Stands for the code around it. */
+  /* Direct eval. */
+  uint8_t * marks;        /* Per analysis scope: MARK_ bits. */
+  uint32_t * annex_slot;  /* Sloppy eval code: per symbol, the slot + 1 that says whether an Annex B function is copied. */
+  const GLECMA_PrivateName * outer_private; /* The private names of the code around: an eval's, a re-read function's. */
+  uint32_t outer_private_count;
   /* Polls. */
   GLECMA_CompilePoll * poll;
   uint64_t ticks;
@@ -765,6 +779,11 @@ static uint32_t bind_hops(Fn * f, const BindInfo * b) {
   return env_hops_frame(f, b->frame) + b->outer_hops;
 }
 
+/* Whether a declaration of eval code's top is var-scoped: a var or a top-level function. */
+static bool is_eval_var(const GLECMA_Decl * d) {
+  return (d->kind == GLECMA_BDECL_VAR || d->kind == GLECMA_BDECL_FUNCTION) && (d->flags & GLECMA_DF_BLOCK_FUNCTION) == 0;
+}
+
 static bool decl_visible(const Fn * f, const GLECMA_Decl * d) {
   /* An annex B var exists only in sloppy code. */
   return (d->flags & GLECMA_DF_ANNEX_B_VAR) == 0 || !f->strict;
@@ -810,24 +829,48 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
   fr->has_env = false;
   fr->unit_scope = GLECMA_NO_INDEX;
   fr->env_count = 0;
-  const bool global = f->script && sc->kind == GLECMA_BSCOPE_SCRIPT;
+  const bool root = f->script && sc->kind == GLECMA_BSCOPE_SCRIPT;
+  const bool global = root && !c->eval;
+  /* Sloppy eval code declares its vars and functions in the caller's VariableEnvironment (clause 19.2.1.1 step 16). */
+  const bool eval_vars = root && c->eval && !f->strict;
+  const uint32_t marks = c->marks[scope];
+  uint32_t eval_var_count = 0;
   const bool mapped_here = f->mapped_arguments && scope == f->scope && f->param_total != 0;
   uint32_t env_bindings = mapped_here ? f->param_total : 0;
   for (uint32_t i = 0; i < sc->decl_count; i++) {
     const GLECMA_Decl * d = &an->decls[an->decl_order[sc->decl_first + i]];
-    if (global || !decl_visible(f, d)) {
+    if (global || !decl_visible(f, d) || (d->kind == GLECMA_BDECL_FUNCTION_NAME && (marks & MARK_NAME_OUT) != 0)) {
+      continue;
+    }
+    if (eval_vars && is_eval_var(d)) {
+      eval_var_count++;
       continue;
     }
     if ((d->flags & GLECMA_DF_CAPTURED) != 0 && !(mapped_here && d->kind == GLECMA_BDECL_PARAM)) {
       env_bindings++;
     }
   }
-  fr->has_env = env_bindings != 0;
+  /* The Annex B block functions of sloppy eval code, one slot per name. */
+  uint32_t annex_count = 0;
+  if (eval_vars) {
+    for (uint32_t i = 0; i < an->decl_count && !failed(c); i++) {
+      const GLECMA_Decl * d = &an->decls[i];
+      if ((d->flags & GLECMA_DF_ANNEX_B) == 0 || an->scopes[d->scope].var_scope != scope || c->annex_slot[d->symbol] != 0) {
+        continue;
+      }
+      c->annex_slot[d->symbol] = alloc_slot(f) + 1u;
+      emit1(f, GLECMA_OP_LoadUndefined, c->annex_slot[d->symbol] - 1u); /* DeclareEval decides it */
+      annex_count++;
+    }
+  }
+  /* The lexical environment of sloppy eval code is its own whatever it holds: DeclareEval starts its checks outside it. */
+  fr->has_env = env_bindings != 0 || (marks & MARK_ENV) != 0 || eval_var_count != 0 || annex_count != 0;
   f->top = fr;
   GLECMA_Binding * table = NULL;
   uint32_t table_count = 0;
-  if ((sc->decl_count != 0 || mapped_here) && (fr->has_env || global)) {
-    table = glecma_unit_alloc(f->unit, sc->decl_count + (mapped_here ? f->param_total : 0u), sizeof(GLECMA_Binding));
+  if ((sc->decl_count != 0 || mapped_here || annex_count != 0) && (fr->has_env || global)) {
+    table = glecma_unit_alloc(f->unit, sc->decl_count + (mapped_here ? f->param_total : 0u) + annex_count,
+        sizeof(GLECMA_Binding));
     if (table == NULL) {
       fail_oom(c);
       return;
@@ -853,9 +896,22 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
   for (uint32_t i = 0; i < sc->decl_count && !failed(c); i++) {
     uint32_t id = an->decl_order[sc->decl_first + i];
     const GLECMA_Decl * d = &an->decls[id];
+    if (d->kind == GLECMA_BDECL_FUNCTION_NAME && (marks & MARK_NAME_OUT) != 0) {
+      continue; /* its environment is made outside this one */
+    }
     BindInfo * b = &c->bind[id];
     memset(b, 0, sizeof(*b));
     if (!decl_visible(f, d)) {
+      continue;
+    }
+    if (eval_vars && is_eval_var(d)) {
+      b->home = HOME_EVAL_VAR;
+      b->initialized = 1;
+      /* An Annex B var is declared only when its function's block passes the checks, by its own entry. */
+      if (table != NULL && (d->flags & GLECMA_DF_ANNEX_B_VAR) == 0) {
+        table_entry(f, table, &table_count, name_index_symbol(f, d->symbol), f->completion, GLECMA_HOME_SLOT, false,
+            binding_kind(d));
+      }
       continue;
     }
     const bool param_here = d->kind == GLECMA_BDECL_PARAM && scope == f->scope;
@@ -890,6 +946,21 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
           b->home == HOME_SLOT ? GLECMA_HOME_SLOT : GLECMA_HOME_ENVIRONMENT, lexical, binding_kind(d));
     }
   }
+  for (uint32_t i = 0; table != NULL && annex_count != 0 && i < an->decl_count && !failed(c); i++) {
+    const GLECMA_Decl * d = &an->decls[i];
+    if ((d->flags & GLECMA_DF_ANNEX_B) == 0 || an->scopes[d->scope].var_scope != scope) {
+      continue;
+    }
+    const uint32_t name = name_index_symbol(f, d->symbol);
+    bool listed = false;
+    for (uint32_t j = 0; j < table_count; j++) {
+      listed = listed || (table[j].kind == GLECMA_BKIND_ANNEX_B && table[j].name == name);
+    }
+    if (!listed) {
+      table_entry(f, table, &table_count, name, c->annex_slot[d->symbol] - 1u, GLECMA_HOME_SLOT, false,
+          GLECMA_BKIND_ANNEX_B);
+    }
+  }
   if (failed(c)) {
     return;
   }
@@ -901,7 +972,9 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
       return;
     }
     us->kind = global ? GLECMA_SCOPE_GLOBAL
-        : (sc->kind == GLECMA_BSCOPE_FUNCTION || sc->kind == GLECMA_BSCOPE_ARROW) ? GLECMA_SCOPE_FUNCTION
+        : (marks & MARK_VAR) != 0 ||
+                ((marks & MARK_NOT_VAR) == 0 && (sc->kind == GLECMA_BSCOPE_FUNCTION || sc->kind == GLECMA_BSCOPE_ARROW))
+            ? GLECMA_SCOPE_FUNCTION
         : sc->kind == GLECMA_BSCOPE_CATCH ? GLECMA_SCOPE_CATCH
         : GLECMA_SCOPE_BLOCK;
     us->parent = GLECMA_NO_INDEX;
@@ -923,6 +996,59 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
     f->env_depth++;
     f->unit->scopes[index].start = f->unit->code_size;
   }
+}
+
+/* An environment the analysis has no scope for, which a direct eval needs (clause 10.2.11 steps 20 and 28): a
+ * VariableEnvironment for the eval's variables, or a function expression's own name outside one. `decl` is that name's
+ * declaration, or GLECMA_NO_DECL. */
+static void synthetic_frame(Fn * f, Frame * fr, uint32_t scope, uint32_t kind, uint32_t decl) {
+  Compiler * c = f->c;
+  fr->parent = f->top;
+  fr->fn = f;
+  fr->scope = scope;
+  fr->has_env = true;
+  fr->unit_scope = GLECMA_NO_INDEX;
+  fr->env_count = decl != GLECMA_NO_DECL ? 1u : 0u;
+  f->top = fr;
+  GLECMA_Binding * table = NULL;
+  uint32_t table_count = 0;
+  if (decl != GLECMA_NO_DECL) {
+    const GLECMA_Decl * d = &c->an->decls[decl];
+    BindInfo * b = &c->bind[decl];
+    memset(b, 0, sizeof(*b));
+    b->home = HOME_ENV;
+    b->frame = fr;
+    b->initialized = 1;
+    table = glecma_unit_alloc(f->unit, 1, sizeof(GLECMA_Binding));
+    if (table == NULL) {
+      fail_oom(c);
+      return;
+    }
+    table_entry(f, table, &table_count, name_index_symbol(f, d->symbol), 0, GLECMA_HOME_ENVIRONMENT, false,
+        binding_kind(d));
+  }
+  const uint32_t index = f->unit->scope_count;
+  GLECMA_UnitScope * us = glecma_unit_add_scope(f->unit);
+  if (us == NULL) {
+    fail_oom(c);
+    return;
+  }
+  us->kind = kind;
+  us->parent = GLECMA_NO_INDEX;
+  for (const Frame * p = fr->parent; p != NULL && p->fn == f; p = p->parent) {
+    if (p->unit_scope != GLECMA_NO_INDEX) {
+      us->parent = p->unit_scope;
+      break;
+    }
+  }
+  us->start = 0;
+  us->end = 0;
+  us->binding_count = table_count;
+  us->bindings = table;
+  fr->unit_scope = index;
+  emit1(f, GLECMA_OP_PushScope, index);
+  f->env_depth++;
+  f->unit->scopes[index].start = f->unit->code_size;
 }
 
 /* The values bindings begin with: lexical slot bindings are uninitialized until their declaration runs. */
@@ -968,31 +1094,41 @@ static uint32_t resolve_decl(Fn * f, uint32_t symbol) {
   return GLECMA_NO_DECL;
 }
 
-/* Whether the code here is inside a `with`, whose object may hold any name. */
-static bool inside_with(const Fn * f) {
+/* Whether a name not declared in the code can be bound by the time a function written here runs: a `with` stands
+ * around it, or a sloppy direct eval can add a binding around it. */
+static bool inside_dynamic(const Fn * f) {
   const GLECMA_Analysis * an = f->c->an;
   for (uint32_t s = f->top->scope; s != GLECMA_NO_SCOPE; s = an->scopes[s].parent) {
-    if (an->scopes[s].kind == GLECMA_BSCOPE_WITH) {
+    if (an->scopes[s].kind == GLECMA_BSCOPE_WITH || (f->c->marks[s] & (MARK_LEAKY | MARK_SHADOW)) != 0) {
       return true;
     }
   }
   return f->c->root_dynamic;
 }
 
-/* Whether a reference to the name is resolved at run time: a `with` stands between it and its declaration, or there is
- * no declaration and one could be added by then. */
+/* Whether a reference to the name is resolved at run time: a `with`, or an environment a sloppy eval can add to,
+ * stands between it and its declaration; the declaration is a sloppy eval's var; or there is no declaration and one
+ * could be added by then. */
 static bool dynamic_name(const Fn * f, uint32_t symbol) {
-  const GLECMA_Analysis * an = f->c->an;
+  const Compiler * c = f->c;
+  const GLECMA_Analysis * an = c->an;
+  bool passed = false;
   for (uint32_t s = f->top->scope; s != GLECMA_NO_SCOPE; s = an->scopes[s].parent) {
     uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : glecma_analysis_find(an, s, symbol);
     if (d != GLECMA_NO_DECL && decl_visible(f, &an->decls[d])) {
-      return false;
+      const GLECMA_Decl * decl = &an->decls[d];
+      if (decl->kind == GLECMA_BDECL_FUNCTION_NAME && (c->marks[s] & MARK_NAME_OUT) != 0) {
+        return true;
+      }
+      return passed || (c->marks[s] & MARK_SHADOW) != 0 ||
+          (c->eval && !c->root_strict && an->scopes[s].kind == GLECMA_BSCOPE_SCRIPT && is_eval_var(decl));
     }
     if (an->scopes[s].kind == GLECMA_BSCOPE_WITH) {
       return true;
     }
+    passed = passed || (c->marks[s] & MARK_LEAKY) != 0;
   }
-  return f->c->root_dynamic;
+  return passed || c->root_dynamic;
 }
 
 static bool dynamic_identifier(const Fn * f, const GLECMA_Node * n) {
@@ -1022,6 +1158,11 @@ static int32_t load_decl(Fn * f, uint32_t decl, int32_t dst, uint32_t name_symbo
     uint32_t to = dst >= 0 ? (uint32_t)dst : alloc_slot(f);
     uint32_t hops = bind_hops(f, b);
     emit3(f, check ? GLECMA_OP_LoadEnvChecked : GLECMA_OP_LoadEnv, to, hops, b->index);
+    return (int32_t)to;
+  }
+  case HOME_EVAL_VAR: {
+    uint32_t to = dst >= 0 ? (uint32_t)dst : alloc_slot(f);
+    emit3(f, GLECMA_OP_LoadName, to, name_index_symbol(f, name_symbol), new_site(f, GLECMA_OP_LoadName));
     return (int32_t)to;
   }
   case HOME_GLOBAL: {
@@ -1081,6 +1222,20 @@ static void store_decl(Fn * f, uint32_t decl, uint32_t src, bool init, uint32_t 
     }
     break;
   }
+  case HOME_EVAL_VAR: {
+    /* The declaration's own write (a function's value) goes to the VariableEnvironment; any other write resolves the
+     * name from where it is. */
+    const uint32_t mark = f->next_slot;
+    const uint32_t base = alloc_slot(f);
+    if (init) {
+      emit1(f, GLECMA_OP_VarEnv, base);
+    } else {
+      emit2(f, GLECMA_OP_ResolveName, base, name_index_symbol(f, name_symbol));
+    }
+    emit3(f, GLECMA_OP_StoreResolved, base, name_index_symbol(f, name_symbol), src);
+    f->next_slot = mark;
+    break;
+  }
   case HOME_GLOBAL:
     if (init && lexical) {
       emit2(f, GLECMA_OP_InitGlobal, name_index_symbol(f, name_symbol), src);
@@ -1122,6 +1277,12 @@ static bool this_is_binding(Fn * f) {
     }
   }
   return f->arrow;
+}
+
+/* Whether `this` is a derived constructor's binding that the code here has no declaration of: eval code in the
+ * constructor, or a function read again that was written in eval code. */
+static bool this_by_name(const Fn * f) {
+  return (f->ctx & GLECMA_CONTEXT_SUPER_CALL) != 0 && (f->c->eval || f->c->root_dynamic);
 }
 
 /* The declaration of that binding visible from here, or none. */
@@ -1396,7 +1557,12 @@ static int32_t this_value(Fn * f, int32_t dst) {
     return load_decl(f, bound, dst, this_symbol(f->c));
   }
   uint32_t to = temp_dst(f, dst);
-  emit1(f, GLECMA_OP_LoadThis, to);
+  if (this_by_name(f)) {
+    static const uint16_t name[] = {'t', 'h', 'i', 's'};
+    emit3(f, GLECMA_OP_LoadName, to, name_index_text(f, name, 4), new_site(f, GLECMA_OP_LoadName));
+  } else {
+    emit1(f, GLECMA_OP_LoadThis, to);
+  }
   return (int32_t)to;
 }
 
@@ -1472,6 +1638,12 @@ static int32_t private_name_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   uint32_t symbol = private_symbol(f->c, n);
   uint32_t d = symbol == GLECMA_NO_SYMBOL ? GLECMA_NO_DECL : resolve_decl(f, symbol);
   if (d == GLECMA_NO_DECL) {
+    if (symbol != GLECMA_NO_SYMBOL && (f->c->eval || f->c->root_dynamic)) {
+      /* A private name of a class around the eval code: its binding is in the environments. */
+      uint32_t to = temp_dst(f, dst);
+      emit3(f, GLECMA_OP_LoadName, to, name_index_symbol(f, symbol), new_site(f, GLECMA_OP_LoadName));
+      return (int32_t)to;
+    }
     fail(f->c, GLECMA_ERR_INTERNAL, "a private name no class declares");
     return 0;
   }
@@ -2357,6 +2529,159 @@ static void emit_call(Fn * f, bool tail, bool with_this, uint32_t to, uint32_t f
   }
 }
 
+/* A list of names, each its code units, sorted and without duplicates: what a direct eval can see. */
+typedef struct NameList {
+  GLECMA_PrivateName * names; ///< Without their `#`.
+  uint32_t count, capacity;
+} NameList;
+
+static int name_compare(const GLECMA_PrivateName * a, const uint16_t * units, uint32_t length) {
+  const uint32_t n = a->length < length ? a->length : length;
+  for (uint32_t i = 0; i < n; i++) {
+    if (a->units[i] != units[i]) {
+      return a->units[i] < units[i] ? -1 : 1;
+    }
+  }
+  return a->length < length ? -1 : a->length > length ? 1 : 0;
+}
+
+static void name_list_add(Compiler * c, NameList * list, const uint16_t * units, uint32_t length) {
+  uint32_t at = 0;
+  while (at < list->count && name_compare(&list->names[at], units, length) < 0) {
+    at++;
+  }
+  if (at < list->count && name_compare(&list->names[at], units, length) == 0) {
+    return;
+  }
+  if (list->count == list->capacity) {
+    const uint32_t capacity = list->capacity != 0 ? list->capacity * 2u : 8u;
+    GLECMA_PrivateName * names = gcu_allocator_realloc(c->allocator, list->names, capacity * sizeof(*names));
+    if (names == NULL) {
+      fail_oom(c);
+      return;
+    }
+    list->names = names;
+    list->capacity = capacity;
+  }
+  memmove(&list->names[at + 1u], &list->names[at], (list->count - at) * sizeof(*list->names));
+  list->names[at] = (GLECMA_PrivateName){units, length, 0};
+  list->count++;
+}
+
+/* The private names visible from the analysis scope `scope` outward, and those of the code around the compile. */
+static void visible_private_names(Compiler * c, uint32_t scope, NameList * list) {
+  const GLECMA_Analysis * an = c->an;
+  for (uint32_t s = scope; s != GLECMA_NO_SCOPE && !failed(c); s = an->scopes[s].parent) {
+    const GLECMA_ScopeInfo * sc = &an->scopes[s];
+    for (uint32_t i = 0; i < sc->decl_count && !failed(c); i++) {
+      const uint32_t symbol = an->decls[an->decl_order[sc->decl_first + i]].symbol;
+      if (an->symbol_lengths[symbol] > 1u && an->symbol_units[symbol][0] == '#') {
+        name_list_add(c, list, an->symbol_units[symbol] + 1, an->symbol_lengths[symbol] - 1u);
+      }
+    }
+  }
+  for (uint32_t i = 0; i < c->outer_private_count && !failed(c); i++) {
+    name_list_add(c, list, c->outer_private[i].units, c->outer_private[i].length);
+  }
+}
+
+/* The string constant a DirectEval names: the context flags the eval code inherits (clause 19.2.1.1 steps 5 to 11),
+ * then each private name it may write, each followed by U+0000, which no name holds. */
+static uint32_t eval_site_constant(Fn * f) {
+  Compiler * c = f->c;
+  NameList list = {NULL, 0, 0};
+  visible_private_names(c, f->top->scope, &list);
+  size_t length = 1u;
+  for (uint32_t i = 0; i < list.count; i++) {
+    length += (size_t)list.names[i].length + 1u;
+  }
+  uint16_t * units = gcu_allocator_malloc(c->allocator, length * sizeof(*units));
+  uint32_t index = 0;
+  if (units == NULL) {
+    fail_oom(c);
+  } else {
+    units[0] = (uint16_t)((f->ctx & (GLECMA_CONTEXT_NEW_TARGET | GLECMA_CONTEXT_SUPER_PROPERTY |
+        GLECMA_CONTEXT_SUPER_CALL | GLECMA_CONTEXT_FIELD_INITIALIZER)) | (f->strict ? GLECMA_CONTEXT_STRICT : 0u));
+    size_t at = 1u;
+    for (uint32_t i = 0; i < list.count; i++) {
+      memcpy(units + at, list.names[i].units, list.names[i].length * sizeof(*units));
+      at += list.names[i].length;
+      units[at++] = 0;
+    }
+    index = add_string_constant(f, units, length);
+  }
+  gcu_allocator_free(c->allocator, units);
+  gcu_allocator_free(c->allocator, list.names);
+  return index;
+}
+
+/* A call written `eval(...)` (clause 13.3.6.1 step 6): it is a direct eval when what the name holds is %eval%, which is
+ * known only when it runs. The callee and the arguments are evaluated once; %eval% takes the first of them, and anything
+ * else is called as any callee is. */
+static int32_t direct_eval_call(Fn * f, const GLECMA_Node * n, int32_t dst, bool tail, bool spread) {
+  Compiler * c = f->c;
+  const GLECMA_Node * callee = glecma_node_child(n, 0);
+  const uint32_t argc = (uint32_t)(glecma_node_child_count(n) - 1u);
+  uint32_t to = temp_dst(f, dst);
+  uint32_t mark = f->next_slot;
+  const bool with_this = dynamic_identifier(f, callee);
+  uint32_t first = alloc_slots(f, (spread ? 0u : argc) + (with_this ? 1u : 0u));
+  uint32_t fn_reg = alloc_slot(f);
+  if (with_this) {
+    emit4(f, GLECMA_OP_LoadNameForCall, fn_reg, first, name_index_node(f, callee), new_site(f, GLECMA_OP_LoadNameForCall));
+  } else {
+    (void)expr(f, callee, (int32_t)fn_reg);
+  }
+  uint32_t args = 0;
+  const uint32_t values = first + (with_this ? 1u : 0u);
+  if (spread) {
+    args = alloc_slot(f);
+    spread_array(f, n, 1u, args);
+  } else {
+    for (uint32_t i = 0; i < argc; i++) {
+      (void)expr(f, glecma_node_child(n, i + 1u), (int32_t)(values + i));
+    }
+  }
+  uint32_t not_eval = new_label(f), end = new_label(f);
+  jump_to(f, GLECMA_OP_JumpIfNotEval, fn_reg, not_eval);
+  uint32_t arg = spread ? args : values;
+  if (!spread && argc == 0u) {
+    arg = alloc_slot(f);
+    emit1(f, GLECMA_OP_LoadUndefined, arg);
+  }
+  const uint32_t site = eval_site_constant(f);
+  set_position(f, n, GLECMA_LOCATION_CALL);
+  emit4(f, GLECMA_OP_DirectEval, to, arg, site, spread ? 1u : 0u);
+  if (tail) {
+    emit1(f, GLECMA_OP_Return, to); /* %eval% is no tail call: its value is the unit's (clause 15.10.3) */
+  } else {
+    jump_to(f, GLECMA_OP_Jump, 0, end);
+  }
+  bind_label(f, not_eval);
+  if (failed(c)) {
+    return (int32_t)to;
+  }
+  if (spread) {
+    uint32_t this_reg = first;
+    if (!with_this) {
+      this_reg = alloc_slot(f);
+      emit1(f, GLECMA_OP_LoadUndefined, this_reg);
+    }
+    set_position(f, n, GLECMA_LOCATION_CALL);
+    if (tail) {
+      emit4(f, GLECMA_OP_TailCallSpread, fn_reg, this_reg, args, new_site(f, GLECMA_OP_TailCallSpread));
+    } else {
+      emit5(f, GLECMA_OP_CallSpread, to, fn_reg, this_reg, args, new_site(f, GLECMA_OP_CallSpread));
+    }
+  } else {
+    set_position(f, n, GLECMA_LOCATION_CALL);
+    emit_call(f, tail, with_this, to, fn_reg, first, argc + (with_this ? 1u : 0u));
+  }
+  bind_label(f, end);
+  f->next_slot = mark;
+  return (int32_t)to;
+}
+
 static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_new) {
   Compiler * c = f->c;
   const bool tail = f->tail_call;
@@ -2382,7 +2707,7 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
     // super(...) (clause 13.3.7.1): construct the parent constructor with the new target, then bind the result as
     // `this`, which a second call finds bound.
     uint32_t bound = this_binding(f);
-    if (bound == GLECMA_NO_DECL) {
+    if (bound == GLECMA_NO_DECL && !this_by_name(f)) {
       fail(c, GLECMA_ERR_INTERNAL, "super() outside a derived constructor");
       return 0;
     }
@@ -2402,9 +2727,13 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
       set_position(f, n, GLECMA_LOCATION_CALL);
       emit4(f, GLECMA_OP_SuperCall, result, first, argc, new_site(f, GLECMA_OP_SuperCall));
     }
-    int32_t raw = load_decl_raw(f, bound, -1);
-    emit1(f, GLECMA_OP_BindThis, (uint32_t)raw);
-    store_decl(f, bound, result, true, this_symbol(c));
+    if (bound == GLECMA_NO_DECL) {
+      emit1(f, GLECMA_OP_BindThisByName, result);
+    } else {
+      int32_t raw = load_decl_raw(f, bound, -1);
+      emit1(f, GLECMA_OP_BindThis, (uint32_t)raw);
+      store_decl(f, bound, result, true, this_symbol(c));
+    }
     // The fields and private methods of the class are added to the object super() made (clause 13.3.7.1 step 10).
     emit1(f, GLECMA_OP_InitializeInstanceElements, result);
     if (to != result) {
@@ -2413,12 +2742,9 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
     f->next_slot = mark;
     return (int32_t)to;
   }
-  if (!is_new && ck == GLECMA_NODE_IDENTIFIER && node_is_name(callee, "eval")) {
-    uint32_t symbol = symbol_of_node(c, callee);
-    if (symbol == GLECMA_NO_SYMBOL || resolve_decl(f, symbol) == GLECMA_NO_DECL) {
-      unbuilt(c, "a direct eval");
-      return 0;
-    }
+  if (!is_new && !c->builtin && ck == GLECMA_NODE_IDENTIFIER && node_is_name(callee, "eval") &&
+      (glecma_node_flags(n) & GLECMA_NODEF_OPTIONAL) == 0) {
+    return direct_eval_call(f, n, dst, tail, spread);
   }
   uint32_t to = temp_dst(f, dst);
   uint32_t mark = f->next_slot;
@@ -4148,6 +4474,7 @@ static void try_catch_part(Fn * f, const GLECMA_Node * block, const GLECMA_Node 
     frame_begin(f, &fr, scope, true);
   }
   begin_region(f);
+  completion_undefined(f); /* The block's value is dropped with its throw (clause 14.15.3). */
   if (param != NULL) {
     if (is_pattern_node(param)) {
       pattern_bind(f, param, exception, PAT_INIT);
@@ -4426,6 +4753,7 @@ static void try_statement(Fn * f, const GLECMA_Node * n) {
     saved = alloc_slot(f);
     emit2(f, GLECMA_OP_Mov, saved, f->completion);
   }
+  completion_undefined(f); /* What an abrupt finalizer with no value of its own completes with. */
   begin_region(f);
   stmt_with_labels(f, finalizer, NULL, 0);
   if (f->script) {
@@ -4531,8 +4859,20 @@ static void annex_b_copy(Fn * f, const GLECMA_Node * n) {
     return;
   }
   uint32_t mark = f->next_slot;
-  int32_t v = load_decl(f, block_decl, -1, symbol);
-  store_decl(f, var_decl, (uint32_t)v, false, symbol);
+  if (c->eval && f->script && c->annex_slot[symbol] != 0) {
+    /* EvalDeclarationInstantiation step 12: whether the block function's value reaches the VariableEnvironment was
+     * decided there, and it is stored there, not where the name resolves from here. */
+    const uint32_t skip = new_label(f);
+    jump_to(f, GLECMA_OP_JumpIfFalse, c->annex_slot[symbol] - 1u, skip);
+    int32_t v = load_decl(f, block_decl, -1, symbol);
+    const uint32_t base = alloc_slot(f);
+    emit1(f, GLECMA_OP_VarEnv, base);
+    emit3(f, GLECMA_OP_StoreResolved, base, name_index_symbol(f, symbol), (uint32_t)v);
+    bind_label(f, skip);
+  } else {
+    int32_t v = load_decl(f, block_decl, -1, symbol);
+    store_decl(f, var_decl, (uint32_t)v, false, symbol);
+  }
   f->next_slot = mark;
 }
 
@@ -4730,10 +5070,10 @@ static void unit_header(Fn * f, uint32_t kind, size_t start, size_t end, uint32_
   if (((summary_flags & GLECMA_SF_ARGUMENTS) != 0 && !f->arrow) || f->has_rest) {
     u->flags |= GLECMA_UNIT_USES_ARGUMENTS;
   }
-  if ((summary_flags & GLECMA_SF_THIS) != 0) {
+  if ((summary_flags & (GLECMA_SF_THIS | GLECMA_SF_EVAL)) != 0) {
     u->flags |= GLECMA_UNIT_NEEDS_THIS;
   }
-  if ((summary_flags & GLECMA_SF_NEW_TARGET) != 0) {
+  if ((summary_flags & (GLECMA_SF_NEW_TARGET | GLECMA_SF_EVAL)) != 0) {
     u->flags |= GLECMA_UNIT_NEEDS_NEW_TARGET;
   }
   u->ordinal = c->ordinal_of[f->scope];
@@ -4817,6 +5157,24 @@ static bool simple_param(const GLECMA_Node * p, bool * has_default) {
   return false;
 }
 
+/* Whether a parameter holds an expression (a default or a computed key): ContainsExpression (clause 15.1.3). */
+static bool holds_expression(Compiler * c, const GLECMA_Node * p) {
+  if (p == NULL || !check_stack(c)) {
+    return false;
+  }
+  const uint32_t kind = kind_of(p);
+  if (kind == GLECMA_NODE_ASSIGNMENT_PATTERN ||
+      (kind == GLECMA_NODE_PROPERTY && (glecma_node_flags(p) & GLECMA_NODEF_COMPUTED) != 0)) {
+    return true;
+  }
+  for (size_t i = 0; i < glecma_node_child_count(p); i++) {
+    if (holds_expression(c, glecma_node_child(p, i))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* One try at a function. Fills `*att`; on `overflow` the caller tries again with wide jumps. */
 static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node, uint32_t unit_kind, uint32_t scope,
     bool wide, Attempt * att) {
@@ -4864,10 +5222,6 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
     }
   }
   f.param_tdz = !simple;
-  if ((sc->flags & GLECMA_SF_EVAL) != 0) {
-    unbuilt(c, "a direct eval");
-    return;
-  }
   /* A sloppy function with a simple parameter list that names `arguments` gets a mapped arguments object. */
   uint32_t arguments_decl = f.arrow ? GLECMA_NO_DECL : glecma_analysis_find(c->an, scope, glecma_analysis_symbol(c->an, (const uint16_t[]){'a','r','g','u','m','e','n','t','s'}, 9));
   if (arguments_decl != GLECMA_NO_DECL && c->an->decls[arguments_decl].kind != GLECMA_ADECL_ARGUMENTS &&
@@ -4882,6 +5236,31 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
   }
   f.has_arguments_object = arguments_decl != GLECMA_NO_DECL;
   f.mapped_arguments = f.has_arguments_object && !f.strict && simple;
+  /* Sloppy direct evals (clause 10.2.11): which environments their variables go to. With an expression in the parameter
+   * list the parameters' own environment is not one: an eval in the list declares outside it, and one in the body in
+   * the body's. */
+  const bool eval_here = !f.strict && c->an->scopes[scope].direct_eval;
+  const bool eval_body = !f.strict && body_scope != GLECMA_NO_SCOPE && c->an->scopes[body_scope].direct_eval;
+  bool has_expression = body_scope != GLECMA_NO_SCOPE;
+  for (uint32_t i = 0; expression_body && !has_expression && i < f.param_total; i++) {
+    has_expression = holds_expression(c, glecma_node_child(params, i));
+  }
+  const bool eval_outside = eval_here && has_expression;
+  const bool eval_concise = eval_outside && expression_body;
+  uint32_t name_decl = GLECMA_NO_DECL;
+  if (eval_here || eval_body) {
+    for (uint32_t i = 0; i < sc->decl_count; i++) {
+      uint32_t id = c->an->decl_order[sc->decl_first + i];
+      if (c->an->decls[id].kind == GLECMA_BDECL_FUNCTION_NAME) {
+        name_decl = id;
+      }
+    }
+  }
+  c->marks[scope] = (uint8_t)((eval_here ? MARK_LEAKY : 0u) | (eval_here && !eval_outside ? MARK_ENV : 0u) |
+      (eval_outside ? MARK_NOT_VAR : 0u) | (name_decl != GLECMA_NO_DECL ? MARK_NAME_OUT : 0u));
+  if (body_scope != GLECMA_NO_SCOPE) {
+    c->marks[body_scope] = (uint8_t)(eval_body ? MARK_LEAKY | MARK_ENV | MARK_VAR : 0u);
+  }
   GLECMA_Unit * u;
   GLECMA_Failure failure = {0};
   failure.size = (uint32_t)sizeof(failure);
@@ -4929,7 +5308,13 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
     emit1(&f, GLECMA_OP_InitializeInstanceElements, t);
     f.next_slot = t;
   }
-  Frame fr;
+  Frame name_frame, eval_frame, fr;
+  if (name_decl != GLECMA_NO_DECL) {
+    synthetic_frame(&f, &name_frame, scope, GLECMA_SCOPE_BLOCK, name_decl);
+  }
+  if (eval_outside && !failed(c)) {
+    synthetic_frame(&f, &eval_frame, scope, GLECMA_SCOPE_FUNCTION, GLECMA_NO_DECL);
+  }
   frame_begin(&f, &fr, scope, true);
   frame_initialize_slots(&f, &fr);
   begin_region(&f);
@@ -4997,11 +5382,23 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
     f.next_slot = t;
   }
   }
-  if (expression_body && tail_allowed(&f)) {
-    tail_return(&f, body);
-  } else if (expression_body) {
-    int32_t v = expr(&f, body, -1);
-    emit_return(&f, (uint32_t)v, body);
+  if (expression_body) {
+    /* A concise body's own eval declares in an environment of the body's, over the parameters. */
+    Frame concise_frame;
+    if (eval_concise && !failed(c)) {
+      synthetic_frame(&f, &concise_frame, scope, GLECMA_SCOPE_FUNCTION, GLECMA_NO_DECL);
+      c->marks[scope] |= MARK_SHADOW;
+    }
+    if (tail_allowed(&f)) {
+      tail_return(&f, body);
+    } else {
+      int32_t v = expr(&f, body, -1);
+      emit_return(&f, (uint32_t)v, body);
+    }
+    if (eval_concise && !failed(c)) {
+      c->marks[scope] &= (uint8_t)~MARK_SHADOW;
+      frame_end(&f, &concise_frame, false);
+    }
   } else {
     Frame body_frame;
     if (body_scope != GLECMA_NO_SCOPE && !failed(c)) {
@@ -5043,6 +5440,12 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
     }
   }
   frame_end(&f, &fr, false);
+  if (eval_outside && !failed(c)) {
+    frame_end(&f, &eval_frame, false);
+  }
+  if (name_decl != GLECMA_NO_DECL && !failed(c)) {
+    frame_end(&f, &name_frame, false);
+  }
   if (settles && !failed(c)) {
     GLECMA_Handler * h = &f.unit->handlers[rejection_handler];
     h->end = f.unit->code_size;
@@ -5136,7 +5539,7 @@ static bool fill_uncompiled(Fn * f, const GLECMA_Node * node, uint32_t unit_kind
       (glecma_node_flags(node) & GLECMA_NODEF_STRICT) != 0;
   k->flags = (f->ctx & GLECMA_CONTEXT_FUNCTION_MASK) | (strict ? GLECMA_CONTEXT_STRICT : 0u) |
       (kind_of(node) == GLECMA_NODE_FUNCTION_DECLARATION ? GLECMA_FNCTX_DECLARATION : 0u) |
-      (inside_with(f) ? GLECMA_UNCOMPILED_DYNAMIC : 0u);
+      (inside_dynamic(f) ? GLECMA_UNCOMPILED_DYNAMIC : 0u);
   k->suspends = ((glecma_node_flags(node) & GLECMA_NODEF_GENERATOR) != 0 ? GLECMA_UNIT_GENERATOR : 0u) |
       ((glecma_node_flags(node) & GLECMA_NODEF_ASYNC) != 0 ? GLECMA_UNIT_ASYNC : 0u);
   k->summary = sc->flags & GLECMA_SUMMARY_MASK;
@@ -5154,26 +5557,33 @@ static bool fill_uncompiled(Fn * f, const GLECMA_Node * node, uint32_t unit_kind
     }
     k->formal_length++;
   }
-  /* The private names the function can use: those of its free names that are private (their `#` is the binding's, not
-   * the name's), which a re-parse needs to accept the `#x` it reads (clause 15.7.1). */
+  /* The private names the function can use, which a re-parse needs to accept the `#x` it reads (clause 15.7.1): those
+   * of its free names that are private (their `#` is the binding's, not the name's), and, with a direct eval in it,
+   * every one visible, since the eval code may name any. */
   {
-    uint32_t privates = 0;
+    NameList list = {NULL, 0, 0};
     for (uint32_t i = 0; i < sc->free_count; i++) {
       uint32_t symbol = an->free_names[sc->free_first + i];
-      privates += an->symbol_lengths[symbol] > 1u && an->symbol_units[symbol][0] == '#' ? 1u : 0u;
+      if (an->symbol_lengths[symbol] > 1u && an->symbol_units[symbol][0] == '#') {
+        name_list_add(c, &list, an->symbol_units[symbol] + 1, an->symbol_lengths[symbol] - 1u);
+      }
     }
-    if (privates != 0) {
-      k->private_names = glecma_unit_alloc(f->unit, privates, sizeof(*k->private_names));
+    if ((sc->flags & GLECMA_SF_EVAL) != 0) {
+      visible_private_names(c, sc->parent, &list);
+    }
+    if (list.count != 0) {
+      k->private_names = glecma_unit_alloc(f->unit, list.count, sizeof(*k->private_names));
       if (k->private_names == NULL) {
         fail_oom(c);
-        return false;
-      }
-      for (uint32_t i = 0; i < sc->free_count; i++) {
-        uint32_t symbol = an->free_names[sc->free_first + i];
-        if (an->symbol_lengths[symbol] > 1u && an->symbol_units[symbol][0] == '#') {
-          k->private_names[k->private_name_count++] = name_index_text(f, an->symbol_units[symbol] + 1, an->symbol_lengths[symbol] - 1u);
+      } else {
+        for (uint32_t i = 0; i < list.count; i++) {
+          k->private_names[k->private_name_count++] = name_index_text(f, list.names[i].units, list.names[i].length);
         }
       }
+    }
+    gcu_allocator_free(c->allocator, list.names);
+    if (failed(c)) {
+      return false;
     }
   }
   /* The free names, each resolved from the scope around the function. */
@@ -6022,31 +6432,14 @@ static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, At
   f.kind = c->eval ? GLECMA_UNITKIND_EVAL : GLECMA_UNITKIND_SCRIPT;
   f.wide_jumps = wide;
   f.strict = glecma_tree_strict(c->tree);
-  f.ctx = f.strict ? GLECMA_CONTEXT_STRICT : 0u;
+  f.ctx = c->root_ctx | (f.strict ? GLECMA_CONTEXT_STRICT : 0u);
   f.level = 1u;
   f.chain_nullish = NO_LABEL;
   f.function_node = root;
   const GLECMA_ScopeInfo * sc = &c->an->scopes[0];
-  if ((sc->flags & GLECMA_SF_EVAL) != 0) {
-    unbuilt(c, "a direct eval");
-    return;
-  }
-  if ((sc->flags & (GLECMA_SF_SUPER | GLECMA_SF_SUPER_CALL)) != 0) {
-    unbuilt(c, "super");
-    return;
-  }
+  c->marks[0] = 0;
   if (c->eval) {
-    // EvalDeclarationInstantiation (clause 19.2.1.3) makes the eval's lexical declarations, and in strict code its
-    // variables and functions too, in an environment of the eval's own. Only the sloppy form that declares nothing
-    // but variables and functions of the global environment is built.
-    for (uint32_t i = 0; i < sc->decl_count; i++) {
-      const GLECMA_Decl * d = &c->an->decls[c->an->decl_order[sc->decl_first + i]];
-      bool lexical = d->kind == GLECMA_BDECL_LET || d->kind == GLECMA_BDECL_CONST || d->kind == GLECMA_BDECL_CLASS;
-      if (lexical || f.strict) {
-        unbuilt(c, "eval code that declares a binding in a new environment");
-        return;
-      }
-    }
+    memset(c->annex_slot, 0, (c->an->symbol_count + 1u) * sizeof(*c->annex_slot));
   }
   GLECMA_Unit * u;
   GLECMA_Failure failure = {0};
@@ -6073,14 +6466,29 @@ static void script_attempt(Compiler * c, const GLECMA_Node * root, bool wide, At
   Frame fr;
   frame_begin(&f, &fr, 0, true);
   begin_region(&f);
-  if (fr.unit_scope != GLECMA_NO_INDEX && u->scopes[fr.unit_scope].binding_count != 0) {
+  frame_initialize_slots(&f, &fr); /* Eval code's own lexical bindings; a script's are the global environment's. */
+  if (!c->eval && fr.unit_scope != GLECMA_NO_INDEX && u->scopes[fr.unit_scope].binding_count != 0) {
     emit1(&f, GLECMA_OP_DeclareGlobals, fr.unit_scope);
     u->scopes[fr.unit_scope].start = u->code_size;
+  }
+  if (c->eval && !f.strict && fr.unit_scope != GLECMA_NO_INDEX) {
+    const GLECMA_UnitScope * us = &u->scopes[fr.unit_scope];
+    bool declares = false;
+    for (uint32_t i = 0; i < us->binding_count; i++) {
+      declares = declares || us->bindings[i].kind == GLECMA_BKIND_VAR || us->bindings[i].kind == GLECMA_BKIND_FUNCTION ||
+          us->bindings[i].kind == GLECMA_BKIND_ANNEX_B;
+    }
+    if (declares) {
+      emit1(&f, GLECMA_OP_DeclareEval, fr.unit_scope);
+    }
   }
   hoist_functions(&f, root, 0, 0);
   stmt_list(&f, root, 0);
   if (fr.unit_scope != GLECMA_NO_INDEX) {
     u->scopes[fr.unit_scope].end = u->code_size;
+  }
+  if (fr.has_env) {
+    f.env_depth--;
   }
   emit1(&f, GLECMA_OP_Return, f.completion);
   f.top = NULL;
@@ -6135,11 +6543,16 @@ static GLECMA_Result compile_tree(const GLECMA_Tree * tree, const GLECMA_Allocat
     return GLECMA_ERR_INVALID;
   }
   uint32_t goal = glecma_tree_goal(tree);
-  if (goal != GLECMA_PARSE_SCRIPT && goal != GLECMA_PARSE_INDIRECT_EVAL) {
+  if (goal != GLECMA_PARSE_SCRIPT && goal != GLECMA_PARSE_INDIRECT_EVAL && goal != GLECMA_PARSE_DIRECT_EVAL) {
     glecma_failure_set(failure, GLECMA_ERR_INVALID, "the tree is not a Script", NULL, NULL, 0, NULL);
     return GLECMA_ERR_INVALID;
   }
-  c.eval = goal == GLECMA_PARSE_INDIRECT_EVAL;
+  c.eval = goal != GLECMA_PARSE_SCRIPT;
+  if (c.eval) {
+    /* Eval code's names are looked up from the environments it runs in (clause 19.2.1.1). */
+    c.root_dynamic = true;
+    c.root_strict = glecma_tree_strict(tree);
+  }
   c.builtin = builtin;
   c.eager = eager || builtin;
   c.tree = tree;
@@ -6153,6 +6566,15 @@ static GLECMA_Result compile_tree(const GLECMA_Tree * tree, const GLECMA_Allocat
   memset(&io, 0, sizeof(io));
   io.goal = goal;
   io.features = features;
+  if (goal == GLECMA_PARSE_DIRECT_EVAL) {
+    const GLECMA_EvalContext * context = glecma_tree_eval_context(tree);
+    c.root_ctx = context->flags;
+    c.outer_private = context->private_names;
+    c.outer_private_count = context->private_name_count;
+    io.context = context->flags;
+    io.private_names = context->private_names;
+    io.private_name_count = context->private_name_count;
+  }
   GLECMA_Result r = glecma_source_identity(glecma_tree_source(tree), &io, c.identity);
   if (r != GLECMA_OK) {
     glecma_failure_set(failure, r, "the source identity does not compute", NULL, NULL, 0, NULL);
@@ -6172,7 +6594,9 @@ static GLECMA_Result compile_tree(const GLECMA_Tree * tree, const GLECMA_Allocat
     return r;
   }
   c.bind = gcu_allocator_calloc(allocator, c.an->decl_count + 1u, sizeof(BindInfo));
-  if (c.bind == NULL) {
+  c.marks = gcu_allocator_calloc(allocator, c.an->scope_count + 1u, 1u);
+  c.annex_slot = gcu_allocator_calloc(allocator, c.an->symbol_count + 1u, sizeof(*c.annex_slot));
+  if (c.bind == NULL || c.marks == NULL || c.annex_slot == NULL) {
     fail_oom(&c);
   }
   if (!failed(&c)) {
@@ -6189,6 +6613,8 @@ static GLECMA_Result compile_tree(const GLECMA_Tree * tree, const GLECMA_Allocat
     }
   }
   gcu_allocator_free(allocator, c.bind);
+  gcu_allocator_free(allocator, c.marks);
+  gcu_allocator_free(allocator, c.annex_slot);
   gcu_allocator_free(allocator, c.ordinal_of);
   gcu_allocator_free(allocator, c.scope_by_start);
   glecma_analysis_destroy(c.an);
@@ -6305,8 +6731,10 @@ GLECMA_Result glecma_compile_function_within(const GLECMA_Unit * parent, const G
   GLECMA_Tree * tree = NULL;
   GLECMA_Failure pf = GLECMA_FAILURE_INIT;
   GLECMA_Result r = glecma_parse_function(glecma_script_source(script), &fc, &options, allocator, &pf, &tree);
-  gcu_allocator_free(allocator, privates);
+  c.outer_private = privates;
+  c.outer_private_count = k->private_name_count;
   if (r != GLECMA_OK) {
+    gcu_allocator_free(allocator, privates);
     glecma_failure_set(failure, r == GLECMA_ERR_SYNTAX ? GLECMA_ERR_INTERNAL : r, pf.message, NULL, pf.limit, 0, NULL);
     return r == GLECMA_ERR_SYNTAX ? GLECMA_ERR_INTERNAL : r;
   }
@@ -6316,6 +6744,7 @@ GLECMA_Result glecma_compile_function_within(const GLECMA_Unit * parent, const G
   if (k->free_count != 0) {
     outer = gcu_allocator_calloc(allocator, k->free_count, sizeof(*outer));
     if (outer == NULL) {
+      gcu_allocator_free(allocator, privates);
       glecma_tree_destroy(tree);
       glecma_failure_set(failure, GLECMA_ERR_OOM, "no memory for the free names", NULL, NULL, 0, NULL);
       return GLECMA_ERR_OOM;
@@ -6330,13 +6759,15 @@ GLECMA_Result glecma_compile_function_within(const GLECMA_Unit * parent, const G
   }
   r = glecma_analyze_function(tree, allocator, outer, k->free_count, &c.an);
   if (r != GLECMA_OK) {
+    gcu_allocator_free(allocator, privates);
     gcu_allocator_free(allocator, outer);
     glecma_tree_destroy(tree);
     glecma_failure_set(failure, r, "the scope analysis failed", NULL, NULL, 0, NULL);
     return r;
   }
   c.bind = gcu_allocator_calloc(allocator, c.an->decl_count + 1u, sizeof(BindInfo));
-  if (c.bind == NULL) {
+  c.marks = gcu_allocator_calloc(allocator, c.an->scope_count + 1u, 1u);
+  if (c.bind == NULL || c.marks == NULL) {
     fail_oom(&c);
   } else {
     for (uint32_t i = 0; i < k->free_count; i++) {
@@ -6372,8 +6803,10 @@ GLECMA_Result glecma_compile_function_within(const GLECMA_Unit * parent, const G
       }
     }
   }
+  gcu_allocator_free(allocator, privates);
   gcu_allocator_free(allocator, outer);
   gcu_allocator_free(allocator, c.bind);
+  gcu_allocator_free(allocator, c.marks);
   gcu_allocator_free(allocator, c.ordinal_of);
   gcu_allocator_free(allocator, c.scope_by_start);
   glecma_analysis_destroy(c.an);

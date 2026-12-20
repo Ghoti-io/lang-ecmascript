@@ -1,12 +1,12 @@
 --- a/src/compile/compile.c
 +++ b/src/compile/compile.c
-@@ -988,9 +988,6 @@
-     if (d != GLECMA_NO_DECL && decl_visible(f, &an->decls[d])) {
-       return false;
+@@ -1123,9 +1123,6 @@
+       return passed || (c->marks[s] & MARK_SHADOW) != 0 ||
+           (c->eval && !c->root_strict && an->scopes[s].kind == GLECMA_BSCOPE_SCRIPT && is_eval_var(decl));
      }
 -    if (an->scopes[s].kind == GLECMA_BSCOPE_WITH) {
 -      return true;
 -    }
+     passed = passed || (c->marks[s] & MARK_LEAKY) != 0;
    }
-   return f->c->root_dynamic;
- }
+   return passed || c->root_dynamic;

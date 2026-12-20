@@ -102,6 +102,7 @@ typedef struct GLECMA_ScopeInfo {
   uint32_t free_first; ///< Into GLECMA_Analysis::free_names, sorted by symbol.
   uint32_t free_count;
   uint32_t child_functions; ///< Function-like scopes directly inside (through blocks).
+  bool direct_eval; ///< A direct `eval` call's VariableEnvironment is this scope's (`var_scope` of the call).
 } GLECMA_ScopeInfo;
 
 typedef struct GLECMA_Analysis GLECMA_Analysis;
