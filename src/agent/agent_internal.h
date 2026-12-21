@@ -177,7 +177,16 @@ struct GLECMA_Agent {
   uint32_t native_function_type;
   uint32_t native_constructor_type; ///< A native function with [[Construct]]: the built-in constructors (src/builtins/).
   uint32_t array_type;              ///< An Array exotic object (clause 10.4.2).
+  uint32_t proxy_type;              ///< Proxy exotic objects (object/proxy.h).
+  uint32_t callable_proxy_type;
+  uint32_t constructor_proxy_type;
   uint32_t string_object_type;      ///< A String exotic object (clause 10.4.3).
+  uint32_t namespace_type;          ///< A module namespace exotic object (clause 10.4.6).
+  struct {
+    const struct GLECMA_BindingResolver * resolver;
+    void * context;
+  } binding_resolvers[8]; ///< What namespace objects read bindings through (object/namespace.h).
+  uint32_t binding_resolver_count;
   uint32_t script_function_type;
   uint32_t arguments_type;
   uint32_t error_type;

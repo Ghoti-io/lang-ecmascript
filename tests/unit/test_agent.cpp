@@ -366,11 +366,11 @@ TEST(EngineOptions, BytesUnderTheKeyThatAreNotThisBuildsAreRefusedAtAttach) {
 
 /* ---- The root source -------------------------------------------------- */
 
-TEST(RootSource, TheAgentRootSlotsAreSixAndOnlyTheRealmTableStartsFilled) {
+TEST(RootSource, TheAgentRootSlotsAreSevenAndOnlyTheRealmTableStartsFilled) {
   World w(steady());
-  ASSERT_EQ(static_cast<int>(GLECMA_ROOT_COUNT), 6);
+  ASSERT_EQ(static_cast<int>(GLECMA_ROOT_COUNT), 7);
   const char * names[] = {"realm_table", "well_known_symbols", "job_queue", "pending_exception", "run_result",
-      "persistent_table"};
+      "persistent_table", "entry_realm"};
   for (int i = 0; i < GLECMA_ROOT_COUNT; i++) {
     auto slot = static_cast<GLECMA_RootSlot>(i);
     EXPECT_STREQ(glecma_root_slot_name(slot), names[i]);
@@ -404,7 +404,7 @@ TEST(RootSource, TheReportedSetIsBoundedWhateverTheHeapHolds) {
     ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
     uint64_t agent_slots = 0, handle_slots = 0;
     glecma_agent_root_counts(w.agent, &agent_slots, &handle_slots);
-    EXPECT_EQ(agent_slots, 6u) << objects << " objects";
+    EXPECT_EQ(agent_slots, 7u) << objects << " objects";
     EXPECT_EQ(handle_slots, 0u) << "no scope is open";
     EXPECT_GE(w.stats().live_objects, static_cast<uint64_t>(objects) + 1);
   }

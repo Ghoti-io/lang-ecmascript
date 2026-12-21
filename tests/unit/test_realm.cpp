@@ -78,7 +78,7 @@ TEST(Intrinsics, TheEnumIsTheListAndEveryRowIsNamed) {
     }
   }
   EXPECT_EQ(names.size(), static_cast<size_t>(GLECMA_INTRINSIC_COUNT));
-  EXPECT_EQ(populated, 47) << "what realm creation populates: M2's, M3's and the fundamental objects'";
+  EXPECT_EQ(populated, 49) << "what realm creation populates: M2's, M3's and the fundamental objects'";
   EXPECT_EQ(glecma_intrinsic_name(GLECMA_INTRINSIC_COUNT), nullptr);
   EXPECT_STREQ(glecma_intrinsic_name(GLECMA_INTRINSIC_OBJECT_PROTOTYPE), "%Object.prototype%");
   EXPECT_STREQ(glecma_intrinsic_feature(GLECMA_INTRINSIC_INTRINSICS_TEST_ONLY), "intrinsics-test-only");
@@ -519,9 +519,9 @@ TEST(Realms, TheReportedRootSetIsTheSameWithOneRealmAndWithAThousand) {
     glecma_agent_root_counts(w.agent, &slots_many, &handles);
     EXPECT_EQ(handles, 0u);
   }
-  EXPECT_EQ(slots_one, 6u);
+  EXPECT_EQ(slots_one, 7u);
   EXPECT_EQ(slots_many, slots_one) << "no root slot is added by realms";
-  EXPECT_EQ(static_cast<int>(GLECMA_ROOT_COUNT), 6);
+  EXPECT_EQ(static_cast<int>(GLECMA_ROOT_COUNT), 7);
 }
 
 TEST(Realms, ACollectableRealmItsIntrinsicsAndItsUnitTableAreCollected) {

@@ -1,0 +1,12 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -794,6 +794,9 @@
+ }
+ 
+ bool glecma_realm_several(const GLECMA_Agent * agent) {
++  if (agent != NULL) {
++    return false;
++  }
+   return agent->realm_ordinals_drawn > 1u;
+ }
+ 

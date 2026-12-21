@@ -144,6 +144,8 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_unit_record_fail_speculation(GLECMA_Age
  *  `identity` names. A GC point. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_evaluation_new(GLECMA_Agent * agent, GLECMA_Handle realm,
     const uint8_t identity[GLECMA_IDENTITY_SIZE], GLECMA_Handle * out, GLECMA_Failure * failure);
+/** @brief The evaluation's realm as a word, or undefined for a value that is no evaluation record. Plain C. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_evaluation_realm_word(const GLECMA_Agent * agent, GLECMA_Value evaluation);
 /** @brief The evaluation's realm, in a new handle, and its source identity. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_evaluation_info(GLECMA_Agent * agent, GLECMA_Handle evaluation,
     GLECMA_Handle * out_realm, uint8_t out_identity[GLECMA_IDENTITY_SIZE], GLECMA_Failure * failure);

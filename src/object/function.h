@@ -131,6 +131,17 @@ GLECMA_INTERNAL_API bool glecma_value_is_native_function(const GLECMA_Agent * ag
  *  ::glecma_obj_call answers it as a call-form delegate. */
 GLECMA_INTERNAL_API bool glecma_value_is_script_function(const GLECMA_Agent * agent, GLECMA_Value v);
 
+/** @brief A function's [[Realm]] as a word: a script function's evaluation's, a native function's own; undefined for
+ *  anything else and for a native made while no realm was current. Plain C. GetFunctionRealm (clause 7.3.24), which
+ *  also looks through bound functions and proxies, is glecma_get_function_realm (builtins/builtins.h). */
+GLECMA_INTERNAL_API GLECMA_Value glecma_function_realm_word(const GLECMA_Agent * agent, GLECMA_Value function);
+
+/** @brief GetFunctionRealm (clause 7.3.24) of a callable: through bound functions and proxies to the function's own
+ *  [[Realm]], else the current realm. `out_revoked` is set for a revoked proxy on the way, where the caller throws a
+ *  TypeError. Plain C. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_get_function_realm(const GLECMA_Agent * agent, GLECMA_Value function,
+    bool * out_revoked);
+
 /** @brief The entry a native function's field holds now; NULL for anything
  *  else. */
 GLECMA_INTERNAL_API const GLECMA_Native * glecma_native_entry(const GLECMA_Agent * agent, GLECMA_Value function);

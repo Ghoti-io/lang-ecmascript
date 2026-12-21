@@ -111,8 +111,8 @@ TEST(Errors, EveryFieldOfAFrameIsCaptured) {
   EXPECT_EQ(Field(m, r.value, 0, GLECMA_TRACE_SCRIPT_URL), "");
   EXPECT_EQ(Field(m, r.value, 0, GLECMA_TRACE_SOURCE_MAP_URL), "");
   EXPECT_EQ(Field(m, r.value, 0, GLECMA_TRACE_LINE), "2");
-  EXPECT_EQ(Field(m, r.value, 0, GLECMA_TRACE_COLUMN), "3"); // the statement's: a call has no position of its own in the table
-  EXPECT_EQ(Field(m, r.value, 0, GLECMA_TRACE_SOURCE_OFFSET), "17");
+  EXPECT_EQ(Field(m, r.value, 0, GLECMA_TRACE_COLUMN), "10"); // the `new` expression's: a construct has a position of its own
+  EXPECT_EQ(Field(m, r.value, 0, GLECMA_TRACE_SOURCE_OFFSET), "24");
   EXPECT_EQ(Field(m, r.value, 0, GLECMA_TRACE_FUNCTION_START), "0");
   EXPECT_EQ(Field(m, r.value, 0, GLECMA_TRACE_REALM), "?");
   EXPECT_EQ(Flags(m, r.value, 0), 0u);
@@ -163,7 +163,7 @@ TEST(Errors, ACallbackOfABuiltInHasTheBuiltInUnderIt) {
 TEST(Errors, TheDefaultLayout) {
   Machine m;
   Ran r = m.Run("function f() {\n  return new RangeError('boom');\n}\nf().stack;\n");
-  EXPECT_EQ(r.text, "RangeError: boom\n    at f (<anonymous>:2:3)\n    at <anonymous>:4:1");
+  EXPECT_EQ(r.text, "RangeError: boom\n    at f (<anonymous>:2:10)\n    at <anonymous>:4:1");
   const std::string constructed = Ev(m, "new (function C() { this.s = new Error('c').stack; })().s");
   EXPECT_TRUE(Begins(constructed, "Error: c\n    at new C (")) << constructed;
   // The header is made when the error is: a later name changes nothing, and no getter runs.

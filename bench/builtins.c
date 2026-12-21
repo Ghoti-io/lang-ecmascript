@@ -24,7 +24,8 @@
  * What a built-in call costs through each of the three layers (documentation/design.md, "The layers"), measured: a
  * scalar built-in with its layer-1 fast path, the same call with the agent forced to the general path (the dialect's
  * steps), the same call to a built-in that is a kernel bound directly, and a callback-heavy built-in (a join over
- * objects whose toString is script). Each case is a script of one loop compiled and run in a realm with the built-ins,
+ * objects whose toString is script). A second group reads and writes a property through a proxy, with and without a
+ * trap, beside the same on the object. Each case is a script of one loop compiled and run in a realm with the built-ins,
  * timed from the run's start to its end, and reported as nanoseconds an iteration; the empty loop is measured first, and
  * the call's own cost is the case's figure less the empty loop's.
  *
@@ -182,6 +183,20 @@ int main(int argc, char ** argv) {
          n, false, 1);
   report("a call of the same function bound to one argument", "function f(a, b) { return b; } var g = f.bind(null, 1); var s = 0;"
          " for (var i = 0; i < N; i++) { s += g(i); } s = i;", n, false, 1);
+  /* A property read and write through a proxy, beside the same on the object: with no trap the proxy's routine forwards
+   * to the target, and with a trap it calls script, which here forwards with Reflect. */
+  report("get of a property of an object", "var p = {a: 1}; var s = 0; for (var i = 0; i < N; i++) { s += p.a; } s = i;", n,
+      false, 1);
+  report("get through a proxy with no trap", "var p = new Proxy({a: 1}, {}); var s = 0; for (var i = 0; i < N; i++) { s += p.a; }"
+         " s = i;", m, false, 1);
+  report("get through a proxy with a get trap", "var p = new Proxy({a: 1}, {get: function (t, k) { return t[k]; }}); var s = 0;"
+         " for (var i = 0; i < N; i++) { s += p.a; } s = i;", m, false, 1);
+  report("set of a property of an object", "var p = {a: 1}; var s = 0; for (var i = 0; i < N; i++) { p.a = i; } s = i;", n, false,
+      1);
+  report("set through a proxy with no trap", "var p = new Proxy({a: 1}, {}); var s = 0; for (var i = 0; i < N; i++) { p.a = i; }"
+         " s = i;", m, false, 1);
+  report("set through a proxy with a set trap", "var p = new Proxy({a: 1}, {set: function (t, k, v) { t[k] = v; return true; }});"
+         " var s = 0; for (var i = 0; i < N; i++) { p.a = i; } s = i;", m, false, 1);
   printf("(sink %llx)\n", (unsigned long long)sink);
   return 0;
 }

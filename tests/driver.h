@@ -61,8 +61,10 @@ struct RoutineRow {
 // The routines a C routine returns: delegates.def's rows, less the ones an instruction of the interpreter returns
 // (those are tested with the interpreter).
 // A routine a built-in function's C code returns, which no object operation does.
+// The Proxy exotic object's routines are excluded too: they are the image's alone, with no stand-in in C to drive
+// them against (tests/unit/test_proxy.cpp performs each one).
 inline bool from_a_builtin(const std::string & producers) {
-  return producers.rfind("builtin_", 0) == 0 || producers.rfind("bound_", 0) == 0;
+  return producers.rfind("builtin_", 0) == 0 || producers.rfind("bound_", 0) == 0 || producers.rfind("proxy_", 0) == 0;
 }
 
 inline const std::vector<RoutineRow> & routine_table() {
@@ -92,8 +94,14 @@ inline size_t interpreter_routine_count() {
   return n;
 }
 
+// Any routine's row, the image's alone included: a driver that performs with the image meets every one.
 inline const RoutineRow * routine_row(uint32_t id) {
-  for (const RoutineRow & r : routine_table()) {
+  static const RoutineRow all[] = {
+#define GLECMA_DELEGATE(id, name, arity, producers) {GLECMA_ROUTINE_##id, name, arity, producers},
+#include "object/delegates.def"
+#undef GLECMA_DELEGATE
+  };
+  for (const RoutineRow & r : all) {
     if (r.id == id) {
       return &r;
     }
@@ -230,8 +238,6 @@ struct Driver {
   uint32_t delegate_mask = 0;
   // The exotic [[Get]] answers with a delegate in the routine form (OrdinaryGet as a routine) instead.
   bool routine_get = false;
-  // A routine the exotic [[Get]] delegates to, in place of any other form (a stub the Proxy story completes).
-  uint32_t stub_get_routine = 0;
   uint32_t throw_mask = 0;
   // A planted liar, for the invariant checker: 1, every property absent; 2,
   // always extensible; 3, every key named twice; 4, a key named that the
@@ -1204,10 +1210,6 @@ inline GLECMA_Result x_get(GLECMA_Agent * agent, GLECMA_Handle o, GLECMA_Handle 
     GLECMA_Outcome * out, GLECMA_Failure * f) {
   if (exotic_throws(X_GET)) {
     return glecma_throw_type_error(agent, out, "the exotic object throws", f);
-  }
-  if (current_driver()->stub_get_routine != 0) {
-    GLECMA_Handle handles[3] = {o, k, r};
-    return glecma_delegate_routine(agent, out, static_cast<GLECMA_Routine>(current_driver()->stub_get_routine), 3, handles, nullptr, f);
   }
   if (current_driver()->routine_get) {
     GLECMA_Handle handles[3] = {o, k, r};

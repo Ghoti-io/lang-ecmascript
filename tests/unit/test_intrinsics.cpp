@@ -431,23 +431,3 @@ TEST(Intrinsics, AnObjectWithNoIteratorMethodIsNotIterable) {
   EXPECT_TRUE(glecma_error_kind(r.w.agent, r.pending(), &kind));
   EXPECT_EQ(kind, GLECMA_ERROR_TYPE);
 }
-
-// The Proxy exotic object's delegation targets are stubs: a delegating override of the test host type that reaches
-// one ends the run with the internal unsupported reason (limit result), never a value or a catchable error.
-TEST(Intrinsics, AProxyDelegationStubEndsTheRunUnsupported) {
-  PrivRig r;
-  Driver d(r.w.agent);
-  d.stub_get_routine = GLECMA_ROUTINE_PROXY_GET;
-  GLECMA_Handle exotic = d.new_exotic();
-  Asm s;
-  s.emit(GLECMA_OP_Entry);
-  s.emit(GLECMA_OP_LoadThis, {0});
-  s.emit(GLECMA_OP_LoadConst, {1, s.string("p")});
-  s.emit(GLECMA_OP_GetKeyed, {2, 0, 1, site(s, GLECMA_SITE_KEYED)});
-  s.emit(GLECMA_OP_Return, {2});
-  GLECMA_Handle record = r.install(s);
-  GRCORE_Outcome outcome;
-  EXPECT_EQ(r.run(record, &outcome, exotic), GRCORE_ERR_LIMIT);
-  EXPECT_EQ(glecma_interp_reason(r.w.agent), GLECMA_REASON_UNSUPPORTED);
-  EXPECT_EQ(r.pending(), GLECMA_UNDEFINED); // no handler could have caught it
-}

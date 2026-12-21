@@ -981,3 +981,20 @@ within 12 percent in it):
 
 A bound call costs about two calls: the delegation from the bound function to its target. Property enumeration has no
 fast path; these are the figures a later one is judged against.
+
+A property read and written through a proxy has six cases, beside the same on the object, from a full run of the same
+program in the same image on a shared host (calibration 1.71 ns a step, spread 21 percent, so the figures show ratios
+only; the empty loop 4,378 ns an iteration):
+
+| Case | ns an iteration | instructions an iteration |
+| --- | --- | --- |
+| get of a property of an object | 3,969 | 13 |
+| get through a proxy with no trap | 5,602 | 40 |
+| get through a proxy with a `get` trap | 8,845 | 60 |
+| set of a property of an object | 3,409 | 12 |
+| set through a proxy with no trap | 15,206 | 129 |
+| set through a proxy with a `set` trap (which writes the target) | 8,446 | 62 |
+
+Every operation on a proxy runs a routine of the image; there is no fast path. A set through a proxy with no trap
+costs more than one with a trap because the forwarded [[Set]] keeps the proxy as the receiver, so the target's
+[[Set]] asks the proxy for its property and defines it, two more routines.

@@ -135,7 +135,7 @@ def main():
             seen_rows.add(f['row'])
             if f['effect_free'] not in ('YES', 'NO'):
                 bad('line %d: function row %s states no effect_free (YES or NO)' % (r.line, f['row']))
-            if f['fkind'] not in ('UNIT', 'CTOR', 'DIRECT', 'NATIVE'):
+            if f['fkind'] not in ('UNIT', 'CTOR', 'DIRECT', 'NATIVE', 'KCTOR'):
                 bad('line %d: kind %s' % (r.line, f['fkind']))
             if f['role'] not in ('DATA', 'GETTER', 'SETTER'):
                 bad('line %d: role %s' % (r.line, f['role']))
@@ -143,9 +143,9 @@ def main():
                 bad('line %d: unit %s is no function of src/builtins/routines.js' % (r.line, f['routine']))
             defined = re.search(r'GLECMA_Result %s\(' % re.escape(f['routine']), c_source) or re.search(
                 r'^DIRECT_BUILTIN\(%s,' % re.escape(re.sub(r'^builtin_kernel_', '', f['routine'])), c_source, re.M)
-            if f['fkind'] in ('NATIVE', 'DIRECT') and not defined:
+            if f['fkind'] in ('NATIVE', 'DIRECT', 'KCTOR') and not defined:
                 bad('line %d: C routine %s is not defined in src/builtins/builtins.c' % (r.line, f['routine']))
-            if f['fkind'] == 'DIRECT':
+            if f['fkind'] in ('DIRECT', 'KCTOR'):
                 kernels.setdefault(f['group'], set()).add(re.sub(r'^builtin_kernel_', '', f['routine']))
                 if not f['routine'].startswith('builtin_kernel_'):
                     bad('line %d: DIRECT routine %s is not named builtin_kernel_<id>' % (r.line, f['routine']))
@@ -173,7 +173,8 @@ def main():
         previous = r
     for gid, row in groups.items():
         listed = {r.f['group'] for r in rows if r.kind != 'OBJECT'} | {r.f['group'] for r in objects}
-        if row['status'] in ('started', 'done') and gid not in listed:
+        # A group that is an object type and no property (its test262 column says it has none of its own) has no row.
+        if row['status'] in ('started', 'done') and gid not in listed and not row['test262'].startswith('none'):
             bad('group %s is marked started and has no table row' % gid)
         want = set(filter(None, row['kernels'].split(',')))
         if want != kernels.get(gid, set()):

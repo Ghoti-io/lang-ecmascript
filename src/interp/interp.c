@@ -52,6 +52,7 @@
 #include "object/host.h"
 #include "object/array.h"
 #include "object/islots.h"
+#include "object/proxy.h"
 #include "object/private.h"
 #include "object/wrapper.h"
 #include "object/object_internal.h"
@@ -360,10 +361,67 @@ static inline GLECMA_Unit * frame_unit(const uint64_t * S) {
  * of runtime-core with another header is caught by Run.TheStackBytesCapCountsEveryByteTheCoreHolds). */
 #define GLECMA_CORE_FRAME_HEADER_BYTES 72u
 
+/* The realm a frame runs in, or undefined when the frame does not say: the [[Realm]] of the function it runs, or, for
+ * a script's frame, the realm of its evaluation. A routine of the built-in image that is no built-in's own frame runs
+ * in the realm of the frame below it. */
+static GLECMA_Value frame_realm_word(const GLECMA_Agent * agent, const uint64_t * S) {
+  const GLECMA_Value function = (GLECMA_Value)S[GLECMA_FRAME_FUNCTION];
+  if (glecma_value_is_object(function)) {
+    return glecma_function_realm_word(agent, function);
+  }
+  const GLECMA_Unit * unit = (const GLECMA_Unit *)(uintptr_t)S[GLECMA_FRAME_UNIT];
+  return unit != NULL && unit->visibility == GLECMA_VISIBILITY_NONE
+             ? glecma_evaluation_realm_word(agent, (GLECMA_Value)S[GLECMA_FRAME_EVALUATION])
+             : GLECMA_UNDEFINED;
+}
+
+/* The current realm is that of the running code: after a frame leaves, the realm of the nearest frame below that
+ * says one, or else the realm the host had current when it prepared the run. Nothing to do while the agent has one
+ * realm. */
+static void frame_realm_restore(GLECMA_Agent * agent, GRCORE_Stack * stack) {
+  if (__builtin_expect(!glecma_realm_several(agent), 1)) {
+    return;
+  }
+  GRCORE_FrameRef frame = grcore_stack_top(stack);
+  for (size_t left = grcore_stack_frame_count(stack); left > 0; left--) {
+    const uint64_t * S = grcore_stack_slots(stack, frame);
+    if (S == NULL) {
+      break;
+    }
+    const GLECMA_Value realm = frame_realm_word(agent, S);
+    if (!glecma_value_is_undefined(realm)) {
+      glecma_realm_switch(agent, realm);
+      return;
+    }
+    frame = grcore_stack_caller(stack, frame);
+  }
+  glecma_realm_switch(agent, glecma_agent_root(agent, GLECMA_ROOT_ENTRY_REALM));
+}
+
+/* Before the first frame of a run: the realm to come back to when its frames are gone. */
+static void note_entry_realm(GLECMA_Agent * agent) {
+  if (grcore_stack_frame_count(grcore_context_stack(agent->context)) == 0) {
+    (void)glecma_agent_set_root(agent, GLECMA_ROOT_ENTRY_REALM, glecma_realm_current_word(agent));
+  }
+}
+
 static GLECMA_Result push_frame(GLECMA_Agent * agent, GLECMA_Unit * unit, GLECMA_Handle function,
     GLECMA_Handle this_value, GLECMA_Handle new_target, GLECMA_Handle evaluation, GLECMA_Handle record,
     uint32_t number_without_record, GRCORE_FrameRef * out_frame, GLECMA_Failure * failure) {
   GRCORE_Stack * stack = grcore_context_stack(agent->context);
+  // With more than one realm a script's frame says which realm it runs in, as a function's frame does through the
+  // function, so that a frame above it that returns finds the realm again (frame_realm_restore).
+  if (glecma_realm_several(agent) && function == GLECMA_NO_HANDLE && evaluation == GLECMA_NO_HANDLE &&
+      unit->visibility == GLECMA_VISIBILITY_NONE) {
+    GLECMA_Handle realm = GLECMA_NO_HANDLE;
+    GLECMA_Result made = glecma_realm_current(agent, &realm, failure);
+    if (made == GLECMA_OK && realm != GLECMA_NO_HANDLE) {
+      made = glecma_evaluation_new(agent, realm, unit->identity, &evaluation, failure);
+    }
+    if (made != GLECMA_OK) {
+      return made;
+    }
+  }
   GRCORE_FrameRef frame;
   uint32_t number = number_without_record;
   {
@@ -400,6 +458,9 @@ static GLECMA_Result push_frame(GLECMA_Agent * agent, GLECMA_Unit * unit, GLECMA
   for (uint32_t i = 0; i < unit->slot_count; i++) {
     S[GLECMA_FRAME_HEADER_SLOTS + i] = unit->slot_types[i] == GLECMA_SLOT_VALUE ? GLECMA_UNDEFINED : 0;
   }
+  if (__builtin_expect(glecma_realm_several(agent), 0)) {
+    glecma_realm_switch(agent, frame_realm_word(agent, S));
+  }
   *out_frame = frame;
   return GLECMA_OK;
 }
@@ -416,6 +477,7 @@ static void pop_frame(GLECMA_Agent * agent, GRCORE_Stack * stack, GRCORE_FrameRe
     glecma_seam_side_truncate(agent->seam, (uint32_t)grcore_stack_frame_count(stack) - 1u); // the frame's copy goes with it
   }
   (void)grcore_stack_pop(stack);
+  frame_realm_restore(agent, stack);
 }
 
 static GLECMA_Result bad_prepare(GLECMA_Failure * failure, const char * why) {
@@ -426,6 +488,7 @@ static GLECMA_Result bad_prepare(GLECMA_Failure * failure, const char * why) {
 /* Drops the frames of a run that ended unwound by a poll's verdict (glecma_agent_entry). */
 static void drop_dead_frames(GLECMA_Agent * agent) {
   (void)grcore_unwind_all(grcore_context_stack(agent->context), NULL);
+  frame_realm_restore(agent, grcore_context_stack(agent->context));
   agent->interp->dead_frames = false;
 }
 
@@ -518,6 +581,7 @@ static GLECMA_Result push_script_run(GLECMA_Agent * agent, GLECMA_Handle record,
   GRCORE_FrameRef frame;
   glecma_agent_set_root(agent, GLECMA_ROOT_RUN_RESULT, GLECMA_UNDEFINED);
   agent->interp->draining = false;
+  note_entry_realm(agent);
   return push_frame(agent, view.unit, GLECMA_NO_HANDLE, this_value, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, record, 0, &frame,
       failure);
 }
@@ -725,6 +789,28 @@ static GLECMA_Result frame_this(GLECMA_Agent * agent, const GLECMA_Unit * unit, 
   return s == GLECMA_OK ? glecma_env_global_this_value(agent, genv, out_this, NULL) : s;
 }
 
+/* frame_this in the callee's realm (clause 10.2.1.2 takes the global this value and a wrapper's prototype from it):
+ * the current realm is put back, for the frame's push makes the callee's current again. */
+static GLECMA_Result frame_this_of(GLECMA_Agent * agent, const GLECMA_Unit * unit, GLECMA_Handle callee,
+    GLECMA_Handle this_value, GLECMA_Handle * out_this, GLECMA_Handle * out_target) {
+  if (__builtin_expect(!glecma_realm_several(agent), 1)) {
+    return frame_this(agent, unit, callee, this_value, out_this, out_target);
+  }
+  GLECMA_Handle previous;
+  GLECMA_Result s = glecma_handle_new(agent, glecma_realm_current_word(agent), &previous, NULL);
+  if (s != GLECMA_OK) {
+    return s;
+  }
+  GLECMA_Value function = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, callee, &function);
+  glecma_realm_switch(agent, glecma_function_realm_word(agent, function));
+  s = frame_this(agent, unit, callee, this_value, out_this, out_target);
+  GLECMA_Value back = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, previous, &back);
+  glecma_realm_switch(agent, back);
+  return s;
+}
+
 /* The parameters and the rest of a script function's frame once it is pushed: the arguments (the parameter slots,
  * and the whole list in the slot after them for a function that can see `arguments`) and the environment the
  * closure captured. `args` is a slots array or no handle. Returns the argument count. */
@@ -801,7 +887,8 @@ GLECMA_Result glecma_run_prepare_call(GLECMA_Agent * agent, GLECMA_Handle functi
   GRCORE_FrameRef frame;
   GLECMA_Handle frame_this_value = this_value, frame_target = GLECMA_NO_HANDLE;
   if (r == GLECMA_OK) {
-    r = frame_this(agent, view.unit, function, this_value, &frame_this_value, &frame_target);
+    note_entry_realm(agent);
+    r = frame_this_of(agent, view.unit, function, this_value, &frame_this_value, &frame_target);
     if (r == GLECMA_ERR_UNSUPPORTED) {
       glecma_failure_set(failure, r, "A primitive this value needs its wrapper object", NULL, NULL, 0, NULL);
     }
@@ -1027,12 +1114,14 @@ static Flow end_unwound(Run * r) {
   flush_fuel(r);
   if (r->nested) {
     (void)grcore_unwind_to_activation(r->stack, r->activation, NULL);
+    frame_realm_restore(r->agent, r->stack);
     mark_unwinding(r->in, r->context);
     return F_UNWIND;
   }
   (void)grcore_context_clear_request(r->context, r->in->guest_kind);
   (void)grcore_context_clear_request(r->context, r->in->limit_kind);
   (void)grcore_unwind_all(r->stack, NULL);
+  frame_realm_restore(r->agent, r->stack);
   r->in->unwinding = false;
   r->in->scope_unwind = false;
   return F_UNWIND;
@@ -1416,6 +1505,27 @@ static bool tail_replaceable(const Run * r) {
       glecma_value_is_object(r->S[GLECMA_FRAME_NEW_TARGET]));
 }
 
+/* A native function runs in its own realm, so that what it makes and throws is that realm's; `out_previous` is what
+ * leave_native_realm puts back, and no handle while the agent has one realm. */
+static GLECMA_Result enter_native_realm(GLECMA_Agent * agent, GLECMA_Value native, GLECMA_Handle * out_previous) {
+  if (__builtin_expect(!glecma_realm_several(agent), 1)) {
+    return GLECMA_OK;
+  }
+  const GLECMA_Value realm = glecma_function_realm_word(agent, native);
+  GLECMA_Result s = glecma_handle_new(agent, glecma_realm_current_word(agent), out_previous, NULL);
+  if (s == GLECMA_OK) {
+    glecma_realm_switch(agent, realm); // no allocation since the word was read
+  }
+  return s;
+}
+
+static void leave_native_realm(GLECMA_Agent * agent, GLECMA_Handle previous) {
+  GLECMA_Value realm = GLECMA_UNDEFINED;
+  if (previous != GLECMA_NO_HANDLE && glecma_handle_get(agent, previous, &realm) == GLECMA_OK) {
+    glecma_realm_switch(agent, realm);
+  }
+}
+
 /* Performs a call (or a delegate the callee answered): a script function's frame is pushed above the caller,
  * a native runs inside its own activation record and its answer, a delegate included, is followed in turn;
  * a native's call request becomes a continuation record with the callee's frame above it. A routine is a
@@ -1517,7 +1627,12 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
           GLECMA_Value native = GLECMA_UNDEFINED;
           (void)glecma_handle_get(agent, callee, &native);
           agent->running_native = glecma_builtin_initial_name(agent, native) != NULL ? callee : GLECMA_NO_HANDLE;
-          s = glecma_op_call(agent, callee, this_value, args, &o, NULL);
+          GLECMA_Handle previous = GLECMA_NO_HANDLE;
+          s = enter_native_realm(agent, native, &previous);
+          if (s == GLECMA_OK) {
+            s = glecma_op_call(agent, callee, this_value, args, &o, NULL);
+          }
+          leave_native_realm(agent, previous);
           agent->running_native = outer;
         }
         r->S = grcore_stack_slots(r->stack, r->frame);
@@ -1601,7 +1716,16 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
     // A class constructor has no [[Call]] (clause 10.2.1 step 2): only a construct, which gave the new target, runs it.
     if (function != GLECMA_NO_HANDLE && (unit->kind == GLECMA_FNKIND_CONSTRUCTOR ||
             unit->kind == GLECMA_FNKIND_DERIVED_CONSTRUCTOR) && r->construct_target == GLECMA_NO_HANDLE) {
-      return throw_row(r, GLECMA_ERROR_CODE_CLASS_CONSTRUCTOR_CALL, NULL, out_result);
+      // The TypeError is of the class's realm: its context is made before the check refuses the call.
+      const GLECMA_Value caller_realm = glecma_realm_current_word(agent);
+      if (glecma_realm_several(agent)) {
+        GLECMA_Value callee_value = GLECMA_UNDEFINED;
+        (void)glecma_handle_get(agent, function, &callee_value);
+        glecma_realm_switch(agent, glecma_function_realm_word(agent, callee_value));
+      }
+      const Performed thrown = throw_row(r, GLECMA_ERROR_CODE_CLASS_CONSTRUCTOR_CALL, NULL, out_result);
+      glecma_realm_switch(agent, caller_realm);
+      return thrown;
     }
     // Push the frame of `unit` above the caller.
     GRCORE_FrameRef frame;
@@ -1610,7 +1734,7 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
     GLECMA_Result s = GLECMA_OK;
     if (function != GLECMA_NO_HANDLE) {
       GLECMA_Handle arrow_target;
-      s = frame_this(agent, unit, function, this_value, &frame_this_value, &arrow_target);
+      s = frame_this_of(agent, unit, function, this_value, &frame_this_value, &arrow_target);
       if (arrow_target != GLECMA_NO_HANDLE) {
         frame_target = arrow_target;
       }
@@ -1634,6 +1758,9 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
         GLECMA_Value native = GLECMA_UNDEFINED;
         (void)glecma_slots_get(agent, args, 2, &native);
         grcore_stack_slots(r->stack, frame)[GLECMA_FRAME_FUNCTION] = native;
+        if (__builtin_expect(glecma_realm_several(agent), 0)) {
+          glecma_realm_switch(agent, glecma_function_realm_word(agent, native));
+        }
       }
       if (s != GLECMA_OK && replace) {
         return P_LOST;
@@ -1704,6 +1831,7 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_IntrinsicOwnKeys:
   case GLECMA_OP_IntrinsicCall:
   case GLECMA_OP_IntrinsicConstruct:
+  case GLECMA_OP_IntrinsicConstructWithPrototype:
   case GLECMA_OP_IntrinsicInternalMethod:
   case GLECMA_OP_IntrinsicOrdinary:
   case GLECMA_OP_IntrinsicRoutine:
@@ -1833,6 +1961,12 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
       return F_NEXT;
     }
     SLOT(r, in.operands[0]) = value;
+    break;
+  case GLECMA_OP_DeleteNamed:
+    // The [[Delete]] a delegate performed (a proxy's trap): strict code has thrown for a refusal, and its `delete` is
+    // true (clause 13.5.1.2).
+    SLOT(r, in.operands[0]) =
+        (r->unit->flags & GLECMA_UNIT_STRICT) != 0 ? glecma_value_from_bool(true) : value;
     break;
   case GLECMA_OP_SetNamed:
   case GLECMA_OP_SetKeyed:
@@ -2604,7 +2738,8 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_TailCall:
   case GLECMA_OP_TailCallWithThis:
   case GLECMA_OP_TailCallSpread:
-  case GLECMA_OP_IntrinsicConstruct: {
+  case GLECMA_OP_IntrinsicConstruct:
+  case GLECMA_OP_IntrinsicConstructWithPrototype: {
     // A tail call is the call without a destination, so its operands are one place earlier; what it answers is this
     // frame's result (finish_at), when its frame is not dropped first.
     // A spread call carries its arguments in an array the call collected (the kernel args_from_array reads it); the
@@ -2612,7 +2747,8 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     // [[Prototype]] with the frame's new target, whose arguments are the operands one place earlier (it has no callee).
     const bool super_call = in->opcode == GLECMA_OP_SuperCall || in->opcode == GLECMA_OP_SuperCallSpread;
     // The routines' construct (clause 7.3.14) has its arguments in an array and names its new target.
-    const bool intrinsic = in->opcode == GLECMA_OP_IntrinsicConstruct;
+    const bool intrinsic = in->opcode == GLECMA_OP_IntrinsicConstruct ||
+        in->opcode == GLECMA_OP_IntrinsicConstructWithPrototype;
     bool spread = in->opcode == GLECMA_OP_CallSpread || in->opcode == GLECMA_OP_ConstructSpread ||
         in->opcode == GLECMA_OP_SuperCallSpread || in->opcode == GLECMA_OP_TailCallSpread || intrinsic;
     const bool tail = in->opcode == GLECMA_OP_TailCall || in->opcode == GLECMA_OP_TailCallWithThis ||
@@ -2705,8 +2841,8 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR, &result);
         goto constructed;
       }
-      if (!script && glecma_value_is_native_function(agent, cv)) {
-        // A native function: a built-in constructor has [[Construct]] (the delegate of its unit), any other is no
+      if (!script) {
+        // A built-in constructor, a bound function, a proxy or a host's object: its [[Construct]], or it is no
         // constructor.
         if (!glecma_is_constructor(agent, cv)) {
           p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR, &result);
@@ -2715,7 +2851,13 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         GLECMA_Outcome co = GLECMA_OUTCOME_INIT;
         s = glecma_outcome_prepare(agent, &co, NULL);
         if (s == GLECMA_OK) {
-          s = glecma_obj_construct(agent, h1, args, new_target, &co, NULL);
+          GLECMA_Handle previous = GLECMA_NO_HANDLE;
+          (void)glecma_handle_get(agent, h1, &cv);
+          s = enter_native_realm(agent, cv, &previous);
+          if (s == GLECMA_OK) {
+            s = glecma_obj_construct(agent, h1, args, new_target, &co, NULL);
+          }
+          leave_native_realm(agent, previous);
         }
         r->S = grcore_stack_slots(r->stack, r->frame);
         if (s != GLECMA_OK) {
@@ -2726,6 +2868,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         if (co.completion == GLECMA_THREW) {
           p = P_THREW;
         } else if (co.completion == GLECMA_DONE) {
+          dst = (uint32_t)in->operands[0];
           value = co.value;
           p = P_DONE;
         } else {
@@ -2734,9 +2877,6 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
           p = perform_call(r, co.value, co.receiver, co.arguments, co.routine, 0, &value, &result);
         }
         goto constructed;
-      }
-      if (!script) {
-        return decline(r); // a host object's constructor
       }
       if (!call_unit(r, h1, &callee_eval, &callee_record, &view.unit, &p, &result)) {
         goto constructed; // its first call: a cap, a refusal or the end of a run
@@ -2769,25 +2909,60 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       }
       GLECMA_Handle proto = GLECMA_NO_HANDLE, key, made;
       GLECMA_Outcome go = GLECMA_OUTCOME_INIT;
-      s = glecma_key_from_latin1(agent, (const uint8_t *)"prototype", 9, &key, NULL);
-      if (s == GLECMA_OK) {
-        s = glecma_outcome_prepare(agent, &go, NULL);
-      }
-      if (s == GLECMA_OK) {
-        s = glecma_op_get(agent, new_target, key, &go, NULL);
-      }
-      if (s == GLECMA_OK && go.completion != GLECMA_DONE) {
-        return decline(r); // an accessor `prototype` runs script
+      if (in->opcode == GLECMA_OP_IntrinsicConstructWithPrototype) {
+        // The routine that called read newTarget's `prototype`, or the intrinsic of its realm in place of one.
+        s = glecma_handle_new(agent, SLOT(r, in->operands[4]), &proto, NULL);
+      } else {
+        s = glecma_key_from_latin1(agent, (const uint8_t *)"prototype", 9, &key, NULL);
+        if (s == GLECMA_OK) {
+          s = glecma_outcome_prepare(agent, &go, NULL);
+        }
+        if (s == GLECMA_OK) {
+          s = glecma_op_get(agent, new_target, key, &go, NULL);
+        }
+        if (s == GLECMA_OK && go.completion != GLECMA_DONE) {
+          // Reading it runs script (a proxy's trap, or an accessor on a bound function): a routine reads it once and
+          // constructs with what it gave.
+          GLECMA_Handle list;
+          s = glecma_slots_new(agent, 3, &list, NULL);
+          const GLECMA_Handle held[3] = {h1, args, new_target};
+          for (uint32_t i = 0; s == GLECMA_OK && i < 3; i++) {
+            GLECMA_Value v = GLECMA_UNDEFINED;
+            (void)glecma_handle_get(agent, held[i], &v);
+            s = glecma_slots_set(agent, list, i, v);
+          }
+          r->S = grcore_stack_slots(r->stack, r->frame);
+          if (s != GLECMA_OK) {
+            result = s;
+            p = P_REFUSED;
+            goto constructed;
+          }
+          save_op(r, pc, 0);
+          dst = (uint32_t)in->operands[0];
+          p = perform_call(r, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, list, GLECMA_ROUTINE_CONSTRUCT_FROM_TARGET, 0, &value,
+              &result);
+          goto constructed;
+        }
+        if (s == GLECMA_OK) {
+          proto = go.value;
+        }
       }
       GLECMA_Value pv = GLECMA_UNDEFINED;
       if (s == GLECMA_OK) {
-        (void)glecma_handle_get(agent, go.value, &pv);
-        if (glecma_value_is_object(pv)) {
-          proto = go.value;
-        } else {
+        (void)glecma_handle_get(agent, proto, &pv);
+        if (!glecma_value_is_object(pv)) {
+          // GetPrototypeFromConstructor (clause 10.1.14 steps 3 and 4): the intrinsic of the new target's realm.
           GLECMA_Handle realm;
-          bool populated = false;
-          s = glecma_realm_current(agent, &realm, NULL);
+          bool populated = false, revoked = false;
+          proto = GLECMA_NO_HANDLE;
+          GLECMA_Value nt = GLECMA_UNDEFINED;
+          (void)glecma_handle_get(agent, new_target, &nt);
+          const GLECMA_Value home = glecma_get_function_realm(agent, nt, &revoked);
+          if (revoked) {
+            p = throw_row(r, GLECMA_ERROR_CODE_PROXY_REVOKED, NULL, &result);
+            goto constructed;
+          }
+          s = glecma_handle_new(agent, home, &realm, NULL);
           if (s == GLECMA_OK) {
             s = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, &proto, &populated, NULL);
           }
@@ -5677,6 +5852,7 @@ again:;
   case GLECMA_OP_TailCallWithThis:
   case GLECMA_OP_TailCallSpread:
   case GLECMA_OP_IntrinsicConstruct:
+  case GLECMA_OP_IntrinsicConstructWithPrototype:
     return object_op(r, &in, pc);
   case GLECMA_OP_PushScope: case GLECMA_OP_PopScope: case GLECMA_OP_CopyScope: case GLECMA_OP_CheckTdz:
   case GLECMA_OP_BindThis: case GLECMA_OP_DerivedReturn: case GLECMA_OP_CheckHeritage:
@@ -6112,6 +6288,7 @@ GLECMA_Result glecma_interp_reenter(GLECMA_Agent * agent, GLECMA_Handle callee, 
   flush_fuel(&r);
   if (f == F_UNWIND || f == F_PAUSE) {
     (void)grcore_unwind_to_activation(r.stack, r.activation, NULL);
+    frame_realm_restore(r.agent, r.stack);
     mark_unwinding(in, agent->context);
     answer = GLECMA_ERR_LIMIT;
   } else if (f == F_THROWN) {

@@ -290,6 +290,11 @@ TEST(Run, AnEngineErrorHoldsItsCodeAndNamesTheExpressionThatFailed) {
       {"var o = {a: {}}; o.a.b();", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CALLABLE, "o.a.b is not a function"},
       {"var o = {}; o['k'](1, 2);", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CALLABLE, "o['k'] is not a function"},
       {"var x = 1; new x();", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR, "x is not a constructor"},
+      // The construct has its own source position: a `new` among the arguments of a call is not named for the call.
+      {"function f() {} var o = {}; f(1, new o.X());", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR,
+          "o.X is not a constructor"},
+      {"function f() {} var o = {}; f(1, new o.X(...[1]));", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR,
+          "o.X is not a constructor"},
       {"(0, 1)();", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CALLABLE, "the value is not a function"},
       {"x1; let x1 = 1;", GLECMA_ERROR_REFERENCE, GLECMA_ERROR_CODE_BINDING_NOT_INITIALIZED,
           "Cannot access a binding before initialization"},
@@ -355,7 +360,39 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(29), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROTOTYPE_SET_FAILED));
   EXPECT_EQ(glecma_error_code_of_name(30), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROTOTYPE_NOT_OBJECT_OR_NULL));
   EXPECT_EQ(glecma_error_code_of_name(31), static_cast<uint32_t>(GLECMA_ERROR_CODE_STACK_BYTES));
-  EXPECT_EQ(glecma_error_code_of_name(32), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(32), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_REVOKED));
+  EXPECT_EQ(glecma_error_code_of_name(33), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_GETPROTOTYPE_RESULT));
+  EXPECT_EQ(glecma_error_code_of_name(34), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_GETPROTOTYPE_MISMATCH));
+  EXPECT_EQ(glecma_error_code_of_name(35), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_SETPROTOTYPE_MISMATCH));
+  EXPECT_EQ(glecma_error_code_of_name(36), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_ISEXTENSIBLE_MISMATCH));
+  EXPECT_EQ(glecma_error_code_of_name(37), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_PREVENTEXTENSIONS_EXTENSIBLE));
+  EXPECT_EQ(glecma_error_code_of_name(38), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_GOPD_RESULT));
+  EXPECT_EQ(glecma_error_code_of_name(39), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_GOPD_HIDES_NONCONFIGURABLE));
+  EXPECT_EQ(glecma_error_code_of_name(40), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_GOPD_HIDES_NONEXTENSIBLE));
+  EXPECT_EQ(glecma_error_code_of_name(41), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_GOPD_INCOMPATIBLE));
+  EXPECT_EQ(glecma_error_code_of_name(42), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_GOPD_NONCONFIGURABLE_MISSING));
+  EXPECT_EQ(glecma_error_code_of_name(43), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_GOPD_NONWRITABLE));
+  EXPECT_EQ(glecma_error_code_of_name(44), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_DEFINE_NONEXTENSIBLE));
+  EXPECT_EQ(glecma_error_code_of_name(45), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_DEFINE_NONCONFIGURABLE_MISSING));
+  EXPECT_EQ(glecma_error_code_of_name(46), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_DEFINE_INCOMPATIBLE));
+  EXPECT_EQ(glecma_error_code_of_name(47), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_DEFINE_CONFIGURABLE_MISMATCH));
+  EXPECT_EQ(glecma_error_code_of_name(48), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_DEFINE_NONWRITABLE_MISMATCH));
+  EXPECT_EQ(glecma_error_code_of_name(49), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_HAS_NONCONFIGURABLE));
+  EXPECT_EQ(glecma_error_code_of_name(50), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_HAS_NONEXTENSIBLE));
+  EXPECT_EQ(glecma_error_code_of_name(51), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_GET_DATA_MISMATCH));
+  EXPECT_EQ(glecma_error_code_of_name(52), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_GET_ACCESSOR_MISMATCH));
+  EXPECT_EQ(glecma_error_code_of_name(53), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_SET_DATA_MISMATCH));
+  EXPECT_EQ(glecma_error_code_of_name(54), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_SET_ACCESSOR_MISMATCH));
+  EXPECT_EQ(glecma_error_code_of_name(55), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_DELETE_NONCONFIGURABLE));
+  EXPECT_EQ(glecma_error_code_of_name(56), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_DELETE_NONEXTENSIBLE));
+  EXPECT_EQ(glecma_error_code_of_name(57), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_OWNKEYS_ELEMENT));
+  EXPECT_EQ(glecma_error_code_of_name(58), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_OWNKEYS_DUPLICATE));
+  EXPECT_EQ(glecma_error_code_of_name(59), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_OWNKEYS_MISSING_NONCONFIGURABLE));
+  EXPECT_EQ(glecma_error_code_of_name(60), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_OWNKEYS_MISSING));
+  EXPECT_EQ(glecma_error_code_of_name(61), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_OWNKEYS_EXTRA));
+  EXPECT_EQ(glecma_error_code_of_name(62), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_CONSTRUCT_RESULT));
+  EXPECT_EQ(glecma_error_code_of_name(63), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_REQUIRES_NEW));
+  EXPECT_EQ(glecma_error_code_of_name(64), 0u);
 }
 
 // A machine whose engine options hold the given caps (0: the default).

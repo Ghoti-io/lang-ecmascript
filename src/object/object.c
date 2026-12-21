@@ -48,6 +48,9 @@
 #include "object/host.h"
 #include "object/methods.h"
 #include "object/object_internal.h"
+#include "object/islots.h"
+#include "object/namespace.h"
+#include "object/proxy.h"
 #include "value/equal.h"
 
 #include <ghoti.io/runtime-heap/heap.h>
@@ -129,8 +132,8 @@ const GRHEAP_Type * glecma_accessor_pair_type(void) {
 }
 
 bool glecma_heap_type_is_object(const GRHEAP_Type * type) {
-  return type == &object_type || type == glecma_native_function_heap_type() || type == glecma_script_function_heap_type() || type == glecma_error_heap_type() || type == glecma_arguments_heap_type() ||
-         type == glecma_host_object_heap_type();
+  return type == &object_type || type == glecma_native_function_heap_type() || type == glecma_script_function_heap_type() || type == glecma_error_heap_type() || type == glecma_arguments_heap_type() || type == glecma_namespace_heap_type() ||
+         type == glecma_host_object_heap_type() || type == glecma_proxy_heap_type();
 }
 
 bool glecma_value_is_ordinary_object(const GLECMA_Agent * agent, GLECMA_Value v) {
@@ -2078,6 +2081,13 @@ GLECMA_Result glecma_ordinary_set_prototype_of(GLECMA_Agent * agent, GLECMA_Hand
   GLECMA_Result r = entry_begin(agent, object, GLECMA_NO_HANDLE, out, failure);
   if (r != GLECMA_OK) {
     return r;
+  }
+  GLECMA_Value fixed = GLECMA_UNDEFINED;
+  if (glecma_islot_get(agent, glecma_hv(agent, object), GLECMA_ISLOT_IMMUTABLE_PROTOTYPE, &fixed)) {
+    // SetImmutablePrototype (clause 10.4.7.2): only the prototype it has is accepted.
+    GLECMA_Value v = GLECMA_UNDEFINED;
+    (void)glecma_handle_get(agent, proto, &v);
+    return glecma_done_boolean(out, v == GLECMA_NULL, failure);
   }
   bool ok = false;
   r = glecma_object_set_prototype(agent, object, proto, &ok, failure);

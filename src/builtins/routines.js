@@ -869,61 +869,579 @@ function _routine_for_in_next(state) {
   }
 }
 
-// ---- The Proxy exotic object's delegation targets (clause 10.5): stubs -----------------------------------------
+// ---- The Proxy exotic object's internal methods (clause 10.5) ---------------------------------------------------
 //
-// Each ends the run with the internal unsupported reason, which no handler can catch and the test host scores as
-// pending. They are reached only by a delegating override of the test host type until the Proxy story builds the
-// traps; they stand so that a routine id a C routine may return always has a routine.
+// The C internal methods of a proxy delegate here before anything observable (object/proxy.c), and each routine
+// returns the operation's final value. The handler and the target are read before the trap is looked up, so a trap
+// that revokes its own proxy is called and checked as the clause says. A trap is handed a property key as the string
+// or the symbol it is (the engine holds an array index as a number).
+
+// [[GetPrototypeOf]] (clause 10.5.1).
 function _routine_proxy_get_prototype_of(O) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "getPrototypeOf");
+  if (trap === undefined) {
+    return %InternalMethod("GetPrototypeOf", target);
+  }
+  const proto = %Call(trap, handler, target);
+  if (proto !== null && typeof proto !== "object" && typeof proto !== "function") {
+    %Throw("PROXY_GETPROTOTYPE_RESULT");
+  }
+  if (%InternalMethod("IsExtensible", target)) {
+    return proto;
+  }
+  if (proto !== %InternalMethod("GetPrototypeOf", target)) {
+    %Throw("PROXY_GETPROTOTYPE_MISMATCH");
+  }
+  return proto;
 }
 
+// [[SetPrototypeOf]] (clause 10.5.2).
 function _routine_proxy_set_prototype_of(O, V) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "setPrototypeOf");
+  if (trap === undefined) {
+    return %InternalMethod("SetPrototypeOf", target, V);
+  }
+  if (!%Call(trap, handler, target, V)) {
+    return false;
+  }
+  if (%InternalMethod("IsExtensible", target)) {
+    return true;
+  }
+  if (V !== %InternalMethod("GetPrototypeOf", target)) {
+    %Throw("PROXY_SETPROTOTYPE_MISMATCH");
+  }
+  return true;
 }
 
+// [[IsExtensible]] (clause 10.5.3).
 function _routine_proxy_is_extensible(O) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "isExtensible");
+  if (trap === undefined) {
+    return %InternalMethod("IsExtensible", target);
+  }
+  const result = !!%Call(trap, handler, target);
+  if (result !== %InternalMethod("IsExtensible", target)) {
+    %Throw("PROXY_ISEXTENSIBLE_MISMATCH");
+  }
+  return result;
 }
 
+// [[PreventExtensions]] (clause 10.5.4).
 function _routine_proxy_prevent_extensions(O) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "preventExtensions");
+  if (trap === undefined) {
+    return %InternalMethod("PreventExtensions", target);
+  }
+  const result = !!%Call(trap, handler, target);
+  if (result && %InternalMethod("IsExtensible", target)) {
+    %Throw("PROXY_PREVENTEXTENSIONS_EXTENSIBLE");
+  }
+  return result;
 }
 
+// [[GetOwnProperty]] (clause 10.5.5).
 function _routine_proxy_get_own_property(O, P) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "getOwnPropertyDescriptor");
+  if (trap === undefined) {
+    return %InternalMethod("GetOwnProperty", target, P);
+  }
+  const found = %Call(trap, handler, target, typeof P === "number" ? "" + P : P);
+  if (found !== undefined && (typeof found !== "object" || found === null) && typeof found !== "function") {
+    %Throw("PROXY_GOPD_RESULT");
+  }
+  const current = %InternalMethod("GetOwnProperty", target, P);
+  if (found === undefined) {
+    if (current === undefined) {
+      return undefined;
+    }
+    if (!current.configurable) {
+      %Throw("PROXY_GOPD_HIDES_NONCONFIGURABLE");
+    }
+    if (!%InternalMethod("IsExtensible", target)) {
+      %Throw("PROXY_GOPD_HIDES_NONEXTENSIBLE");
+    }
+    return undefined;
+  }
+  const extensible = %InternalMethod("IsExtensible", target);
+  const desc = %Routine("to_property_descriptor", found);
+  // CompletePropertyDescriptor (clause 6.2.6.6).
+  if (!%HasProperty(desc, "get") && !%HasProperty(desc, "set")) {
+    if (!%HasProperty(desc, "value")) {
+      %CreateDataPropertyOrThrow(desc, "value", undefined);
+    }
+    if (!%HasProperty(desc, "writable")) {
+      %CreateDataPropertyOrThrow(desc, "writable", false);
+    }
+  } else {
+    if (!%HasProperty(desc, "get")) {
+      %CreateDataPropertyOrThrow(desc, "get", undefined);
+    }
+    if (!%HasProperty(desc, "set")) {
+      %CreateDataPropertyOrThrow(desc, "set", undefined);
+    }
+  }
+  if (!%HasProperty(desc, "enumerable")) {
+    %CreateDataPropertyOrThrow(desc, "enumerable", false);
+  }
+  if (!%HasProperty(desc, "configurable")) {
+    %CreateDataPropertyOrThrow(desc, "configurable", false);
+  }
+  if (!%Ordinary("IsCompatibleDescriptor", extensible, desc, current)) {
+    %Throw("PROXY_GOPD_INCOMPATIBLE");
+  }
+  if (!desc.configurable) {
+    if (current === undefined || current.configurable) {
+      %Throw("PROXY_GOPD_NONCONFIGURABLE_MISSING");
+    }
+    if (%HasProperty(desc, "writable") && !desc.writable && current.writable) {
+      %Throw("PROXY_GOPD_NONWRITABLE");
+    }
+  }
+  return desc;
 }
 
+// [[DefineOwnProperty]] (clause 10.5.6).
 function _routine_proxy_define_own_property(O, P, Desc) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "defineProperty");
+  if (trap === undefined) {
+    return %InternalMethod("DefineOwnProperty", target, P, Desc);
+  }
+  const given = %Routine("from_property_descriptor", Desc);
+  if (!%Call(trap, handler, target, typeof P === "number" ? "" + P : P, given)) {
+    return false;
+  }
+  const current = %InternalMethod("GetOwnProperty", target, P);
+  const extensible = %InternalMethod("IsExtensible", target);
+  const fixing = %HasProperty(Desc, "configurable") && !Desc.configurable;
+  if (current === undefined) {
+    if (!extensible) {
+      %Throw("PROXY_DEFINE_NONEXTENSIBLE");
+    }
+    if (fixing) {
+      %Throw("PROXY_DEFINE_NONCONFIGURABLE_MISSING");
+    }
+    return true;
+  }
+  if (!%Ordinary("IsCompatibleDescriptor", extensible, Desc, current)) {
+    %Throw("PROXY_DEFINE_INCOMPATIBLE");
+  }
+  if (fixing && current.configurable) {
+    %Throw("PROXY_DEFINE_CONFIGURABLE_MISMATCH");
+  }
+  if (%HasProperty(current, "writable") && !current.configurable && current.writable &&
+      %HasProperty(Desc, "writable") && !Desc.writable) {
+    %Throw("PROXY_DEFINE_NONWRITABLE_MISMATCH");
+  }
+  return true;
 }
 
+// [[HasProperty]] (clause 10.5.7).
 function _routine_proxy_has_property(O, P) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "has");
+  if (trap === undefined) {
+    return %HasProperty(target, P);
+  }
+  const result = !!%Call(trap, handler, target, typeof P === "number" ? "" + P : P);
+  if (!result) {
+    const current = %InternalMethod("GetOwnProperty", target, P);
+    if (current !== undefined) {
+      if (!current.configurable) {
+        %Throw("PROXY_HAS_NONCONFIGURABLE");
+      }
+      if (!%InternalMethod("IsExtensible", target)) {
+        %Throw("PROXY_HAS_NONEXTENSIBLE");
+      }
+    }
+  }
+  return result;
 }
 
+// [[Get]] (clause 10.5.8).
 function _routine_proxy_get(O, P, Receiver) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "get");
+  if (trap === undefined) {
+    return %InternalMethod("Get", target, P, Receiver);
+  }
+  const value = %Call(trap, handler, target, typeof P === "number" ? "" + P : P, Receiver);
+  const current = %InternalMethod("GetOwnProperty", target, P);
+  if (current !== undefined && !current.configurable) {
+    if (%HasProperty(current, "value")) {
+      const held = current.value;
+      // SameValue: a NaN is itself, and the zeros differ by their sign.
+      const same = value === held ? value !== 0 || 1 / value === 1 / held : value !== value && held !== held;
+      if (!current.writable && !same) {
+        %Throw("PROXY_GET_DATA_MISMATCH");
+      }
+    } else if (current.get === undefined && value !== undefined) {
+      %Throw("PROXY_GET_ACCESSOR_MISMATCH");
+    }
+  }
+  return value;
 }
 
+// [[Set]] (clause 10.5.9).
 function _routine_proxy_set(O, P, V, Receiver) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "set");
+  if (trap === undefined) {
+    return %InternalMethod("Set", target, P, V, Receiver);
+  }
+  if (!%Call(trap, handler, target, typeof P === "number" ? "" + P : P, V, Receiver)) {
+    return false;
+  }
+  const current = %InternalMethod("GetOwnProperty", target, P);
+  if (current !== undefined && !current.configurable) {
+    if (%HasProperty(current, "value")) {
+      const held = current.value;
+      const same = V === held ? V !== 0 || 1 / V === 1 / held : V !== V && held !== held;
+      if (!current.writable && !same) {
+        %Throw("PROXY_SET_DATA_MISMATCH");
+      }
+    } else if (current.set === undefined) {
+      %Throw("PROXY_SET_ACCESSOR_MISMATCH");
+    }
+  }
+  return true;
 }
 
+// [[Delete]] (clause 10.5.10).
 function _routine_proxy_delete(O, P) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "deleteProperty");
+  if (trap === undefined) {
+    return %InternalMethod("Delete", target, P);
+  }
+  if (!%Call(trap, handler, target, typeof P === "number" ? "" + P : P)) {
+    return false;
+  }
+  const current = %InternalMethod("GetOwnProperty", target, P);
+  if (current === undefined) {
+    return true;
+  }
+  if (!current.configurable) {
+    %Throw("PROXY_DELETE_NONCONFIGURABLE");
+  }
+  if (!%InternalMethod("IsExtensible", target)) {
+    %Throw("PROXY_DELETE_NONEXTENSIBLE");
+  }
+  return true;
 }
 
+// [[OwnPropertyKeys]] (clause 10.5.11).
 function _routine_proxy_own_property_keys(O) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "ownKeys");
+  if (trap === undefined) {
+    return %InternalMethod("OwnPropertyKeys", target);
+  }
+  const answer = %Call(trap, handler, target);
+  if ((typeof answer !== "object" || answer === null) && typeof answer !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  // CreateListFromArrayLike (clause 7.3.19) with the element types of a property key; `unseen` holds each key once,
+  // and a key is removed from it as the target's keys are accounted for.
+  const length = %ToLength(answer.length);
+  const keys = [];
+  const unseen = {};
+  %InternalMethod("SetPrototypeOf", unseen, null);
+  for (let i = 0; i < length; i++) {
+    const k = answer[i];
+    if (typeof k !== "string" && typeof k !== "symbol") {
+      %Throw("PROXY_OWNKEYS_ELEMENT");
+    }
+    %CreateDataPropertyOrThrow(keys, i, k);
+  }
+  for (let i = 0; i < length; i++) {
+    const k = keys[i];
+    if (%InternalMethod("GetOwnProperty", unseen, k) !== undefined) {
+      %Throw("PROXY_OWNKEYS_DUPLICATE");
+    }
+    %CreateDataPropertyOrThrow(unseen, k, true);
+  }
+  const extensible = %InternalMethod("IsExtensible", target);
+  const own = %InternalMethod("OwnPropertyKeys", target);
+  const count = %Ordinary("ListLength", own);
+  const free = [];
+  const fixed = [];
+  let nfree = 0;
+  let nfixed = 0;
+  for (let i = 0; i < count; i++) {
+    const k = %Ordinary("ListGet", own, i);
+    const current = %InternalMethod("GetOwnProperty", target, k);
+    if (current !== undefined && !current.configurable) {
+      %CreateDataPropertyOrThrow(fixed, nfixed, k);
+      nfixed = nfixed + 1;
+    } else {
+      %CreateDataPropertyOrThrow(free, nfree, k);
+      nfree = nfree + 1;
+    }
+  }
+  if (extensible && nfixed === 0) {
+    return %Ordinary("KeyList", keys, length);
+  }
+  let left = length;
+  for (let i = 0; i < nfixed; i++) {
+    const k = fixed[i];
+    if (%InternalMethod("GetOwnProperty", unseen, k) === undefined) {
+      %Throw("PROXY_OWNKEYS_MISSING_NONCONFIGURABLE");
+    }
+    %InternalMethod("Delete", unseen, k);
+    left = left - 1;
+  }
+  if (extensible) {
+    return %Ordinary("KeyList", keys, length);
+  }
+  for (let i = 0; i < nfree; i++) {
+    const k = free[i];
+    if (%InternalMethod("GetOwnProperty", unseen, k) === undefined) {
+      %Throw("PROXY_OWNKEYS_MISSING");
+    }
+    %InternalMethod("Delete", unseen, k);
+    left = left - 1;
+  }
+  if (left !== 0) {
+    %Throw("PROXY_OWNKEYS_EXTRA");
+  }
+  return %Ordinary("KeyList", keys, length);
 }
 
+// [[Call]] (clause 10.5.12): `Args` is the list of the arguments, undefined for none.
 function _routine_proxy_call(O, This, Args) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "apply");
+  const args = %Routine("array_from_list", Args);
+  if (trap === undefined) {
+    return %CallList(target, This, args);
+  }
+  return %Call(trap, handler, target, This, args);
 }
 
+// [[Construct]] (clause 10.5.13).
 function _routine_proxy_construct(O, Args, NewTarget) {
-  %Unsupported();
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "construct");
+  const args = %Routine("array_from_list", Args);
+  if (trap === undefined) {
+    return %Construct(target, args, NewTarget);
+  }
+  const made = %Call(trap, handler, target, args, NewTarget);
+  if ((typeof made !== "object" || made === null) && typeof made !== "function") {
+    %Throw("PROXY_CONSTRUCT_RESULT");
+  }
+  return made;
+}
+
+// CreateArrayFromList (clause 7.3.18) of an engine list of arguments, undefined for none.
+function _routine_array_from_list(list) {
+  const array = [];
+  if (list !== undefined) {
+    const n = %Ordinary("ListLength", list);
+    for (let i = 0; i < n; i++) {
+      %CreateDataPropertyOrThrow(array, i, %Ordinary("ListGet", list, i));
+    }
+  }
+  return array;
+}
+
+// CreateListFromArrayLike (clause 7.3.19) as an array of the engine's own, for %CallList and %Construct.
+function _routine_create_list_from_array_like(value) {
+  if ((typeof value !== "object" || value === null) && typeof value !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const length = %ToLength(value.length);
+  if (length > 65536) {
+    %Throw("STACK_BYTES");
+  }
+  const list = [];
+  for (let i = 0; i < length; i++) {
+    %CreateDataPropertyOrThrow(list, i, value[i]);
+  }
+  return list;
+}
+
+// [[Construct]] of a script function whose new target's `prototype` runs script to read (a proxy, or an accessor on a
+// bound function): GetPrototypeFromConstructor first, then the construct with the prototype it gave.
+function _routine_construct_from_target(F, list, newTarget) {
+  const proto = %Routine("proto_from_ctor", newTarget, %Get("%Object.prototype%"));
+  return %ConstructWithPrototype(F, %Routine("array_from_list", list), newTarget, proto);
+}
+
+// ---- Reflect (clause 28.1) --------------------------------------------------------------------------------------
+
+function builtin_reflect_apply(thisv, newTarget, callee, data, args, target, thisArgument, argumentsList) {
+  if (typeof target !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const list = %Routine("create_list_from_array_like", argumentsList);
+  return %CallList(target, thisArgument, list);
+}
+
+function builtin_reflect_construct(thisv, newTarget, callee, data, args, target, argumentsList, given) {
+  if (!%Ordinary("IsConstructor", target)) {
+    %Throw("NOT_CONSTRUCTOR");
+  }
+  let chosen = target;
+  if (%Ordinary("ListLength", args) > 2) {
+    if (!%Ordinary("IsConstructor", given)) {
+      %Throw("NOT_CONSTRUCTOR");
+    }
+    chosen = given;
+  }
+  const list = %Routine("create_list_from_array_like", argumentsList);
+  return %Construct(target, list, chosen);
+}
+
+function builtin_reflect_define_property(thisv, newTarget, callee, data, args, target, propertyKey, attributes) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const key = %ToPropertyKey(propertyKey);
+  const desc = %Routine("to_property_descriptor", attributes);
+  return %InternalMethod("DefineOwnProperty", target, key, desc);
+}
+
+function builtin_reflect_delete_property(thisv, newTarget, callee, data, args, target, propertyKey) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  return %InternalMethod("Delete", target, %ToPropertyKey(propertyKey));
+}
+
+function builtin_reflect_get(thisv, newTarget, callee, data, args, target, propertyKey, receiver) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const key = %ToPropertyKey(propertyKey);
+  return %InternalMethod("Get", target, key, %Ordinary("ListLength", args) > 2 ? receiver : target);
+}
+
+function builtin_reflect_get_own_property_descriptor(thisv, newTarget, callee, data, args, target, propertyKey) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const key = %ToPropertyKey(propertyKey);
+  return %Routine("from_property_descriptor", %InternalMethod("GetOwnProperty", target, key));
+}
+
+function builtin_reflect_get_prototype_of(thisv, newTarget, callee, data, args, target) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  return %InternalMethod("GetPrototypeOf", target);
+}
+
+function builtin_reflect_has(thisv, newTarget, callee, data, args, target, propertyKey) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  return %HasProperty(target, %ToPropertyKey(propertyKey));
+}
+
+function builtin_reflect_is_extensible(thisv, newTarget, callee, data, args, target) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  return %InternalMethod("IsExtensible", target);
+}
+
+function builtin_reflect_own_keys(thisv, newTarget, callee, data, args, target) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const keys = %InternalMethod("OwnPropertyKeys", target);
+  const n = %Ordinary("ListLength", keys);
+  const array = [];
+  for (let i = 0; i < n; i++) {
+    const k = %Ordinary("ListGet", keys, i);
+    %CreateDataPropertyOrThrow(array, i, typeof k === "number" ? "" + k : k);
+  }
+  return array;
+}
+
+function builtin_reflect_prevent_extensions(thisv, newTarget, callee, data, args, target) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  return %InternalMethod("PreventExtensions", target);
+}
+
+function builtin_reflect_set(thisv, newTarget, callee, data, args, target, propertyKey, V) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const key = %ToPropertyKey(propertyKey);
+  const receiver = %Ordinary("ListLength", args) > 3 ? %Ordinary("ListGet", args, 3) : target;
+  return %InternalMethod("Set", target, key, V, receiver);
+}
+
+function builtin_reflect_set_prototype_of(thisv, newTarget, callee, data, args, target, proto) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  if (proto !== null && typeof proto !== "object" && typeof proto !== "function") {
+    %Throw("PROTOTYPE_NOT_OBJECT_OR_NULL");
+  }
+  return %InternalMethod("SetPrototypeOf", target, proto);
 }
 
 // ---- The minimal intrinsics (test262-language-scope.md, "Minimal intrinsics") ---------------------------------
@@ -939,7 +1457,7 @@ function _routine_proto_from_ctor(newTarget, fallback) {
   if (proto !== null && (typeof proto === "object" || typeof proto === "function")) {
     return proto;
   }
-  return fallback;
+  return %Ordinary("RealmIntrinsic", newTarget, fallback);
 }
 
 // The intrinsic prototype of an error kind (the order of GLECMA_ErrorKind).

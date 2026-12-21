@@ -118,7 +118,52 @@ const char * const programs[] = {
     "var e = new TypeError('m'); e.toString() + '/' + (e instanceof Error) + '/' + Object.prototype.toString.call(e);",
 };
 
+// One program for each of the thirteen traps: the trap counts itself, logs what it was handed and forwards, so the
+// answer holds how often the trap ran and in what order; and one program for the trap that is absent.
+#define TRAP(name, operation)                                                                                  \
+  "var log = []; var h = {" name ": function () { log.push('" name "' + arguments.length); "                     \
+  "return Reflect." name ".apply(null, arguments); }}; var p = new Proxy(function f() {}, h); var out = [];"       \
+  " for (var i = 0; i < 2; i++) { " operation " } log.join() + '/' + out.join();"
+const char * const trapped[] = {
+    TRAP("getPrototypeOf", "out.push(Object.getPrototypeOf(p) === Function.prototype);"),
+    TRAP("setPrototypeOf", "out.push(Reflect.setPrototypeOf(p, Function.prototype));"),
+    TRAP("isExtensible", "out.push(Object.isExtensible(p));"),
+    TRAP("preventExtensions", "out.push(Reflect.preventExtensions(p));"),
+    TRAP("getOwnPropertyDescriptor", "out.push(Object.getOwnPropertyDescriptor(p, 'length').value);"),
+    TRAP("defineProperty", "out.push(Reflect.defineProperty(p, 'x', {value: i, configurable: true}));"),
+    TRAP("has", "out.push('length' in p, i in p);"),
+    TRAP("get", "out.push(p.length, p[i]);"),
+    TRAP("set", "out.push(Reflect.set(p, 'x', i));"),
+    TRAP("deleteProperty", "out.push(delete p.x, delete p[i]);"),
+    TRAP("ownKeys", "out.push(Reflect.ownKeys(p).length);"),
+    TRAP("apply", "out.push(p(i, 2));"),
+    TRAP("construct", "out.push(typeof new p(i));"),
+    // No trap at all, through two proxies.
+    "var p = new Proxy(new Proxy({a: 1}, {}), {}); [p.a, 'a' in p, Object.keys(p).join(), delete p.a].join();",
+};
+#undef TRAP
+
 }  // namespace
+
+// A pause at every poll of a proxy's operations: no trap runs twice and none is lost.
+TEST(BuiltinPause, NoProxyTrapRunsTwiceWhereverThePauseFalls) {
+  for (const char * source : trapped) {
+    for (bool general : {false, true}) {
+      const Outcome base = run(source, 0, general);
+      ASSERT_EQ(base.text.compare(0, 6, "value "), 0) << source << " -> " << base.text;
+      const Outcome counting = run(source, 1u << 30, general);
+      ASSERT_GT(counting.polls, 3u) << source;
+      for (uint64_t n = 1; n <= counting.polls; n++) {
+        const Outcome paused = run(source, n, general);
+        ASSERT_EQ(paused.text, base.text) << source << " paused at every " << n << "th poll";
+        if (n == 1) {
+          // A vote in a kernel's runtime poll is owed to the next guest poll, so not every poll is a pause.
+          ASSERT_GT(paused.pauses, counting.polls / 2) << source;
+        }
+      }
+    }
+  }
+}
 
 // Every N from 1 up to the program's own number of polls: the paused run's answer is the unpaused answer, with the
 // fast paths on and off, and the pauses it took are the polls it saw divided by N (a poll that votes pauses once).

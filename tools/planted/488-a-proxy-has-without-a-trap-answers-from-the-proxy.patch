@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -1074,7 +1074,7 @@
+   const target = %Ordinary("ProxyTarget", O);
+   const trap = %GetMethod(handler, "has");
+   if (trap === undefined) {
+-    return %HasProperty(target, P);
++    return false;
+   }
+   const result = !!%Call(trap, handler, target, typeof P === "number" ? "" + P : P);
+   if (!result) {

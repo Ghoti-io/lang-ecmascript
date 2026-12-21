@@ -507,3 +507,9 @@
 484|a-routine-makes-an-error-with-no-code|A dialect routine constructs its own error, which has no stable code|484-a-routine-makes-an-error-with-no-code.patch|check-error-codes
 485|a-stack-formatter-runs-a-script|A run may be prepared from inside the stack formatter|485-a-stack-formatter-runs-a-script.patch|test-quiet
 486|the-stack-extension-off-still-captures|A realm with the stack extension off still gives errors a stack|486-the-stack-extension-off-still-captures.patch|test-quiet
+487|a-proxy-get-trap-may-lie|The get trap answers another value for a fixed property and nothing refuses it|487-a-proxy-get-trap-may-lie.patch|test-quiet
+488|a-proxy-has-without-a-trap-answers-from-the-proxy|A proxy with no has trap says it holds nothing|488-a-proxy-has-without-a-trap-answers-from-the-proxy.patch|test-quiet
+489|a-call-keeps-the-callers-realm|A call does not switch to the callee's realm|489-a-call-keeps-the-callers-realm.patch|test-quiet
+490|a-namespace-takes-a-set|[[Set]] on a module namespace object answers true|490-a-namespace-takes-a-set.patch|test-quiet
+491|a-delegated-delete-loses-its-answer|A delete a proxy performs leaves no answer in its register|491-a-delegated-delete-loses-its-answer.patch|test-quiet
+492|a-revoked-proxy-is-not-an-array|IsArray answers false for a revoked proxy instead of throwing|492-a-revoked-proxy-is-not-an-array.patch|test-quiet

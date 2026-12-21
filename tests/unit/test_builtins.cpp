@@ -364,7 +364,7 @@ TEST(Builtins, FunctionRowsGiveTheirNameLengthAndConstructorness) {
     GLECMA_Handle f = hold(a, fn);
     EXPECT_EQ(string_of(own_value(a, f, "name")), row->name) << row->row_id;
     EXPECT_EQ(glecma_number_value(own_value(a, f, "length")), static_cast<double>(row->length)) << row->row_id;
-    EXPECT_EQ(glecma_is_constructor(a, fn), row->kind == GLECMA_FKIND_CTOR) << row->row_id;
+    EXPECT_EQ(glecma_is_constructor(a, fn), row->kind == GLECMA_FKIND_CTOR || row->kind == GLECMA_FKIND_KCTOR) << row->row_id;
     checked++;
   }
   EXPECT_GT(checked, 50u);

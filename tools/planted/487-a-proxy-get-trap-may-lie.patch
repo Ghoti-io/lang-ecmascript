@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -1110,7 +1110,7 @@
+       // SameValue: a NaN is itself, and the zeros differ by their sign.
+       const same = value === held ? value !== 0 || 1 / value === 1 / held : value !== value && held !== held;
+       if (!current.writable && !same) {
+-        %Throw("PROXY_GET_DATA_MISMATCH");
++        
+       }
+     } else if (current.get === undefined && value !== undefined) {
+       %Throw("PROXY_GET_ACCESSOR_MISMATCH");

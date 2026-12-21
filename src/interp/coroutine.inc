@@ -221,6 +221,9 @@ static Performed resume_coroutine(Run * r, uint32_t pc, GLECMA_Value object, uin
   S[GLECMA_FRAME_UNIT] = (uint64_t)(uintptr_t)unit;
   S[GLECMA_FRAME_COROUTINE] = cv;
   cell->state = GLECMA_COROUTINE_RUNNING;
+  if (__builtin_expect(glecma_realm_several(agent), 0)) {
+    glecma_realm_switch(agent, frame_realm_word(agent, S));
+  }
   uint32_t at = glecma_frame_operation_offset(S[GLECMA_FRAME_OPERATION]);
   GLECMA_Instruction in;
   if (!glecma_decode(unit->bytes, unit->code_size, at, &in)) {

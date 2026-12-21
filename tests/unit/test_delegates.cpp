@@ -30,6 +30,8 @@
 
 #include "../driver.h"
 
+#include "object/proxy.h"
+
 #include <functional>
 #include <random>
 #include <sstream>
@@ -51,14 +53,18 @@ struct Run {
   Driver & d;
   GLECMA_Agent * a;
   uint32_t mask;
-  Side c, x; // in C, and exotic
+  Side c, x; // in C, and exotic (or, when proxied, proxies with no trap)
+  Side behind; // the targets of the proxies, when proxied
   std::vector<GLECMA_Handle> keys;
   std::vector<GLECMA_Handle> fns; // getters and setters: counting natives
   GLECMA_Handle record_c, record_x;
   std::ostringstream trace;
   uint32_t invariant_checks = 0;
 
-  Run(World & world, Driver & driver, uint32_t m) : w(world), d(driver), a(world.agent), mask(m) {
+  bool proxied;
+
+  Run(World & world, Driver & driver, uint32_t m, bool p = false)
+      : w(world), d(driver), a(world.agent), mask(m), proxied(p) {
     static const GLECMA_Native entry = {sizeof(GLECMA_Native), 1, "accessor", counting_native};
     for (int i = 0; i < 2; i++) {
       GLECMA_Handle f = GLECMA_NO_HANDLE;
@@ -70,7 +76,15 @@ struct Run {
     d.delegate_mask = 0;
     for (int i = 0; i < OBJECTS; i++) {
       c.objs.push_back(new_object(a, i == 0 ? GLECMA_NO_HANDLE : c.objs[0]));
-      x.objs.push_back(d.new_exotic(i == 0 ? GLECMA_NO_HANDLE : x.objs[0]));
+      if (!proxied) {
+        x.objs.push_back(d.new_exotic(i == 0 ? GLECMA_NO_HANDLE : x.objs[0]));
+        continue;
+      }
+      // A proxy of an ordinary object whose prototype is the first proxy: a proxy in a prototype chain too.
+      behind.objs.push_back(new_object(a, i == 0 ? GLECMA_NO_HANDLE : x.objs[0]));
+      GLECMA_Handle proxy = GLECMA_NO_HANDLE, handler = new_object(a);
+      EXPECT_EQ(glecma_proxy_create(a, behind.objs[i], handler, &proxy, nullptr), GLECMA_OK);
+      x.objs.push_back(proxy);
     }
     record_c = hold(a, GLECMA_UNDEFINED);
     record_x = hold(a, GLECMA_UNDEFINED);
@@ -257,9 +271,10 @@ struct Run {
     d.delegate_mask = 0;
     for (int side = 0; side < 2; side++) {
       for (int o = 0; o < OBJECTS; o++) {
+        const Side & checked = side == 0 ? c : proxied ? behind : x; // the checker reads in C
         uint32_t violations = 0;
         const char * message = nullptr;
-        ASSERT_EQ(glecma_invariants_check(a, side == 0 ? record_c : record_x, (side == 0 ? c : x).objs[o],
+        ASSERT_EQ(glecma_invariants_check(a, side == 0 ? record_c : record_x, checked.objs[o],
                       &violations, &message, nullptr),
             GLECMA_OK);
         EXPECT_EQ(violations, 0u) << (message ? message : "") << "; side " << side << " object " << o << "; "
@@ -280,7 +295,7 @@ void count_watch(void *, GLECMA_Agent *, const GLECMA_WatchAccess *) {
   watch_hook_calls()++;
 }
 
-void run_sequences(uint32_t mask, int sequences, int steps, uint64_t & invariant_checks, bool image = false) {
+void run_sequences(uint32_t mask, int sequences, int steps, uint64_t & invariant_checks, bool image = false, bool proxied = false) {
   World w;
   Scope outer(w.agent);
   Driver d(w.agent);
@@ -294,7 +309,7 @@ void run_sequences(uint32_t mask, int sequences, int steps, uint64_t & invariant
   watch_hook_calls() = 0;
   for (int seq = 0; seq < sequences; seq++) {
     Scope each(w.agent);
-    Run run(w, d, mask);
+    Run run(w, d, mask, proxied);
     std::mt19937 rng(static_cast<uint32_t>(seq * 7919 + mask));
     for (int i = 0; i < steps && !::testing::Test::HasFatalFailure(); i++) {
       {
@@ -362,6 +377,14 @@ TEST(DelegateDifferential, TheImagesRoutinesAgreeWithThePathInC) {
       return;
     }
   }
+  EXPECT_GT(checks, 0u);
+}
+
+// The same sequences with every object of one side a proxy with no trap: each of its internal methods delegates to
+// the image's routine, which forwards to the target, and agrees with the ordinary object's method in C.
+TEST(DelegateDifferential, AProxyWithNoTrapAgreesWithTheObjectItStandsFor) {
+  uint64_t checks = 0;
+  run_sequences(0, tortured() ? 1 : 8, tortured() ? 25 : 120, checks, true, true);
   EXPECT_GT(checks, 0u);
 }
 

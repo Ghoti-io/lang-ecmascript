@@ -51,3 +51,8 @@ GLECMA_ISLOT(ASYNC_GENERATOR_STATE, 22, "[[AsyncGeneratorState]] as the driver s
 GLECMA_ISLOT(SYNC_ITERATOR_RECORD, 23, "[[SyncIteratorRecord]] of an async-from-sync iterator: [iterator, next]")
 GLECMA_ISLOT(PROMISE_REALM, 24, "the realm a promise was made in, written once when it is made (the host's rejection hook reports it)")
 GLECMA_ISLOT(PARAMETER_MAP, 25, "true on an unmapped arguments object, whose [[ParameterMap]] is present and undefined")
+GLECMA_ISLOT(REVOCABLE_PROXY, 26, "[[RevocableProxy]] of a revocation function: the proxy, or null once revoked")
+GLECMA_ISLOT(NAMESPACE_RECORD, 27, "the module record a namespace object reads its bindings from")
+GLECMA_ISLOT(NAMESPACE_EXPORTS, 28, "[[Exports]]: the export names, sorted, as property keys")
+GLECMA_ISLOT(NAMESPACE_RESOLVER, 29, "the number of the binding resolver of the namespace object's record")
+GLECMA_ISLOT(IMMUTABLE_PROTOTYPE, 30, "true on %Object.prototype%, an immutable prototype exotic object (clause 10.4.7)")

@@ -65,7 +65,9 @@ typedef enum {
 typedef enum { GLECMA_ROLE_DATA, GLECMA_ROLE_GETTER, GLECMA_ROLE_SETTER } GLECMA_Role;
 
 /** @brief The kind of a function row. */
-typedef enum { GLECMA_FKIND_UNIT, GLECMA_FKIND_CTOR, GLECMA_FKIND_DIRECT, GLECMA_FKIND_NATIVE } GLECMA_FunctionKind;
+typedef enum { GLECMA_FKIND_UNIT, GLECMA_FKIND_CTOR, GLECMA_FKIND_DIRECT, GLECMA_FKIND_NATIVE,
+  GLECMA_FKIND_KCTOR ///< A script-free kernel bound as a constructor (Proxy): [[Call]] throws, [[Construct]] runs it.
+} GLECMA_FunctionKind;
 
 /** @brief What a function row states of its effects. */
 typedef enum { GLECMA_EFFECT_UNSTATED, GLECMA_EFFECT_YES, GLECMA_EFFECT_NO } GLECMA_Effect;
@@ -172,6 +174,11 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_builtin_construct(GLECMA_Agent * agent,
 GLECMA_INTERNAL_API GLECMA_Result glecma_bound_function_create(GLECMA_Agent * agent, GLECMA_Handle target,
     GLECMA_Handle bound_this, GLECMA_Handle list, uint32_t skip, GLECMA_Handle proto, GLECMA_Handle * out_function,
     GLECMA_Failure * failure);
+
+/** @brief A revocation function of `proxy` (clause 28.2.2.1): anonymous, of length 0. A handle in the top scope;
+ *  a GC point. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_builtin_revoker_new(GLECMA_Agent * agent, GLECMA_Handle proxy,
+    GLECMA_Handle * out_function, GLECMA_Failure * failure);
 
 /** @brief A new function over the built-in whose routine is named `routine` in builtins.def (one a row of owner HIDDEN
  *  holds, which is installed nowhere): a job, a resolving function. The function's own values are set by the caller

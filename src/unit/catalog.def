@@ -416,4 +416,6 @@ GLECMA_OP(BindThisByName, 238, CORE, OPS1(R), 2, STEPS0(), THROW | ALLOC, ENV, E
  * how the dialect does. */
 GLECMA_OP(IntrinsicTypeOf, 239, PRIVILEGED, OPS2(W, R), 1, STEPS0(), ALLOC | THROW, NONE, NONE, NONE, NONE, NONE, NEXT)
 GLECMA_OP(IntrinsicIsArray, 240, PRIVILEGED, OPS2(W, R), 1, STEPS0(), THROW, NONE, NONE, NONE, NONE, NONE, NEXT)
-
+/* [[Construct]] of a script function with the prototype its new object takes, which the caller read: a new target whose
+ * `prototype` runs script is read once, by a routine, before the construct. */
+GLECMA_OP(IntrinsicConstructWithPrototype, 241, PRIVILEGED, OPS5(W, R, R, R, R), 5, STEPS1("[[Construct]] with a new target (clause 7.3.14)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)

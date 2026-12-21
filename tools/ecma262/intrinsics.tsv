@@ -72,10 +72,10 @@
 %parseFloat%	PARSE_FLOAT	table	-	M4 s4
 %parseInt%	PARSE_INT	table	-	M4 s4
 %Promise%	PROMISE	table	-	M2
-%Proxy%	PROXY	table	-	M4 s3
+%Proxy%	PROXY	table	-	M4 s3 done
 %RangeError%	RANGE_ERROR	table	-	M2
 %ReferenceError%	REFERENCE_ERROR	table	-	M2
-%Reflect%	REFLECT	table	-	M4 s3
+%Reflect%	REFLECT	table	-	M4 s3 done
 %RegExp%	REG_EXP	table	-	M4 s10
 %RegExpStringIteratorPrototype%	REG_EXP_STRING_ITERATOR_PROTOTYPE	table	-	M4 s10
 %Set%	SET	table	-	M4 s9

@@ -478,3 +478,41 @@ GLECMA_VALUE(G, GLOBAL, "globalThis", WC, GLOBAL_OBJECT, NULL, NULL)
 GLECMA_VALUE(G, GLOBAL, "undefined", NONE, UNDEFINED, NULL, NULL)
 GLECMA_VALUE(G, GLOBAL, "NaN", NONE, NUMBER(NAN), NULL, NULL)
 GLECMA_VALUE(G, GLOBAL, "Infinity", NONE, NUMBER(INFINITY), NULL, NULL)
+
+/* ---- Reflect (clause 28.1) ----------------------------------------------------------------------------------- */
+GLECMA_OBJECT(R, REFLECT, ORDINARY, OBJECT_PROTOTYPE)
+GLECMA_VALUE(G, GLOBAL, "Reflect", WC, INTRINSIC(REFLECT), NULL, NULL)
+GLECMA_FUNCTION(REFLECT_APPLY, R, DATA, UNIT, REFLECT, "apply", "apply", 3, WC, builtin_reflect_apply, NONE, 0, NONE, NO,
+    NULL, NULL)
+GLECMA_FUNCTION(REFLECT_CONSTRUCT, R, DATA, UNIT, REFLECT, "construct", "construct", 2, WC, builtin_reflect_construct, NONE,
+    0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REFLECT_DEFINE_PROPERTY, R, DATA, UNIT, REFLECT, "defineProperty", "defineProperty", 3, WC,
+    builtin_reflect_define_property, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REFLECT_DELETE_PROPERTY, R, DATA, UNIT, REFLECT, "deleteProperty", "deleteProperty", 2, WC,
+    builtin_reflect_delete_property, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REFLECT_GET, R, DATA, UNIT, REFLECT, "get", "get", 2, WC, builtin_reflect_get, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REFLECT_GET_OWN_PROPERTY_DESCRIPTOR, R, DATA, UNIT, REFLECT, "getOwnPropertyDescriptor",
+    "getOwnPropertyDescriptor", 2, WC, builtin_reflect_get_own_property_descriptor, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REFLECT_GET_PROTOTYPE_OF, R, DATA, UNIT, REFLECT, "getPrototypeOf", "getPrototypeOf", 1, WC,
+    builtin_reflect_get_prototype_of, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REFLECT_HAS, R, DATA, UNIT, REFLECT, "has", "has", 2, WC, builtin_reflect_has, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REFLECT_IS_EXTENSIBLE, R, DATA, UNIT, REFLECT, "isExtensible", "isExtensible", 1, WC,
+    builtin_reflect_is_extensible, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REFLECT_OWN_KEYS, R, DATA, UNIT, REFLECT, "ownKeys", "ownKeys", 1, WC, builtin_reflect_own_keys, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REFLECT_PREVENT_EXTENSIONS, R, DATA, UNIT, REFLECT, "preventExtensions", "preventExtensions", 1, WC,
+    builtin_reflect_prevent_extensions, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REFLECT_SET, R, DATA, UNIT, REFLECT, "set", "set", 3, WC, builtin_reflect_set, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REFLECT_SET_PROTOTYPE_OF, R, DATA, UNIT, REFLECT, "setPrototypeOf", "setPrototypeOf", 2, WC,
+    builtin_reflect_set_prototype_of, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(R, REFLECT, "@@toStringTag", C, STRING("Reflect"), NULL, NULL)
+
+/* ---- Proxy (clause 28.2) ------------------------------------------------------------------------------------- */
+GLECMA_OBJECT(P, PROXY, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_FUNCTION(PROXY, P, DATA, KCTOR, GLOBAL, "Proxy", "Proxy", 2, WC, builtin_kernel_proxy_construct, PROXY, 0, NONE, NO,
+    NULL, NULL)
+GLECMA_FUNCTION(PROXY_REVOCABLE, P, DATA, DIRECT, PROXY, "revocable", "revocable", 2, WC, builtin_kernel_proxy_revocable,
+    NONE, 0, NONE, NO, NULL, NULL)
+/* A revocation function: no property holds it (glecma_builtin_revoker_new makes one). */
+GLECMA_FUNCTION(PROXY_REVOKE, P, DATA, DIRECT, HIDDEN, "", "", 0, NONE, builtin_kernel_proxy_revoke, NONE, 0, NONE, NO, NULL,
+    NULL)

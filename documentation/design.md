@@ -3190,6 +3190,57 @@ and its seal, the scheduling of finalizers and the images of raw bytes are
 not part of the host object: they belong to the host API that registers
 descriptors.
 
+### Proxies and Reflect
+
+A proxy (clause 10.5, `src/object/proxy.c`) is one of three object types,
+plain, callable and constructor, chosen at creation from its target; its tail
+holds [[ProxyTarget]] and [[ProxyHandler]], both null once revoked. Each of its
+thirteen internal methods, [[Call]] and [[Construct]] included, **delegates
+before anything observable** to a routine of the built-in image
+(`_routine_proxy_*` in `src/builtins/routines.js`) that performs the clause.
+The routine reads the handler's trap, calls it, and checks the invariant against
+the target, each step through the target's own internal method, so a target
+that is a proxy delegates again. A chain of proxies therefore costs guest frames
+and no C recursion, and ends at the call-depth limit with the program's
+RangeError. Because the routine is interpreted code, a pause or a fuel limit can
+fall anywhere in it and the run resumes without asking a trap twice.
+
+Each invariant the edition states has a TypeError code of its own
+(`src/object/error-codes.def`, `PROXY_*`), so an embedder can tell which one a
+handler broke. The `Proxy` constructor is bound to a kernel; `Proxy.revocable`'s
+revoker is a built-in function holding the proxy. `Reflect` is the thirteen
+routines' public face: each of its functions checks its target and performs the
+one internal method, through the same dispatch as the language's own operators.
+
+Two operations of the edition look through a proxy without asking a trap:
+IsArray (`glecma_is_array`, a TypeError when a proxy of the chain is revoked)
+and GetFunctionRealm.
+
+**What proves it.** `tests/unit/test_proxy.cpp` breaks every invariant of every
+trap once and runs truthful traps over random operations, which no invariant may
+refuse. The delegate differential runs its sequences on proxies with no trap
+beside the ordinary objects. The pause harness pauses at every poll under each
+trap. The built-ins differential records the order and arguments of the traps a
+built-in uses, and compares them with another engine's.
+
+### Module namespace objects
+
+A module namespace object (clause 10.4.6, `src/object/namespace.c`) holds its
+export names sorted by code unit, a module record and the number of a
+**binding resolver**. The resolver is the one thing that knows where a binding
+lives: given the record, the name and its index, it answers a value or says the
+binding is uninitialized. It runs no script, and it is asked at every read, so
+the object is live. None of the object's internal methods runs script; a read of
+an uninitialized binding is a ReferenceError. Resolvers are registered per
+agent, at most eight, and an image holds the number, so an agent an image is
+restored into registers its resolvers in the same order.
+
+No module is linked yet, so no resolver of the engine's own exists and script
+cannot reach a namespace object; linking supplies them. Two test resolvers, one
+reading an environment record and one reading plain C storage, drive the object
+(`tests/unit/test_namespace.cpp`), and the test262 pairs that import a namespace
+are pending for linking.
+
 ### Foreign references
 
 A **foreign reference** is an object of this engine whose heap type is
@@ -3409,6 +3460,22 @@ with every extension on unless the `GLECMA_RealmOptions` of `glecma_realm_create
 `extensions_off`; `glecma_realm_extension_enabled` reads it, and the code of an extension reads that and not a
 global: the loader of the property tables skips the rows of an extension that is off (`Error.captureStackTrace` and
 `Error.stackTraceLimit`). Their rows state no `feature`.
+
+### A function's realm
+
+A function records the realm it was made in, a script function through its
+unit's record and a native function in its tail, and the current realm follows
+the running frame: a call switches to the callee's realm and a return or an
+unwind switches back, derived from the frames, so a pause holds nothing extra.
+Until an agent has made a second realm nothing is read or switched.
+GetFunctionRealm (clause 7.3.25, `glecma_get_function_realm`) looks through
+bound functions and proxies, and throws for a revoked proxy. Where
+GetPrototypeFromConstructor finds no object on the new target's `prototype`, the
+prototype is the same intrinsic of that function's realm. The switch a call from
+the host makes belongs to the host API, which does not exist yet.
+
+`%Object.prototype%` of every realm is an immutable prototype exotic object (clause 10.4.7): it carries an internal
+slot that OrdinarySetPrototypeOf reads, and accepts no prototype but the null it has.
 
 ### The restricted properties of functions
 
@@ -4248,8 +4315,7 @@ arity and its producer, which is the C function (or the instruction, `interp:<In
 producer a later story builds) that answers with the routine as a delegate. It generates the `GLECMA_Routine` enum and the
 name table; `make check-delegates` fails a delegate with no routine in the image (planted: a routine renamed) and a
 routine that is no delegate's. A routine of the image is also a legal delegate target for module evaluation. The
-Proxy delegation targets are routines whose body is `%Unsupported()`: they end the run with the internal unsupported
-reason, and are reached only by a delegating override of the test host type until the Proxy story replaces them.
+Proxy delegation targets are the routines of "Proxies and Reflect".
 
 A routine reserves one raw slot for kernel status. The routines are written against the specification's algorithm and
 call the internal methods through `%InternalMethod(name, args)` (dispatch through the object's methods, delegating again
@@ -4430,8 +4496,7 @@ The decisions that a reader may overrule:
   `%EnqueueJob` fills: a linked list in the agent's job-queue root, each job a callable and its argument list.
 - The test host's `$262.evalScript` runs a script as a nested run in the realm of the `$262` it belongs to, so its
   exceptions, its jobs and its limits are the run's; `$262.createRealm` makes a realm with the host installed. A function
-  carries no realm of its own yet (a call runs in the current realm), so what a function of a second realm does with its
-  own realm's intrinsics is not built, and the test262 pairs that observe it are pending for that.
+  of a second realm runs in its own realm ("A function's realm").
 - Compound assignment and the update operators evaluate a computed key once: the base is checked for `null` and
   `undefined` first, then the key is converted to a property key one time, and the read and the write use that key
   (clauses 13.15.2 and 13.4). A quoted index key in an object literal (`{"6": x}`) is the index key `6`, as `{6: x}` is.

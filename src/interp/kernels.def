@@ -101,3 +101,8 @@ GLECMA_KERNEL(error_capture, glecma_kernel_error_capture, BOUNDED, NONE, 1, ALLO
 GLECMA_KERNEL(error_stack, glecma_kernel_error_stack, BOUNDED, NONE, 2, ALLOC, NONE, NONE)
 GLECMA_KERNEL(function_throw_type_error, glecma_kernel_function_throw_type_error, BOUNDED, NONE, 0, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(object_is, glecma_kernel_object_is, POLLED, STRING_CODE_UNITS, 2, NONE, NONE, NONE)
+
+/* ---- Proxy (clauses 28.2.1.1 and 28.2.2) ------------------------------------------------------------- */
+GLECMA_KERNEL(proxy_construct, glecma_kernel_proxy_construct, BOUNDED, NONE, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(proxy_revocable, glecma_kernel_proxy_revocable, BOUNDED, NONE, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(proxy_revoke, glecma_kernel_proxy_revoke, BOUNDED, NONE, 1, ALLOC, NONE, NONE)

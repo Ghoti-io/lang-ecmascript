@@ -43,3 +43,6 @@ symbol_for	string_key	1000000	200
 error_is_error	string_pair	1000	200
 function_throw_type_error	string_pair	1000	200
 object_is	string_pair	1000000	200
+proxy_construct	string_pair	1000	200
+proxy_revocable	string_pair	1000	200
+proxy_revoke	string_pair	1000	200

@@ -78,6 +78,7 @@ static const char * const root_slot_names[GLECMA_ROOT_COUNT] = {
     [GLECMA_ROOT_PENDING_EXCEPTION] = "pending_exception",
     [GLECMA_ROOT_RUN_RESULT] = "run_result",
     [GLECMA_ROOT_PERSISTENT_TABLE] = "persistent_table",
+    [GLECMA_ROOT_ENTRY_REALM] = "entry_realm",
 };
 
 const char * glecma_root_slot_name(GLECMA_RootSlot slot) {

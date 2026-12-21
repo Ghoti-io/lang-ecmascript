@@ -40,7 +40,9 @@
 #include "object/host.h"
 #include "object/object.h"
 #include "object/object_internal.h"
+#include "object/namespace.h"
 #include "object/private.h"
+#include "object/proxy.h"
 #include "realm/realm.h"
 #include "unit/records.h"
 #include "string/str.h"
@@ -120,6 +122,8 @@ static const TypeFn type_fns[] = {
     glecma_coroutine_heap_type,
     glecma_realm_table_type,
     glecma_arguments_heap_type,
+    glecma_proxy_heap_type,
+    glecma_namespace_heap_type,
 };
 
 size_t glecma_heap_type_count(void) {

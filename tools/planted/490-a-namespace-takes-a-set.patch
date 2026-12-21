@@ -1,0 +1,11 @@
+--- a/src/object/namespace.c
++++ b/src/object/namespace.c
+@@ -261,7 +261,7 @@
+   (void)key;
+   (void)value;
+   (void)receiver;
+-  return glecma_done_boolean(out, false, failure);
++  return glecma_done_boolean(out, true, failure);
+ }
+ 
+ static GLECMA_Result namespace_delete_property(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,

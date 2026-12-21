@@ -656,6 +656,9 @@ def _derive_table():
             table_members[root] = {k for k in members.get(slot, []) if not k.startswith("@@")}
             if slot in prototypes:
                 prototype_members[root] = {k for k in members.get(prototypes[slot], []) if not k.startswith("@@")}
+        elif r.kind == "VALUE" and r.f["value"].startswith("INTRINSIC("):
+            # An object that is no function (Reflect) is a value of the global object, and has members of its own.
+            table_members[root] = {k for k in members.get(r.f["value"][len("INTRINSIC("):-1], []) if not k.startswith("@@")}
     return roots, table_members, prototype_members
 
 
@@ -699,9 +702,8 @@ def test_text(root, name):
 # list, is pending for that cause. The rules read the failing pair only (a passing pair needs none), so a rule cannot hide
 # a pass; each names the story or milestone that clears it.
 BARE_OUTSIDE = re.compile(r"(?<![\w$.])(Math|Date|JSON|RegExp|Map|Set|WeakMap|WeakSet|parseInt|parseFloat|isNaN|isFinite)\b"
-                          r"|\bthis\.(parseInt|parseFloat|isNaN|isFinite)\b|\.(toFixed|forEach|concat|slice|indexOf|map|filter"
-                          r"|reduce|split|replace|charAt|keys|toLowerCase|toUpperCase)\("
-                          r"|\b(Proxy|Reflect)\b")
+                          r"|\b(?:this|global)\.(parseInt|parseFloat|isNaN|isFinite)\b|\.(toFixed|forEach|concat|slice|indexOf|map|filter"
+                          r"|reduce|split|replace|charAt|keys|toLowerCase|toUpperCase)\(")
 PARAMETER_SCOPE = re.compile(r"dflt-params-ref|params-dflt|paramsbody|arguments-with-arguments|scope-body-lex-open|"
                              r"scope-param|S13_A15_T4")
 
@@ -735,14 +737,6 @@ def failure_cause(root, name, detail):
     if name.endswith("assign-to-global-undefined.js"):
         return "not built: a reference to an unresolvable global is resolved before the right-hand side (M3 story 5)"
     return None
-
-
-def names_second_realm(root, name):
-    """Whether the test makes a second realm ($262.createRealm), which it does to observe a function's own realm."""
-    try:
-        return "$262.createRealm" in open(os.path.join(root, name), encoding="utf-8", errors="replace").read()
-    except OSError:
-        return False
 
 
 OUTSIDE_ROOTS = ("Object", "Function", "Array", "String", "Number", "Boolean", "Symbol", "BigInt", "Promise", "Math", "JSON",
@@ -819,12 +813,12 @@ def selftest_outside():
     names inside are not, and a pair that passes while naming one is reclassified, so that a test cannot pass through
     a built-in the table lacks."""
     import tempfile
-    cases = [("var x = Reflect.ownKeys({});", "Reflect.ownKeys"), ("Array.prototype.map.call(a, f);", "Array.prototype.map"),
+    cases = [("var x = JSON.parse(t);", "JSON.parse"), ("Reflect.ownKeys({}); Proxy.revocable;", None), ("Array.prototype.map.call(a, f);", "Array.prototype.map"),
              ("Number.NaN !== Number.NaN;", "Number.NaN"), ("Math.pow(2, 3);", "Math.pow"),
              ("Object.defineProperty(o, 'a', {}); Array.isArray(a); Function.prototype.call;", None),
              ("Symbol.iterator; String.prototype.valueOf;", None),
              ("Object.call; Function.prototype.isPrototypeOf(Boolean);", None),
-             ("// Object.Assign\n/* Math.pow */ var s = '//'; Reflect.has(o);", "Reflect.has"),
+             ("// Object.Assign\n/* Math.pow */ var s = '//'; JSON.parse(t);", "JSON.parse"),
              ("Object.prototype.value = 1; Object.prototype.value;", None),
              ("Object.prototype.prototype === undefined; Symbol.xyz;", None),
              ("Function.indicator = 1; Function.indicator;", None),
@@ -853,11 +847,6 @@ def classify_observed(root, name, answer):
         cause = failure_cause(root, name, answer)
         if cause is not None:
             return "pending", cause
-    if state[0] == "fail" and names_second_realm(root, name):
-        # A function carries no realm of its own yet (the interpreter's current realm is every callee's), so what
-        # a function of the second realm does with its own realm's intrinsics is not built: the pair is pending
-        # for that, and the cause is recorded rather than the pair left failing.
-        return "pending", "not built: a function's own realm (a second realm's function runs in the current realm)"
     return state
 
 
@@ -1162,8 +1151,6 @@ def clear_milestone(cause):
     # What M3 does not build, each scheduled where the facility it waits for is built.
     scheduled = {
         "not built: RegExpLiteral": "M4 s10 (RegExp: a literal creates a RegExp object)",
-        "not built: a function's own realm (a second realm's function runs in the current realm)":
-            "M5 s5 (the foreign-call entry switches the current realm; M3 keeps the call path free of a realm check)",
         "not built: DeleteKeyed": "M4 s5 (String: the wrapper a primitive string's delete needs)",
         "not built: DefineMethod": "M4 s4 (BigInt: the property key of a BigInt literal name)",
     }

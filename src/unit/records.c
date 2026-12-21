@@ -614,6 +614,14 @@ GLECMA_Result glecma_evaluation_new(GLECMA_Agent * agent, GLECMA_Handle realm,
   return done(failure);
 }
 
+GLECMA_Value glecma_evaluation_realm_word(const GLECMA_Agent * agent, GLECMA_Value evaluation) {
+  if (!glecma_value_is_object(evaluation) ||
+      grheap_type_of(agent->heap, glecma_value_cell(evaluation)) != &evaluation_type) {
+    return GLECMA_UNDEFINED;
+  }
+  return ((const Evaluation *)glecma_cell_of(evaluation))->realm;
+}
+
 GLECMA_Result glecma_evaluation_info(GLECMA_Agent * agent, GLECMA_Handle evaluation, GLECMA_Handle * out_realm,
     uint8_t out_identity[GLECMA_IDENTITY_SIZE], GLECMA_Failure * failure) {
   const Evaluation * e = cell_of_type(agent, evaluation, &evaluation_type);

@@ -26,6 +26,10 @@ run. The same seed gives the same programs. Only names the tables hold are used
 (tests/data-edition-properties.tsv, rows marked built), so a program of this generator never asks this library for
 something it has not built.
 
+Some programs hand a built a proxy whose every trap records that it ran, and with what, before it forwards: the trace
+then holds which internal methods the built used and in what order. The fixed programs include one over every internal
+method, and one whose traps lie in each way an invariant of the edition refuses.
+
 Usage: gen-builtins-behavior.py --out DIR --count N --seed S [--root DIR]
 """
 import argparse
@@ -51,8 +55,7 @@ OPERANDS = (
 
 # How a result is written into the trace. It uses only what the tables hold.
 def prune(root, built):
-    """The program's first lines: in an engine that has Reflect (Node; this library does not build it yet) delete every
-    configurable own property of the objects the programs touch that the tables do not hold, so that both engines offer
+    """The program's first lines: delete every configurable own property of the objects the programs touch that the tables do not hold, so that both engines offer
     the same surface and a conversion that falls back on a method takes the same path in each."""
     keep = {}
     for holder, prop in built:
@@ -81,7 +84,15 @@ def prune(root, built):
 
 
 PRELUDE = r'''
+// Set while a result is written out: what the writing asks of a proxy is not the built-in's doing, and for-in over one is
+// in an order the edition leaves to the engine.
+var __quiet = 0;
 function __fmt(v, depth) {
+  __quiet++;
+  try { return __fmtValue(v, depth); }
+  finally { __quiet--; }
+}
+function __fmtValue(v, depth) {
   if (v === undefined) return "u";
   if (v === null) return "null";
   var t = typeof v;
@@ -117,6 +128,76 @@ function __run(f) {
   catch (e) { __log("E:" + (e !== null && typeof e === "object" && typeof e.constructor === "function" ? e.constructor.name : __fmt(e, 1))); }
 }
 '''
+
+
+# The trap recorder. A value is written without being asked anything, since asking a proxy would record a trap of its
+# own: a primitive as itself, an object as its kind, and the descriptor a defineProperty trap is handed by its members
+# (the engine made it, so reading them asks nothing).
+RECORDER = r'''
+function __brief(v) {
+  if (v !== null && (typeof v === "object" || typeof v === "function")) return typeof v;
+  if (typeof v === "symbol") return "y";
+  return __fmt(v, 1);
+}
+var __traps = ["getPrototypeOf", "setPrototypeOf", "isExtensible", "preventExtensions", "getOwnPropertyDescriptor",
+  "defineProperty", "has", "get", "set", "deleteProperty", "ownKeys", "apply", "construct"];
+function __handler(lies) {
+  var h = {};
+  for (var i = 0; i < __traps.length; i++) {
+    (function (name) {
+      h[name] = function () {
+        var line = name;
+        for (var a = 1; a < arguments.length; a++) {
+          line = line + " " + __brief(arguments[a]);
+          if (name === "defineProperty" && a === 2) {
+            for (var k in arguments[a]) line = line + " " + k + "=" + __brief(arguments[a][k]);
+          }
+        }
+        if (__quiet === 0) __log(line);
+        if (lies !== undefined && name in lies) return lies[name];
+        return Reflect[name].apply(null, arguments);
+      };
+    })(__traps[i]);
+  }
+  return h;
+}
+function __proxy(target, lies) { return new Proxy(target, __handler(lies)); }
+'''
+
+# Targets a recorder stands in front of. None is an Error: its `stack` is an extension, a data property in one engine and
+# an accessor in the other.
+TARGETS = (
+    "({a: 1, b: [2], length: 2, 0: 3, 1: 4})", "[1, 2, 3]", "[, 2]", "new Boolean(true)", "new String('ab')",
+    "({get x() { __log('x'); return 1; }, message: 'm', name: 'N'})",
+    '(function f(a, b) { "use strict"; return arguments.length; })',
+    "Object.freeze({a: 1, b: 2})", "Object.preventExtensions([1])",
+)
+
+# Each internal method, on the proxy `p`.
+PROXY_OPERATIONS = (
+    "Object.getPrototypeOf(p)", "Reflect.setPrototypeOf(p, null)", "Object.isExtensible(p)",
+    "Reflect.preventExtensions(p)", "Object.getOwnPropertyDescriptor(p, 'a')",
+    "Reflect.defineProperty(p, 'a', {value: 9, configurable: true})", "'a' in p", "p.a", "Reflect.set(p, 'a', 8)",
+    "delete p.a", "Reflect.ownKeys(p)", "Object.keys(p)", "Object.freeze(p)", "Object.isSealed(p)",
+    "Object.assign({}, p)", "Object.entries(p)", "Array.isArray(p)", "Object.prototype.toString.call(p)",
+    "p instanceof Object", "Object.create(p).a", "typeof p", "p(1, 2)", "new p(1)",
+)
+
+# The answers that break an invariant, or keep it, over a fixed, a closed and an open target.
+LIES = (
+    "{getPrototypeOf: 1}", "{getPrototypeOf: null}", "{getPrototypeOf: Array.prototype}", "{setPrototypeOf: true}",
+    "{isExtensible: true}", "{isExtensible: false}", "{preventExtensions: true}",
+    "{getOwnPropertyDescriptor: undefined}", "{getOwnPropertyDescriptor: 1}",
+    "{getOwnPropertyDescriptor: {value: 1, configurable: true}}", "{getOwnPropertyDescriptor: {value: 1}}",
+    "{getOwnPropertyDescriptor: {value: 2, writable: true}}", "{defineProperty: true}", "{has: false}",
+    "{get: 2}", "{set: true}", "{deleteProperty: true}", "{ownKeys: []}", "{ownKeys: ['a']}", "{ownKeys: ['a', 'a']}",
+    "{ownKeys: [1]}", "{ownKeys: ['a', 'b', 'c']}", "{ownKeys: 1}", "{construct: 1}",
+)
+LIED_TO = (
+    "Object.defineProperty({}, 'a', {value: 1})", "Object.preventExtensions({a: 1, b: 2})", "({a: 1})",
+    "Object.defineProperty({}, 'a', {value: 1, writable: true})",
+    "Object.defineProperty({}, 'a', {get: undefined})", '(function () { "use strict"; })',
+)
 
 
 def read_built(root):
@@ -160,7 +241,13 @@ def program(rng, functions, data, pruned):
     lines = []
     for _ in range(rng.randint(3, 7)):
         kind = rng.random()
-        if kind < 0.6:
+        if kind < 0.15:
+            expr, owner, key = rng.choice(functions)
+            args = ["__proxy(%s)" % rng.choice(TARGETS) if rng.random() < 0.6 else rng.choice(OPERANDS)
+                    for _ in range(rng.randint(0, 3))]
+            this = "__proxy(%s)" % rng.choice(TARGETS) if rng.random() < 0.7 else rng.choice(OPERANDS)
+            lines.append("__run(function () { return (%s).call(%s); });" % (expr, ", ".join([this] + args)))
+        elif kind < 0.6:
             expr, owner, key = rng.choice(functions)
             this = rng.choice(OPERANDS)
             args = [rng.choice(OPERANDS) for _ in range(rng.randint(0, 3))]
@@ -181,7 +268,7 @@ def program(rng, functions, data, pruned):
                          '.then(function (v) { __log("t2 " + __fmt(v, 1)); });' % a)
             lines.append('Promise.resolve(%s).then(function (v) { __log("u1 " + __fmt(v, 1)); }, '
                          'function (e) { __log("u2"); });' % b)
-    return (pruned + PRELUDE + "var __jobs = Promise.resolve();\n" + "\n".join(lines) +
+    return (pruned + PRELUDE + RECORDER + "var __jobs = Promise.resolve();\n" + "\n".join(lines) +
             "\nfor (var __i = 0; __i < 40; __i++) __jobs = __jobs.then(function () {});\n"
             "__jobs.then(function () { return __t; }, function (e) { return __t + \"REJECTED\"; });\n")
 
@@ -229,11 +316,43 @@ def fixed_programs(data, pruned, absent):
         holders.setdefault(holder, []).append(prop)
     bodies = []
     for holder in sorted(holders):
-        wanted = "[%s]" % ", ".join(p for p in holders[holder] if p.startswith('"')) if holder == "globalThis" else "null"
+        # Reflect too: it has no key but the names and its tag, and engines create them in different orders.
+        wanted = ("[%s]" % ", ".join(p for p in holders[holder] if p.startswith('"'))
+                  if holder in ("globalThis", "Reflect") else "null")
         skip = ", ".join(absent.get(holder, []))
         bodies.append("var __o = %s, __wanted = %s, __skip = [%s];\n%s" % (holder, wanted, skip, OWN_KEYS))
     bodies += ["var __o = %s;\n%s" % (source, LIST) for source in ORDERED]
-    return [pruned + PRELUDE + body + "\nPromise.resolve().then(function () { return __t; });\n" for body in bodies]
+    for target in TARGETS:
+        bodies.append("\n".join("__run(function () { var p = __proxy(%s); return %s; });" % (target, operation)
+                                for operation in PROXY_OPERATIONS))
+    for target in LIED_TO:
+        bodies.append("\n".join("__run(function () { var p = __proxy(%s, %s); return %s; });" % (target, lie, operation)
+                                for lie in LIES for operation in PROXY_OPERATIONS if _asks(lie, operation)))
+    return [pruned + PRELUDE + RECORDER + body + "\nPromise.resolve().then(function () { return __t; });\n"
+            for body in bodies]
+
+
+def _asks(lie, operation):
+    """Whether the operation is one that the lying trap answers, so that the program holds no pair that only repeats
+    the truthful one."""
+    trap = lie[1:lie.index(":")]
+    return operation in ASKS[trap]
+
+
+ASKS = {
+    "getPrototypeOf": ("Object.getPrototypeOf(p)", "p instanceof Object"),
+    "setPrototypeOf": ("Reflect.setPrototypeOf(p, null)",),
+    "isExtensible": ("Object.isExtensible(p)", "Object.isSealed(p)"),
+    "preventExtensions": ("Reflect.preventExtensions(p)", "Object.freeze(p)"),
+    "getOwnPropertyDescriptor": ("Object.getOwnPropertyDescriptor(p, 'a')", "Object.keys(p)", "Object.assign({}, p)"),
+    "defineProperty": ("Reflect.defineProperty(p, 'a', {value: 9, configurable: true})", "Object.freeze(p)"),
+    "has": ("'a' in p",),
+    "get": ("p.a", "Object.assign({}, p)"),
+    "set": ("Reflect.set(p, 'a', 8)",),
+    "deleteProperty": ("delete p.a",),
+    "ownKeys": ("Reflect.ownKeys(p)", "Object.keys(p)", "Object.freeze(p)"),
+    "construct": ("new p(1)",),
+}
 
 
 def main():

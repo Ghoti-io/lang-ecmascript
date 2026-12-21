@@ -1,0 +1,10 @@
+--- a/src/object/proxy.c
++++ b/src/object/proxy.c
+@@ -226,7 +226,6 @@
+   *revoked = false;
+   while (glecma_value_is_proxy(agent, v)) {
+     if (glecma_proxy_target(agent, v) == GLECMA_NULL) {
+-      *revoked = true;
+       return false;
+     }
+     v = glecma_proxy_target(agent, v);

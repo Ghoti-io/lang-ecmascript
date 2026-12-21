@@ -37,6 +37,7 @@
 #include "object/function.h"
 #include "object/islots.h"
 #include "object/object.h"
+#include "object/proxy.h"
 #include "object/object_internal.h"
 #include "object/string_object.h"
 #include "realm/realm.h"
@@ -63,6 +64,7 @@
   static GLECMA_Result r(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value, GLECMA_Handle arguments, \
       GLECMA_Outcome * out, GLECMA_Failure * failure);
 #define DECL_DIRECT(r) DECL_NATIVE(r)
+#define DECL_KCTOR(r) DECL_NATIVE(r)
 #define GLECMA_OBJECT(p_group, p_id, p_made, p_proto)
 #define GLECMA_VALUE(p_group, p_owner, p_key, p_attrs, p_value, p_option, p_feature)
 #define GLECMA_FUNCTION(p_row, p_group, p_role, p_kind, p_owner, p_key, p_name, p_length, p_attrs, p_routine, p_slot, \
@@ -86,10 +88,12 @@ static GLECMA_Result fast_array_push(GLECMA_Agent * agent, GLECMA_Handle this_va
 #define FN_CTOR(r) trampoline
 #define FN_NATIVE(r) r
 #define FN_DIRECT(r) r
+#define FN_KCTOR(r) r
 #define NAME_UNIT(r) #r
 #define NAME_CTOR(r) #r
 #define NAME_NATIVE(r) NULL
 #define NAME_DIRECT(r) NULL
+#define NAME_KCTOR(r) NULL
 #define FASTPTR_NONE NULL
 #define FASTPTR_fast_object_has_own_property fast_object_has_own_property
 #define FASTPTR_fast_array_push fast_array_push
@@ -195,6 +199,7 @@ static GLECMA_Result bound_construct(GLECMA_Agent * agent, GLECMA_Handle callee,
 // The entry of every bound function (clause 10.4.1): one entry, the target and the bound values in the object's slots.
 static const GLECMA_Native bound_entry = {sizeof(GLECMA_Native), 0, "", bound_call};
 
+
 GLECMA_Result glecma_builtins_natives_register(GLECMA_Agent * agent, GLECMA_Failure * failure) {
   for (uint32_t i = 0; i < ROW_COUNT; i++) {
     GLECMA_Result r = glecma_native_register_engine(agent, NATIVE_ID_BASE + i, &entries[i], failure);
@@ -270,6 +275,9 @@ static GLECMA_Result trampoline(GLECMA_Agent * agent, GLECMA_Handle callee, GLEC
   return enter_unit(agent, index, callee, this_value, GLECMA_NO_HANDLE, arguments, out, failure);
 }
 
+static GLECMA_Result proxy_constructor(GLECMA_Agent * agent, GLECMA_Handle arguments, GLECMA_Outcome * out,
+    GLECMA_Failure * failure);
+
 GLECMA_Result glecma_builtin_construct(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle arguments,
     GLECMA_Handle new_target, GLECMA_Outcome * out, GLECMA_Failure * failure) {
   GLECMA_Value f = GLECMA_UNDEFINED;
@@ -277,6 +285,9 @@ GLECMA_Result glecma_builtin_construct(GLECMA_Agent * agent, GLECMA_Handle calle
   const GLECMA_Native * entry = glecma_native_entry(agent, f);
   if (entry == &bound_entry) {
     return bound_construct(agent, callee, arguments, new_target, out, failure);
+  }
+  if (entry >= entries && entry < entries + ROW_COUNT && fn_rows[entry - entries].kind == GLECMA_FKIND_KCTOR) {
+    return proxy_constructor(agent, arguments, out, failure); // Proxy: the one kernel bound as a constructor
   }
   if (entry < entries || entry >= entries + ROW_COUNT || fn_rows[entry - entries].kind != GLECMA_FKIND_CTOR) {
     return glecma_object_invalid(failure, "Not a built-in constructor");
@@ -495,13 +506,60 @@ DIRECT_BUILTIN(symbol_key_for, DIRECT_ARGUMENT)
 DIRECT_BUILTIN(error_is_error, DIRECT_ARGUMENT)
 DIRECT_BUILTIN(function_throw_type_error, DIRECT_NONE)
 
-// Array.isArray (clause 23.1.2.2): an Array exotic object. (A Proxy of an array is the Proxy story's.)
+DIRECT_BUILTIN(proxy_revocable, DIRECT_PAIR)
+
+// new Proxy(target, handler) (clause 28.2.1.1): the kernel; new.target plays no part (ProxyCreate takes none).
+static GLECMA_Result proxy_constructor(GLECMA_Agent * agent, GLECMA_Handle arguments, GLECMA_Outcome * out,
+    GLECMA_Failure * failure) {
+  return direct_kernel(agent, GLECMA_NO_HANDLE, arguments, out, failure, glecma_kernel_proxy_construct, DIRECT_PAIR);
+}
+
+// Proxy called without `new` (clause 28.2.1.1 step 1).
+static GLECMA_Result builtin_kernel_proxy_construct(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)callee;
+  (void)this_value;
+  (void)arguments;
+  return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_PROXY_REQUIRES_NEW, NULL, failure);
+}
+
+// A revocation function's [[Call]] (clause 28.2.2.1): the kernel, with the function itself as its operand.
+static GLECMA_Result builtin_kernel_proxy_revoke(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)this_value;
+  (void)arguments;
+  return direct_kernel(agent, callee, GLECMA_NO_HANDLE, out, failure, glecma_kernel_proxy_revoke, DIRECT_THIS);
+}
+
+GLECMA_Result glecma_builtin_revoker_new(GLECMA_Agent * agent, GLECMA_Handle proxy, GLECMA_Handle * out_function,
+    GLECMA_Failure * failure) {
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE;
+  bool populated = false;
+  GLECMA_Result r = glecma_realm_current(agent, &realm, failure);
+  if (r == GLECMA_OK) {
+    r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &proto, &populated, failure);
+  }
+  if (r == GLECMA_OK) {
+    size_t i = 0;
+    while (i + 1u < ROW_COUNT && entries[i].fn != builtin_kernel_proxy_revoke) {
+      i++; // the row no property holds: a revocation function is made only here
+    }
+    r = glecma_native_function_new(agent, &entries[i], proto, out_function, failure);
+  }
+  return r == GLECMA_OK ? glecma_islot_set(agent, *out_function, GLECMA_ISLOT_REVOCABLE_PROXY, proxy, failure) : r;
+}
+
+// Array.isArray (clause 23.1.2.2): IsArray, which answers for a proxy of an array.
 static GLECMA_Result builtin_kernel_array_is_array(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
     GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
   (void)callee;
   (void)this_value;
-  return glecma_done_value(agent, out, glecma_value_from_bool(glecma_value_is_array(agent, argument_word(agent, arguments, 0))),
-      failure);
+  bool revoked = false;
+  const bool array = glecma_is_array(agent, argument_word(agent, arguments, 0), &revoked);
+  if (revoked) {
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_PROXY_REVOKED, NULL, failure);
+  }
+  return glecma_done_value(agent, out, glecma_value_from_bool(array), failure);
 }
 
 // Function.prototype.call (clause 20.2.3.3): the whole remainder is the call of `this` with the other arguments,
@@ -926,7 +984,7 @@ GLECMA_Result glecma_builtins_install_rows(GLECMA_Agent * agent, GLECMA_Handle r
     r = glecma_realm_intrinsic(agent, realm,
         header != NULL ? (GLECMA_Intrinsic)header->parent : GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &parent, NULL, failure);
     if (r == GLECMA_OK) {
-      r = row->kind == GLECMA_FKIND_CTOR ? glecma_native_constructor_new(agent, &function_entries[mine], parent, &fn, failure)
+      r = row->kind == GLECMA_FKIND_CTOR || row->kind == GLECMA_FKIND_KCTOR ? glecma_native_constructor_new(agent, &function_entries[mine], parent, &fn, failure)
                                          : glecma_native_function_new(agent, &function_entries[mine], parent, &fn, failure);
     }
     if (r == GLECMA_OK) {

@@ -91,6 +91,7 @@ typedef enum {
   GLECMA_ROOT_PENDING_EXCEPTION,     ///< Filled when a thrown value exists.
   GLECMA_ROOT_RUN_RESULT,            ///< Filled when runs exist.
   GLECMA_ROOT_PERSISTENT_TABLE,      ///< Filled when persistent handles exist.
+  GLECMA_ROOT_ENTRY_REALM,           ///< The realm current when the outermost run was prepared.
   GLECMA_ROOT_COUNT
 } GLECMA_RootSlot;
 

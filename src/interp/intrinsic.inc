@@ -156,8 +156,17 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       if (s == GLECMA_OK && !populated) {
         return decline(r); // a built-in a later milestone fills: the dialect names it before it exists
       }
+    } else if (s == GLECMA_OK && op == GLECMA_OP_IntrinsicFunctionRealm) {
+      // GetFunctionRealm (clause 7.3.24).
+      bool revoked = false;
+      const GLECMA_Value home = glecma_get_function_realm(agent, SLOT(r, in->operands[1]), &revoked);
+      if (revoked) {
+        p = throw_row(r, GLECMA_ERROR_CODE_PROXY_REVOKED, NULL, &result);
+        break;
+      }
+      s = glecma_handle_new(agent, home, &value, NULL);
     } else {
-      value = realm; // a function carries no realm of its own yet: its realm is the current one
+      value = realm;
     }
     break;
   }
@@ -171,8 +180,13 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     break;
   }
   case GLECMA_OP_IntrinsicIsArray: {
-    // IsArray(v), clause 7.2.2 (a proxy is its target's answer when Proxy is built).
-    bool array = glecma_value_is_array(agent, SLOT(r, in->operands[1]));
+    // IsArray(v), clause 7.2.2.
+    bool revoked = false;
+    const bool array = glecma_is_array(agent, SLOT(r, in->operands[1]), &revoked);
+    if (revoked) {
+      p = throw_row(r, GLECMA_ERROR_CODE_PROXY_REVOKED, NULL, &result);
+      break;
+    }
     s = glecma_handle_new(agent, glecma_value_from_bool(array), &value, NULL);
     break;
   }
@@ -812,6 +826,75 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       GLECMA_Value v = GLECMA_UNDEFINED; // from the handle: the array's allocation may have moved the object
       (void)glecma_handle_get(agent, a[i], &v);
       s = glecma_slots_set(agent, value, i, v);
+    }
+    break;
+  }
+  case IO_REALM_INTRINSIC: {
+    // (newTarget, intrinsic): GetPrototypeFromConstructor's fallback (clause 10.1.14 steps 3 and 4).
+    bool revoked = false;
+    const GLECMA_Value realm = glecma_get_function_realm(agent, w[0], &revoked);
+    if (revoked) {
+      p = throw_row(r, GLECMA_ERROR_CODE_PROXY_REVOKED, NULL, &result);
+      break;
+    }
+    s = glecma_handle_new(agent, glecma_realm_counterpart(agent, w[1], realm), &value, NULL);
+    break;
+  }
+  case IO_PROXY_TARGET:
+    s = glecma_handle_new(agent, glecma_proxy_target(agent, w[0]), &value, NULL);
+    break;
+  case IO_PROXY_HANDLER:
+    s = glecma_handle_new(agent, glecma_proxy_handler(agent, w[0]), &value, NULL);
+    break;
+  case IO_IS_COMPATIBLE_DESCRIPTOR: {
+    // IsCompatiblePropertyDescriptor (clause 10.1.6.2): (extensible, descriptor, current or undefined).
+    GLECMA_PropertyDescriptor d, current;
+    bool has_d = false, has_current = false;
+    s = desc_from_object(agent, a[1], &has_d, &d);
+    if (s == GLECMA_OK) {
+      s = desc_from_object(agent, a[2], &has_current, &current);
+    }
+    if (s == GLECMA_OK) {
+      const bool ok = glecma_is_compatible_property_descriptor(agent, w[0] == GLECMA_TRUE, &d,
+          has_current ? &current : NULL);
+      s = glecma_handle_new(agent, glecma_value_from_bool(ok), &value, NULL);
+    }
+    break;
+  }
+  case IO_IS_CONSTRUCTOR: {
+    const bool is = glecma_value_is_constructor(agent, w[0]);
+    s = glecma_handle_new(agent, glecma_value_from_bool(is), &value, NULL);
+    break;
+  }
+  case IO_KEY_LIST: {
+    // (array, length): the engine's list of the property keys that are the array's elements, each a string or a symbol.
+    const uint32_t n = (uint32_t)glecma_number_value(w[1]);
+    s = glecma_slots_new(agent, n, &value, NULL);
+    for (uint32_t i = 0; s == GLECMA_OK && i < n; i++) {
+      s = glecma_scope_open(agent, NULL);
+      if (s != GLECMA_OK) {
+        break;
+      }
+      GLECMA_Handle index = GLECMA_NO_HANDLE, element = GLECMA_NO_HANDLE;
+      GLECMA_Outcome got = GLECMA_OUTCOME_INIT;
+      s = glecma_key_from_uint64(agent, i, &index, NULL);
+      if (s == GLECMA_OK) {
+        s = glecma_outcome_prepare(agent, &got, NULL);
+      }
+      if (s == GLECMA_OK) {
+        s = glecma_ordinary_get(agent, a[0], index, a[0], &got, NULL); // the routine's own array: a data read
+      }
+      if (s == GLECMA_OK) {
+        GLECMA_Value v = GLECMA_UNDEFINED;
+        (void)glecma_handle_get(agent, got.value, &v);
+        s = glecma_fast_to_property_key(agent, v, &element, &st, NULL);
+      }
+      if (s == GLECMA_OK) {
+        GLECMA_Value k = GLECMA_UNDEFINED;
+        (void)glecma_handle_get(agent, element, &k);
+        s = glecma_slots_set(agent, value, i, k);
+      }
+      (void)glecma_scope_close(agent);
     }
     break;
   }

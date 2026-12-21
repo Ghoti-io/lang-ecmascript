@@ -5,14 +5,6 @@
 test/built-ins/Array/fromAsync/	8	Array.fromAsync is a promise-returning built-in that needs async iteration
 test/built-ins/parseFloat/	4	parseFloat and parseInt belong to the number story
 test/built-ins/parseInt/	4	parseFloat and parseInt belong to the number story
-test/built-ins/Function/call-bind-this-realm-	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
-test/built-ins/Function/internals/Call/class-ctor-realm.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
-test/built-ins/Function/prototype/apply/argarray-not-object-realm.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
-test/built-ins/Function/prototype/apply/this-not-callable-realm.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
-test/built-ins/ThrowTypeError/distinct-cross-realm.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
-test/built-ins/Error/isError/non-error-objects-other-realm.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
-test/built-ins/Function/prototype/toString/proxy-non-callable-throws.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
-test/built-ins/Symbol/prototype/description/this-val-non-symbol.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
 test/built-ins/global/S10.2.3_A1.3_T	4	calls parseInt or parseFloat, or a Number method
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-5.js	4	calls parseInt or parseFloat, or a Number method
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-6.js	4	calls parseInt or parseFloat, or a Number method
@@ -58,18 +50,6 @@ test/built-ins/Boolean/prototype/valueOf/S15.6.4.3_A2_T3.js	12	needs Date, or th
 test/built-ins/Object/create/15.2.3.5-4-297.js	12	needs Date, or the whole global object with it
 test/built-ins/Object/getOwnPropertyNames/15.2.3.4-4-1.js	12	needs Date, or the whole global object with it
 test/harness/nativeFunctionMatcher.js	10	needs regular expressions
-test/built-ins/AggregateError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
-test/built-ins/Boolean/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
-test/built-ins/Error/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
-test/built-ins/Function/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
-test/built-ins/Object/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
-test/built-ins/Symbol/is-constructor.js	3	asks with Reflect.construct whether a value is a constructor
-test/built-ins/NativeErrors/EvalError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
-test/built-ins/NativeErrors/RangeError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
-test/built-ins/NativeErrors/ReferenceError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
-test/built-ins/NativeErrors/SyntaxError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
-test/built-ins/NativeErrors/TypeError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
-test/built-ins/NativeErrors/URIError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-45.js	6	asks for the descriptor of an Array method
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-51.js	6	asks for the descriptor of an Array method
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-90.js	4	asks for the descriptor of a property of Number
@@ -78,3 +58,17 @@ test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-197.js	4	asks for the 
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-198.js	4	asks for the descriptor of a property of Number
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-199.js	4	asks for the descriptor of a property of Number
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-200.js	4	asks for the descriptor of a property of Number
+test/built-ins/Function/prototype/toString/proxy-	10	holds a regular expression literal
+test/built-ins/Function/prototype/apply/this-not-callable-realm.js	10	holds a regular expression literal
+test/built-ins/Object/getOwnPropertyDescriptors/order-after-define-property.js	10	holds a regular expression literal
+test/built-ins/Error/isError/non-error-objects-other-realm.js	10	holds a regular expression literal
+test/built-ins/Function/prototype/bind/get-fn-realm.js	12	constructs a Date
+test/built-ins/Object/prototype/toString/symbol-tag-non-str-proxy-function.js	7	needs GeneratorFunction.prototype @@toStringTag
+test/built-ins/Proxy/deleteProperty/trap-is-null-target-is-proxy.js	10	holds a regular expression literal
+test/built-ins/Proxy/get/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
+test/built-ins/Proxy/has/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
+test/built-ins/Proxy/has/trap-is-null-target-is-proxy.js	6	calls Array.prototype.includes
+test/built-ins/Proxy/isExtensible/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
+test/built-ins/Proxy/set/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
+test/built-ins/Proxy/property-order.js	6	calls Array.prototype.indexOf
+test/built-ins/Proxy/revocable/revocation-function-property-order.js	6	calls Array.prototype.indexOf

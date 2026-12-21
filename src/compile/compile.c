@@ -2908,6 +2908,7 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
   }
   if (spread) {
     if (is_new) {
+      set_position(f, n, GLECMA_LOCATION_CALL);
       emit4(f, GLECMA_OP_ConstructSpread, to, fn_reg, spread_args, new_site(f, GLECMA_OP_ConstructSpread));
     } else {
       /* A call with no member object has an undefined `this`. */
@@ -2927,6 +2928,7 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
     return (int32_t)to;
   }
   if (is_new) {
+    set_position(f, n, GLECMA_LOCATION_CALL);
     emit5(f, GLECMA_OP_Construct, to, fn_reg, first, count, new_site(f, GLECMA_OP_Construct));
   } else {
     set_position(f, n, GLECMA_LOCATION_CALL);
@@ -2969,7 +2971,9 @@ static const IntrinsicForm intrinsic_forms[] = {
   {"GetSlot", GLECMA_OP_IntrinsicGetSlot, "Wvii"},
   {"SetSlot", GLECMA_OP_IntrinsicSetSlot, "-viiv"},
   {"Call", GLECMA_OP_IntrinsicCall, "Wv*"},
+  {"CallList", GLECMA_OP_CallSpread, "Wvvv"},
   {"Construct", GLECMA_OP_IntrinsicConstruct, "Wvvv"},
+  {"ConstructWithPrototype", GLECMA_OP_IntrinsicConstructWithPrototype, "Wvvvv"},
   {"TailCall", GLECMA_OP_IntrinsicTailCall, "-v*"},
   {"Get", GLECMA_OP_IntrinsicGet, "Wi"},
   {"WellKnown", GLECMA_OP_IntrinsicWellKnown, "Wi"},
@@ -3189,6 +3193,9 @@ static int32_t intrinsic_call(Fn * f, const GLECMA_Node * n, int32_t dst) {
   if (rest || kernel_id >= 0) {
     ops[count++] = first;
     ops[count++] = range_count;
+  }
+  if (opcode == GLECMA_OP_CallSpread && !failed(c)) {
+    ops[count++] = new_site(f, opcode); // %CallList is the program's spread call, which records feedback
   }
   if (!failed(c)) {
     uint32_t at = emit_at(f, opcode, ops, 0);

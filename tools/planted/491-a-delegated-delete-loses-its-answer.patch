@@ -1,0 +1,12 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1956,8 +1956,7 @@
+   case GLECMA_OP_DeleteNamed:
+     // The [[Delete]] a delegate performed (a proxy's trap): strict code has thrown for a refusal, and its `delete` is
+     // true (clause 13.5.1.2).
+-    SLOT(r, in.operands[0]) =
+-        (r->unit->flags & GLECMA_UNIT_STRICT) != 0 ? glecma_value_from_bool(true) : value;
++    (void)value;
+     break;
+   case GLECMA_OP_SetNamed:
+   case GLECMA_OP_SetKeyed:

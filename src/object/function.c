@@ -37,8 +37,11 @@
 #include "object/function.h"
 
 #include "unit/records.h"
+#include "object/islots.h"
+#include "object/proxy.h"
 #include "realm/realm.h"
 #include "object/object_internal.h"
+#include "object/namespace.h"
 #include "object/string_object.h"
 #include "string/str.h"
 
@@ -56,6 +59,7 @@
 typedef struct {
   GLECMA_Value cell;
   const GLECMA_Native * entry;
+  GLECMA_Value realm; ///< [[Realm]]: the realm that was current when the function was made; undefined for none.
 } NativeTail;
 
 /** @brief An error's tail: its kind, an int32 Number word, and the stable code the engine gave it (0 for none). */
@@ -123,6 +127,7 @@ static void native_trace(GRHEAP_Tracer * tracer, void * payload) {
   glecma_object_trace_common(tracer, o);
   NativeTail * t = glecma_object_tail(o);
   grheap_trace_word(tracer, &t->cell);
+  grheap_trace_word(tracer, &t->realm);
 }
 
 static void error_trace(GRHEAP_Tracer * tracer, void * payload) {
@@ -261,7 +266,9 @@ GLECMA_Result glecma_function_types_register(GLECMA_Agent * agent, GLECMA_Failur
   r = type_of(agent, &agent->native_constructor_type, &native_constructor_identity, &native_constructor_methods,
       failure);
   r = r == GLECMA_OK ? glecma_array_type_register(agent, failure) : r;
-  return r == GLECMA_OK ? glecma_string_object_type_register(agent, failure) : r;
+  r = r == GLECMA_OK ? glecma_string_object_type_register(agent, failure) : r;
+  r = r == GLECMA_OK ? glecma_namespace_type_register(agent, failure) : r;
+  return r == GLECMA_OK ? glecma_proxy_types_register(agent, failure) : r;
 }
 
 /* ---- Native functions ------------------------------------------------------------------------- */
@@ -278,6 +285,37 @@ bool glecma_value_is_native_function(const GLECMA_Agent * agent, GLECMA_Value v)
 bool glecma_value_is_script_function(const GLECMA_Agent * agent, GLECMA_Value v) {
   return agent != NULL && glecma_value_is_object(v) &&
          grheap_type_of(agent->heap, glecma_value_cell(v)) == &script_function_type;
+}
+
+GLECMA_Value glecma_function_realm_word(const GLECMA_Agent * agent, GLECMA_Value function) {
+  if (glecma_value_is_native_function(agent, function)) {
+    return native_tail(function)->realm;
+  }
+  if (glecma_value_is_script_function(agent, function)) {
+    const ScriptTail * t = glecma_object_tail(glecma_cell_of(function));
+    return glecma_evaluation_realm_word(agent, t->evaluation);
+  }
+  return GLECMA_UNDEFINED;
+}
+
+GLECMA_Value glecma_get_function_realm(const GLECMA_Agent * agent, GLECMA_Value function, bool * out_revoked) {
+  *out_revoked = false;
+  GLECMA_Value target = GLECMA_UNDEFINED;
+  for (;;) {
+    if (glecma_value_is_proxy(agent, function)) {
+      function = glecma_proxy_target(agent, function); // a proxy: its target's (step 4)
+      if (glecma_value_is_null(function)) {
+        *out_revoked = true;
+        return GLECMA_UNDEFINED;
+      }
+    } else if (glecma_islot_get(agent, function, GLECMA_ISLOT_BOUND_TARGET, &target)) {
+      function = target; // a bound function: its target's (step 3)
+    } else {
+      break;
+    }
+  }
+  const GLECMA_Value realm = glecma_function_realm_word(agent, function);
+  return glecma_value_is_undefined(realm) ? glecma_realm_current_word(agent) : realm;
 }
 
 const GLECMA_Native * glecma_native_entry(const GLECMA_Agent * agent, GLECMA_Value function) {
@@ -422,6 +460,8 @@ static GLECMA_Result native_function_make(GLECMA_Agent * agent, const GLECMA_Nat
     NativeTail * t = native_tail(glecma_hv(agent, function));
     t->entry = entry;
     glecma_store(agent, glecma_cell_of(glecma_hv(agent, function)), &t->cell, glecma_hv(agent, cell));
+    t = native_tail(glecma_hv(agent, function));
+    glecma_store(agent, glecma_cell_of(glecma_hv(agent, function)), &t->realm, glecma_realm_current_word(agent));
     r = glecma_handle_new(agent, glecma_number_from_int32((int32_t)entry->length), &length, failure);
   }
   if (r == GLECMA_OK) {

@@ -70,8 +70,10 @@ def main():
     catalog = open(os.path.join(root, "src/unit/catalog.def")).read()
     privileged = set(re.findall(r'GLECMA_OP\((\w+), \d+, PRIVILEGED', catalog))
     table = re.findall(r'\{"(\w+)", GLECMA_OP_(\w+), "', open(os.path.join(root, "src/compile/compile.c")).read())
+    # %CallList is the program's own spread call, an instruction that is not privileged because scripts have it too.
+    shared = {"CallSpread"}
     for name, op in table:
-        if op not in privileged:
+        if op not in privileged and op not in shared:
             problems.append("the form %%%s lowers to %s, which is not in the privileged set" % (name, op))
     lowered = {op for _, op in table} | {"KernelCall"}
     for op in sorted(privileged - lowered):

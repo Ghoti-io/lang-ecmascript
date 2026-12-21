@@ -35,6 +35,8 @@
 //     by id and by pointer, and an id nothing was registered under is
 //     refused, by the function and by a restore.
 
+#include "object/namespace.h"
+#include "object/proxy.h"
 #include "../objdiff.h"
 #include "../unit_assembler.h"
 #include "interp/coroutine.h"
@@ -313,10 +315,16 @@ bool image_names(const GRHEAP_Image * image, const char * name) {
 }
 
 // Every anchor the all-types heap keeps, by index.
+// The binding resolver of the namespace object the image holds, which is never read.
+static GLECMA_Result no_binding(GLECMA_Agent *, void *, GLECMA_Handle, GLECMA_Handle, uint32_t, GLECMA_BindingState *,
+    GLECMA_Handle *, GLECMA_Failure *) {
+  return GLECMA_ERR_INTERNAL;
+}
+
 enum Anchor : uint32_t {
   A_LATIN1, A_UTF16, A_SYMBOL, A_REGISTERED, A_BIGINT, A_ATOM, A_PRIVATE_NAME, A_ENV_DECL, A_ENV_FUNCTION,
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
-  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_COUNT
+  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_COUNT
 };
 
 GLECMA_Handle slot_at(GLECMA_Agent * a, GLECMA_Handle table, uint32_t i) {
@@ -465,6 +473,16 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   new_coroutine(a, realm, &h);
   glecma_coroutine_finish(glecma_agent_heap(a), glecma_coroutine_of(a, get(a, h)));
   put_at(A_COROUTINE, h);
+  // A proxy, and a module namespace object over a resolver of this test's.
+  ASSERT_EQ(glecma_proxy_create(a, obj, obj, &h, nullptr), GLECMA_OK);
+  put_at(A_PROXY, h);
+  static const GLECMA_BindingResolver resolver = {sizeof(GLECMA_BindingResolver), no_binding};
+  uint32_t id = 0;
+  ASSERT_EQ(glecma_binding_resolver_register(a, &resolver, nullptr, &id, nullptr), GLECMA_OK);
+  GLECMA_Handle export_name;
+  ASSERT_EQ(glecma_string_from_latin1(a, reinterpret_cast<const uint8_t *>("x"), 1, &export_name, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_namespace_create(a, id, obj, &export_name, 1, &h, nullptr), GLECMA_OK);
+  put_at(A_NAMESPACE, h);
   *out_anchor = table;
 }
 

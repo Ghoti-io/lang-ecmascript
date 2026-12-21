@@ -25,6 +25,7 @@
 #include "builtins/builtins.h"
 #include "env/env.h"
 #include "heap/heap.h"
+#include "object/islots.h"
 #include "object/object_internal.h"
 
 #include <ghoti.io/runtime-heap/heap.h>
@@ -508,6 +509,15 @@ static GLECMA_Result build(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Fai
   if (r != GLECMA_OK) {
     return invalid(failure, "The intrinsics array refused a store");
   }
+  // Its prototype stays null (clause 20.1.3: an immutable prototype exotic object).
+  GLECMA_Handle yes = GLECMA_NO_HANDLE;
+  r = glecma_handle_new(agent, glecma_value_from_bool(true), &yes, failure);
+  if (r == GLECMA_OK) {
+    r = glecma_islot_set(agent, object_proto, GLECMA_ISLOT_IMMUTABLE_PROTOTYPE, yes, failure);
+  }
+  if (r != GLECMA_OK) {
+    return r;
+  }
   r = glecma_native_function_new(agent, &function_prototype_entry, object_proto, &function_proto, failure);
   if (r != GLECMA_OK) {
     return r;
@@ -631,7 +641,16 @@ GLECMA_Result glecma_realm_create_with(GLECMA_Agent * agent, GLECMA_RealmKind ki
       glecma_store(agent, rc, &words[i], GLECMA_UNDEFINED);
     }
     (void)glecma_handle_set(agent, handle, glecma_value_from_cell(GLECMA_TAG_OBJECT, rc));
-    r = build(agent, handle, failure);
+    // The realm is current while it is built, so that a function made for it records it as its own.
+    GLECMA_Handle previous;
+    r = glecma_handle_new(agent, glecma_realm_current_word(agent), &previous, failure);
+    if (r == GLECMA_OK) {
+      RealmTable * t = table_of(agent);
+      glecma_store(agent, t, &t->current, glecma_hv(agent, handle));
+      r = build(agent, handle, failure);
+      t = table_of(agent);
+      glecma_store(agent, t, &t->current, glecma_hv(agent, previous));
+    }
   }
   agent->alloc_lifetime = saved;
   if (r != GLECMA_OK) {
@@ -722,6 +741,24 @@ GLECMA_Result glecma_realm_intrinsic(GLECMA_Agent * agent, GLECMA_Handle realm, 
   return glecma_handle_new(agent, v, out_handle, failure);
 }
 
+GLECMA_Value glecma_realm_counterpart(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value realm) {
+  const RealmCell * from = realm_ptr(agent, glecma_realm_current_word(agent));
+  const RealmCell * to = realm_ptr(agent, realm);
+  if (from == NULL || to == NULL || from == to || !glecma_value_is_object(from->intrinsics) ||
+      !glecma_value_is_object(to->intrinsics)) {
+    return object;
+  }
+  uint32_t n = 0, m = 0;
+  const GLECMA_Value * mine = glecma_slots_value_words(from->intrinsics, &n);
+  const GLECMA_Value * theirs = glecma_slots_value_words(to->intrinsics, &m);
+  for (uint32_t i = 0; i < n && i < m; i++) {
+    if (mine[i] == object) {
+      return theirs[i];
+    }
+  }
+  return object;
+}
+
 #define REALM_WORD_ACCESSOR(name, field)                                                                         \
   GLECMA_Result glecma_realm_##name(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle * out,             \
       GLECMA_Failure * failure) {                                                                               \
@@ -764,6 +801,22 @@ GLECMA_Result glecma_realm_set_current(GLECMA_Agent * agent, GLECMA_Handle realm
   }
   glecma_store(agent, t, &t->current, glecma_hv(agent, realm));
   return GLECMA_OK;
+}
+
+bool glecma_realm_several(const GLECMA_Agent * agent) {
+  return agent->realm_ordinals_drawn > 1u;
+}
+
+GLECMA_Value glecma_realm_current_word(const GLECMA_Agent * agent) {
+  const RealmTable * t = table_of(agent);
+  return t == NULL ? GLECMA_UNDEFINED : t->current;
+}
+
+void glecma_realm_switch(GLECMA_Agent * agent, GLECMA_Value realm) {
+  RealmTable * t = table_of(agent);
+  if (t != NULL && !glecma_value_is_undefined(realm) && t->current != realm) {
+    glecma_store(agent, t, &t->current, realm);
+  }
 }
 
 GLECMA_Result glecma_realm_current(GLECMA_Agent * agent, GLECMA_Handle * out_realm, GLECMA_Failure * failure) {

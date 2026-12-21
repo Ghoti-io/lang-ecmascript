@@ -5,9 +5,9 @@ F	Function (constructor, apply, bind, call, toString, Symbol.hasInstance), %Thro
 B	Boolean	20.3	Boolean	done	boolean_to_string,boolean_value_of	2
 S	Symbol, registry, well-known symbols	20.4	Symbol	done	symbol_get_description,symbol_key_for,symbol_to_primitive,symbol_to_string,symbol_value_of	2
 E	Error, NativeErrors, AggregateError, cause, Error.isError; extension: stack	20.5	Error, NativeErrors, AggregateError	done	error_is_error	2
-R	Reflect	28.1	Reflect	pending		3
-P	Proxy, Proxy.revocable	28.2, 10.5	Proxy	pending		3
-NS	Module namespace exotic object (type and internal methods only; bindings are M5 s3's)	28.3, 10.4.6	none in M4: language/module-code/namespace imports modules and is M5 s3's	pending		3
+R	Reflect	28.1	Reflect	done		3
+P	Proxy, Proxy.revocable	28.2, 10.5	Proxy	done	proxy_construct,proxy_revocable,proxy_revoke	3
+NS	Module namespace exotic object (type and internal methods only; bindings are M5 s3's)	28.3, 10.4.6	none in M4: language/module-code/namespace imports modules and is M5 s3's	done		3
 N	Number	21.1	Number	started		4
 I	BigInt	21.2	BigInt	started		4
 M	Math (incl. f16round, sumPrecise)	21.3	Math	pending		4

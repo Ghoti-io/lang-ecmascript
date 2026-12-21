@@ -221,6 +221,21 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_realm_set_host_defined(GLECMA_Agent * a
     GLECMA_Handle value, GLECMA_Failure * failure);
 
 
+/** @brief The object `realm` has where the current realm has `object`: the same intrinsic of the other realm, or
+ *  `object` itself when it is no intrinsic of the current one. Plain C (GetPrototypeFromConstructor's fallback,
+ *  clause 10.1.14 step 4). */
+GLECMA_INTERNAL_API GLECMA_Value glecma_realm_counterpart(const GLECMA_Agent * agent, GLECMA_Value object,
+    GLECMA_Value realm);
+
+/** @brief Whether more than one realm has ever been made: until then every function's realm is the current one. */
+GLECMA_INTERNAL_API bool glecma_realm_several(const GLECMA_Agent * agent);
+
+/** @brief The current realm as a word, or undefined. Plain C. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_realm_current_word(const GLECMA_Agent * agent);
+
+/** @brief Makes `realm` (a realm's word, not undefined) current. No allocation. */
+GLECMA_INTERNAL_API void glecma_realm_switch(GLECMA_Agent * agent, GLECMA_Value realm);
+
 /** @brief The realm whose functions are running (the current Realm Record):
  *  makes the realm in `realm` the current one (no handle: none), and finds it.
  *  The table holds it strongly while it is current. */
