@@ -90,8 +90,11 @@ static inline uint32_t glecma_frame_argument_count(uint64_t word) {
   return (uint32_t)word;
 }
 static inline GLECMA_FrameKind glecma_frame_kind(uint64_t word) {
-  return (GLECMA_FrameKind)((word >> 32) & 0xffu);
+  return (GLECMA_FrameKind)((word >> 32) & 0x7fu);
 }
+/* The frame took the place of a frame of user code, which only strict code leaves by a tail call: a read of the
+ * function's `caller` must answer null and never name the frame below. */
+#define GLECMA_FRAME_TAILED_BY_STRICT ((uint64_t)1 << 39)
 /* The frames a proper tail call dropped from under this one (clause 15.10), counted up to the limit of the field. */
 #define GLECMA_FRAME_ELIDED_MAX 0xffffffu
 static inline uint32_t glecma_frame_elided(uint64_t word) {

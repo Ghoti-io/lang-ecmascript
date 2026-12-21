@@ -155,6 +155,7 @@ static const Bit unit_flags[] = {
     {GLECMA_UNIT_GENERATOR, "generator"},
     {GLECMA_UNIT_ASYNC, "async"},
     {GLECMA_UNIT_MODULE_CODE, "module-code"},
+    {GLECMA_UNIT_KEEPS_ARGUMENTS, "keeps-arguments"},
 };
 
 static const Bit context_flags[] = {

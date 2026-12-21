@@ -47,9 +47,10 @@ OPERANDS = (
     '({get length() { __log("length"); return 2; }, get 0() { __log("0"); return "a"; }, 1: "b"})',
     '({get name() { __log("name"); return "N"; }, get message() { __log("message"); return "M"; }})',
     '({get then() { __log("then"); return function (r) { __log("called"); r(7); }; }})',
-    # Strict, so that neither engine gives the function own caller and arguments properties.
-    '(function f(a, b) { "use strict"; __log("fn " + arguments.length); return a; })',
+    # One of each mode: a sloppy function has own caller and arguments, a strict one has not.
+    '(function f(a, b) { __log("fn " + arguments.length); return a; })',
     '(function () { "use strict"; __log("this " + typeof this); return this; })',
+    '(function g() { __log("caller " + typeof g.caller + " " + (g.arguments === null)); return 1; })',
     '({[Symbol.toPrimitive]: function (hint) { __log("hint " + hint); return 3; }})',
 )
 
@@ -310,6 +311,67 @@ LIST = r'''__run(function () {
 });'''
 
 
+# The own `caller` and `arguments` of a sloppy plain function: its shape, what a read answers from where, and what a
+# call through each built-in that calls back reveals. A name, or null, is written; never a function of the engine.
+LEGACY_PRELUDE = r'''
+function __who(c) { return c === null ? "null" : typeof c === "function" ? "fn " + c.name : typeof c; }
+function __cal() { __log("caller " + __who(__cal.caller)); return 0; }
+function __shape(f) {
+  var names = Object.getOwnPropertyNames(f), out = "";
+  for (var i = 0; i < names.length; i++) out = out + names[i] + ",";
+  __log(out);
+  __own(f, "caller");
+  __own(f, "arguments");
+}
+'''
+LEGACY_KINDS = (
+    "function f(a) {}", "function (a, b) {}", "Function('return 1')", "function (a = 1) {}", "function (...r) {}",
+    "function () { 'use strict'; }", "() => 1", "({m() {}}).m", "function* () {}", "async function () {}",
+    "async () => 1", "(class C {})", "(class C { m() {} }).prototype.m", "(function () {}).bind(1)", "Object.keys",
+)
+# Each is the body of a sloppy function `outer`, which the callee's `caller` is read under.
+LEGACY_CALLS = (
+    "__cal()", "__cal.call(null)", "__cal.apply(null, [1])", "__cal.apply(null, {length: 1})",
+    "Reflect.apply(__cal, null, [])", "Reflect.construct(__cal, [])", "new __cal()", "__cal.bind(null)()",
+    "new Proxy(__cal, {})()", "new Proxy(__cal, {apply: function trap(t) { return t(); }})()", "eval('__cal()')",
+    "(0, eval)('__cal()')", "Function('return __cal()')()", "__cal(...[1])", "__cal`x`",
+    "Object.groupBy([1], __cal)", "new Promise(__cal)", "String({toString: __cal})", "Number({valueOf: __cal})",
+    "+{valueOf: __cal}", "`${{toString: __cal}}`", "({}) instanceof ({[Symbol.hasInstance]: __cal})",
+    "Object.defineProperty({}, 'a', {get: __cal}).a", "Object.defineProperty({}, 'a', {set: __cal}).a = 1",
+    "new Proxy({}, {get: __cal}).x", "'x' in new Proxy({}, {has: __cal})",
+    "Reflect.get(Object.defineProperty({}, 'a', {get: __cal}), 'a')",
+    "Object.assign({}, Object.defineProperty({}, 'a', {get: __cal, enumerable: true}))",
+    "Object.entries(Object.defineProperty({}, 'a', {get: __cal, enumerable: true}))",
+    "Object.defineProperties({}, Object.defineProperty({}, 'a', {get: __cal, enumerable: true}))",
+    "new Error({toString: __cal})", "Symbol({toString: __cal})", "Array.prototype.push.call({length: {valueOf: __cal}}, 1)",
+    "Array.prototype.join.call({length: 1, 0: {toString: __cal}})", "(() => __cal())()", "({m() { return __cal(); }}).m()",
+    "(function* () { __cal(); })().next()", "(function () { 'use strict'; return __cal(); })()",
+    "(function () { 'use strict'; return __cal.call(null); })()", "(function () { 'use strict'; return (() => __cal())(); })()",
+)
+LEGACY_ARGUMENTS = (
+    "function a(x, y) { return a.arguments; } return a(1, 2, 3);", "function a(x, y) { return a.arguments; } return a(1);",
+    "function a(x) { x = 9; return a.arguments; } return a(1);",
+    "function a(x) { arguments[0] = 7; return [a.arguments[0], x]; } return a(1);",
+    "function a(x) { var q = a.arguments; q[0] = 7; return [x, a.arguments[0], q === a.arguments]; } return a(1);",
+    "function a(x) { var k = () => x; x = 5; return a.arguments; } return a(1);",
+    "function a(x, ...r) { return a.arguments; } return a(1, 2, 3);",
+    "function a() { var n = Object.getOwnPropertyNames(a.arguments); return n; } return a(1, 2);",
+    "function a(x) { if (x > 0) return [a(x - 1), a.arguments[0]]; return a.arguments[0]; } return a(2);",
+    "function a(x) { return a.arguments; } a(1); return [a.arguments, a.caller];",
+    "function a(x) { var q = a.arguments; return [Object.prototype.toString.call(q), q.callee === a, q.length]; } return a(1);",
+    "function a(x) { a.caller = 1; return [a.caller === null, delete a.caller]; } return a(1);",
+    "function a() { Object.defineProperty(a, 'caller', {value: null}); return 1; } function b() { return a(); } return b();",
+)
+
+
+def legacy_programs(pruned):
+    shapes = "\n".join("__run(function () { __shape(%s); });" % ("(" + kind + ")") for kind in LEGACY_KINDS)
+    calls = "\n".join("__run(function () { (function outer() { %s; })(); });" % call for call in LEGACY_CALLS)
+    args = "\n".join("__run(function () { %s });" % body for body in LEGACY_ARGUMENTS)
+    return [pruned + PRELUDE + LEGACY_PRELUDE + body + "\nPromise.resolve().then(function () { return __t; });\n"
+            for body in (shapes, calls, args)]
+
+
 def fixed_programs(data, pruned, absent):
     holders = {}
     for holder, prop in data:
@@ -371,7 +433,7 @@ def main():
         rng = random.Random("%d:%d" % (args.seed, i))
         with open(os.path.join(args.out, "%06d.js" % i), "w", encoding="utf-8") as handle:
             handle.write(program(rng, functions, data, pruned))
-    for i, text in enumerate(fixed_programs(data, pruned, read_absent(args.root)), args.count):
+    for i, text in enumerate(fixed_programs(data, pruned, read_absent(args.root)) + legacy_programs(pruned), args.count):
         with open(os.path.join(args.out, "%06d.js" % i), "w", encoding="utf-8") as handle:
             handle.write(text)
 

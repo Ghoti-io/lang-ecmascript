@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -1049,7 +1049,7 @@
+   // A watched property: the write reaches the hook once it has succeeded,
+   // with the data value before it (held: the steps below are GC points).
+   bool watched = (glecma_info_watch(w.info) & GLECMA_WATCH_WRITE) != 0;
+-  if (is_live(w.info)) {
++  if (is_live(w.info) && f == 0xffffffffu) {
+     // Not writable and not configurable: a define that validation let through changes nothing, and must not turn
+     // the slot into a data property that keeps this moment's value.
+     return GLECMA_OK;

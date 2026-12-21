@@ -304,6 +304,20 @@ GLECMA_INTERNAL_API GLECMA_RestartAnswer glecma_interp_restartable(GLECMA_Agent 
 GLECMA_INTERNAL_API GLECMA_Result glecma_interp_restart(GLECMA_Agent * agent, GRCORE_FrameRef frame,
     GLECMA_Failure * failure);
 
+/**
+ * @brief What the own `caller` of a sloppy plain function answers now (documentation/design.md, "`caller` and
+ *   `arguments`"): the function whose frame is below the function's topmost frame, or null. Null when the function is
+ *   not on the stack, when nothing but top-level code is below it, when the caller is strict code, a public built-in
+ *   that does not only forward the call, or a tail call left no frame for it. Never a built-in or a private helper.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_function_caller(GLECMA_Agent * agent, GLECMA_Value function,
+    GLECMA_Handle out);
+
+/** @brief What the own `arguments` of a sloppy plain function answers now: a new, unmapped copy of the arguments of
+ *  its topmost frame, or null when it is not on the stack. A parameter the frame holds reads as it is now. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_function_arguments(GLECMA_Agent * agent, GLECMA_Value function,
+    GLECMA_Handle out);
+
 /** @brief The engine's entry function for `grcore_run`; `state` is the agent. */
 GLECMA_INTERNAL_API GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state);
 

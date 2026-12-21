@@ -513,3 +513,9 @@
 490|a-namespace-takes-a-set|[[Set]] on a module namespace object answers true|490-a-namespace-takes-a-set.patch|test-quiet
 491|a-delegated-delete-loses-its-answer|A delete a proxy performs leaves no answer in its register|491-a-delegated-delete-loses-its-answer.patch|test-quiet
 492|a-revoked-proxy-is-not-an-array|IsArray answers false for a revoked proxy instead of throwing|492-a-revoked-proxy-is-not-an-array.patch|test-quiet
+493|a-strict-function-is-given-as-caller|caller answers a strict function's frame|493-a-strict-function-is-given-as-caller.patch|test-quiet
+494|a-strict-tail-call-is-not-marked|The frame a strict tail call pushed names the frame below the one it replaced|494-a-strict-tail-call-is-not-marked.patch|test-quiet
+495|a-builtin-below-is-passed-over|A public built-in that called a function is passed over, so its own caller is named|495-a-builtin-below-is-passed-over.patch|test-quiet
+496|a-define-keeps-a-live-value|A define that changes nothing turns a live caller into a data property|496-a-define-keeps-a-live-value.patch|test-quiet
+497|the-extra-arguments-are-dropped|A plain sloppy function's call keeps no list for the arguments past its parameters|497-the-extra-arguments-are-dropped.patch|test-quiet
+498|a-restart-clears-the-argument-list|A restarted frame loses the arguments past its parameters|498-a-restart-clears-the-argument-list.patch|test-quiet

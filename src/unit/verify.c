@@ -304,6 +304,11 @@ static bool check_header(V * v) {
       u->source_start > u->source_end) {
     return refuse(v, GLECMA_VERIFY_HEADER, 0);
   }
+  /* Only a plain function of sloppy code, which is never a built-in, keeps its arguments for `arguments`. */
+  if ((u->flags & GLECMA_UNIT_KEEPS_ARGUMENTS) != 0 && (u->kind != GLECMA_FNKIND_FUNCTION || u->privileged != 0 ||
+          (u->flags & (GLECMA_UNIT_STRICT | GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) != 0)) {
+    return refuse(v, GLECMA_VERIFY_HEADER, 0);
+  }
   /* The loader, not the bytes, says where a unit came from. */
   if ((u->privileged != 0 || declared(u, GLECMA_SET_PRIVILEGED)) &&
       (v->options->origin != GLECMA_ORIGIN_IMAGE || u->privileged == 0 || !declared(u, GLECMA_SET_PRIVILEGED))) {

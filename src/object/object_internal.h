@@ -419,6 +419,11 @@ GLECMA_INTERNAL_API const GRHEAP_Type * glecma_arguments_heap_type(void);
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_script_function_heap_type(void);
 
 /* lazy.c */
+/* A sloppy plain function's own `caller` and `arguments` (materializers.def); the argument is the function. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_materialize_function_caller(GLECMA_Agent * agent, GLECMA_Value argument,
+    GLECMA_Handle out, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API GLECMA_Result glecma_materialize_function_arguments(GLECMA_Agent * agent, GLECMA_Value argument,
+    GLECMA_Handle out, GLECMA_Failure * failure);
 GLECMA_INTERNAL_API GLECMA_Result glecma_materialize_test_digits(GLECMA_Agent * agent, GLECMA_Value argument,
     GLECMA_Handle out, GLECMA_Failure * failure);
 GLECMA_INTERNAL_API GLECMA_Result glecma_materialize_test_large(GLECMA_Agent * agent, GLECMA_Value argument,

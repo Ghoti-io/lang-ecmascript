@@ -30,6 +30,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "agent/agent_internal.h"
+#include "interp/interp.h"
 #include "object/object_internal.h"
 #include "string/str.h"
 
@@ -51,6 +52,18 @@ const char * glecma_materializer_name(GLECMA_Materializer id) {
 
 GLECMA_MaterializeFn glecma_materializer_fn(GLECMA_Materializer id) {
   return (unsigned)id < GLECMA_MATERIALIZER_COUNT ? materializers[id].fn : NULL;
+}
+
+GLECMA_Result glecma_materialize_function_caller(GLECMA_Agent * agent, GLECMA_Value argument, GLECMA_Handle out,
+    GLECMA_Failure * failure) {
+  (void)failure;
+  return glecma_interp_function_caller(agent, argument, out);
+}
+
+GLECMA_Result glecma_materialize_function_arguments(GLECMA_Agent * agent, GLECMA_Value argument, GLECMA_Handle out,
+    GLECMA_Failure * failure) {
+  (void)failure;
+  return glecma_interp_function_arguments(agent, argument, out);
 }
 
 static double number_of(GLECMA_Value v) {

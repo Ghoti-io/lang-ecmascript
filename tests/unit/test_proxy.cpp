@@ -394,7 +394,7 @@ TEST(Proxy, ATrapThatRevokesItsOwnProxyFinishesItsOperation) {
     const std::string name = o.trap;
     const std::string answer = name == "getPrototypeOf" ? "null" : name == "isExtensible" ? "true"
         : name == "preventExtensions" || name == "getOwnPropertyDescriptor" ? "undefined"
-        : name == "ownKeys" ? "['length', 'name', 'prototype']" : name == "construct" ? "{}" : "false";
+        : name == "ownKeys" ? "['length', 'name', 'arguments', 'caller', 'prototype']" : name == "construct" ? "{}" : "false";
     const std::string body = "var v; var h = {" + name + ": function () { v.revoke(); return " + answer +
         "; }}; v = Proxy.revocable(function () {}, h); var p = v.proxy; " + o.operation + "; var first = 'done'; " +
         o.operation + "; r = 'no';";

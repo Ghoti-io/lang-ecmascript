@@ -848,7 +848,10 @@ static uint32_t fill_frame(GLECMA_Agent * agent, uint64_t * S, const GLECMA_Unit
     for (uint32_t i = 0; i < count && i < unit->param_count; i++) {
       S[GLECMA_FRAME_HEADER_SLOTS + i] = words[i];
     }
-    if ((unit->flags & GLECMA_UNIT_USES_ARGUMENTS) != 0 && unit->param_count < unit->slot_count) {
+    // A function that only keeps its arguments for `f.arguments` needs the list for the ones past its parameters.
+    if (((unit->flags & GLECMA_UNIT_USES_ARGUMENTS) != 0 ||
+            (count > unit->param_count && (unit->flags & GLECMA_UNIT_KEEPS_ARGUMENTS) != 0)) &&
+        unit->param_count < unit->slot_count) {
       S[GLECMA_FRAME_HEADER_SLOTS + unit->param_count] = array;
     }
   }
@@ -1696,11 +1699,15 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
     bool replace = false;
     uint64_t replaced_bytes = 0;
     uint32_t elided = 0;
+    uint64_t tailed = 0;
     if (tail && grcore_stack_top(r->stack).offset == r->frame.offset && tail_replaceable(r)) {
       replace = true;
       replaced_bytes = GLECMA_CORE_FRAME_HEADER_BYTES + 8u * ((uint64_t)GLECMA_FRAME_HEADER_SLOTS + r->unit->slot_count);
       elided = glecma_frame_elided(r->S[GLECMA_FRAME_ARGUMENTS]);
       elided = elided < GLECMA_FRAME_ELIDED_MAX ? elided + 1u : elided;
+      // A user frame that tail-calls is strict code's; a built-in's frame hands on what the frame it replaced said.
+      tailed = r->unit->privileged == 0 ? GLECMA_FRAME_TAILED_BY_STRICT
+                                        : r->S[GLECMA_FRAME_ARGUMENTS] & GLECMA_FRAME_TAILED_BY_STRICT;
     }
     // The engine's own caps on the guest stack come first, before runtime-core's depth budget is charged: a host
     // budget set below them ends the run with the budget's verdict, never with a RangeError the program could catch.
@@ -1772,7 +1779,8 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
     }
     uint64_t * S = grcore_stack_slots(r->stack, frame);
     uint32_t count = fill_frame(agent, S, unit, function, args);
-    S[GLECMA_FRAME_ARGUMENTS] = glecma_frame_with_elided(glecma_frame_arguments(GLECMA_FRAME_SCRIPT, count), elided);
+    S[GLECMA_FRAME_ARGUMENTS] =
+        glecma_frame_with_elided(glecma_frame_arguments(GLECMA_FRAME_SCRIPT, count), elided) | tailed;
     if (__builtin_expect(agent->seam != NULL, 0) && glecma_seam_attached(agent->seam)) {
       side_copy(agent, r->stack, unit, S, args, count);
     }
@@ -3880,6 +3888,17 @@ static GLECMA_Result frame_evaluation(Run * r, GLECMA_Handle * out) {
   return s;
 }
 
+static GLECMA_Result define_legacy(GLECMA_Agent * agent, GLECMA_Handle function, const char * name,
+    GLECMA_Materializer materializer) {
+  GLECMA_Handle key;
+  GLECMA_Result s = glecma_key_from_latin1(agent, (const uint8_t *)name, strlen(name), &key, NULL);
+  bool ok = false;
+  if (s == GLECMA_OK) {
+    s = glecma_object_define_lazy(agent, function, key, 0u, materializer, GLECMA_UNDEFINED, &ok, NULL);
+  }
+  return s == GLECMA_OK && !ok ? GLECMA_ERR_INTERNAL : s;
+}
+
 /* CreateClosure: the function object of the nested unit constant `k`, with the environment (and, for an arrow
  * function, the `this` and new.target) of the frame; `length`, `name` and, for a plain function, `prototype`. */
 static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLECMA_Result * result, bool * declined) {
@@ -3888,7 +3907,9 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
   // What the closure needs of the function is in the constant, compiled or not: its unit record is bound, and
   // numbered, at its first call, in both compile modes.
   uint32_t ordinal, kind, formal_length, suspends;
+  bool sloppy_plain; // A plain function of sloppy code, which has own `caller` and `arguments`.
   if (c->type == GLECMA_CONSTANT_UNIT) {
+    sloppy_plain = (c->u.unit->flags & GLECMA_UNIT_KEEPS_ARGUMENTS) != 0;
     suspends = c->u.unit->flags & (GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC);
     ordinal = c->u.unit->ordinal;
     kind = c->u.unit->kind;
@@ -3898,6 +3919,8 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
     ordinal = c->u.uncompiled.ordinal;
     kind = c->u.uncompiled.kind;
     formal_length = c->u.uncompiled.formal_length;
+    sloppy_plain = r->unit->privileged == 0 && kind == GLECMA_FNKIND_FUNCTION && suspends == 0 &&
+        (c->u.uncompiled.flags & GLECMA_CONTEXT_STRICT) == 0;
   } else {
     *declined = true;
     return P_REFUSED;
@@ -3961,6 +3984,14 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
     }
     if (t == GLECMA_OK) {
       t = define_named_data(r, fn, "name", name, false, false, true);
+    }
+  }
+  if (t == GLECMA_OK && sloppy_plain) {
+    // Own `arguments` and `caller`, before `prototype` as V8 orders them: data properties that are not writable,
+    // enumerable or configurable, whose value is read from the running stack each time (object.c, materialize).
+    t = define_legacy(agent, fn, "arguments", GLECMA_MATERIALIZER_FUNCTION_ARGUMENTS);
+    if (t == GLECMA_OK) {
+      t = define_legacy(agent, fn, "caller", GLECMA_MATERIALIZER_FUNCTION_CALLER);
     }
   }
   if (t == GLECMA_OK && kind == GLECMA_FNKIND_FUNCTION) {
@@ -6179,7 +6210,7 @@ GLECMA_Result glecma_interp_restart(GLECMA_Agent * agent, GRCORE_FrameRef frame,
     const GLECMA_Value * values;
     uint32_t count;
     (void)glecma_seam_side_find(agent->seam, (uint32_t)index, (uint32_t)S[GLECMA_FRAME_NUMBER], &values, &count);
-    if ((unit->flags & GLECMA_UNIT_USES_ARGUMENTS) != 0) {
+    if ((unit->flags & (GLECMA_UNIT_USES_ARGUMENTS | GLECMA_UNIT_KEEPS_ARGUMENTS)) != 0) {
       s = glecma_slots_new(agent, count, &array, failure);
       for (uint32_t i = 0; s == GLECMA_OK && i < count; i++) {
         s = glecma_slots_set(agent, array, i, values[i]);
@@ -6203,12 +6234,18 @@ GLECMA_Result glecma_interp_restart(GLECMA_Agent * agent, GRCORE_FrameRef frame,
     if (i < unit->param_count && unit->written_param_count == 0) {
       continue; // nothing the body could write: the parameters are still the arguments
     }
+    if (i == unit->param_count && unit->written_param_count == 0 &&
+        (unit->flags & (GLECMA_UNIT_USES_ARGUMENTS | GLECMA_UNIT_KEEPS_ARGUMENTS)) != 0) {
+      continue; // the argument list, which the body cannot write either
+    }
     S[GLECMA_FRAME_HEADER_SLOTS + i] = unit->slot_types[i] == GLECMA_SLOT_VALUE ? GLECMA_UNDEFINED : 0;
     if (i < unit->param_count && copied && i < count) {
       S[GLECMA_FRAME_HEADER_SLOTS + i] = values[i];
     }
   }
-  if (array != GLECMA_NO_HANDLE && (unit->flags & GLECMA_UNIT_USES_ARGUMENTS) != 0 && unit->param_count < unit->slot_count) {
+  if (array != GLECMA_NO_HANDLE &&
+      (unit->flags & (GLECMA_UNIT_USES_ARGUMENTS | GLECMA_UNIT_KEEPS_ARGUMENTS)) != 0 &&
+      unit->param_count < unit->slot_count) {
     GLECMA_Value a = GLECMA_UNDEFINED;
     (void)glecma_handle_get(agent, array, &a);
     S[GLECMA_FRAME_HEADER_SLOTS + unit->param_count] = a;

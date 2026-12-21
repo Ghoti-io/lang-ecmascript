@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1706,7 +1706,7 @@
+       elided = glecma_frame_elided(r->S[GLECMA_FRAME_ARGUMENTS]);
+       elided = elided < GLECMA_FRAME_ELIDED_MAX ? elided + 1u : elided;
+       // A user frame that tail-calls is strict code's; a built-in's frame hands on what the frame it replaced said.
+-      tailed = r->unit->privileged == 0 ? GLECMA_FRAME_TAILED_BY_STRICT
++      tailed = r->unit->privileged == 0 ? 0
+                                         : r->S[GLECMA_FRAME_ARGUMENTS] & GLECMA_FRAME_TAILED_BY_STRICT;
+     }
+     // The engine's own caps on the guest stack come first, before runtime-core's depth budget is charged: a host

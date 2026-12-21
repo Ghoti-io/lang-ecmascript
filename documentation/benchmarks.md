@@ -998,3 +998,18 @@ only; the empty loop 4,378 ns an iteration):
 Every operation on a proxy runs a routine of the image; there is no fast path. A set through a proxy with no trap
 costs more than one with a trap because the forwarded [[Set]] keeps the proxy as the receiver, so the target's
 [[Set]] asks the proxy for its property and defines it, two more routines.
+
+### `caller` and `arguments` of sloppy functions (before and after)
+
+`bench/builtins.c` and `bench/interp.c`, release build in the pinned build image, before and after plain sloppy
+functions gained their own `caller` and `arguments`, alternating runs on a shared host; nanoseconds an iteration.
+
+| Case | before (two runs) | after (two runs) |
+| --- | --- | --- |
+| a call of a script function | 5,714 and 5,855 | 5,574 and 5,483 |
+| a call with two arguments past the parameters | 5,783 and 5,849 | 5,565 and 5,601 |
+| a function expression made | 5,664 and 5,698 | 5,983 and 6,051 |
+
+A call pays nothing, extra arguments included. Making a plain sloppy function costs about 6 percent more an iteration
+of the loop that makes one: two more properties are defined. The interpreter's cases (one run after, one loaded run
+discarded) are as before.

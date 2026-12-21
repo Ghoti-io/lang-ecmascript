@@ -1,0 +1,11 @@
+--- a/src/interp/function_legacy.c
++++ b/src/interp/function_legacy.c
+@@ -102,7 +102,7 @@
+     const GLECMA_Unit * unit = (const GLECMA_Unit *)(uintptr_t)unit_word;
+     if (unit->privileged != 0) {
+       // A private helper is the engine at work for the code below it; a public built-in is where the call came from.
+-      if (unit->visibility == GLECMA_VISIBILITY_PUBLIC_BUILTIN && !forwards(agent, (GLECMA_Value)function)) {
++      if (unit->visibility == GLECMA_VISIBILITY_PUBLIC_BUILTIN && !forwards(agent, (GLECMA_Value)function) && function == 0) {
+         return GLECMA_NULL;
+       }
+     } else if (unit->kind != GLECMA_UNITKIND_SCRIPT && unit->kind != GLECMA_UNITKIND_MODULE &&

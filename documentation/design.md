@@ -2887,7 +2887,12 @@ then becomes the data property it stood for, by a transition. A refusal
 leaves the slot lazy and the object as it was (planted defect 195). Until
 made, the slot is found but issues no record. A test reads a lazy object and
 a plain one through every reflection path and finds no difference; the
-differential's model has the plain data property.
+differential's model has the plain data property. Two materializers are
+**live** (a sloppy function's `caller` and `arguments`): each is given the
+object, its value is written into the slot for the read at hand, and the
+property stays lazy, so the next read asks again; a define that validation
+lets through changes nothing in it. The value last read stays reachable from
+the function until the next read.
 
 **The `object_properties` option** caps the own named properties of one
 object (its elements have caps of their own, below):
@@ -3477,12 +3482,42 @@ the host makes belongs to the host API, which does not exist yet.
 `%Object.prototype%` of every realm is an immutable prototype exotic object (clause 10.4.7): it carries an internal
 slot that OrdinarySetPrototypeOf reads, and accepts no prototype but the null it has.
 
-### The restricted properties of functions
+### `caller` and `arguments`
 
-No function has an own `caller` or `arguments`, sloppy functions included. A read of either reaches the accessors of
-`Function.prototype`, which always throw a TypeError (clause 10.2.4). The edition permits a host to give sloppy
-functions own properties instead; this engine does not, so no script can walk its callers. The test262 tests that
-expect the permitted extension are recorded as implementation-defined.
+The edition puts `caller` and `arguments` on `Function.prototype` as accessors that always throw (clause 10.2.4), and
+permits a host to give a function of sloppy code its own (clause 17, "Forbidden Extensions"). This engine does what
+Node does, because old code (`callParent` helpers, stack walkers) reads them. Functions of strict code, classes,
+arrows, methods, getters, setters, generators, async functions, bound functions and built-ins have none, and a read of
+either on one reaches the accessors and throws.
+
+**Which functions.** A plain function of sloppy code: a declaration, an expression, or one made by `Function`,
+whatever its parameters. Each has two own data properties, `arguments` then `caller`, ahead of `prototype`, not
+writable, not enumerable and not configurable.
+
+**The values are read from the running stack**, at each [[Get]] and [[GetOwnProperty]]. They are the one exception
+here to the invariant of clause 6.1.7.3 that a property that is neither writable nor configurable keeps its value, and
+it is V8's: an `Object.defineProperty` of the value it had before the function was called is refused while it runs.
+Both are `null` when the function has no frame on the stack; where it has several, the topmost answers.
+
+**`caller`** is the function of the frame below. Script, module and eval code are passed over, and so is every private
+helper of the built-in dialect (the engine at work for an operator, a conversion or a proxy trap), so none of them is
+ever seen. It is `null` when nothing is left; when the function found is strict, a class's constructor, method, field
+initializer or static block among them; when a public built-in is what called (a callback of `Object.groupBy`, a
+promise's executor, `String(object)`); and when the frame took the place of a strict function's by a tail call, so
+that the frame below is never named in its stead. `call`, `apply`, `Reflect.apply`, `Reflect.construct`, `eval`,
+bound functions and proxies are seen through, as are the built-ins that V8 has no script frame for (the Error
+constructors, `Symbol`, `Object.defineProperty`, `Object.defineProperties`, `Array.prototype.push`, `JSON`'s two
+methods): the list is in `src/interp/function_legacy.c`. A function returned as `caller` may be an arrow, a method, a
+generator or an async function; never a strict one, never a built-in, never a bound function or a proxy.
+
+**`arguments`** is a new object at each read, holding the arguments of the call, `length` and `callee`, with no tie to
+the parameters either way. An argument that has a parameter reads as the frame holds that parameter now: `function
+f(x) { x = 9; return f.arguments[0] }` answers 9. A parameter that an environment holds (one a closure captures, or any
+of a function that uses `arguments`, `eval` or `with`) reads as it was passed. That is what V8 shows.
+
+**Cost.** No call pays for the reads. A plain sloppy function's unit keeps one more slot
+(`GLECMA_UNIT_KEEPS_ARGUMENTS`), which the call fills only when it gave more arguments than there are parameters, and
+making such a function defines the two properties. A frame marks that a strict tail call put it there.
 
 ### Stack traces
 
@@ -4010,7 +4045,8 @@ or a non-writable definition of a mapped index unmaps it. The `callee` accessor 
 property wait for the built-ins that supply the function they hold. [[Set]] writes through to the parameter and then
 runs the Ordinary algorithm, whose [[DefineOwnProperty]] on the receiver writes it again: the two are the specification's
 own, and one is redundant for a write to the object itself; the plants therefore target the mapping test, which both
-share.
+share. A plain sloppy function that cannot see `arguments` has the same reserved slot for its `arguments` property
+("`caller` and `arguments`"), filled only when a call gives more arguments than there are parameters.
 
 ### Compiling a function on its first call
 
@@ -4461,9 +4497,8 @@ The decisions that a reader may overrule:
   leaves. Its `length` and `name` are defined by `Function.prototype.bind` in the dialect (clause 20.2.3.2) after the
   kernel `bound_function_create` makes the object.
 - `%ThrowTypeError%` is one frozen function a realm, the getter and setter of `Function.prototype`'s `arguments` and
-  `caller` and of the `callee` of an unmapped arguments object (clause 10.2.4). No function has own `caller` or
-  `arguments` properties, so reading either of a sloppy function throws too; engines that add them as an extension
-  answer `null` there.
+  `caller` and of the `callee` of an unmapped arguments object (clause 10.2.4). A plain sloppy function has own
+  `caller` and `arguments` properties instead ("`caller` and `arguments`").
 - The own keys of an intrinsic are in the order of its table's rows, which follows V8's where the specification fixes
   none. The global object's order is the tables' section order.
 - `Object.is`, `Function.prototype.toString`, the `Boolean.prototype` and `Symbol.prototype` methods, `Symbol.keyFor`

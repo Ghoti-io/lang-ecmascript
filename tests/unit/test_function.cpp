@@ -98,11 +98,12 @@ TEST(Functions, ToStringShowsTheNativeForm) {
       "function f(a) { return 1 }");
 }
 
-// A function with no property of its own of these names inherits the accessor, which throws for every function
-// (clause 10.2.4); Node answers null for a sloppy function, which the specification does not.
-TEST(Functions, ASloppyFunctionHasNoCallerEither) {
+// A sloppy plain function has its own `caller`, which is null off the stack (test_legacy.cpp); a function without one
+// inherits the accessor of Function.prototype, which throws (clause 10.2.4).
+TEST(Functions, OnlyAPlainSloppyFunctionHasACallerOfItsOwn) {
   Machine m;
-  EXPECT_EQ(Eval(m, "var r; try { r = (function() {}).caller; } catch (e) { r = e.name; } r;"), "TypeError");
+  EXPECT_EQ(Eval(m, "var r = String((function() {}).caller); try { r += (() => 1).caller; } catch (e) { r += e.name; } r;"),
+      "nullTypeError");
 }
 
 // Compiled ahead of its first call or at it, a function's length is the same (ExpectedArgumentCount, clause 15.1.5).

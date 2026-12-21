@@ -5179,6 +5179,10 @@ static void unit_header(Fn * f, uint32_t kind, size_t start, size_t end, uint32_
     u->features = *c->features;
     u->features.size = (uint32_t)sizeof(u->features);
   }
+  if (!c->builtin && kind == GLECMA_FNKIND_FUNCTION &&
+      (u->flags & (GLECMA_UNIT_STRICT | GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) == 0) {
+    u->flags |= GLECMA_UNIT_KEEPS_ARGUMENTS;
+  }
 }
 
 /* The restart description: the parameters the body may write. A parameter is written when an instruction names
@@ -5414,8 +5418,9 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
   u->formal_length = formal;
   /* A function that can see an arguments object keeps every argument it was called with in the slot after the
    * parameters: the interpreter stores the argument list there at the call, because the parameter slots hold
-   * only as many arguments as there are parameters. */
-  f.next_slot = f.param_total + (((u->flags & GLECMA_UNIT_USES_ARGUMENTS) != 0) ? 1u : 0u);
+   * only as many arguments as there are parameters. A sloppy plain function keeps the slot too, for a read of its
+   * `arguments` property from outside. */
+  f.next_slot = f.param_total + (((u->flags & (GLECMA_UNIT_USES_ARGUMENTS | GLECMA_UNIT_KEEPS_ARGUMENTS)) != 0) ? 1u : 0u);
   f.max_slot = f.next_slot;
   if (c->builtin) {
     f.raw_slot = alloc_slot(&f); /* above the parameters and below every local, so no value shares it */

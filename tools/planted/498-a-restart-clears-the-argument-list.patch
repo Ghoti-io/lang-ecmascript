@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -6236,7 +6236,7 @@
+     }
+     if (i == unit->param_count && unit->written_param_count == 0 &&
+         (unit->flags & (GLECMA_UNIT_USES_ARGUMENTS | GLECMA_UNIT_KEEPS_ARGUMENTS)) != 0) {
+-      continue; // the argument list, which the body cannot write either
++      // the argument list is cleared with the other slots
+     }
+     S[GLECMA_FRAME_HEADER_SLOTS + i] = unit->slot_types[i] == GLECMA_SLOT_VALUE ? GLECMA_UNDEFINED : 0;
+     if (i < unit->param_count && copied && i < count) {

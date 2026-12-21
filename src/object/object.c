@@ -788,6 +788,13 @@ static GLECMA_Result own_change(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
   return GLECMA_OK;
 }
 
+// A lazy slot whose value is what its materializer says at each read, and so is never made into a data property.
+static bool is_live(uint32_t info) {
+  return glecma_info_kind(info) == GLECMA_PROP_LAZY &&
+         (glecma_info_materializer(info) == GLECMA_MATERIALIZER_FUNCTION_CALLER ||
+             glecma_info_materializer(info) == GLECMA_MATERIALIZER_FUNCTION_ARGUMENTS);
+}
+
 // Makes a lazy own property's value, if the object has one for `key`: the
 // materializer runs, then the property becomes the data property it stood
 // for. A GC point; a refusal leaves it lazy.
@@ -798,7 +805,8 @@ static GLECMA_Result materialize(GLECMA_Agent * agent, GLECMA_Handle object, GLE
     return GLECMA_OK;
   }
   GLECMA_MaterializeFn fn = glecma_materializer_fn((GLECMA_Materializer)glecma_info_materializer(w.info));
-  GLECMA_Value argument = own_value(glecma_hv(agent, object), &w);
+  const bool live = is_live(w.info);
+  GLECMA_Value argument = live ? glecma_hv(agent, object) : own_value(glecma_hv(agent, object), &w);
   GLECMA_Result r = glecma_scope_open(agent, failure);
   if (r != GLECMA_OK) {
     return r;
@@ -809,7 +817,13 @@ static GLECMA_Result materialize(GLECMA_Agent * agent, GLECMA_Handle object, GLE
     r = fn == NULL ? glecma_object_invalid(failure, "A lazy slot names no materializer")
                    : fn(agent, argument, value, failure);
   }
-  if (r == GLECMA_OK) {
+  if (r == GLECMA_OK && live) {
+    // The value of this moment goes into the slot, which the caller reads next; the property stays lazy, so the
+    // next read asks again. The fast paths and the location records never take a lazy slot.
+    GLECMA_Value now = glecma_hv(agent, object);
+    Own w2 = own_find(agent, now, glecma_hv(agent, key));
+    own_store(agent, now, &w2, glecma_hv(agent, value));
+  } else if (r == GLECMA_OK) {
     uint32_t info = glecma_info_make(glecma_info_attrs(w.info), GLECMA_PROP_DATA, glecma_info_watch(w.info), 0u);
     r = own_change(agent, object, key, GLECMA_MADE_RECONFIGURE, info, info, value, GLECMA_CELL_STORE_COUNT, failure);
   }
@@ -1035,6 +1049,11 @@ static GLECMA_Result apply(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Ha
   // A watched property: the write reaches the hook once it has succeeded,
   // with the data value before it (held: the steps below are GC points).
   bool watched = (glecma_info_watch(w.info) & GLECMA_WATCH_WRITE) != 0;
+  if (is_live(w.info)) {
+    // Not writable and not configurable: a define that validation let through changes nothing, and must not turn
+    // the slot into a data property that keeps this moment's value.
+    return GLECMA_OK;
+  }
   if (f == 0) {
     if (watched) {
       GLECMA_Value v = data_or_absent(ow, &w);

@@ -95,7 +95,10 @@ typedef enum GLECMA_UnitKind {
 #define GLECMA_UNIT_GENERATOR 0x80u
 #define GLECMA_UNIT_ASYNC 0x100u
 #define GLECMA_UNIT_MODULE_CODE 0x200u ///< Inside a Module: `import.meta` is allowed.
-#define GLECMA_UNIT_FLAGS_MASK 0x3FFu
+/** A function that has own `caller` and `arguments` (a plain function of sloppy code): its frame keeps the argument
+ * list, in the slot after the parameters, when the call gave more arguments than there are parameters. */
+#define GLECMA_UNIT_KEEPS_ARGUMENTS 0x400u
+#define GLECMA_UNIT_FLAGS_MASK 0x7FFu
 ///@}
 
 /** @brief Who may see a privileged unit; 0 for a unit that is not privileged. */

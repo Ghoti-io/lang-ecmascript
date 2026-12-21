@@ -10,6 +10,7 @@
 # - a pair pending for a story the catalog marks done must be in the exclusions table, not here.
 # A selector ending in / names every file under that directory; the mode is * or one mode.
 # selector	mode	cause	cleared by
+test/built-ins/GeneratorFunction/instance-restricted-properties.js	*	M4 s7 (GeneratorFunction)	M4 s7
 test/built-ins/Math/	*	M4 s4 (Math)	M4 s4
 test/annexB/built-ins/Array/	*	M4 s6 (Array)	M4 s6
 test/annexB/built-ins/TypedArrayConstructors/	*	M4 s11 (%TypedArray%)	M4 s11

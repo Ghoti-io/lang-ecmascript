@@ -181,6 +181,9 @@ int main(int argc, char ** argv) {
          " for (var i = 0; i < N; i++) { for (var k in o) { s++; } } s = i;", m, false, 1);
   report("a call of a script function", "function f(a, b) { return b; } var s = 0; for (var i = 0; i < N; i++) { s += f(1, i); } s = i;",
          n, false, 1);
+  report("a call with two arguments past the parameters", "function f(a) { return a; } var s = 0; for (var i = 0; i < N; i++) { s += f(i, 1, 2); } s = i;",
+         n, false, 1);
+  report("a function expression made", "var s; for (var i = 0; i < N; i++) { s = function() {}; } s = i;", n, false, 1);
   report("a call of the same function bound to one argument", "function f(a, b) { return b; } var g = f.bind(null, 1); var s = 0;"
          " for (var i = 0; i < N; i++) { s += g(i); } s = i;", n, false, 1);
   /* A property read and write through a proxy, beside the same on the object: with no trap the proxy's routine forwards

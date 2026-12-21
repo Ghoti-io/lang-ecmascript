@@ -1,0 +1,11 @@
+--- a/src/interp/function_legacy.c
++++ b/src/interp/function_legacy.c
+@@ -107,7 +107,7 @@
+       }
+     } else if (unit->kind != GLECMA_UNITKIND_SCRIPT && unit->kind != GLECMA_UNITKIND_MODULE &&
+                unit->kind != GLECMA_UNITKIND_EVAL) {
+-      if ((unit->flags & GLECMA_UNIT_STRICT) != 0 || !glecma_value_is_object((GLECMA_Value)function)) {
++      if (!glecma_value_is_object((GLECMA_Value)function)) {
+         return GLECMA_NULL;
+       }
+       return (GLECMA_Value)function;

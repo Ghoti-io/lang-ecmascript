@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -850,7 +850,7 @@
+     }
+     // A function that only keeps its arguments for `f.arguments` needs the list for the ones past its parameters.
+     if (((unit->flags & GLECMA_UNIT_USES_ARGUMENTS) != 0 ||
+-            (count > unit->param_count && (unit->flags & GLECMA_UNIT_KEEPS_ARGUMENTS) != 0)) &&
++            (count > unit->param_count && (unit->flags & GLECMA_UNIT_KEEPS_ARGUMENTS) != 0 && count == 0)) &&
+         unit->param_count < unit->slot_count) {
+       S[GLECMA_FRAME_HEADER_SLOTS + unit->param_count] = array;
+     }

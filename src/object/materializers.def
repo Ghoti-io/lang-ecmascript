@@ -21,6 +21,10 @@
  * whose measurement asks for one.
  */
 
+/* A sloppy plain function's own `caller` and `arguments`. Both are live: each read asks again (object.c,
+ * materialize), is given the function itself as the argument, and leaves the slot lazy. */
+GLECMA_MATERIALIZER(FUNCTION_CALLER, "function_caller", glecma_materialize_function_caller)
+GLECMA_MATERIALIZER(FUNCTION_ARGUMENTS, "function_arguments", glecma_materialize_function_arguments)
 /* The string of the decimal digits of an int32 argument. */
 GLECMA_MATERIALIZER(TEST_DIGITS, "test_digits", glecma_materialize_test_digits)
 /* A Latin-1 string of as many 'z' as the int32 argument: large enough, at a
