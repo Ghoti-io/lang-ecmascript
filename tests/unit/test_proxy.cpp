@@ -496,7 +496,11 @@ TEST(Proxy, StandsAsAPrototypeAReceiverAnIterableAndAnArrayLike) {
 // Random operations on an object and on a proxy of its twin whose every trap forwards with Reflect: no invariant
 // refuses a truthful answer, and the two stay the same object to every question. The generator is written in the
 // program, so a failure is reproduced by the seed it prints.
-TEST(Proxy, TruthfulTrapsAreNeverRefusedAndChangeNothing) {
+// Twelve seeds of ten rounds, each a test of its own, so that a torture gate can cut the suite into arms
+// (TORTURE_SHARDS_testProxy).
+class ProxyTruthful : public ::testing::TestWithParam<int> {};
+
+TEST_P(ProxyTruthful, TrapsAreNeverRefusedAndChangeNothing) {
   const std::string program =
       "var x = SEED; function rnd(n) { x = (x * 48271) % 2147483647; return x % n; } "
       "var keys = ['a', 'b', '0', 'length', Symbol.for('s')]; "
@@ -522,18 +526,19 @@ TEST(Proxy, TruthfulTrapsAreNeverRefusedAndChangeNothing) {
       "  case 9: return flags % 16 === 0 ? Reflect.preventExtensions(o) : Reflect.isExtensible(o); "
       "  default: return flags % 8 === 0 ? (Object.freeze(o), 'frozen') : Object.isFrozen(o); } } "
       "var bad = ''; var done = 0; "
-      "for (var round = 0; round < 40 && !bad; round++) { var plain = {}; var p = new Proxy({}, handler); "
+      "for (var round = 0; round < 10 && !bad; round++) { var plain = {}; var p = new Proxy({}, handler); "
       "  for (var i = 0; i < 60 && !bad; i++) { var op = rnd(11), k = keys[rnd(keys.length)], v = rnd(3), flags = rnd(1024); "
       "    var one, two; try { one = String(step(plain, op, k, v, flags)); } catch (e) { one = e.constructor.name; } "
       "    try { two = String(step(p, op, k, v, flags)); } catch (e) { two = e.constructor.name + ' ' + e.message; } "
       "    if (one !== two) bad = 'round ' + round + ' step ' + i + ' op ' + op + ': ' + one + ' / ' + two; done++; } } "
       "r = bad || done;";
-  for (const char * seed : {"1", "20260", "999983"}) {
-    std::string body = program;
-    body.replace(body.find("SEED"), 4, seed);
-    EXPECT_EQ(Js(body), "2400") << "seed " << seed;
-  }
+  std::string body = program;
+  body.replace(body.find("SEED"), 4, std::to_string(GetParam()));
+  EXPECT_EQ(Js(body), "600");
 }
+
+INSTANTIATE_TEST_SUITE_P(Seeds, ProxyTruthful,
+    ::testing::Values(1, 7, 113, 4099, 20260, 65537, 250007, 999983, 5000011, 40000003, 700000001, 2000000011));
 
 /* ---- Realms ------------------------------------------------------------------------------------------------------ */
 

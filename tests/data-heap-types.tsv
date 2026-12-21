@@ -30,7 +30,7 @@ lang-ecmascript host object	HostTypes.SlotsKeepWhatTheyHoldAndRawBytesAreKept
 lang-ecmascript host instance	HostTypes.SlotsKeepWhatTheyHoldAndRawBytesAreKept
 lang-ecmascript host instance, finalized	HostTypes.AScriptValueInRawBytesFailsTheStrayWordScan
 lang-ecmascript module namespace	ModuleNamespaceNames.NoneAtAll
-lang-ecmascript proxy	Proxy.TruthfulTrapsAreNeverRefusedAndChangeNothing
+lang-ecmascript proxy	ProxyTruthful.TrapsAreNeverRefusedAndChangeNothing
 lang-ecmascript private name	PrivateNames.IdentityAndDescription
 lang-ecmascript agent record	AtomIntern.EveryNameKeepsItsAtomAsTheTableGrows
 lang-ecmascript atom table	AtomIntern.EveryNameKeepsItsAtomAsTheTableGrows

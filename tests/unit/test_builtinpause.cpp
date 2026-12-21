@@ -34,6 +34,8 @@
 #include <ghoti.io/runtime-core/b/poll.h>
 #include <ghoti.io/runtime-core/b/request.h>
 
+#include <tuple>
+
 using namespace glecma_test;
 
 namespace {
@@ -143,51 +145,58 @@ const char * const trapped[] = {
 };
 #undef TRAP
 
+// One program with the fast paths on, or forced to the general path. Each is a test of its own, so that a torture gate
+// can cut the suite into arms (TORTURE_SHARDS_testBuiltinpause).
+using Case = std::tuple<const char *, bool>;
+
+std::string case_name(const ::testing::TestParamInfo<Case> & info) {
+  return std::to_string(info.index / 2) + (std::get<1>(info.param) ? "General" : "Fast");
+}
+
+class BuiltinPauseTrap : public ::testing::TestWithParam<Case> {};
+class BuiltinPauseProgram : public ::testing::TestWithParam<Case> {};
+class BuiltinPauseEvery : public ::testing::TestWithParam<uint64_t> {};
+class BuiltinPauseDepth : public ::testing::TestWithParam<uint64_t> {};
+
 }  // namespace
 
 // A pause at every poll of a proxy's operations: no trap runs twice and none is lost.
-TEST(BuiltinPause, NoProxyTrapRunsTwiceWhereverThePauseFalls) {
-  for (const char * source : trapped) {
-    for (bool general : {false, true}) {
-      const Outcome base = run(source, 0, general);
-      ASSERT_EQ(base.text.compare(0, 6, "value "), 0) << source << " -> " << base.text;
-      const Outcome counting = run(source, 1u << 30, general);
-      ASSERT_GT(counting.polls, 3u) << source;
-      for (uint64_t n = 1; n <= counting.polls; n++) {
-        const Outcome paused = run(source, n, general);
-        ASSERT_EQ(paused.text, base.text) << source << " paused at every " << n << "th poll";
-        if (n == 1) {
-          // A vote in a kernel's runtime poll is owed to the next guest poll, so not every poll is a pause.
-          ASSERT_GT(paused.pauses, counting.polls / 2) << source;
-        }
-      }
+TEST_P(BuiltinPauseTrap, RunsOnceWhereverThePauseFalls) {
+  const auto [source, general] = GetParam();
+  const Outcome base = run(source, 0, general);
+  ASSERT_EQ(base.text.compare(0, 6, "value "), 0) << source << " -> " << base.text;
+  const Outcome counting = run(source, 1u << 30, general);
+  ASSERT_GT(counting.polls, 3u) << source;
+  for (uint64_t n = 1; n <= counting.polls; n++) {
+    const Outcome paused = run(source, n, general);
+    ASSERT_EQ(paused.text, base.text) << source << " paused at every " << n << "th poll";
+    if (n == 1) {
+      // A vote in a kernel's runtime poll is owed to the next guest poll, so not every poll is a pause.
+      ASSERT_GT(paused.pauses, counting.polls / 2) << source;
     }
   }
 }
 
 // Every N from 1 up to the program's own number of polls: the paused run's answer is the unpaused answer, with the
 // fast paths on and off, and the pauses it took are the polls it saw divided by N (a poll that votes pauses once).
-TEST(BuiltinPause, EveryNthPollOfEveryProgramLeavesTheAnswerAlone) {
-  for (const char * source : programs) {
-    for (bool general : {false, true}) {
-      const Outcome base = run(source, 0, general);
-      ASSERT_EQ(base.text.compare(0, 6, "value "), 0) << source << " -> " << base.text;
-      const Outcome counting = run(source, 1u << 30, general); // a pauser that never fires: counts the polls
-      ASSERT_GT(counting.polls, 3u) << source;
-      std::vector<uint64_t> ns;
-      for (uint64_t n = 1; n <= std::min<uint64_t>(counting.polls, 24); n++) {
-        ns.push_back(n);
-      }
-      for (uint64_t n : {37u, 101u}) {
-        ns.push_back(n);
-      }
-      for (uint64_t n : ns) {
-        const Outcome paused = run(source, n, general);
-        EXPECT_EQ(paused.text, base.text) << source << " every " << n << (general ? " general" : " fast");
-        if (n * 2 <= counting.polls) {
-          EXPECT_GT(paused.pauses, 0u) << source << " every " << n << ": no pause was taken";
-        }
-      }
+TEST_P(BuiltinPauseProgram, EveryNthPollLeavesTheAnswerAlone) {
+  const auto [source, general] = GetParam();
+  const Outcome base = run(source, 0, general);
+  ASSERT_EQ(base.text.compare(0, 6, "value "), 0) << source << " -> " << base.text;
+  const Outcome counting = run(source, 1u << 30, general); // a pauser that never fires: counts the polls
+  ASSERT_GT(counting.polls, 3u) << source;
+  std::vector<uint64_t> ns;
+  for (uint64_t n = 1; n <= std::min<uint64_t>(counting.polls, 24); n++) {
+    ns.push_back(n);
+  }
+  for (uint64_t n : {37u, 101u}) {
+    ns.push_back(n);
+  }
+  for (uint64_t n : ns) {
+    const Outcome paused = run(source, n, general);
+    EXPECT_EQ(paused.text, base.text) << source << " every " << n << (general ? " general" : " fast");
+    if (n * 2 <= counting.polls) {
+      EXPECT_GT(paused.pauses, 0u) << source << " every " << n << ": no pause was taken";
     }
   }
 }
@@ -216,19 +225,17 @@ TEST(BuiltinPause, APauseVotedInAKernelsRuntimePollIsTakenAtTheNextGuestPoll) {
 
 // A long loop over a built-in is charged by its work, and pausing and resuming it at every poll neither adds to nor
 // drops from the charge: the same program is charged the same fuel, paused or not.
-TEST(BuiltinPause, ALongBuiltInLoopIsChargedAndResumesToTheSameResult) {
+TEST_P(BuiltinPauseEvery, ALongBuiltInLoopIsChargedAndResumesToTheSameResult) {
   const std::string source =
       "var a = []; for (var i = 0; i < 3000; i++) { a.push(i); } var n = 0; var o = {toString() { n++; return 'x'; }};"
       " var parts = []; for (var j = 0; j < 400; j++) { parts.push(o); } parts.join('').length + '/' + n + '/' + a.length;";
   const Outcome base = run(source, 0, false);
   EXPECT_EQ(base.text, "value 400/400/3000");
   EXPECT_GT(base.fuel, 100u) << "a long loop is charged";
-  for (uint64_t every : {1u, 5u, 64u}) {
-    const Outcome paused = run(source, every, false);
-    EXPECT_EQ(paused.text, base.text) << every;
-    EXPECT_GT(paused.pauses, 0u) << every;
-    EXPECT_EQ(paused.fuel, base.fuel) << "the fuel charged does not depend on where the run paused (every " << every << ")";
-  }
+  const Outcome paused = run(source, GetParam(), false);
+  EXPECT_EQ(paused.text, base.text);
+  EXPECT_GT(paused.pauses, 0u);
+  EXPECT_EQ(paused.fuel, base.fuel) << "the fuel charged does not depend on where the run paused";
 }
 
 static WorldConfig with_depth(uint64_t depth) {
@@ -242,23 +249,28 @@ static WorldConfig with_depth(uint64_t depth) {
 // A built-in that calls a callback calls it through the call-depth cap like any call: a recursion that runs through a
 // built-in (join calls toString, which calls join) ends in the program's catchable RangeError at the cap, the same
 // depth on both paths, and the cap is the cap whatever the built-in's own frames are.
-TEST(BuiltinPause, ABuiltInCallingACallbackStopsAtTheDepthCap) {
+TEST_P(BuiltinPauseDepth, ABuiltInCallingACallbackStopsAtTheDepthCap) {
   const std::string source =
       "var depth = 0; var o = {toString() { depth++; return [o].join(); }}; var kind = 'none';"
       " try { [o].join(); } catch (e) { kind = e instanceof RangeError ? 'RangeError' : 'other'; } kind + '/' + depth;";
-  for (uint64_t cap : {uint64_t{20}, uint64_t{50}, uint64_t{200}}) {
-    const Outcome fast = run(source, 0, false, with_depth(cap));
-    const Outcome general = run(source, 0, true, with_depth(cap));
-    EXPECT_EQ(fast.text.compare(0, 17, "value RangeError/"), 0) << cap << ": " << fast.text;
-    EXPECT_EQ(fast.text, general.text) << cap;
-    // Just under the cap the same call completes: the cap is a count of frames, not a refusal of built-ins.
-    const std::string shallow =
-        "var depth = 0; var o = {toString() { depth++; return depth < 3 ? [o].join() : 'z'; }}; [o].join() + '/' + depth;";
-    EXPECT_EQ(run(shallow, 0, false, with_depth(cap)).text, "value z/3") << cap;
-    // And paused at every poll on the way down.
-    EXPECT_EQ(run(source, 3, false, with_depth(cap)).text, fast.text) << cap;
-  }
+  const uint64_t cap = GetParam();
+  const Outcome fast = run(source, 0, false, with_depth(cap));
+  const Outcome general = run(source, 0, true, with_depth(cap));
+  EXPECT_EQ(fast.text.compare(0, 17, "value RangeError/"), 0) << cap << ": " << fast.text;
+  EXPECT_EQ(fast.text, general.text) << cap;
+  // Just under the cap the same call completes: the cap is a count of frames, not a refusal of built-ins.
+  const std::string shallow =
+      "var depth = 0; var o = {toString() { depth++; return depth < 3 ? [o].join() : 'z'; }}; [o].join() + '/' + depth;";
+  EXPECT_EQ(run(shallow, 0, false, with_depth(cap)).text, "value z/3") << cap;
+  // And paused at every poll on the way down.
+  EXPECT_EQ(run(source, 3, false, with_depth(cap)).text, fast.text) << cap;
 }
+
+INSTANTIATE_TEST_SUITE_P(Traps, BuiltinPauseTrap, ::testing::Combine(::testing::ValuesIn(trapped), ::testing::Bool()), case_name);
+INSTANTIATE_TEST_SUITE_P(Programs, BuiltinPauseProgram, ::testing::Combine(::testing::ValuesIn(programs), ::testing::Bool()),
+    case_name);
+INSTANTIATE_TEST_SUITE_P(Every, BuiltinPauseEvery, ::testing::Values(1u, 5u, 64u));
+INSTANTIATE_TEST_SUITE_P(Cap, BuiltinPauseDepth, ::testing::Values(20u, 50u, 200u));
 
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);

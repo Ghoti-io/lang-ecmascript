@@ -7,7 +7,8 @@
 """The offline check of the CI workflow: the YAML parses (where PyYAML is present; the build image's python has none, and the run lines are then read as text), and every `make` target a step runs exists in the Makefile.
 
 A workflow cannot be run here, so this is what keeps it from naming a target that was renamed. A target is a word after
-`make` in a `run:` line that is not an assignment (NAME=value) or an option; a Makefile target is a rule's name, a
+`make` in a `run:` line that is not an assignment (NAME=value) or an option, each value of a one-line matrix list
+standing in for its name; a Makefile target is a rule's name, a
 phony name or a pattern's prefix. The dependency list in the setup action must be a prefix-ordered subset of the
 library's `suite/libraries.txt` row when that file is reachable (it is not, from a published checkout, and the
 comparison is then skipped).
@@ -100,6 +101,22 @@ def targets_named(command):
     return found
 
 
+def matrix_lists(text):
+    """The matrix values a file writes as one-line lists (`gate: [a, b]`), by name."""
+    return {m.group(1): [v.strip().strip("'\"") for v in m.group(2).split(",")]
+            for m in re.finditer(r"^\s+(\w+):\s*\[([^\]]*)\]\s*$", text, re.M)}
+
+
+def expand_matrix(command, lists):
+    """The command once per value of each matrix list it names, so that a target a matrix supplies is checked too."""
+    commands = [command]
+    for name, values in sorted(lists.items()):
+        place = re.compile(r"\$\{\{\s*matrix\.%s\s*\}\}" % name)
+        if place.search(command):
+            commands = [place.sub(lambda _m, v=v: v, c) for c in commands for v in values]
+    return commands
+
+
 def check(root):
     problems = []
     with open(os.path.join(root, "Makefile"), encoding="utf-8") as handle:
@@ -124,7 +141,8 @@ def check(root):
                 continue
         else:
             run_lines_text(text, lines)
-        for command in lines:
+        lists = matrix_lists(text)
+        for command in (c for line in lines for c in expand_matrix(line, lists)):
             for target in targets_named(command):
                 count += 1
                 if target not in have and target != "all":
@@ -137,6 +155,10 @@ def selftest():
     assert targets_named('make check-a check-b PREFIX=x') == ["check-a", "check-b"]
     assert targets_named('make -C "deps/$dep" install PREFIX="$PREFIX"') == ["install"]
     assert targets_named('make test CC=${{ matrix.cc }} PREFIX=x') == ["test"]
+    lists = matrix_lists("on:\n  push:\n    branches: [master]\n      matrix:\n        gate: [test-a, test-b]\n")
+    assert lists["gate"] == ["test-a", "test-b"], lists
+    assert [targets_named(c) for c in expand_matrix("make ${{ matrix.gate }} -j2 PREFIX=x", lists)] == [["test-a"], ["test-b"]]
+    assert targets_named("make ${{ matrix.other }}") == ["X"], "a matrix value that is not known is no target"
     got = []
     run_lines_text("steps:\n  - name: x\n    run: make a b\n  - run: |\n      make c\n      echo d\n    shell: bash\n  - name: y\n    run: make e\n", got)
     assert got == ["make a b", "make c\necho d", "make e"], got

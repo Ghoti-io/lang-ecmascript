@@ -283,14 +283,16 @@ LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
+# What `make test-full` runs beyond `make test`: the collector's torture gates, whose arms are most of the time.
+TORTURE_GATES := test-torture test-mark-torture test-weak-poison
 
 # One test binary's run is bounded (tools/run-gtest-full.sh, GTEST_FULL_TIMEOUT,
 # 1800 s unless set); Valgrind runs the slow tests too, at many times the speed.
 VALGRIND_TIMEOUT ?= 14400
-# A torture arm collects at every point: the longest suites run for 1600 s with a few arms beside them on a 32-thread
-# host, and a gate runs one arm a processor.
-TORTURE_TIMEOUT ?= 5400
+# A torture arm collects at every point. The long suites are cut into shards (TORTURE_SHARDS_<suite>) so that no arm comes
+# near this limit; an arm that reaches it hangs, or its suite has grown and wants more shards.
+TORTURE_TIMEOUT ?= 1800
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
 ECMALIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
@@ -439,7 +441,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-edition-properties check-test262-exec check-test262-builtins check-test262-builtins-whole check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
 .PHONY: check-node-builtins check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
-.PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
+.PHONY: all install test test-full test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
 check-aliasing: ## Fail if -Wstrict-aliasing is not armed at level 1
@@ -770,12 +772,14 @@ check-planted-patches: ## Fail if a registered planted defect's patch no longer 
 check-gtest-full: ## Prove full-suite selection, zero-test rejection and the per-binary time limit
 	@tools/run-gtest-full.sh --selftest
 
-test: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TIMING_EXECUTABLES) $(TEST_GATES) ## Build and run the tests (the timing suites are built, not run)
+test: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TIMING_EXECUTABLES) $(TEST_GATES) ## Build and run the tests and every gate but the torture gates; what every change passes (the timing suites are built, not run)
 	@for test_exe in $(TEST_EXECUTABLES); do \
 		test_name=$$(basename $$test_exe $(EXE_EXTENSION)); \
 		printf '\n### Running %s ###\n\n' "$$test_name"; \
 		LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $$test_exe || exit 1; \
 	done
+
+test-full: test $(TORTURE_GATES) ## Everything `make test` runs, and the torture gates (needs RELOCATE_PREFIX)
 
 test-build: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TIMING_EXECUTABLES) ## Build the library and every test binary, and run nothing
 
@@ -844,7 +848,9 @@ TORTURE_ENV_CLEAN := env -u GRHEAP_TORTURE -u GRHEAP_VERIFY -u GRHEAP_RELOCATE -
 #
 # TORTURE_SHARDS_<suite> cuts a long suite into that many arms, each running its share of the tests; together they run
 # every test once, and the collection points they report are checked together.
-TORTURE_SHARDS_testRun := 8
+TORTURE_SHARDS_testRun := 16
+TORTURE_SHARDS_testBuiltinpause := 8
+TORTURE_SHARDS_testProxy := 8
 # Arms at once when the caller gave no -j: one a processor, and no more than one a gigabyte of available memory.
 TORTURE_JOBS ?= $(shell awk -v n="$$(nproc 2>/dev/null || echo 1)" '/^MemAvailable:/ { g = int($$2 / 1048576); if (g < n) n = g } END { print (n < 1) ? 1 : n }' /proc/meminfo 2>/dev/null || echo 1)
 TORTURE_PARALLEL = $(if $(filter -j% --jobserver%,$(MAKEFLAGS)),,-j$(TORTURE_JOBS))

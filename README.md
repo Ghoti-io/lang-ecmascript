@@ -229,7 +229,7 @@ export PKG_CONFIG_PATH="<prefix>/share/pkgconfig"
 make test PREFIX=<prefix>
 ```
 
-`<prefix>` holds `cutil`, `unicode`, `regex` and `runtime-core`, installed by the suite's
+`<prefix>` holds `cutil`, `runtime-core`, `security`, `unicode`, `regex`, `math` and `runtime-heap`, installed by the suite's
 `install.sh` or by each library's `make install PREFIX=<prefix>`. pkg-config
 is the only way the library finds them. Pass `PREFIX` on every make: it is
 also what gives the built programs their run path. Once installed, a program
@@ -247,6 +247,10 @@ build them for libFuzzer (clang), and `make fuzz-campaign-<harness>` runs one fo
 dictionary. `make bench` reports the throughput of the source decoder, the tokenizer, the parser (the
 Module goal included) and the function re-parse over small seed files, and, over the real-world corpus,
 the decoder, tokenizer, parser and tree destruction with each case's peak memory.
+
+`make test` is what every change passes. `make test-full RELOCATE_PREFIX=<prefix2>` runs all of it and the collector's
+torture gates (`test-torture`, `test-mark-torture`, `test-weak-poison`), several times as long; `<prefix2>` holds a
+`runtime-heap` built with `RELOCATE=yes`, whose collector moves objects.
 
 `make test` runs the unit tests and the gates: every exported symbol carries
 the version namespace (`check-symbols`), every public header carries a

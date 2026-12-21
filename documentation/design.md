@@ -102,14 +102,14 @@ documentation and tested as a choice.
 | Node differential | `tools/check-node-differential.py`, `tools/node-oracle/`, `tools/gen-programs.py`, `tests/data-node-differences.tsv` | The accept/refuse decision compared with a pinned Node over test262, the corpus, the fuzz seeds and generated programs, every disagreement classified (see "The Node differential") |
 | Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/timing/timing_hostile.cpp`, `tests/hostile_sweeps.h`, `tests/fuzz/` | The doubling (memory in `make test`, time in `make test-timing`), depth (`make test-timing`), limit, allocation-failure and thread sweeps, and seven fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
 | Planted defects | `tools/planted/`, `tools/check-planted.sh` | The registry of defects each gate must be seen to fail on, and the target that applies each to a scratch tree; a planted tree must build before a test-running gate's failure counts, and a test binary that runs past its limit (600 s for a plant) is reported as caught by the limit. `make check-planted-patches`, part of `make test`, builds nothing: it fails when a registered patch no longer applies or the registry and the patch files disagree, and its selftest plants each disagreement |
-| Test runner | `tools/run-gtest-full.sh` | Runs one whole test binary for a gate: no inherited selection, no zero-test or all-skipped pass, and a time limit per binary (`GTEST_FULL_TIMEOUT`, 1800 s; 5,400 for a torture or mark-torture arm; 14,400 under Valgrind) past which the binary is stopped and the gate fails with a `TIMEOUT` line; `make check-gtest-full` plants each failure, a hang included |
+| Test runner | `tools/run-gtest-full.sh` | Runs one whole test binary for a gate: no inherited selection, no zero-test or all-skipped pass, and a time limit per binary (`GTEST_FULL_TIMEOUT`, 1800 s, a torture arm included, whose long suites are cut into shards; 14,400 under Valgrind) past which the binary is stopped and the gate fails with a `TIMEOUT` line; `make check-gtest-full` plants each failure, a hang included |
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
 | Clause concordance | `documentation/clause-concordance.tsv`, `tools/ecma262/`, `tools/check-clauses.py` | The 16th-to-17th clause numbers, built from the editions' text, and a gate that fails a cited clause the 17th lacks |
 | Value word | `src/value/` (internal) | Every value and sentinel in one 64-bit word, NaN-boxed with references tagged; the codec every heap type and the root source name; the one Number constructor, with NaN canonicalized and the int32 form; Number::equal, sameValue and sameValueZero (see "The value word") |
 | Agent | `src/agent/` (internal) | The engine's one key, attach to the context's heap with its refusals named in the failure record's `reason`, the one root source with the six agent root slots, and the engine options (see "The agent", "The engine options"), and the per-agent shape thresholds and internal hooks (see "Objects and shapes") |
 | Handle scopes | `src/agent/handles.c` (internal) | One 64-bit handle of a scope serial and an index, checked on every use; the per-agent scope stack, escaped handles (see "Handle scopes") |
 | Slot array | `src/heap/` (internal) | The first heap type, the out-of-line store tables are built from; the engine's allocation and store entries (see "The heap, and the rules the engine's code keeps") |
-| Torture gates | `make test-torture`, `make test-mark-torture`, `tests/agent_fixture.h`, `tools/check-gc-points.py` | Every heap-making suite under collection and relocation at every GC point with barrier verify, and under an interleaved mark, each under 4, 16 and 64 KiB page granules, with the GC points acted on reported by kind |
+| Torture gates | `make test-torture`, `make test-mark-torture` (in `make test-full`), `tests/agent_fixture.h`, `tools/check-gc-points.py` | Every heap-making suite under collection and relocation at every GC point with barrier verify, and under an interleaved mark, each under 4, 16 and 64 KiB page granules, with the GC points acted on reported by kind |
 | Value-word measurement | `bench/value_word.c`, `bench/measure.h` | The candidates for the word measured under the per-type codec; its parts are reused for the next representation measured (the string forms) |
 | Strings | `src/string/` (internal) | Immutable UTF-16 code-unit sequences in the Latin-1/UTF-16 dual form, with the rope and slice kinds reserved; creation from Latin-1, UTF-16 and UTF-8, length, code unit, concatenation, substring, equality, code-unit order, the cached hash and conversion to UTF-8 through cutil; the `string_units` option (see "Strings") |
 | String-representation measurement | `bench/string_repr.c` | Flat UTF-16 against the Latin-1/UTF-16 dual form over the corpus's names and string values and generated workloads (see "Choosing the representation") |
@@ -118,7 +118,7 @@ documentation and tested as a choice.
 | Property keys | `src/key/key.c` (internal) | A key is an integer index, an atom or a symbol, canonicalized once when it is made, from a string, an integer or a symbol |
 | BigInt | `src/bigint/` (internal) | The heap representation behind limb accessors, canonical (no high zero limb, no negative zero); equality, order and hash by value; the `bigint_bits` option |
 | Value identities and hash | `src/value/equal.c` (internal) | SameValue, SameValueZero and IsStrictlyEqual over every kind of value, and the value hash that agrees with SameValueZero, which returns a refusal when an object's stable ID cannot be issued |
-| Weak-slot poison gate | `make test-weak-poison` | Every heap-making suite with the heap's weak slots kept poisoned in memory, so a read of one that is not the weak-read entry reads a wrong word |
+| Weak-slot poison gate | `make test-weak-poison` (in `make test-full`) | Every heap-making suite with the heap's weak slots kept poisoned in memory, so a read of one that is not the weak-read entry reads a wrong word |
 | Atom-table measurement | `bench/atom_table.c` | The atom table's bytes and collection time per atom against one weak cell per atom (see "The atom table") |
 | Objects and shapes | `src/object/` (internal) | Ordinary objects with their prototype in the shape, immutable shared shapes reached by transitions in weak tables, property tables shared along a chain, the dictionary form, per-type root shapes, validity cells with `cells.def`, the two watch bits, location records, lazy data slots with `materializers.def`, and the `object_properties` option (see "Objects and shapes") |
 | Indexed elements | `src/object/elements.c` (internal), `make check-elements` | The one element layer: the none, packed, holey and sparse forms with the unboxed kinds reserved, the going-sparse rule, index masking in every bound-checked helper under the context policy, the truncate primitive, the `no_indexed_prototype` cell, and the `elements_length` and `sparse_elements` options (see "Indexed elements") |
@@ -1576,7 +1576,7 @@ engine, so it is not in `make test`; its generator and wrapper are checked offli
 
 ### The adversarial harness
 
-`tests/unit/test_adversarial.cpp` (`make check-adversarial`, also part of `make test` and of both torture modes) drives
+`tests/unit/test_adversarial.cpp` (`make check-adversarial`, also part of `make test`, and of both torture modes in `make test-full`) drives
 every function row of the property tables, so a story that adds a row is attacked in the same commit. The hostile values
 are one list, `tests/adversarial_operands.h`, read also by the call-sequence fuzzer; a new class of value is added there.
 
@@ -2248,7 +2248,7 @@ array as holder, and a table grows by `glecma_slots_resize`, which allocates
 the new array and then finds the old one again through its handle (the
 allocation may have moved it) and copies its words through the store entry.
 
-**The torture gates**, both in `make test`, run every suite that makes a heap
+**The torture gates**, both in `make test-full`, run every suite that makes a heap
 (every suite that includes the fixture that stands for the host,
 `tests/agent_fixture.h`, itself or through another header of `tests/`;
 `tools/torture-suites.sh` lists them) again with the heap's instruments on, under a page
@@ -2531,7 +2531,7 @@ before and after); the count is eight bytes in the table's header.
 (`grheap_weak_read_word`), never a plain load: a heap may keep a weak slot
 in another form than the word, and the heap's poison arm does exactly that,
 keeping every slot XORed with a mask only the weak-read entry removes.
-`make test-weak-poison` (part of `make test`) runs every heap-making suite
+`make test-weak-poison` (part of `make test-full`) runs every heap-making suite
 with the arm on and the heap's verify aborting, and a planted lookup that
 loads a slot directly fails it.
 
@@ -4744,6 +4744,16 @@ from the specification.
   test of the TSan run, two or more agents on separate threads making realms
   and collecting, is also part of `make test` (`make check-tsan-agents`, Linux),
   because nothing else in `make test` can see the agents sharing state.
+
+**The two forms of the gate.** `make test` is what every change passes: the build, the unit suites, the structural and
+table gates, test262 and the fuzz replay. `make test-full` is `make test` and the three gates that run the heap-making
+suites again under the collector's instruments (`test-torture`, `test-mark-torture`, `test-weak-poison`), which are most of
+the time; it runs when a group of changes is finished, and before that whenever a change touches allocation, a barrier, a
+root or the layout of an object. It needs `RELOCATE_PREFIX`, as `test-torture` does. Nothing is in the short form only, and
+nothing left the full one. Measured on a 32-thread x86-64 host with other work on it (32 jobs, the build included):
+`make test` 270 s, `make test-full` 1,737 s over 490 arms, the longest 1,221 s. A long suite is cut into shards
+(`TORTURE_SHARDS_<suite>` in the Makefile), each arm prints its seconds, and an arm has 1,800 s before it is stopped
+as a hang; the suite of that longest arm (`testRun`) was cut in sixteen instead of eight after the measurement.
 
 ## Implementation rule
 

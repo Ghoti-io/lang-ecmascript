@@ -2,8 +2,8 @@
 #
 # Everything here is a target the Makefile already has, run the way the project
 # documents it: both compilers, ASan+UBSan, TSan, Valgrind, the fuzz corpus
-# replayed and the garbage collector's torture modes (`make test` itself runs
-# the torture arms and every gate). The point of the file is that they are all
+# replayed and the garbage collector's torture modes (a job of their own:
+# `make test` runs every other gate). The point of the file is that they are all
 # run, on every change, rather than when somebody remembers.
 #
 # The Node differentials (`check-node-behavior`, `check-node-differential`,
@@ -37,7 +37,8 @@ env:
 jobs:
   # Both compilers, because -Werror is only as good as the warnings the
   # compiler in use happens to emit, and the two disagree about which ones those
-  # are. `make test` builds every test, runs every suite and every gate.
+  # are. `make test` builds every test, runs every suite and every gate
+  # but the torture gates.
   test:
     name: Build and test (${{ matrix.cc }})
     runs-on: ubuntu-latest
@@ -102,6 +103,31 @@ jobs:
       - name: The fuzz corpus under ASan and UBSan
         working-directory: lang-ecmascript
         run: make fuzz-replay-asan -j"$(nproc)" PREFIX="$PREFIX"
+
+  # The garbage collector's torture gates: a collection and a move of every
+  # unpinned object at every GC point, a marking step at every GC point, and
+  # poisoned weak slots. The moving heap is a build of its own, in a prefix of
+  # its own. The arms are cut so that none is long; there are many of them.
+  torture:
+    name: GC torture
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [test-torture, test-mark-torture, test-weak-poison]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lang-ecmascript
+      - uses: ./lang-ecmascript/.github/actions/setup
+      - name: A runtime-heap that moves objects
+        run: |
+          make -C deps/runtime-heap clean
+          make -C deps/runtime-heap install RELOCATE=yes -j"$(nproc)" PREFIX="$PREFIX-reloc"
+      - name: The torture gate
+        working-directory: lang-ecmascript
+        run: make ${{ matrix.gate }} -j"$(nproc)" PREFIX="$PREFIX" RELOCATE_PREFIX="$PREFIX-reloc"
 
   # Data races: the agents on separate threads, and every suite that starts one.
   tsan:

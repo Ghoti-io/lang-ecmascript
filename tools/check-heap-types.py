@@ -119,7 +119,7 @@ if len(listed) != len(types):
 # The torture test of each.
 tests = {}
 for path in glob.glob(root + "/tests/unit/test_*.cpp"):
-    for m in re.finditer(r"^TEST(?:_F)?\(\s*(\w+)\s*,\s*(\w+)\s*\)", read(path), flags=re.M):
+    for m in re.finditer(r"^TEST(?:_[FP])?\(\s*(\w+)\s*,\s*(\w+)\s*\)", read(path), flags=re.M):
         tests[m.group(1) + "." + m.group(2)] = path
 rows = {}
 for line in read(root + "/tests/data-heap-types.tsv").splitlines():
