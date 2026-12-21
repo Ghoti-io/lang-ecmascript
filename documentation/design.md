@@ -57,8 +57,15 @@ state it, and `glecma_ecma262_edition()` reports it at run time.
   looks. Moving to a later edition is one deliberate change: the header
   constants, the pinned conformance suite and this document together.
 - **ECMA-402** (the internationalization API, `Intl`) is a separate standard
-  and is not in scope. The locale-sensitive methods ECMA-262 defines with a
-  fallback (`toLocaleString` and its relatives) take that fallback.
+  and is not in scope as an object. The locale-sensitive methods ECMA-262
+  defines (`toLocaleString` and its relatives) do not take the fallback
+  form the edition permits: each returns what ECMA-402's algorithms give for
+  the locale `und` with default options. The number and date methods call
+  the number-pattern and date-format interfaces of the sibling libraries
+  with the root locale's data passed in as an argument, and
+  `toLocaleUpperCase` and `toLocaleLowerCase` use the root case mappings, so
+  that an ECMA-402 layer calls the same interfaces with another locale's
+  data and options and changes none of these results.
 - **Temporal** is not in the 17th edition and is not implemented.
 - **Conformance is measured by test262**, the official conformance suite,
   pinned to a commit that matches the edition. A test is in scope, or out of
