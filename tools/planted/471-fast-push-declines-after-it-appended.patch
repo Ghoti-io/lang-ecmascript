@@ -1,0 +1,13 @@
+--- a/src/object/array.c
++++ b/src/object/array.c
+@@ -346,6 +346,10 @@
+   }
+   *taken = true;
+   r = glecma_array_append(agent, array, value, false, out, failure);
++  if (r == GLECMA_OK && length >= 3.0) {
++    *taken = false; // declines now that it has appended: the general path appends again
++    return r;
++  }
+   if (r == GLECMA_OK && out->completion == GLECMA_DONE) {
+     r = glecma_done_value(agent, out, glecma_number(length + 1.0), failure);
+   }

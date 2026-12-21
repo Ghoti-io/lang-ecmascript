@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -420,7 +420,7 @@
+   GLECMA_Value c = s->proto;
+   while (glecma_value_is_object(c)) {
+     if (!OWN_ORDINARY(agent, c, get_own_property) || !OWN_ORDINARY(agent, c, set) ||
+-        !OWN_ORDINARY(agent, c, get_prototype_of) || glecma_elements_count(c) != 0) {
++        !OWN_ORDINARY(agent, c, get_prototype_of)) {
+       return false;
+     }
+     const GLECMA_Shape * cs = shape_of(glecma_cell_of(c));

@@ -56,6 +56,12 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_array_length(GLECMA_Agent * agent, GLEC
 GLECMA_INTERNAL_API GLECMA_Result glecma_array_append(GLECMA_Agent * agent, GLECMA_Handle array, GLECMA_Handle value,
     bool hole, GLECMA_Outcome * out, GLECMA_Failure * failure);
 
+/** @brief The fast path of Array.prototype.push of one value onto an array: when the array is extensible, writable in
+ *  its length, and its chain has no indexed property, appends it and answers the new length (`*taken` true), and
+ *  otherwise declines with nothing done (`*taken` false). */
+GLECMA_INTERNAL_API GLECMA_Result glecma_array_fast_push(GLECMA_Agent * agent, GLECMA_Handle array, GLECMA_Handle value,
+    bool * taken, GLECMA_Outcome * out, GLECMA_Failure * failure);
+
 #ifdef __cplusplus
 }
 #endif

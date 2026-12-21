@@ -1,0 +1,212 @@
+OBJ	GLOBAL	proto=%Object.prototype%	callable=0	ctor=0
+P	GLOBAL	Error	w-c	obj %Error%
+P	GLOBAL	EvalError	w-c	obj %EvalError%
+P	GLOBAL	RangeError	w-c	obj %RangeError%
+P	GLOBAL	ReferenceError	w-c	obj %ReferenceError%
+P	GLOBAL	SyntaxError	w-c	obj %SyntaxError%
+P	GLOBAL	TypeError	w-c	obj %TypeError%
+P	GLOBAL	URIError	w-c	obj %URIError%
+P	GLOBAL	Object	w-c	obj %Object%
+P	GLOBAL	Boolean	w-c	obj %Boolean%
+P	GLOBAL	Number	w-c	obj %Number%
+P	GLOBAL	Symbol	w-c	obj %Symbol%
+P	GLOBAL	Array	w-c	obj %Array%
+P	GLOBAL	String	w-c	obj %String%
+P	GLOBAL	BigInt	w-c	obj %BigInt%
+P	GLOBAL	Function	w-c	obj %Function%
+P	GLOBAL	eval	w-c	obj %eval%
+P	GLOBAL	Promise	w-c	obj %Promise%
+P	GLOBAL	globalThis	w-c	obj GLOBAL
+P	GLOBAL	undefined	---	undefined
+P	GLOBAL	NaN	---	num nan
+P	GLOBAL	Infinity	---	num inf
+OBJ	%Array%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Array%	length	--c	num 1
+P	%Array%	name	--c	str Array
+P	%Array%	prototype	---	obj %Array.prototype%
+P	%Array%	isArray	w-c	fn name=isArray length=1 ctor=0
+OBJ	%Array.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Array.prototype%	length	w--	num 0
+P	%Array.prototype%	constructor	w-c	obj %Array%
+P	%Array.prototype%	push	w-c	fn name=push length=1 ctor=0
+P	%Array.prototype%	join	w-c	fn name=join length=1 ctor=0
+P	%Array.prototype%	@@Symbol.iterator	w-c	fn name=values length=0 ctor=0
+OBJ	%ArrayIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
+P	%ArrayIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
+P	%ArrayIteratorPrototype%	@@Symbol.toStringTag	--c	str Array Iterator
+OBJ	%AsyncFromSyncIteratorPrototype%	proto=%AsyncIteratorPrototype%	callable=0	ctor=0
+P	%AsyncFromSyncIteratorPrototype%	next	w-c	fn name=next length=1 ctor=0
+P	%AsyncFromSyncIteratorPrototype%	return	w-c	fn name=return length=1 ctor=0
+P	%AsyncFromSyncIteratorPrototype%	throw	w-c	fn name=throw length=1 ctor=0
+OBJ	%AsyncFunction.prototype%	proto=%Function.prototype%	callable=0	ctor=0
+P	%AsyncFunction.prototype%	@@Symbol.toStringTag	--c	str AsyncFunction
+OBJ	%AsyncGeneratorFunction.prototype%	proto=%Function.prototype%	callable=0	ctor=0
+P	%AsyncGeneratorFunction.prototype%	prototype	--c	obj %AsyncGeneratorPrototype%
+P	%AsyncGeneratorFunction.prototype%	@@Symbol.toStringTag	--c	str AsyncGeneratorFunction
+OBJ	%AsyncGeneratorPrototype%	proto=%AsyncIteratorPrototype%	callable=0	ctor=0
+P	%AsyncGeneratorPrototype%	next	w-c	fn name=next length=1 ctor=0
+P	%AsyncGeneratorPrototype%	return	w-c	fn name=return length=1 ctor=0
+P	%AsyncGeneratorPrototype%	throw	w-c	fn name=throw length=1 ctor=0
+P	%AsyncGeneratorPrototype%	constructor	--c	obj %AsyncGeneratorFunction.prototype%
+P	%AsyncGeneratorPrototype%	@@Symbol.toStringTag	--c	str AsyncGenerator
+OBJ	%AsyncIteratorPrototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%AsyncIteratorPrototype%	@@Symbol.asyncIterator	w-c	fn name=[Symbol.asyncIterator] length=0 ctor=0
+OBJ	%BigInt%	proto=%Function.prototype%	callable=1	ctor=1
+P	%BigInt%	length	--c	num 1
+P	%BigInt%	name	--c	str BigInt
+P	%BigInt%	prototype	---	obj %BigInt.prototype%
+OBJ	%BigInt.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%BigInt.prototype%	constructor	w-c	obj %BigInt%
+P	%BigInt.prototype%	toString	w-c	fn name=toString length=0 ctor=0
+P	%BigInt.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
+P	%BigInt.prototype%	@@Symbol.toStringTag	--c	str BigInt
+OBJ	%Boolean%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Boolean%	length	--c	num 1
+P	%Boolean%	name	--c	str Boolean
+P	%Boolean%	prototype	---	obj %Boolean.prototype%
+OBJ	%Boolean.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Boolean.prototype%	constructor	w-c	obj %Boolean%
+P	%Boolean.prototype%	toString	w-c	fn name=toString length=0 ctor=0
+P	%Boolean.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
+OBJ	%Error%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Error%	length	--c	num 1
+P	%Error%	name	--c	str Error
+P	%Error%	prototype	---	obj %Error.prototype%
+OBJ	%Error.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Error.prototype%	constructor	w-c	obj %Error%
+P	%Error.prototype%	toString	w-c	fn name=toString length=0 ctor=0
+P	%Error.prototype%	name	w-c	str Error
+P	%Error.prototype%	message	w-c	str 
+OBJ	%EvalError%	proto=%Error%	callable=1	ctor=1
+P	%EvalError%	length	--c	num 1
+P	%EvalError%	name	--c	str EvalError
+P	%EvalError%	prototype	---	obj %EvalError.prototype%
+OBJ	%EvalError.prototype%	proto=%Error.prototype%	callable=0	ctor=0
+P	%EvalError.prototype%	constructor	w-c	obj %EvalError%
+P	%EvalError.prototype%	name	w-c	str EvalError
+P	%EvalError.prototype%	message	w-c	str 
+OBJ	%Function%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Function%	length	--c	num 1
+P	%Function%	name	--c	str Function
+P	%Function%	prototype	---	obj %Function.prototype%
+OBJ	%Function.prototype%	proto=%Object.prototype%	callable=1	ctor=0
+P	%Function.prototype%	length	--c	num 0
+P	%Function.prototype%	name	--c	str 
+P	%Function.prototype%	call	w-c	fn name=call length=1 ctor=0
+P	%Function.prototype%	apply	w-c	fn name=apply length=2 ctor=0
+P	%Function.prototype%	bind	w-c	fn name=bind length=1 ctor=0
+P	%Function.prototype%	toString	w-c	fn name=toString length=0 ctor=0
+P	%Function.prototype%	constructor	w-c	obj %Function%
+P	%Function.prototype%	@@Symbol.hasInstance	---	fn name=[Symbol.hasInstance] length=1 ctor=0
+OBJ	%GeneratorFunction.prototype%	proto=%Function.prototype%	callable=0	ctor=0
+P	%GeneratorFunction.prototype%	prototype	--c	obj %GeneratorPrototype%
+P	%GeneratorFunction.prototype%	@@Symbol.toStringTag	--c	str GeneratorFunction
+OBJ	%GeneratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
+P	%GeneratorPrototype%	next	w-c	fn name=next length=1 ctor=0
+P	%GeneratorPrototype%	return	w-c	fn name=return length=1 ctor=0
+P	%GeneratorPrototype%	throw	w-c	fn name=throw length=1 ctor=0
+P	%GeneratorPrototype%	constructor	--c	obj %GeneratorFunction.prototype%
+P	%GeneratorPrototype%	@@Symbol.toStringTag	--c	str Generator
+OBJ	%Iterator.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Iterator.prototype%	@@Symbol.iterator	w-c	fn name=[Symbol.iterator] length=0 ctor=0
+OBJ	%Number%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Number%	length	--c	num 1
+P	%Number%	name	--c	str Number
+P	%Number%	prototype	---	obj %Number.prototype%
+OBJ	%Number.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Number.prototype%	constructor	w-c	obj %Number%
+P	%Number.prototype%	toString	w-c	fn name=toString length=1 ctor=0
+P	%Number.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
+OBJ	%Object%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Object%	length	--c	num 1
+P	%Object%	name	--c	str Object
+P	%Object%	prototype	---	obj %Object.prototype%
+P	%Object%	defineProperty	w-c	fn name=defineProperty length=3 ctor=0
+P	%Object%	getOwnPropertyDescriptor	w-c	fn name=getOwnPropertyDescriptor length=2 ctor=0
+P	%Object%	getPrototypeOf	w-c	fn name=getPrototypeOf length=1 ctor=0
+P	%Object%	is	w-c	fn name=is length=2 ctor=0
+OBJ	%Object.prototype%	proto=null	callable=0	ctor=0
+P	%Object.prototype%	constructor	w-c	obj %Object%
+P	%Object.prototype%	hasOwnProperty	w-c	fn name=hasOwnProperty length=1 ctor=0
+P	%Object.prototype%	toString	w-c	fn name=toString length=0 ctor=0
+P	%Object.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
+OBJ	%Promise%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Promise%	length	--c	num 1
+P	%Promise%	name	--c	str Promise
+P	%Promise%	prototype	---	obj %Promise.prototype%
+P	%Promise%	resolve	w-c	fn name=resolve length=1 ctor=0
+P	%Promise%	reject	w-c	fn name=reject length=1 ctor=0
+OBJ	%Promise.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Promise.prototype%	constructor	w-c	obj %Promise%
+P	%Promise.prototype%	then	w-c	fn name=then length=2 ctor=0
+P	%Promise.prototype%	catch	w-c	fn name=catch length=1 ctor=0
+P	%Promise.prototype%	@@Symbol.toStringTag	--c	str Promise
+OBJ	%RangeError%	proto=%Error%	callable=1	ctor=1
+P	%RangeError%	length	--c	num 1
+P	%RangeError%	name	--c	str RangeError
+P	%RangeError%	prototype	---	obj %RangeError.prototype%
+OBJ	%RangeError.prototype%	proto=%Error.prototype%	callable=0	ctor=0
+P	%RangeError.prototype%	constructor	w-c	obj %RangeError%
+P	%RangeError.prototype%	name	w-c	str RangeError
+P	%RangeError.prototype%	message	w-c	str 
+OBJ	%ReferenceError%	proto=%Error%	callable=1	ctor=1
+P	%ReferenceError%	length	--c	num 1
+P	%ReferenceError%	name	--c	str ReferenceError
+P	%ReferenceError%	prototype	---	obj %ReferenceError.prototype%
+OBJ	%ReferenceError.prototype%	proto=%Error.prototype%	callable=0	ctor=0
+P	%ReferenceError.prototype%	constructor	w-c	obj %ReferenceError%
+P	%ReferenceError.prototype%	name	w-c	str ReferenceError
+P	%ReferenceError.prototype%	message	w-c	str 
+OBJ	%String%	proto=%Function.prototype%	callable=1	ctor=1
+P	%String%	length	--c	num 1
+P	%String%	name	--c	str String
+P	%String%	prototype	---	obj %String.prototype%
+OBJ	%String.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%String.prototype%	length	---	num 0
+P	%String.prototype%	constructor	w-c	obj %String%
+P	%String.prototype%	toString	w-c	fn name=toString length=0 ctor=0
+P	%String.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
+P	%String.prototype%	@@Symbol.iterator	w-c	fn name=[Symbol.iterator] length=0 ctor=0
+OBJ	%StringIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
+P	%StringIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
+P	%StringIteratorPrototype%	@@Symbol.toStringTag	--c	str String Iterator
+OBJ	%Symbol%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Symbol%	length	--c	num 0
+P	%Symbol%	name	--c	str Symbol
+P	%Symbol%	prototype	---	obj %Symbol.prototype%
+P	%Symbol%	iterator	---	sym @@Symbol.iterator
+P	%Symbol%	asyncIterator	---	sym @@Symbol.asyncIterator
+P	%Symbol%	hasInstance	---	sym @@Symbol.hasInstance
+P	%Symbol%	toPrimitive	---	sym @@Symbol.toPrimitive
+P	%Symbol%	unscopables	---	sym @@Symbol.unscopables
+P	%Symbol%	toStringTag	---	sym @@Symbol.toStringTag
+P	%Symbol%	species	---	sym @@Symbol.species
+OBJ	%Symbol.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Symbol.prototype%	constructor	w-c	obj %Symbol%
+OBJ	%SyntaxError%	proto=%Error%	callable=1	ctor=1
+P	%SyntaxError%	length	--c	num 1
+P	%SyntaxError%	name	--c	str SyntaxError
+P	%SyntaxError%	prototype	---	obj %SyntaxError.prototype%
+OBJ	%SyntaxError.prototype%	proto=%Error.prototype%	callable=0	ctor=0
+P	%SyntaxError.prototype%	constructor	w-c	obj %SyntaxError%
+P	%SyntaxError.prototype%	name	w-c	str SyntaxError
+P	%SyntaxError.prototype%	message	w-c	str 
+OBJ	%TypeError%	proto=%Error%	callable=1	ctor=1
+P	%TypeError%	length	--c	num 1
+P	%TypeError%	name	--c	str TypeError
+P	%TypeError%	prototype	---	obj %TypeError.prototype%
+OBJ	%TypeError.prototype%	proto=%Error.prototype%	callable=0	ctor=0
+P	%TypeError.prototype%	constructor	w-c	obj %TypeError%
+P	%TypeError.prototype%	name	w-c	str TypeError
+P	%TypeError.prototype%	message	w-c	str 
+OBJ	%URIError%	proto=%Error%	callable=1	ctor=1
+P	%URIError%	length	--c	num 1
+P	%URIError%	name	--c	str URIError
+P	%URIError%	prototype	---	obj %URIError.prototype%
+OBJ	%URIError.prototype%	proto=%Error.prototype%	callable=0	ctor=0
+P	%URIError.prototype%	constructor	w-c	obj %URIError%
+P	%URIError.prototype%	name	w-c	str URIError
+P	%URIError.prototype%	message	w-c	str 
+OBJ	%eval%	proto=%Function.prototype%	callable=1	ctor=0
+P	%eval%	length	--c	num 1
+P	%eval%	name	--c	str eval

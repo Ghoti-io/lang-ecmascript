@@ -224,6 +224,43 @@ TEST(Realms, AConditionedRowIsInstalledOnlyWhenTheRealmsFeatureSetHasIt) {
   EXPECT_TRUE(glecma_realm_has_feature(a, with, "intrinsics-test-only"));
 }
 
+// The realm options for extensions: every extension is on in a realm made without options, a realm made with an
+// extension off has it off and the others on, and each realm keeps its own.
+TEST(Realms, AnExtensionIsOnUnlessTheRealmsOptionsTurnItOff) {
+  World w;
+  Scope scope(w.agent);
+  GLECMA_Agent * a = w.agent;
+  ASSERT_GE(static_cast<int>(GLECMA_EXTENSION_COUNT), 2);
+  for (unsigned i = 0; i < GLECMA_EXTENSION_COUNT; i++) {
+    EXPECT_NE(glecma_extension_name(static_cast<GLECMA_Extension>(i)), nullptr);
+  }
+  EXPECT_EQ(glecma_extension_name(GLECMA_EXTENSION_COUNT), nullptr);
+  GLECMA_Handle plain = make(a, GLECMA_REALM_HOST_HELD);
+  for (unsigned i = 0; i < GLECMA_EXTENSION_COUNT; i++) {
+    EXPECT_TRUE(glecma_realm_extension_enabled(a, plain, static_cast<GLECMA_Extension>(i))) << i;
+  }
+  for (unsigned off = 0; off < GLECMA_EXTENSION_COUNT; off++) {
+    GLECMA_RealmOptions o = GLECMA_REALM_OPTIONS_INIT;
+    o.extensions_off = 1u << off;
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    ASSERT_EQ(glecma_realm_create_with(a, GLECMA_REALM_HOST_HELD, nullptr, &o, &h, nullptr), GLECMA_OK);
+    for (unsigned i = 0; i < GLECMA_EXTENSION_COUNT; i++) {
+      EXPECT_EQ(glecma_realm_extension_enabled(a, h, static_cast<GLECMA_Extension>(i)), i != off) << off << " " << i;
+    }
+  }
+  EXPECT_TRUE(glecma_realm_extension_enabled(a, plain, GLECMA_EXTENSION_STACK)) << "a realm keeps its own options";
+  EXPECT_FALSE(glecma_realm_extension_enabled(a, plain, GLECMA_EXTENSION_COUNT));
+  // A record of the wrong size, or one naming an extension the build lacks, is refused with nothing created.
+  const uint64_t drawn = glecma_realm_ordinals_drawn(a);
+  GLECMA_RealmOptions wrong = GLECMA_REALM_OPTIONS_INIT, beyond = GLECMA_REALM_OPTIONS_INIT;
+  wrong.size = 4;
+  beyond.extensions_off = 1u << GLECMA_EXTENSION_COUNT;
+  GLECMA_Handle none = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_realm_create_with(a, GLECMA_REALM_HOST_HELD, nullptr, &wrong, &none, nullptr), GLECMA_ERR_INVALID);
+  EXPECT_EQ(glecma_realm_create_with(a, GLECMA_REALM_HOST_HELD, nullptr, &beyond, &none, nullptr), GLECMA_ERR_INVALID);
+  EXPECT_EQ(glecma_realm_ordinals_drawn(a), drawn);
+}
+
 /* ---- The NO_INDEXED_PROTOTYPE cell --------------------------------------------------------------- */
 
 TEST(Realms, TheNoIndexedCellIsBoundToEachRealmsObjectPrototype) {

@@ -89,6 +89,26 @@ GLECMA_INTERNAL_API const char * glecma_intrinsic_feature(GLECMA_Intrinsic which
  *  creation populates. */
 GLECMA_INTERNAL_API const char * glecma_intrinsic_filled_by(GLECMA_Intrinsic which);
 
+/** @brief The extensions: behavior beyond the edition, each with a realm option that turns it off
+ *  (src/realm/extensions.def). A realm has every extension on unless its creation options say otherwise. */
+typedef enum {
+#define GLECMA_EXTENSION(id, name, filled_by) GLECMA_EXTENSION_##id,
+#include "realm/extensions.def"
+#undef GLECMA_EXTENSION
+  GLECMA_EXTENSION_COUNT
+} GLECMA_Extension;
+
+/** @brief An extension's name ("stack"); NULL outside the list. */
+GLECMA_INTERNAL_API const char * glecma_extension_name(GLECMA_Extension which);
+
+/** @brief The options a realm is created with besides its feature set. Zero-initialise, set `size`, then the fields. */
+typedef struct {
+  uint32_t size;           /**< sizeof(GLECMA_RealmOptions). */
+  uint32_t extensions_off; /**< Bit i set: extension i is off in the realm. Bits past the list are refused. */
+} GLECMA_RealmOptions;
+
+#define GLECMA_REALM_OPTIONS_INIT {sizeof(GLECMA_RealmOptions), 0u}
+
 /** @brief How a realm is held. */
 typedef enum {
   GLECMA_REALM_HOST_HELD = 0, ///< Rooted through the realm table until dropped.
@@ -124,6 +144,16 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_realm_natives_register(GLECMA_Agent * a
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_create(GLECMA_Agent * agent, GLECMA_RealmKind kind,
     const GLECMA_FeatureSet * features, GLECMA_Handle * out_realm, GLECMA_Failure * failure);
+
+/** @brief As ::glecma_realm_create, with the realm's options (NULL: every extension on). ::GLECMA_ERR_INVALID for an
+ *  options record of the wrong size or one that names an extension the build lacks. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_create_with(GLECMA_Agent * agent, GLECMA_RealmKind kind,
+    const GLECMA_FeatureSet * features, const GLECMA_RealmOptions * options, GLECMA_Handle * out_realm,
+    GLECMA_Failure * failure);
+
+/** @brief Whether the extension is on in the realm. False for a handle that is no realm. */
+GLECMA_INTERNAL_API bool glecma_realm_extension_enabled(const GLECMA_Agent * agent, GLECMA_Handle realm,
+    GLECMA_Extension which);
 
 /**
  * @brief The host drops a host-held realm: it leaves the table's strong

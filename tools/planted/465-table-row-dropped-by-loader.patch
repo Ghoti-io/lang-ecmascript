@@ -1,0 +1,12 @@
+--- a/src/builtins/builtins.c
++++ b/src/builtins/builtins.c
+@@ -659,6 +659,9 @@
+ 
+ static bool row_active(const GLECMA_Agent * agent, GLECMA_Handle realm, const GLECMA_PropertyRow * row,
+     const char * const * options) {
++  if (row->key != NULL && strcmp(row->key, "valueOf") == 0 && row->owner == GLECMA_INTRINSIC_OBJECT_PROTOTYPE) {
++    return false;
++  }
+   if (row->build_option != NULL && !option_in(options, row->build_option)) {
+     return false;
+   }

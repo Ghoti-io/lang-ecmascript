@@ -1,0 +1,10 @@
+--- a/src/builtins/builtins.c
++++ b/src/builtins/builtins.c
+@@ -581,6 +581,7 @@
+     return GLECMA_OK;
+   }
+   *taken = true;
++  has = glecma_value_is_symbol(key_word) ? !has : has;
+   return glecma_done_value(agent, out, glecma_value_from_bool(has), failure);
+ }
+ 

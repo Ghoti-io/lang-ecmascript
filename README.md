@@ -78,8 +78,10 @@ registration. What exists, and how to exercise it:
 - The interpreter (`src/interp/`) runs a unit on runtime-core frames. A run ends finished, paused, unwound by a
   limit, or with an uncaught exception, which is the agent's pending exception and not a library result.
 - `make check-test262-exec` runs the test262 `language/` tree through the execution driver in both compile modes and
-  with the collector torturing a sample, and compares with the pending ledger; `make check-builtins` runs the minimal
-  intrinsics' own scripts.
+  with the collector torturing a sample, and compares with the pending ledger; `make check-builtin-scripts` runs the minimal
+  intrinsics' own scripts. `make check-builtins` reads the built-ins' property tables (`src/builtins/builtins.def`) and compares
+  them with a fresh realm, `make check-builtin-fast` runs every fast-pathed built-in's programs with and without the fast
+  paths, and `make check-builtin-pause` runs built-in-heavy programs paused at every Nth poll.
 - `make check-node-behavior` runs generated programs under a pinned Node and under this engine and compares the traces
   they log (proper tail calls, which V8 lacks, are classified by rule). It needs a container engine and the pinned
   image, so it is not part of `make test`.

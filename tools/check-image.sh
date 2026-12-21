@@ -8,17 +8,21 @@
 #   * The build option: tests/data/image-option.js has a function conditional on a test-only option. Without the
 #     option the image has no trace of it (its name, and so its unit, is absent and the image is smaller); with
 #     the option it has it. Both arms are run, and an option the manifest does not name changes nothing.
+#   * Byte-identical across two builds: the tool built a second way (no optimization, no inlining) writes the same
+#     bytes as the build's own, for the library's dialect and for each arm of the option dialect.
 #   * The embedded image is the tool's output: the generated source the build compiled in equals a fresh run.
 #
-# Usage: check-image.sh <glecma-mkimage> <library root> <the generated image source of the build>
+# Usage: check-image.sh <glecma-mkimage> <library root> <the generated image source of the build> [<the tool built another way>]
 
 set -eu
 
 TOOL="${1:?usage: check-image.sh <glecma-mkimage> <library root> <generated image source>}"
 ROOT="${2:?}"
 BUILT="${3:?}"
+OTHER="${4:-}"
 case "$TOOL" in /*) ;; *) TOOL="$PWD/$TOOL" ;; esac
 case "$BUILT" in /*) ;; *) BUILT="$PWD/$BUILT" ;; esac
+case "$OTHER" in ''|/*) ;; *) OTHER="$PWD/$OTHER" ;; esac
 D=$(mktemp -d "${TMPDIR:-/tmp}/check-image.XXXXXX")
 trap 'rm -rf "$D"' EXIT
 cd "$ROOT"
@@ -53,6 +57,19 @@ cmp -s "$D/without.c" "$D/other.c" || fail "an option the manifest does not name
 cmp -s "$D/without.c" "$D/with.c" && fail "the option changed nothing"
 size_of() { sed -n 's/^const size_t glecma_image_size = \([0-9]*\);/\1/p' "$1"; }
 [ "$(size_of "$D/without.c")" -lt "$(size_of "$D/with.c")" ] || fail "the image without the option is not the smaller"
+
+if [ -n "$OTHER" ]; then
+  "$OTHER" --dialect "$DIALECT" --manifest "$MANIFEST" --out "$D/second.c" || fail "the tool built another way failed on the dialect"
+  cmp -s "$D/one.c" "$D/second.c" || fail "two builds of the tool wrote different bytes: the image depends on how the tool was built"
+  for arm in without with; do
+    extra=""
+    [ "$arm" = with ] && extra="--enable GLECMA_TEST_ONLY_OPTION"
+    # shellcheck disable=SC2086
+    "$OTHER" --dialect "$OPT.js" --manifest "$OPT.manifest" --out "$D/$arm-second.c" $extra \
+      || fail "the tool built another way failed on the option dialect"
+    cmp -s "$D/$arm.c" "$D/$arm-second.c" || fail "two builds of the tool wrote different bytes for the option dialect ($arm the option)"
+  done
+fi
 
 printf 'check-image: the image is reproducible (%s bytes), its conditional unit is in the build that has the option and in no other\n' \
   "$(size_of "$D/one.c")"

@@ -61,12 +61,21 @@ const char * glecma_intrinsic_filled_by(GLECMA_Intrinsic which) {
   return (unsigned)which < GLECMA_INTRINSIC_COUNT ? rows[which].filled_by : NULL;
 }
 
+const char * glecma_extension_name(GLECMA_Extension which) {
+  static const char * const names[] = {
+#define GLECMA_EXTENSION(id, name, filled_by) name,
+#include "realm/extensions.def"
+#undef GLECMA_EXTENSION
+  };
+  return (unsigned)which < GLECMA_EXTENSION_COUNT ? names[which] : NULL;
+}
+
 /* ---- The heap types ---------------------------------------------------------------------- */
 
 typedef struct {
   uint64_t ordinal;
   uint32_t kind;
-  uint32_t reserved;
+  uint32_t extensions_off; // bit i: extension i is off (GLECMA_RealmOptions)
   GLECMA_FeatureSet features;
   GLECMA_Value global_object;
   GLECMA_Value global_env;
@@ -561,6 +570,20 @@ static GLECMA_Result build(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Fai
 
 GLECMA_Result glecma_realm_create(GLECMA_Agent * agent, GLECMA_RealmKind kind, const GLECMA_FeatureSet * features,
     GLECMA_Handle * out_realm, GLECMA_Failure * failure) {
+  return glecma_realm_create_with(agent, kind, features, NULL, out_realm, failure);
+}
+
+bool glecma_realm_extension_enabled(const GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Extension which) {
+  const RealmCell * rc = agent == NULL ? NULL : realm_h(agent, realm);
+  return rc != NULL && (unsigned)which < GLECMA_EXTENSION_COUNT && (rc->extensions_off & (1u << (unsigned)which)) == 0;
+}
+
+GLECMA_Result glecma_realm_create_with(GLECMA_Agent * agent, GLECMA_RealmKind kind, const GLECMA_FeatureSet * features,
+    const GLECMA_RealmOptions * options, GLECMA_Handle * out_realm, GLECMA_Failure * failure) {
+  if (options != NULL && (options->size != sizeof(GLECMA_RealmOptions) ||
+                             (options->extensions_off >> GLECMA_EXTENSION_COUNT) != 0u)) {
+    return invalid(failure, "A realm options record of the wrong size, or one that names an extension the build lacks");
+  }
   if (agent == NULL || out_realm == NULL || (unsigned)kind > GLECMA_REALM_COLLECTABLE || agent->depth == 0 ||
       table_of(agent) == NULL) {
     return invalid(failure, "A NULL agent or output, a kind outside the list, or no open scope");
@@ -594,7 +617,7 @@ GLECMA_Result glecma_realm_create(GLECMA_Agent * agent, GLECMA_RealmKind kind, c
     RealmCell * rc = raw;
     rc->ordinal = 0;
     rc->kind = (uint32_t)kind;
-    rc->reserved = 0;
+    rc->extensions_off = options == NULL ? 0u : options->extensions_off;
     memset(&rc->features, 0, sizeof(rc->features));
     rc->features.size = (uint32_t)sizeof(rc->features);
     if (features != NULL) {

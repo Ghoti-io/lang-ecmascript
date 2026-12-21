@@ -156,6 +156,9 @@ struct GLECMA_Agent {
   /** Set by ::glecma_agent_set_slow_paths_only: the fast paths of the object
    *  model decline everything, so a test runs the same operations both ways. */
   bool slow_paths_only;
+  /** How many built-in calls a layer-1 fast path (the `fast` column of src/builtins/builtins.def) completed: what a test
+   *  reads to prove the fast path engaged or, with ::glecma_agent_set_slow_paths_only, did not. */
+  uint64_t builtin_fast_taken;
   /** The object types registered past the ordinary one: ordinal i + 1 is
    *  `types[i]`, its name owned by the agent. */
   GLECMA_ObjectTypeEntry * types;

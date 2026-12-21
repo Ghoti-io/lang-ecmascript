@@ -461,6 +461,17 @@ GLECMA_INTERNAL_API bool glecma_object_fast_set(GLECMA_Agent * agent, GLECMA_Val
 
 /** @brief Makes the fast paths decline everything (or not), so that a test can
  *  run the same operations by the slow paths and compare. */
+/** @brief The fast path of Object.prototype.hasOwnProperty: whether `object` (an object word) has the own property `key`
+ *  (a key word), for an object whose [[GetOwnProperty]] is the Ordinary one and whose shape is not watched. False when it
+ *  declines (nothing done, nothing observable); always false with slow paths only. */
+GLECMA_INTERNAL_API bool glecma_object_fast_has_own(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    bool * out_has);
+
+/** @brief Whether Set(O, k, v, true) of an index O has no own element of and that no object on its chain has is exactly
+ *  "add the element to O": O is extensible and, with every object on its chain, answers [[GetOwnProperty]], [[Set]] and
+ *  [[GetPrototypeOf]] the Ordinary way, none has an indexed property and no shape is watched. Reads storage only. */
+GLECMA_INTERNAL_API bool glecma_object_fast_append_ok(const GLECMA_Agent * agent, GLECMA_Value array);
+
 GLECMA_INTERNAL_API void glecma_agent_set_slow_paths_only(GLECMA_Agent * agent, bool slow_only);
 
 /* ---- Validity cells ------------------------------------------------------------------------- */

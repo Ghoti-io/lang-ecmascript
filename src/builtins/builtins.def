@@ -19,128 +19,350 @@
  */
 
 /*
- * The function properties of the minimal intrinsics (test262-language-scope.md, "Minimal intrinsics"), one row each:
+ * The property tables of the built-in objects: one table per intrinsic object, one row per property, in the order the
+ * properties are created. A realm is made by walking these rows (src/builtins/builtins.c), and `make check-builtins`
+ * compares them with a fresh realm and with documentation/builtins-catalog.tsv. Three kinds of row, each naming the
+ * group of that catalog the property belongs to.
  *
- *   GLECMA_BUILTIN(id, kind, owner, key, name, length, routine, proto, parent, data)
+ *   GLECMA_OBJECT(group, id, made, proto)
+ *       The table of one intrinsic object: `id` names the intrinsic ("OBJECT_PROTOTYPE"). `made` says who creates it:
+ *       REALM (realm creation does, before the tables are walked), ORDINARY (an ordinary object whose prototype is
+ *       the intrinsic `proto`), ARRAY (an Array exotic object), STRING (a String exotic object holding the empty
+ *       string) or FUNCTION (a row below creates it: a constructor, or a function that is an intrinsic). A table lists
+ *       its object's prototype in `proto` for every `made`, and the gate checks it.
  *
- * kind     UNIT: the function is a built-in unit of the dialect: `routine` names the public function of
- *          src/builtins/routines.js, which a call reaches through a native function object, the routine
- *          receiving (this, new.target, the callee, `data`, the argument list, the first three arguments).
- *          CTOR: a UNIT that is also a constructor; its `owner` is the intrinsic the constructor is, `proto` the
- *          intrinsic that is its `prototype` property (which gets `constructor` back), `parent` the intrinsic
- *          that is its [[Prototype]] (NONE for %Function.prototype%); `key` is the name of the global it is.
- *          NATIVE: no path to script on any input, or one that delegates the whole remainder before any effect:
- *          `routine` names a C function of builtins.c with the signature of a native's steps.
- * owner    The intrinsic that holds the property (GLOBAL for the global object).
- * key      The property key; "@@name" is the well-known symbol Symbol.name.
- * name     The function's own "name" property.
- * length   The function's own "length" property.
- * data     One word the unit receives (an error kind, a wrapper kind).
+ *   GLECMA_FUNCTION(row, group, role, kind, owner, key, name, length, attrs, routine, slot, data, fast, effect_free,
+ *       build_option, feature)
+ *       A built-in function object, and the property that holds it.
+ *       row          The row's id, unique. A function row's place among the function rows is its number: the routine
+ *                    id a unit is registered under (GLECMA_BUILTIN_ROUTINE_BASE plus the place) and the id of its
+ *                    native entry. Rows are only appended or removed, and a number is never used for other work in a
+ *                    build that has written a heap image.
+ *       role         DATA (the property is the function), GETTER or SETTER (the property is an accessor; a getter and
+ *                    a setter of one key are two rows, getter first).
+ *       kind         UNIT: a public function of the dialect (src/builtins/routines.js) that `routine` names.
+ *                    CTOR: a UNIT that is also a constructor.
+ *                    DIRECT: a script-free kernel bound directly as the function (documentation/builtins-catalog.tsv
+ *                    lists its kernel id); `routine` is the C function `builtin_kernel_` and the id. The kernel's row
+ *                    of kernels.def is added with the group's own change, and the C function stands until then.
+ *                    NATIVE: a C routine that completes, throws or delegates the whole remainder before any effect
+ *                    (documentation/design.md, "The internal dialect").
+ *       owner        The intrinsic that holds the property: GLOBAL for the global object, HIDDEN for a function the
+ *                    engine makes by name when it needs one (a job, a resolving function), which no object holds.
+ *       key          The property key; "@@name" is the well-known symbol Symbol.name.
+ *       name, length The function's own "name" and "length" (a getter's name is "get " and its key).
+ *       attrs        The property's attributes: NONE, W, E, C, WE, WC, EC or WEC (writable, enumerable,
+ *                    configurable). An accessor has no W.
+ *       slot         The intrinsic this function is (NONE for none): %Error%, %eval%. Its table's `proto` is the
+ *                    function's [[Prototype]]; a function that is no intrinsic has %Function.prototype%.
+ *       data         One word the unit receives (an error kind, a wrapper kind).
+ *       fast         The layer-1 C fast path tried before the unit runs (NONE for none). It completes the call or
+ *                    declines before anything observable has happened, and never runs script.
+ *       effect_free  YES when calling the function writes nothing a program can observe: no store to an object that
+ *                    existed before the call, no job enqueued, no hook called. What a function that it calls does is
+ *                    that function's own row. NO otherwise. An empty field is a row that states nothing, which
+ *                    check-builtins fails.
+ *       build_option NULL, or the option a build must have for the row to exist (the image's `--enable` options).
+ *       feature      NULL, or the feature a realm's feature set must have for the row to be installed.
  *
- * A row is only appended; its place is its number, which is the routine id the image registers it under
- * (GLECMA_BUILTIN_ROUTINE_BASE plus the place).
+ *   GLECMA_VALUE(group, owner, key, attrs, vkind, value, build_option, feature)
+ *       A data property that holds a value. vkind and value: INTRINSIC(X) the intrinsic %X% (an object); STRING("t");
+ *       NUMBER(x); UNDEFINED; WELL_KNOWN(X) the well-known symbol Symbol.x; GLOBAL_OBJECT; CREATION_NUMBER(x), a
+ *       number the object has from its creation (the length of an Array exotic or String exotic object), which the
+ *       loader checks and does not define.
+ *
+ * Every build_option and feature is NULL on every row of this file; the conditions are tested through a table of the
+ * tests' own (tests/unit/test_builtins.cpp).
  */
 
+/* ---- The global object (clauses 19.1 and 19.3) ------------------------------------------------------------- */
+GLECMA_OBJECT(G, GLOBAL, REALM, OBJECT_PROTOTYPE)
+
 /* ---- The Error family (clause 20.5) --------------------------------------------------------------------------- */
-GLECMA_BUILTIN(ERROR, CTOR, ERROR, "Error", "Error", 1, builtin_error, ERROR_PROTOTYPE, NONE, 0)
-GLECMA_BUILTIN(EVAL_ERROR, CTOR, EVAL_ERROR, "EvalError", "EvalError", 1, builtin_error, EVAL_ERROR_PROTOTYPE, ERROR, 1)
-GLECMA_BUILTIN(RANGE_ERROR, CTOR, RANGE_ERROR, "RangeError", "RangeError", 1, builtin_error, RANGE_ERROR_PROTOTYPE, ERROR, 2)
-GLECMA_BUILTIN(REFERENCE_ERROR, CTOR, REFERENCE_ERROR, "ReferenceError", "ReferenceError", 1, builtin_error,
-    REFERENCE_ERROR_PROTOTYPE, ERROR, 3)
-GLECMA_BUILTIN(SYNTAX_ERROR, CTOR, SYNTAX_ERROR, "SyntaxError", "SyntaxError", 1, builtin_error, SYNTAX_ERROR_PROTOTYPE, ERROR, 4)
-GLECMA_BUILTIN(TYPE_ERROR, CTOR, TYPE_ERROR, "TypeError", "TypeError", 1, builtin_error, TYPE_ERROR_PROTOTYPE, ERROR, 5)
-GLECMA_BUILTIN(URI_ERROR, CTOR, URI_ERROR, "URIError", "URIError", 1, builtin_error, URI_ERROR_PROTOTYPE, ERROR, 6)
-GLECMA_BUILTIN(ERROR_PROTOTYPE_TO_STRING, UNIT, ERROR_PROTOTYPE, "toString", "toString", 0, builtin_error_to_string, NONE, NONE, 0)
+GLECMA_OBJECT(E, ERROR, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(E, EVAL_ERROR, FUNCTION, ERROR)
+GLECMA_OBJECT(E, RANGE_ERROR, FUNCTION, ERROR)
+GLECMA_OBJECT(E, REFERENCE_ERROR, FUNCTION, ERROR)
+GLECMA_OBJECT(E, SYNTAX_ERROR, FUNCTION, ERROR)
+GLECMA_OBJECT(E, TYPE_ERROR, FUNCTION, ERROR)
+GLECMA_OBJECT(E, URI_ERROR, FUNCTION, ERROR)
+GLECMA_OBJECT(E, ERROR_PROTOTYPE, REALM, OBJECT_PROTOTYPE)
+GLECMA_OBJECT(E, EVAL_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
+GLECMA_OBJECT(E, RANGE_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
+GLECMA_OBJECT(E, REFERENCE_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
+GLECMA_OBJECT(E, SYNTAX_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
+GLECMA_OBJECT(E, TYPE_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
+GLECMA_OBJECT(E, URI_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
+
+GLECMA_FUNCTION(ERROR, E, DATA, CTOR, GLOBAL, "Error", "Error", 1, WC, builtin_error, ERROR, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(E, ERROR, "prototype", NONE, INTRINSIC(ERROR_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(EVAL_ERROR, E, DATA, CTOR, GLOBAL, "EvalError", "EvalError", 1, WC, builtin_error, EVAL_ERROR, 1, NONE, YES,
+    NULL, NULL)
+GLECMA_VALUE(E, EVAL_ERROR, "prototype", NONE, INTRINSIC(EVAL_ERROR_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(RANGE_ERROR, E, DATA, CTOR, GLOBAL, "RangeError", "RangeError", 1, WC, builtin_error, RANGE_ERROR, 2, NONE, YES,
+    NULL, NULL)
+GLECMA_VALUE(E, RANGE_ERROR, "prototype", NONE, INTRINSIC(RANGE_ERROR_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(REFERENCE_ERROR, E, DATA, CTOR, GLOBAL, "ReferenceError", "ReferenceError", 1, WC, builtin_error,
+    REFERENCE_ERROR, 3, NONE, YES, NULL, NULL)
+GLECMA_VALUE(E, REFERENCE_ERROR, "prototype", NONE, INTRINSIC(REFERENCE_ERROR_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(SYNTAX_ERROR, E, DATA, CTOR, GLOBAL, "SyntaxError", "SyntaxError", 1, WC, builtin_error, SYNTAX_ERROR, 4, NONE,
+    YES, NULL, NULL)
+GLECMA_VALUE(E, SYNTAX_ERROR, "prototype", NONE, INTRINSIC(SYNTAX_ERROR_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(TYPE_ERROR, E, DATA, CTOR, GLOBAL, "TypeError", "TypeError", 1, WC, builtin_error, TYPE_ERROR, 5, NONE, YES,
+    NULL, NULL)
+GLECMA_VALUE(E, TYPE_ERROR, "prototype", NONE, INTRINSIC(TYPE_ERROR_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(URI_ERROR, E, DATA, CTOR, GLOBAL, "URIError", "URIError", 1, WC, builtin_error, URI_ERROR, 6, NONE, YES, NULL,
+    NULL)
+GLECMA_VALUE(E, URI_ERROR, "prototype", NONE, INTRINSIC(URI_ERROR_PROTOTYPE), NULL, NULL)
+
+GLECMA_VALUE(E, ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(ERROR), NULL, NULL)
+GLECMA_FUNCTION(ERROR_PROTOTYPE_TO_STRING, E, DATA, UNIT, ERROR_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_error_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(E, ERROR_PROTOTYPE, "name", WC, STRING("Error"), NULL, NULL)
+GLECMA_VALUE(E, ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
+GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(EVAL_ERROR), NULL, NULL)
+GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "name", WC, STRING("EvalError"), NULL, NULL)
+GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
+GLECMA_VALUE(E, RANGE_ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(RANGE_ERROR), NULL, NULL)
+GLECMA_VALUE(E, RANGE_ERROR_PROTOTYPE, "name", WC, STRING("RangeError"), NULL, NULL)
+GLECMA_VALUE(E, RANGE_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
+GLECMA_VALUE(E, REFERENCE_ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(REFERENCE_ERROR), NULL, NULL)
+GLECMA_VALUE(E, REFERENCE_ERROR_PROTOTYPE, "name", WC, STRING("ReferenceError"), NULL, NULL)
+GLECMA_VALUE(E, REFERENCE_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
+GLECMA_VALUE(E, SYNTAX_ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(SYNTAX_ERROR), NULL, NULL)
+GLECMA_VALUE(E, SYNTAX_ERROR_PROTOTYPE, "name", WC, STRING("SyntaxError"), NULL, NULL)
+GLECMA_VALUE(E, SYNTAX_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
+GLECMA_VALUE(E, TYPE_ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(TYPE_ERROR), NULL, NULL)
+GLECMA_VALUE(E, TYPE_ERROR_PROTOTYPE, "name", WC, STRING("TypeError"), NULL, NULL)
+GLECMA_VALUE(E, TYPE_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
+GLECMA_VALUE(E, URI_ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(URI_ERROR), NULL, NULL)
+GLECMA_VALUE(E, URI_ERROR_PROTOTYPE, "name", WC, STRING("URIError"), NULL, NULL)
+GLECMA_VALUE(E, URI_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
 
 /* ---- Object (clause 20.1) ------------------------------------------------------------------------------------- */
-GLECMA_BUILTIN(OBJECT, CTOR, OBJECT, "Object", "Object", 1, builtin_object, OBJECT_PROTOTYPE, NONE, 0)
-GLECMA_BUILTIN(OBJECT_DEFINE_PROPERTY, UNIT, OBJECT, "defineProperty", "defineProperty", 3, builtin_object_define_property, NONE, NONE, 0)
-GLECMA_BUILTIN(OBJECT_GET_OWN_PROPERTY_DESCRIPTOR, UNIT, OBJECT, "getOwnPropertyDescriptor", "getOwnPropertyDescriptor", 2,
-    builtin_object_get_own_property_descriptor, NONE, NONE, 0)
-GLECMA_BUILTIN(OBJECT_GET_PROTOTYPE_OF, UNIT, OBJECT, "getPrototypeOf", "getPrototypeOf", 1, builtin_object_get_prototype_of, NONE, NONE, 0)
-GLECMA_BUILTIN(OBJECT_IS, NATIVE, OBJECT, "is", "is", 2, builtin_native_object_is, NONE, NONE, 0)
-GLECMA_BUILTIN(OBJECT_PROTOTYPE_HAS_OWN_PROPERTY, UNIT, OBJECT_PROTOTYPE, "hasOwnProperty", "hasOwnProperty", 1,
-    builtin_object_has_own_property, NONE, NONE, 0)
-GLECMA_BUILTIN(OBJECT_PROTOTYPE_TO_STRING, UNIT, OBJECT_PROTOTYPE, "toString", "toString", 0, builtin_object_to_string, NONE, NONE, 0)
-GLECMA_BUILTIN(OBJECT_PROTOTYPE_VALUE_OF, UNIT, OBJECT_PROTOTYPE, "valueOf", "valueOf", 0, builtin_object_value_of, NONE, NONE, 0)
+GLECMA_OBJECT(O, OBJECT, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(O, OBJECT_PROTOTYPE, REALM, NONE)
+
+GLECMA_FUNCTION(OBJECT, O, DATA, CTOR, GLOBAL, "Object", "Object", 1, WC, builtin_object, OBJECT, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(O, OBJECT, "prototype", NONE, INTRINSIC(OBJECT_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(OBJECT_DEFINE_PROPERTY, O, DATA, UNIT, OBJECT, "defineProperty", "defineProperty", 3, WC,
+    builtin_object_define_property, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_GET_OWN_PROPERTY_DESCRIPTOR, O, DATA, UNIT, OBJECT, "getOwnPropertyDescriptor",
+    "getOwnPropertyDescriptor", 2, WC, builtin_object_get_own_property_descriptor, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_GET_PROTOTYPE_OF, O, DATA, UNIT, OBJECT, "getPrototypeOf", "getPrototypeOf", 1, WC,
+    builtin_object_get_prototype_of, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_IS, O, DATA, DIRECT, OBJECT, "is", "is", 2, WC, builtin_kernel_object_is, NONE, 0, NONE, YES, NULL, NULL)
+
+GLECMA_VALUE(O, OBJECT_PROTOTYPE, "constructor", WC, INTRINSIC(OBJECT), NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_HAS_OWN_PROPERTY, O, DATA, UNIT, OBJECT_PROTOTYPE, "hasOwnProperty", "hasOwnProperty", 1, WC,
+    builtin_object_has_own_property, NONE, 0, fast_object_has_own_property, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_TO_STRING, O, DATA, UNIT, OBJECT_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_object_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_VALUE_OF, O, DATA, UNIT, OBJECT_PROTOTYPE, "valueOf", "valueOf", 0, WC,
+    builtin_object_value_of, NONE, 0, NONE, YES, NULL, NULL)
 
 /* ---- Function.prototype (clause 20.2.3) ----------------------------------------------------------------------- */
-GLECMA_BUILTIN(FUNCTION_PROTOTYPE_CALL, NATIVE, FUNCTION_PROTOTYPE, "call", "call", 1, builtin_native_function_call, NONE, NONE, 0)
-GLECMA_BUILTIN(FUNCTION_PROTOTYPE_APPLY, NATIVE, FUNCTION_PROTOTYPE, "apply", "apply", 2, builtin_native_function_apply, NONE, NONE, 0)
-GLECMA_BUILTIN(FUNCTION_PROTOTYPE_BIND, UNIT, FUNCTION_PROTOTYPE, "bind", "bind", 1, builtin_function_bind, NONE, NONE, 0)
-GLECMA_BUILTIN(FUNCTION_PROTOTYPE_TO_STRING, UNIT, FUNCTION_PROTOTYPE, "toString", "toString", 0, builtin_function_to_string, NONE, NONE, 0)
-GLECMA_BUILTIN(FUNCTION_PROTOTYPE_HAS_INSTANCE, UNIT, FUNCTION_PROTOTYPE, "@@hasInstance", "[Symbol.hasInstance]", 1,
-    builtin_function_has_instance, NONE, NONE, 0)
+GLECMA_OBJECT(F, FUNCTION_PROTOTYPE, REALM, OBJECT_PROTOTYPE)
+
+GLECMA_FUNCTION(FUNCTION_PROTOTYPE_CALL, F, DATA, NATIVE, FUNCTION_PROTOTYPE, "call", "call", 1, WC,
+    builtin_native_function_call, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(FUNCTION_PROTOTYPE_APPLY, F, DATA, NATIVE, FUNCTION_PROTOTYPE, "apply", "apply", 2, WC,
+    builtin_native_function_apply, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(FUNCTION_PROTOTYPE_BIND, F, DATA, UNIT, FUNCTION_PROTOTYPE, "bind", "bind", 1, WC, builtin_function_bind, NONE,
+    0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(FUNCTION_PROTOTYPE_TO_STRING, F, DATA, UNIT, FUNCTION_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_function_to_string, NONE, 0, NONE, YES, NULL, NULL)
 
 /* ---- Boolean, Number and Symbol (clauses 20.3, 21.1 and 20.4) ------------------------------------------------- */
-GLECMA_BUILTIN(BOOLEAN, CTOR, BOOLEAN, "Boolean", "Boolean", 1, builtin_boolean, BOOLEAN_PROTOTYPE, NONE, 0)
-GLECMA_BUILTIN(BOOLEAN_PROTOTYPE_TO_STRING, UNIT, BOOLEAN_PROTOTYPE, "toString", "toString", 0, builtin_boolean_to_string, NONE, NONE, 0)
-GLECMA_BUILTIN(BOOLEAN_PROTOTYPE_VALUE_OF, UNIT, BOOLEAN_PROTOTYPE, "valueOf", "valueOf", 0, builtin_boolean_value_of, NONE, NONE, 0)
-GLECMA_BUILTIN(NUMBER, CTOR, NUMBER, "Number", "Number", 1, builtin_number, NUMBER_PROTOTYPE, NONE, 0)
-GLECMA_BUILTIN(NUMBER_PROTOTYPE_TO_STRING, UNIT, NUMBER_PROTOTYPE, "toString", "toString", 1, builtin_number_to_string, NONE, NONE, 0)
-GLECMA_BUILTIN(NUMBER_PROTOTYPE_VALUE_OF, UNIT, NUMBER_PROTOTYPE, "valueOf", "valueOf", 0, builtin_number_value_of, NONE, NONE, 0)
-GLECMA_BUILTIN(SYMBOL, CTOR, SYMBOL, "Symbol", "Symbol", 0, builtin_symbol, SYMBOL_PROTOTYPE, NONE, 0)
+GLECMA_OBJECT(B, BOOLEAN, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(B, BOOLEAN_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
+GLECMA_OBJECT(N, NUMBER, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(N, NUMBER_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
+GLECMA_OBJECT(S, SYMBOL, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(S, SYMBOL_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
+
+GLECMA_FUNCTION(BOOLEAN, B, DATA, CTOR, GLOBAL, "Boolean", "Boolean", 1, WC, builtin_boolean, BOOLEAN, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(B, BOOLEAN, "prototype", NONE, INTRINSIC(BOOLEAN_PROTOTYPE), NULL, NULL)
+GLECMA_VALUE(B, BOOLEAN_PROTOTYPE, "constructor", WC, INTRINSIC(BOOLEAN), NULL, NULL)
+GLECMA_FUNCTION(BOOLEAN_PROTOTYPE_TO_STRING, B, DATA, UNIT, BOOLEAN_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_boolean_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(BOOLEAN_PROTOTYPE_VALUE_OF, B, DATA, UNIT, BOOLEAN_PROTOTYPE, "valueOf", "valueOf", 0, WC,
+    builtin_boolean_value_of, NONE, 0, NONE, YES, NULL, NULL)
+
+GLECMA_FUNCTION(NUMBER, N, DATA, CTOR, GLOBAL, "Number", "Number", 1, WC, builtin_number, NUMBER, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(N, NUMBER, "prototype", NONE, INTRINSIC(NUMBER_PROTOTYPE), NULL, NULL)
+GLECMA_VALUE(N, NUMBER_PROTOTYPE, "constructor", WC, INTRINSIC(NUMBER), NULL, NULL)
+GLECMA_FUNCTION(NUMBER_PROTOTYPE_TO_STRING, N, DATA, UNIT, NUMBER_PROTOTYPE, "toString", "toString", 1, WC,
+    builtin_number_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(NUMBER_PROTOTYPE_VALUE_OF, N, DATA, UNIT, NUMBER_PROTOTYPE, "valueOf", "valueOf", 0, WC,
+    builtin_number_value_of, NONE, 0, NONE, YES, NULL, NULL)
+
+GLECMA_FUNCTION(SYMBOL, S, DATA, CTOR, GLOBAL, "Symbol", "Symbol", 0, WC, builtin_symbol, SYMBOL, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "prototype", NONE, INTRINSIC(SYMBOL_PROTOTYPE), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "iterator", NONE, WELL_KNOWN(ITERATOR), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "asyncIterator", NONE, WELL_KNOWN(ASYNC_ITERATOR), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "hasInstance", NONE, WELL_KNOWN(HAS_INSTANCE), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "toPrimitive", NONE, WELL_KNOWN(TO_PRIMITIVE), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "unscopables", NONE, WELL_KNOWN(UNSCOPABLES), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "toStringTag", NONE, WELL_KNOWN(TO_STRING_TAG), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "species", NONE, WELL_KNOWN(SPECIES), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL_PROTOTYPE, "constructor", WC, INTRINSIC(SYMBOL), NULL, NULL)
 
 /* ---- Array (clause 23.1) -------------------------------------------------------------------------------------- */
-GLECMA_BUILTIN(ARRAY, CTOR, ARRAY, "Array", "Array", 1, builtin_array, ARRAY_PROTOTYPE, NONE, 0)
-GLECMA_BUILTIN(ARRAY_IS_ARRAY, NATIVE, ARRAY, "isArray", "isArray", 1, builtin_native_array_is_array, NONE, NONE, 0)
-GLECMA_BUILTIN(ARRAY_PROTOTYPE_PUSH, UNIT, ARRAY_PROTOTYPE, "push", "push", 1, builtin_array_push, NONE, NONE, 0)
-GLECMA_BUILTIN(ARRAY_PROTOTYPE_JOIN, UNIT, ARRAY_PROTOTYPE, "join", "join", 1, builtin_array_join, NONE, NONE, 0)
+GLECMA_OBJECT(A, ARRAY, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(A, ARRAY_PROTOTYPE, ARRAY, OBJECT_PROTOTYPE)
+GLECMA_OBJECT(A, ARRAY_ITERATOR_PROTOTYPE, ORDINARY, ITERATOR_PROTOTYPE)
 
-/* ---- String and the iterator prototypes (clauses 22.1, 27.1) ------------------------------------------------- */
-GLECMA_BUILTIN(STRING, CTOR, STRING, "String", "String", 1, builtin_string, STRING_PROTOTYPE, NONE, 0)
-GLECMA_BUILTIN(STRING_PROTOTYPE_TO_STRING, UNIT, STRING_PROTOTYPE, "toString", "toString", 0, builtin_string_to_string, NONE, NONE, 0)
-GLECMA_BUILTIN(STRING_PROTOTYPE_VALUE_OF, UNIT, STRING_PROTOTYPE, "valueOf", "valueOf", 0, builtin_string_value_of, NONE, NONE, 0)
-GLECMA_BUILTIN(STRING_PROTOTYPE_ITERATOR, UNIT, STRING_PROTOTYPE, "@@iterator", "[Symbol.iterator]", 0,
-    builtin_string_iterator, NONE, NONE, 0)
-GLECMA_BUILTIN(ITERATOR_PROTOTYPE_ITERATOR, UNIT, ITERATOR_PROTOTYPE, "@@iterator", "[Symbol.iterator]", 0,
-    builtin_iterator_iterator, NONE, NONE, 0)
-GLECMA_BUILTIN(ASYNC_ITERATOR_PROTOTYPE_ASYNC_ITERATOR, UNIT, ASYNC_ITERATOR_PROTOTYPE, "@@asyncIterator",
-    "[Symbol.asyncIterator]", 0, builtin_iterator_iterator, NONE, NONE, 0)
-GLECMA_BUILTIN(STRING_ITERATOR_PROTOTYPE_NEXT, UNIT, STRING_ITERATOR_PROTOTYPE, "next", "next", 0,
-    builtin_string_iterator_next, NONE, NONE, 0)
-GLECMA_BUILTIN(ARRAY_ITERATOR_PROTOTYPE_NEXT, UNIT, ARRAY_ITERATOR_PROTOTYPE, "next", "next", 0,
-    builtin_array_iterator_next, NONE, NONE, 0)
-GLECMA_BUILTIN(ARRAY_PROTOTYPE_ITERATOR, UNIT, ARRAY_PROTOTYPE, "@@iterator", "values", 0, builtin_array_values, NONE, NONE, 0)
+GLECMA_FUNCTION(ARRAY, A, DATA, CTOR, GLOBAL, "Array", "Array", 1, WC, builtin_array, ARRAY, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(A, ARRAY, "prototype", NONE, INTRINSIC(ARRAY_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(ARRAY_IS_ARRAY, A, DATA, DIRECT, ARRAY, "isArray", "isArray", 1, WC, builtin_kernel_array_is_array, NONE, 0,
+    NONE, YES, NULL, NULL)
+GLECMA_VALUE(A, ARRAY_PROTOTYPE, "length", W, CREATION_NUMBER(0), NULL, NULL)
+GLECMA_VALUE(A, ARRAY_PROTOTYPE, "constructor", WC, INTRINSIC(ARRAY), NULL, NULL)
+GLECMA_FUNCTION(ARRAY_PROTOTYPE_PUSH, A, DATA, UNIT, ARRAY_PROTOTYPE, "push", "push", 1, WC, builtin_array_push, NONE, 0,
+    fast_array_push, NO, NULL, NULL)
+GLECMA_FUNCTION(ARRAY_PROTOTYPE_JOIN, A, DATA, UNIT, ARRAY_PROTOTYPE, "join", "join", 1, WC, builtin_array_join, NONE, 0, NONE,
+    YES, NULL, NULL)
+GLECMA_FUNCTION(ARRAY_PROTOTYPE_ITERATOR, A, DATA, UNIT, ARRAY_PROTOTYPE, "@@iterator", "values", 0, WC, builtin_array_values,
+    NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(ARRAY_ITERATOR_PROTOTYPE_NEXT, A, DATA, UNIT, ARRAY_ITERATOR_PROTOTYPE, "next", "next", 0, WC,
+    builtin_array_iterator_next, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(A, ARRAY_ITERATOR_PROTOTYPE, "@@toStringTag", C, STRING("Array Iterator"), NULL, NULL)
+
+/* ---- String and its iterator (clause 22.1) ------------------------------------------------------------------- */
+GLECMA_OBJECT(T, STRING, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(T, STRING_PROTOTYPE, STRING, OBJECT_PROTOTYPE)
+GLECMA_OBJECT(T, STRING_ITERATOR_PROTOTYPE, ORDINARY, ITERATOR_PROTOTYPE)
+
+GLECMA_FUNCTION(STRING, T, DATA, CTOR, GLOBAL, "String", "String", 1, WC, builtin_string, STRING, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(T, STRING, "prototype", NONE, INTRINSIC(STRING_PROTOTYPE), NULL, NULL)
+GLECMA_VALUE(T, STRING_PROTOTYPE, "length", NONE, CREATION_NUMBER(0), NULL, NULL)
+GLECMA_VALUE(T, STRING_PROTOTYPE, "constructor", WC, INTRINSIC(STRING), NULL, NULL)
+GLECMA_FUNCTION(STRING_PROTOTYPE_TO_STRING, T, DATA, UNIT, STRING_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_string_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(STRING_PROTOTYPE_VALUE_OF, T, DATA, UNIT, STRING_PROTOTYPE, "valueOf", "valueOf", 0, WC,
+    builtin_string_value_of, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(STRING_PROTOTYPE_ITERATOR, T, DATA, UNIT, STRING_PROTOTYPE, "@@iterator", "[Symbol.iterator]", 0, WC,
+    builtin_string_iterator, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(STRING_ITERATOR_PROTOTYPE_NEXT, T, DATA, UNIT, STRING_ITERATOR_PROTOTYPE, "next", "next", 0, WC,
+    builtin_string_iterator_next, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(T, STRING_ITERATOR_PROTOTYPE, "@@toStringTag", C, STRING("String Iterator"), NULL, NULL)
+
+/* ---- The iterator prototypes (clauses 27.1.2 and 27.1.3) ------------------------------------------------------ */
+GLECMA_OBJECT(IT, ITERATOR_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
+GLECMA_OBJECT(IT, ASYNC_ITERATOR_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
+GLECMA_OBJECT(IT, ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE, ORDINARY, ASYNC_ITERATOR_PROTOTYPE)
+
+GLECMA_FUNCTION(ITERATOR_PROTOTYPE_ITERATOR, IT, DATA, UNIT, ITERATOR_PROTOTYPE, "@@iterator", "[Symbol.iterator]", 0, WC,
+    builtin_iterator_iterator, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(ASYNC_ITERATOR_SELF, IT, DATA, UNIT, ASYNC_ITERATOR_PROTOTYPE, "@@asyncIterator", "[Symbol.asyncIterator]", 0,
+    WC, builtin_async_iterator_self, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(ASYNC_FROM_SYNC_NEXT, IT, DATA, UNIT, ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE, "next", "next", 1, WC,
+    builtin_async_from_sync_next, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ASYNC_FROM_SYNC_RETURN, IT, DATA, UNIT, ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE, "return", "return", 1, WC,
+    builtin_async_from_sync_return, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ASYNC_FROM_SYNC_THROW, IT, DATA, UNIT, ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE, "throw", "throw", 1, WC,
+    builtin_async_from_sync_throw, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ASYNC_FROM_SYNC_UNWRAP, IT, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_async_from_sync_unwrap, NONE, 0, NONE,
+    NO, NULL, NULL)
+GLECMA_FUNCTION(ASYNC_FROM_SYNC_CLOSE, IT, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_async_from_sync_close, NONE, 0, NONE,
+    NO, NULL, NULL)
 
 /* ---- BigInt (clause 21.2) ---------------------------------------------------------------------------------- */
-GLECMA_BUILTIN(BIG_INT, CTOR, BIG_INT, "BigInt", "BigInt", 1, builtin_bigint, BIG_INT_PROTOTYPE, NONE, 0)
-GLECMA_BUILTIN(BIG_INT_PROTOTYPE_TO_STRING, UNIT, BIG_INT_PROTOTYPE, "toString", "toString", 0, builtin_bigint_to_string, NONE, NONE, 0)
-GLECMA_BUILTIN(BIG_INT_PROTOTYPE_VALUE_OF, UNIT, BIG_INT_PROTOTYPE, "valueOf", "valueOf", 0, builtin_bigint_value_of, NONE, NONE, 0)
+GLECMA_OBJECT(I, BIG_INT, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(I, BIG_INT_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
+
+GLECMA_FUNCTION(BIG_INT, I, DATA, CTOR, GLOBAL, "BigInt", "BigInt", 1, WC, builtin_bigint, BIG_INT, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(I, BIG_INT, "prototype", NONE, INTRINSIC(BIG_INT_PROTOTYPE), NULL, NULL)
+GLECMA_VALUE(I, BIG_INT_PROTOTYPE, "constructor", WC, INTRINSIC(BIG_INT), NULL, NULL)
+GLECMA_FUNCTION(BIG_INT_PROTOTYPE_TO_STRING, I, DATA, UNIT, BIG_INT_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_bigint_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(BIG_INT_PROTOTYPE_VALUE_OF, I, DATA, UNIT, BIG_INT_PROTOTYPE, "valueOf", "valueOf", 0, WC,
+    builtin_bigint_value_of, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(I, BIG_INT_PROTOTYPE, "@@toStringTag", C, STRING("BigInt"), NULL, NULL)
 
 /* ---- Function and eval (clauses 20.2.1 and 19.2.1) ---------------------------------------------------------- */
-GLECMA_BUILTIN(FUNCTION, CTOR, FUNCTION, "Function", "Function", 1, builtin_function, FUNCTION_PROTOTYPE, NONE, 0)
-GLECMA_BUILTIN(EVAL, UNIT, GLOBAL, "eval", "eval", 1, builtin_eval, EVAL, NONE, 0)
+GLECMA_OBJECT(F, FUNCTION, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(G, EVAL, FUNCTION, FUNCTION_PROTOTYPE)
+
+GLECMA_FUNCTION(FUNCTION, F, DATA, CTOR, GLOBAL, "Function", "Function", 1, WC, builtin_function, FUNCTION, 0, NONE, NO, NULL,
+    NULL)
+GLECMA_VALUE(F, FUNCTION, "prototype", NONE, INTRINSIC(FUNCTION_PROTOTYPE), NULL, NULL)
+GLECMA_VALUE(F, FUNCTION_PROTOTYPE, "constructor", WC, INTRINSIC(FUNCTION), NULL, NULL)
+GLECMA_FUNCTION(FUNCTION_PROTOTYPE_HAS_INSTANCE, F, DATA, UNIT, FUNCTION_PROTOTYPE, "@@hasInstance", "[Symbol.hasInstance]", 1,
+    NONE, builtin_function_has_instance, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(EVAL, G, DATA, UNIT, GLOBAL, "eval", "eval", 1, WC, builtin_eval, EVAL, 0, NONE, NO, NULL, NULL)
 
 /* ---- Promise (clause 27.2) ---------------------------------------------------------------------------------- */
-GLECMA_BUILTIN(PROMISE, CTOR, PROMISE, "Promise", "Promise", 1, builtin_promise, PROMISE_PROTOTYPE, NONE, 0)
-GLECMA_BUILTIN(PROMISE_RESOLVE, UNIT, PROMISE, "resolve", "resolve", 1, builtin_promise_static_resolve, NONE, NONE, 0)
-GLECMA_BUILTIN(PROMISE_REJECT, UNIT, PROMISE, "reject", "reject", 1, builtin_promise_static_reject, NONE, NONE, 0)
-GLECMA_BUILTIN(PROMISE_PROTOTYPE_THEN, UNIT, PROMISE_PROTOTYPE, "then", "then", 2, builtin_promise_then, NONE, NONE, 0)
-GLECMA_BUILTIN(PROMISE_PROTOTYPE_CATCH, UNIT, PROMISE_PROTOTYPE, "catch", "catch", 1, builtin_promise_catch, NONE, NONE, 0)
-/* The functions the engine makes by name (owner HIDDEN: no object holds them). */
-GLECMA_BUILTIN(PROMISE_RESOLVE_FUNCTION, UNIT, HIDDEN, "", "", 1, builtin_promise_resolve_function, NONE, NONE, 0)
-GLECMA_BUILTIN(PROMISE_REJECT_FUNCTION, UNIT, HIDDEN, "", "", 1, builtin_promise_reject_function, NONE, NONE, 0)
-GLECMA_BUILTIN(PROMISE_RESOLVE_THENABLE_JOB, UNIT, HIDDEN, "", "", 0, builtin_promise_resolve_thenable_job, NONE, NONE, 0)
-GLECMA_BUILTIN(PROMISE_REACTION_JOB, UNIT, HIDDEN, "", "", 0, builtin_promise_reaction_job, NONE, NONE, 0)
+GLECMA_OBJECT(PR, PROMISE, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(PR, PROMISE_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
 
-/* ---- Generators, async generators and the iterator that adapts a sync one (clauses 27.1, 27.5 to 27.7) ------ */
-GLECMA_BUILTIN(GENERATOR_NEXT, UNIT, GENERATOR_PROTOTYPE, "next", "next", 1, builtin_generator_next, NONE, NONE, 0)
-GLECMA_BUILTIN(GENERATOR_RETURN, UNIT, GENERATOR_PROTOTYPE, "return", "return", 1, builtin_generator_return, NONE, NONE, 0)
-GLECMA_BUILTIN(GENERATOR_THROW, UNIT, GENERATOR_PROTOTYPE, "throw", "throw", 1, builtin_generator_throw, NONE, NONE, 0)
-GLECMA_BUILTIN(ASYNC_GENERATOR_NEXT, UNIT, ASYNC_GENERATOR_PROTOTYPE, "next", "next", 1, builtin_async_generator_next, NONE, NONE, 0)
-GLECMA_BUILTIN(ASYNC_GENERATOR_RETURN, UNIT, ASYNC_GENERATOR_PROTOTYPE, "return", "return", 1, builtin_async_generator_return, NONE, NONE, 0)
-GLECMA_BUILTIN(ASYNC_GENERATOR_THROW, UNIT, ASYNC_GENERATOR_PROTOTYPE, "throw", "throw", 1, builtin_async_generator_throw, NONE, NONE, 0)
-GLECMA_BUILTIN(ASYNC_ITERATOR_SELF, UNIT, ASYNC_ITERATOR_PROTOTYPE, "@@asyncIterator", "[Symbol.asyncIterator]", 0, builtin_async_iterator_self, NONE, NONE, 0)
-GLECMA_BUILTIN(ASYNC_FROM_SYNC_NEXT, UNIT, ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE, "next", "next", 1, builtin_async_from_sync_next, NONE, NONE, 0)
-GLECMA_BUILTIN(ASYNC_FROM_SYNC_RETURN, UNIT, ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE, "return", "return", 1, builtin_async_from_sync_return, NONE, NONE, 0)
-GLECMA_BUILTIN(ASYNC_FROM_SYNC_THROW, UNIT, ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE, "throw", "throw", 1, builtin_async_from_sync_throw, NONE, NONE, 0)
-GLECMA_BUILTIN(ASYNC_FROM_SYNC_UNWRAP, UNIT, HIDDEN, "", "", 1, builtin_async_from_sync_unwrap, NONE, NONE, 0)
-GLECMA_BUILTIN(ASYNC_FROM_SYNC_CLOSE, UNIT, HIDDEN, "", "", 1, builtin_async_from_sync_close, NONE, NONE, 0)
+GLECMA_FUNCTION(PROMISE, PR, DATA, CTOR, GLOBAL, "Promise", "Promise", 1, WC, builtin_promise, PROMISE, 0, NONE, YES, NULL,
+    NULL)
+GLECMA_VALUE(PR, PROMISE, "prototype", NONE, INTRINSIC(PROMISE_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(PROMISE_RESOLVE, PR, DATA, UNIT, PROMISE, "resolve", "resolve", 1, WC, builtin_promise_static_resolve, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_REJECT, PR, DATA, UNIT, PROMISE, "reject", "reject", 1, WC, builtin_promise_static_reject, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_VALUE(PR, PROMISE_PROTOTYPE, "constructor", WC, INTRINSIC(PROMISE), NULL, NULL)
+GLECMA_FUNCTION(PROMISE_PROTOTYPE_THEN, PR, DATA, UNIT, PROMISE_PROTOTYPE, "then", "then", 2, WC, builtin_promise_then, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_PROTOTYPE_CATCH, PR, DATA, UNIT, PROMISE_PROTOTYPE, "catch", "catch", 1, WC, builtin_promise_catch,
+    NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(PR, PROMISE_PROTOTYPE, "@@toStringTag", C, STRING("Promise"), NULL, NULL)
+/* The functions the engine makes by name (owner HIDDEN: no object holds them). */
+GLECMA_FUNCTION(PROMISE_RESOLVE_FUNCTION, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_promise_resolve_function, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_REJECT_FUNCTION, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_promise_reject_function, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_RESOLVE_THENABLE_JOB, PR, DATA, UNIT, HIDDEN, "", "", 0, NONE, builtin_promise_resolve_thenable_job,
+    NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_REACTION_JOB, PR, DATA, UNIT, HIDDEN, "", "", 0, NONE, builtin_promise_reaction_job, NONE, 0, NONE, NO,
+    NULL, NULL)
 /* The reactions that resume a frame after an `await`. */
-GLECMA_BUILTIN(AWAIT_FULFILLED, UNIT, HIDDEN, "", "", 1, builtin_await_fulfilled, NONE, NONE, 0)
-GLECMA_BUILTIN(AWAIT_REJECTED, UNIT, HIDDEN, "", "", 1, builtin_await_rejected, NONE, NONE, 0)
-GLECMA_BUILTIN(GENERATOR_AWAIT_FULFILLED, UNIT, HIDDEN, "", "", 1, builtin_async_generator_await_fulfilled, NONE, NONE, 0)
-GLECMA_BUILTIN(GENERATOR_AWAIT_REJECTED, UNIT, HIDDEN, "", "", 1, builtin_async_generator_await_rejected, NONE, NONE, 0)
-GLECMA_BUILTIN(GENERATOR_RETURN_FULFILLED, UNIT, HIDDEN, "", "", 1, builtin_async_generator_return_fulfilled, NONE, NONE, 0)
-GLECMA_BUILTIN(GENERATOR_RETURN_REJECTED, UNIT, HIDDEN, "", "", 1, builtin_async_generator_return_rejected, NONE, NONE, 0)
+GLECMA_FUNCTION(AWAIT_FULFILLED, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_await_fulfilled, NONE, 0, NONE, NO, NULL,
+    NULL)
+GLECMA_FUNCTION(AWAIT_REJECTED, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_await_rejected, NONE, 0, NONE, NO, NULL, NULL)
+
+/* ---- Generators and async generators (clauses 27.3 to 27.6) -------------------------------------------------- */
+GLECMA_OBJECT(GN, GENERATOR_FUNCTION_PROTOTYPE, ORDINARY, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(GN, GENERATOR_PROTOTYPE, ORDINARY, ITERATOR_PROTOTYPE)
+GLECMA_OBJECT(AG, ASYNC_GENERATOR_FUNCTION_PROTOTYPE, ORDINARY, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(AG, ASYNC_GENERATOR_PROTOTYPE, ORDINARY, ASYNC_ITERATOR_PROTOTYPE)
+GLECMA_OBJECT(AF, ASYNC_FUNCTION_PROTOTYPE, ORDINARY, FUNCTION_PROTOTYPE)
+
+GLECMA_FUNCTION(GENERATOR_NEXT, GN, DATA, UNIT, GENERATOR_PROTOTYPE, "next", "next", 1, WC, builtin_generator_next, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(GENERATOR_RETURN, GN, DATA, UNIT, GENERATOR_PROTOTYPE, "return", "return", 1, WC, builtin_generator_return,
+    NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(GENERATOR_THROW, GN, DATA, UNIT, GENERATOR_PROTOTYPE, "throw", "throw", 1, WC, builtin_generator_throw, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_VALUE(GN, GENERATOR_PROTOTYPE, "constructor", C, INTRINSIC(GENERATOR_FUNCTION_PROTOTYPE), NULL, NULL)
+GLECMA_VALUE(GN, GENERATOR_PROTOTYPE, "@@toStringTag", C, STRING("Generator"), NULL, NULL)
+GLECMA_VALUE(GN, GENERATOR_FUNCTION_PROTOTYPE, "prototype", C, INTRINSIC(GENERATOR_PROTOTYPE), NULL, NULL)
+GLECMA_VALUE(GN, GENERATOR_FUNCTION_PROTOTYPE, "@@toStringTag", C, STRING("GeneratorFunction"), NULL, NULL)
+GLECMA_FUNCTION(ASYNC_GENERATOR_NEXT, AG, DATA, UNIT, ASYNC_GENERATOR_PROTOTYPE, "next", "next", 1, WC,
+    builtin_async_generator_next, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ASYNC_GENERATOR_RETURN, AG, DATA, UNIT, ASYNC_GENERATOR_PROTOTYPE, "return", "return", 1, WC,
+    builtin_async_generator_return, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ASYNC_GENERATOR_THROW, AG, DATA, UNIT, ASYNC_GENERATOR_PROTOTYPE, "throw", "throw", 1, WC,
+    builtin_async_generator_throw, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(AG, ASYNC_GENERATOR_PROTOTYPE, "constructor", C, INTRINSIC(ASYNC_GENERATOR_FUNCTION_PROTOTYPE), NULL, NULL)
+GLECMA_VALUE(AG, ASYNC_GENERATOR_PROTOTYPE, "@@toStringTag", C, STRING("AsyncGenerator"), NULL, NULL)
+GLECMA_VALUE(AG, ASYNC_GENERATOR_FUNCTION_PROTOTYPE, "prototype", C, INTRINSIC(ASYNC_GENERATOR_PROTOTYPE), NULL, NULL)
+GLECMA_VALUE(AG, ASYNC_GENERATOR_FUNCTION_PROTOTYPE, "@@toStringTag", C, STRING("AsyncGeneratorFunction"), NULL, NULL)
+GLECMA_VALUE(AF, ASYNC_FUNCTION_PROTOTYPE, "@@toStringTag", C, STRING("AsyncFunction"), NULL, NULL)
+GLECMA_FUNCTION(GENERATOR_AWAIT_FULFILLED, AG, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_async_generator_await_fulfilled,
+    NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(GENERATOR_AWAIT_REJECTED, AG, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_async_generator_await_rejected, NONE,
+    0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(GENERATOR_RETURN_FULFILLED, AG, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_async_generator_return_fulfilled,
+    NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(GENERATOR_RETURN_REJECTED, AG, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_async_generator_return_rejected,
+    NONE, 0, NONE, NO, NULL, NULL)
+
+/* ---- The global values (clause 19.1) ----------------------------------------------------------------------- */
+GLECMA_VALUE(G, GLOBAL, "globalThis", WC, GLOBAL_OBJECT, NULL, NULL)
+GLECMA_VALUE(G, GLOBAL, "undefined", NONE, UNDEFINED, NULL, NULL)
+GLECMA_VALUE(G, GLOBAL, "NaN", NONE, NUMBER(NAN), NULL, NULL)
+GLECMA_VALUE(G, GLOBAL, "Infinity", NONE, NUMBER(INFINITY), NULL, NULL)

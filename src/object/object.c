@@ -391,6 +391,47 @@ bool glecma_object_fast_set(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Va
   return true;
 }
 
+bool glecma_object_fast_has_own(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, bool * out_has) {
+  if (agent->slow_paths_only || !glecma_value_is_object(object) || !OWN_ORDINARY(agent, object, get_own_property) ||
+      (shape_of(glecma_cell_of(object))->flags & GLECMA_SHAPE_WATCH_MASK) != 0) {
+    return false;
+  }
+  Own w = own_find(agent, object, key);
+  if (w.found && glecma_info_watch(w.info) != 0) {
+    return false;
+  }
+  *out_has = w.found;
+  return true;
+}
+
+bool glecma_object_fast_append_ok(const GLECMA_Agent * agent, GLECMA_Value array) {
+  // The receiver: an extensible object whose [[Get]] and [[Set]] and [[GetOwnProperty]] are the Ordinary ones, so that a
+  // Set of an index it does not have walks the chain and adds the element to the receiver itself.
+  if (agent->slow_paths_only || !glecma_value_is_object(array) || !OWN_ORDINARY(agent, array, get_own_property) ||
+      !OWN_ORDINARY(agent, array, set) || !OWN_ORDINARY(agent, array, get_prototype_of)) {
+    return false;
+  }
+  const GLECMA_Shape * s = shape_of(glecma_cell_of(array));
+  if ((s->flags & GLECMA_SHAPE_WATCH_MASK) != 0 || (s->flags & GLECMA_SHAPE_EXTENSIBLE) == 0) {
+    return false;
+  }
+  // The chain: no object on it has an indexed property (a setter or a read-only element would change the Set), and
+  // each answers the walk the Ordinary way.
+  GLECMA_Value c = s->proto;
+  while (glecma_value_is_object(c)) {
+    if (!OWN_ORDINARY(agent, c, get_own_property) || !OWN_ORDINARY(agent, c, set) ||
+        !OWN_ORDINARY(agent, c, get_prototype_of) || glecma_elements_count(c) != 0) {
+      return false;
+    }
+    const GLECMA_Shape * cs = shape_of(glecma_cell_of(c));
+    if ((cs->flags & GLECMA_SHAPE_WATCH_MASK) != 0) {
+      return false;
+    }
+    c = cs->proto;
+  }
+  return true;
+}
+
 void glecma_agent_set_slow_paths_only(GLECMA_Agent * agent, bool slow_only) {
   agent->slow_paths_only = slow_only;
 }

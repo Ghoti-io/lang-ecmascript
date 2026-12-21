@@ -6,11 +6,11 @@
 # inside a getter, a coercion, an iterator step, a callback passed to a built-in and a routine reached by a delegate,
 # and the answer must not change.
 #
-# Usage: check-builtins.sh <t262_exec binary> <root>
+# Usage: check-builtin-scripts.sh <t262_exec binary> <root>
 
 set -eu
-EXEC="${1:?usage: check-builtins.sh <t262_exec> <root>}"
-ROOT="${2:?usage: check-builtins.sh <t262_exec> <root>}"
+EXEC="${1:?usage: check-builtin-scripts.sh <t262_exec> <root>}"
+ROOT="${2:?usage: check-builtin-scripts.sh <t262_exec> <root>}"
 cd "$ROOT"
 count=0
 out=$(mktemp)
@@ -43,12 +43,12 @@ for f in tests/data/builtins/*.js; do
     for every in $everys; do
       printf '%s\t%s/%s\t-\t%s\t-\n' "$mode" "$ROOT" "$f" "$flags" | GLECMA_TEST_PAUSE_EVERY=$every "$EXEC" > "$out"
       if [ "$(cat "$out")" != "PASS" ]; then
-        printf 'check-builtins: %s [%s, paused every %s]: %s\n' "$f" "$mode" "$every" "$(cat "$out")" >&2
+        printf 'check-builtin-scripts: %s [%s, paused every %s]: %s\n' "$f" "$mode" "$every" "$(cat "$out")" >&2
         exit 1
       fi
       count=$((count + 1))
     done
   done
 done
-[ "$count" -gt 0 ] || { printf 'check-builtins: no script; this gate is measuring nothing\n' >&2; exit 1; }
-printf 'check-builtins: %d runs passed\n' "$count"
+[ "$count" -gt 0 ] || { printf 'check-builtin-scripts: no script; this gate is measuring nothing\n' >&2; exit 1; }
+printf 'check-builtin-scripts: %d runs passed\n' "$count"

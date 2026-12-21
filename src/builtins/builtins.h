@@ -34,8 +34,13 @@
 
 #include <ghoti.io/lang-ecmascript/macros.h>
 
+#include <stddef.h>
+#include <stdint.h>
+
 #include "agent/agent.h"
+#include "object/function.h"
 #include "object/methods.h"
+#include "realm/realm.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -44,7 +49,95 @@ extern "C" {
 /** @brief The routine id of the built-in unit of row `index` is this plus `index`: above every delegate's id. */
 #define GLECMA_BUILTIN_ROUTINE_BASE UINT32_C(0x10000)
 
-/** @brief The rows of builtins.def. */
+/** @brief The three kinds of row of builtins.def. */
+typedef enum { GLECMA_ROW_OBJECT, GLECMA_ROW_FUNCTION, GLECMA_ROW_VALUE } GLECMA_RowType;
+
+/** @brief Who makes the object a GLECMA_OBJECT row names. */
+typedef enum {
+  GLECMA_MADE_REALM,    /**< realm creation, before the tables are walked */
+  GLECMA_MADE_ORDINARY, /**< an ordinary object whose prototype is the row's `parent` */
+  GLECMA_MADE_ARRAY,    /**< an Array exotic object */
+  GLECMA_MADE_STRING,   /**< a String exotic object holding the empty string */
+  GLECMA_MADE_FUNCTION  /**< a function row makes it */
+} GLECMA_MadeBy;
+
+/** @brief The role of a function row: the data property, or one half of an accessor. */
+typedef enum { GLECMA_ROLE_DATA, GLECMA_ROLE_GETTER, GLECMA_ROLE_SETTER } GLECMA_Role;
+
+/** @brief The kind of a function row. */
+typedef enum { GLECMA_FKIND_UNIT, GLECMA_FKIND_CTOR, GLECMA_FKIND_DIRECT, GLECMA_FKIND_NATIVE } GLECMA_FunctionKind;
+
+/** @brief What a function row states of its effects. */
+typedef enum { GLECMA_EFFECT_UNSTATED, GLECMA_EFFECT_YES, GLECMA_EFFECT_NO } GLECMA_Effect;
+
+/** @brief The kind of the value of a value row. */
+typedef enum {
+  GLECMA_VK_NONE,
+  GLECMA_VK_INTRINSIC,
+  GLECMA_VK_STRING,
+  GLECMA_VK_NUMBER,
+  GLECMA_VK_UNDEFINED,
+  GLECMA_VK_WELL_KNOWN,
+  GLECMA_VK_GLOBAL_OBJECT,
+  GLECMA_VK_CREATION_NUMBER
+} GLECMA_ValueKind;
+
+/** @brief The attribute bits of a row (a function's or a value's property). */
+#define GLECMA_PROP_W 0x1u
+#define GLECMA_PROP_E 0x2u
+#define GLECMA_PROP_C 0x4u
+
+/** @brief A layer-1 fast path: completes the call (`*taken` true) or declines (false) before anything observable. */
+typedef GLECMA_Result (*GLECMA_FastPath)(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+
+/** @brief One row of a property table (builtins.def documents the fields). Fields a kind does not use are zero or NULL. */
+typedef struct {
+  GLECMA_RowType type;
+  const char * group_id;
+  const char * row_id;   /**< an object's intrinsic name or a function row's id */
+  GLECMA_MadeBy made;    /**< object rows */
+  uint16_t owner;        /**< the intrinsic whose table the row is in (an object row's own intrinsic) */
+  uint16_t parent;       /**< object rows: the prototype's intrinsic */
+  const char * key;
+  uint8_t attrs;
+  /* function rows */
+  GLECMA_Role role;
+  GLECMA_FunctionKind kind;
+  const char * name;
+  uint32_t length;
+  const char * routine;
+  uint16_t slot;
+  uint32_t data;
+  const char * fast_name;
+  GLECMA_Effect effect_free;
+  /* value rows */
+  GLECMA_ValueKind vkind;
+  uint16_t vintrinsic;
+  const char * vstring;
+  double vnumber;
+  uint8_t vwell_known;
+  /* both */
+  const char * build_option;
+  const char * feature;
+} GLECMA_PropertyRow;
+
+/** @brief The production tables: every row of builtins.def, in order. */
+extern const GLECMA_PropertyRow glecma_builtin_rows[];
+extern const size_t glecma_builtin_row_count;
+
+/** @brief Walks `count` rows, a table of the caller's, into `realm`: the generic loader behind glecma_builtins_install.
+ *  `entries` has one native entry per function row, in the rows' order; `build_options` is a NULL-terminated list of the
+ *  options the build has. A row whose build_option the build lacks, or whose feature the realm's feature set lacks, is
+ *  not installed. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_builtins_install_rows(GLECMA_Agent * agent, GLECMA_Handle realm,
+    const GLECMA_PropertyRow * rows, size_t count, const GLECMA_Native * entries, const char * const * build_options,
+    GLECMA_Failure * failure);
+
+/** @brief How many calls the agent's layer-1 fast paths have completed (a test's proof that one engaged). */
+GLECMA_INTERNAL_API uint64_t glecma_builtins_fast_taken(const GLECMA_Agent * agent);
+
+/** @brief The rows of builtins.def that are functions. */
 GLECMA_INTERNAL_API uint32_t glecma_builtin_count(void);
 
 /** @brief The name of the public function of the image that row `index` is, or NULL for a row that is a C routine. */

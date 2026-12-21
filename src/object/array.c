@@ -325,3 +325,29 @@ GLECMA_Result glecma_array_append(GLECMA_Agent * agent, GLECMA_Handle array, GLE
   }
   return glecma_op_create_data_property_or_throw(agent, array, key, value, out, failure);
 }
+
+/* The fast path of Array.prototype.push for one value (builtins.def): every condition is read before the one write. */
+GLECMA_Result glecma_array_fast_push(GLECMA_Agent * agent, GLECMA_Handle array, GLECMA_Handle value, bool * taken,
+    GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  *taken = false;
+  GLECMA_Value a = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, array, &a);
+  if (!glecma_value_is_array(agent, a) || !glecma_object_fast_append_ok(agent, a)) {
+    return GLECMA_OK;
+  }
+  double length;
+  bool writable;
+  GLECMA_Result r = read_length(agent, array, &length, &writable, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  if (!writable || length >= 4294967295.0) {
+    return GLECMA_OK; // the general path throws, with its own message
+  }
+  *taken = true;
+  r = glecma_array_append(agent, array, value, false, out, failure);
+  if (r == GLECMA_OK && out->completion == GLECMA_DONE) {
+    r = glecma_done_value(agent, out, glecma_number(length + 1.0), failure);
+  }
+  return r;
+}

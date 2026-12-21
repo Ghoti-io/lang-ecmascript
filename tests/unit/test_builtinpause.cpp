@@ -1,0 +1,221 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// The pause harness over the built-ins' polls. A program that runs a built-in (a join over objects whose toString is
+// script, a push loop, a promise job, a generator step) is run to its end with a pause taken at every Nth poll, for
+// every N from 1 to the number of polls the program makes, with the fast paths on and with the agent forced to the
+// general path; and the answer, which includes what its counting getters were asked, must be the unpaused answer. A
+// pause voted in a kernel's runtime poll is owed to the next guest poll and is taken there. A built-in that calls a
+// callback at and past the call-depth cap ends in the program's RangeError, not in a crash.
+
+#include "../script_machine.h"
+
+#include "builtins/builtins.h"
+#include "interp/kernel.h"
+
+#include <ghoti.io/runtime-core/a/activation.h>
+#include <ghoti.io/runtime-core/b/poll.h>
+#include <ghoti.io/runtime-core/b/request.h>
+
+using namespace glecma_test;
+
+namespace {
+
+// A key that votes to pause at every Nth poll.
+struct Pauser {
+  uint64_t every = 1;
+  uint64_t seen = 0;
+};
+
+void pauser_poll(GRCORE_Context *, void * value, GRCORE_PollCall * call) {
+  auto * p = static_cast<Pauser *>(value);
+  if (++p->seen % p->every == 0) {
+    (void)grcore_pollcall_vote(call, GRCORE_VERDICT_PAUSE);
+  }
+}
+
+const GRCORE_Key pauser_key = GRCORE_KEY_INIT("test pauser builtins", GRCORE_CARDINALITY_ONE, GRCORE_PHASE_DECIDE, nullptr,
+    pauser_poll, nullptr, nullptr, nullptr, nullptr);
+
+void install_pauser(Machine & m, Pauser & p) {
+  GRCORE_RequestKind kind;
+  GRCORE_Port * port = nullptr;
+  ASSERT_EQ(glecma_interp_setup(m.w.agent, nullptr), GLECMA_OK);
+  ASSERT_EQ(grcore_context_request_kind(m.w.ctx, &pauser_key, &kind), GRCORE_OK);
+  ASSERT_EQ(grcore_context_port(m.w.ctx, &port), GRCORE_OK);
+  ASSERT_EQ(grcore_context_register(m.w.ctx, &pauser_key, &p), GRCORE_OK);
+  ASSERT_EQ(grcore_port_post(port, kind), GRCORE_OK);
+  grcore_port_release(port);
+}
+
+struct Outcome {
+  std::string text;
+  uint64_t pauses = 0;
+  uint64_t polls = 0;
+  uint64_t fuel = 0;
+  GLECMA_InterpStats stats{};
+};
+
+// Runs `source` with a pause at every `every`th poll (0: no pauser) and, when `general`, with the fast paths off.
+Outcome run(const std::string & source, uint64_t every, bool general, const WorldConfig & config = WorldConfig()) {
+  Machine m(config);
+  glecma_agent_set_slow_paths_only(m.w.agent, general);
+  Pauser p;
+  p.every = every == 0 ? 1 : every;
+  if (every != 0) {
+    install_pauser(m, p);
+  }
+  const uint64_t fuel_before = grcore_context_fuel_used(m.w.ctx);
+  Ran r = m.Run(source);
+  Outcome out;
+  out.text = r.result == GRCORE_OK ? "value " + r.text : "threw " + m.ThrownText(r.thrown);
+  out.pauses = m.pauses;
+  out.polls = p.seen;
+  out.fuel = grcore_context_fuel_used(m.w.ctx) - fuel_before;
+  out.stats = glecma_interp_stats(m.w.agent);
+  return out;
+}
+
+// Programs that run built-ins, each ending in a string that includes what the program observed of its own getters.
+const char * const programs[] = {
+    // a join over objects whose toString is script, and an array-like read through counting getters
+    "var n = 0; var o = {toString() { n++; return 'o' + n; }}; var r = [o, o, o].join('-') + '/' + n; r;",
+    "var n = 0; var like = {get length() { n++; return 3; }, get 0() { n++; return 'a'; }, get 1() { n++; return 'b'; },"
+    " get 2() { n++; return 'c'; }}; Array.prototype.join.call(like, '+') + '/' + n;",
+    // push, both the one-value fast path and the several-value general path, and over a prototype with an indexed setter
+    "var a = []; for (var i = 0; i < 12; i++) { a.push(i); a.push(i, i + 1); } a.length + '/' + a.join('');",
+    "var log = []; Object.defineProperty(Array.prototype, '3', {set(v) { log.push(v); }, configurable: true});"
+    " var a = [0, 1, 2]; a.push('x'); a.push('y'); var s = a.length + '/' + log.join(); delete Array.prototype[3]; s;",
+    // hasOwnProperty over a key whose conversion is script
+    "var n = 0; var k = {toString() { n++; return 'a'; }}; var o = {a: 1}; [o.hasOwnProperty(k), o.hasOwnProperty('a'), n].join();",
+    // iterators and generators
+    "var s = ''; for (var x of [1, 2, 3]) { s += x; } for (var c of 'abc') { s += c; } s;",
+    "function* g() { var x = yield 1; var y = yield x + 1; return y; } var it = g(); var a = it.next(); var b = it.next(10);"
+    " var c = it.next(20); [a.value, b.value, c.value, c.done].join();",
+    // function objects: call, apply, bind
+    "function f(a, b) { return this.k + a + b; } var o = {k: 100}; [f.call(o, 1, 2), f.apply(o, [3, 4]), f.bind(o, 5)(6)].join();",
+    // a promise job drained by the run: the order is part of the answer
+    "var log = []; Promise.resolve(1).then(function (v) { log.push('a' + v); return 2; }).then(function (v) { log.push('b' + v); });"
+    " log.push('sync'); Promise.resolve().then(function () { log.push('c'); }); log.join();",
+    // error construction and toString
+    "var e = new TypeError('m'); e.toString() + '/' + (e instanceof Error) + '/' + Object.prototype.toString.call(e);",
+};
+
+}  // namespace
+
+// Every N from 1 up to the program's own number of polls: the paused run's answer is the unpaused answer, with the
+// fast paths on and off, and the pauses it took are the polls it saw divided by N (a poll that votes pauses once).
+TEST(BuiltinPause, EveryNthPollOfEveryProgramLeavesTheAnswerAlone) {
+  for (const char * source : programs) {
+    for (bool general : {false, true}) {
+      const Outcome base = run(source, 0, general);
+      ASSERT_EQ(base.text.compare(0, 6, "value "), 0) << source << " -> " << base.text;
+      const Outcome counting = run(source, 1u << 30, general); // a pauser that never fires: counts the polls
+      ASSERT_GT(counting.polls, 3u) << source;
+      std::vector<uint64_t> ns;
+      for (uint64_t n = 1; n <= std::min<uint64_t>(counting.polls, 24); n++) {
+        ns.push_back(n);
+      }
+      for (uint64_t n : {37u, 101u}) {
+        ns.push_back(n);
+      }
+      for (uint64_t n : ns) {
+        const Outcome paused = run(source, n, general);
+        EXPECT_EQ(paused.text, base.text) << source << " every " << n << (general ? " general" : " fast");
+        if (n * 2 <= counting.polls) {
+          EXPECT_GT(paused.pauses, 0u) << source << " every " << n << ": no pause was taken";
+        }
+      }
+    }
+  }
+}
+
+// The fast path and the general path poll differently (a fast path completes in one step); both must agree on the
+// answer, which the loop above checks, and the pause count of the general path is not less.
+TEST(BuiltinPause, TheGeneralPathPollsAtLeastAsOftenAsTheFastPath) {
+  const char * source = programs[2];
+  EXPECT_GE(run(source, 1u << 30, true).polls, run(source, 1u << 30, false).polls);
+}
+
+// A pause voted in a kernel's runtime poll (Function.prototype.toString copies the source text of a function through a
+// kernel that reports its work to the poll every interval) is owed to the next guest poll, and the answer is the same.
+// The function's source is long enough that the copy reports more than once.
+TEST(BuiltinPause, APauseVotedInAKernelsRuntimePollIsTakenAtTheNextGuestPoll) {
+  const std::string source = "function f() { /*" + std::string(200000, 'x') + "*/ return 1; }\n"
+                             "var t = f.toString(); t.length;";
+  const Outcome base = run(source, 0, false);
+  const Outcome paused = run(source, 1, false);
+  EXPECT_EQ(base.text.compare(0, 6, "value "), 0) << base.text;
+  EXPECT_EQ(paused.text, base.text);
+  EXPECT_GT(paused.stats.runtime_polls, 0u);
+  EXPECT_GT(paused.stats.deferred_pauses, 0u) << "a kernel's poll voted to pause and the pause was deferred";
+  EXPECT_GT(paused.pauses, 0u);
+}
+
+// A long loop over a built-in is charged by its work, and pausing and resuming it at every poll neither adds to nor
+// drops from the charge: the same program is charged the same fuel, paused or not.
+TEST(BuiltinPause, ALongBuiltInLoopIsChargedAndResumesToTheSameResult) {
+  const std::string source =
+      "var a = []; for (var i = 0; i < 3000; i++) { a.push(i); } var n = 0; var o = {toString() { n++; return 'x'; }};"
+      " var parts = []; for (var j = 0; j < 400; j++) { parts.push(o); } parts.join('').length + '/' + n + '/' + a.length;";
+  const Outcome base = run(source, 0, false);
+  EXPECT_EQ(base.text, "value 400/400/3000");
+  EXPECT_GT(base.fuel, 100u) << "a long loop is charged";
+  for (uint64_t every : {1u, 5u, 64u}) {
+    const Outcome paused = run(source, every, false);
+    EXPECT_EQ(paused.text, base.text) << every;
+    EXPECT_GT(paused.pauses, 0u) << every;
+    EXPECT_EQ(paused.fuel, base.fuel) << "the fuel charged does not depend on where the run paused (every " << every << ")";
+  }
+}
+
+static WorldConfig with_depth(uint64_t depth) {
+  WorldConfig c;
+  c.engine_options = [=](GRCORE_Options * o) {
+    ASSERT_EQ(glecma_options_set(o, GLECMA_OPTION_CALL_DEPTH, depth), GLECMA_OK);
+  };
+  return c;
+}
+
+// A built-in that calls a callback calls it through the call-depth cap like any call: a recursion that runs through a
+// built-in (join calls toString, which calls join) ends in the program's catchable RangeError at the cap, the same
+// depth on both paths, and the cap is the cap whatever the built-in's own frames are.
+TEST(BuiltinPause, ABuiltInCallingACallbackStopsAtTheDepthCap) {
+  const std::string source =
+      "var depth = 0; var o = {toString() { depth++; return [o].join(); }}; var kind = 'none';"
+      " try { [o].join(); } catch (e) { kind = e instanceof RangeError ? 'RangeError' : 'other'; } kind + '/' + depth;";
+  for (uint64_t cap : {uint64_t{20}, uint64_t{50}, uint64_t{200}}) {
+    const Outcome fast = run(source, 0, false, with_depth(cap));
+    const Outcome general = run(source, 0, true, with_depth(cap));
+    EXPECT_EQ(fast.text.compare(0, 17, "value RangeError/"), 0) << cap << ": " << fast.text;
+    EXPECT_EQ(fast.text, general.text) << cap;
+    // Just under the cap the same call completes: the cap is a count of frames, not a refusal of built-ins.
+    const std::string shallow =
+        "var depth = 0; var o = {toString() { depth++; return depth < 3 ? [o].join() : 'z'; }}; [o].join() + '/' + depth;";
+    EXPECT_EQ(run(shallow, 0, false, with_depth(cap)).text, "value z/3") << cap;
+    // And paused at every poll on the way down.
+    EXPECT_EQ(run(source, 3, false, with_depth(cap)).text, fast.text) << cap;
+  }
+}
+
+int main(int argc, char ** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

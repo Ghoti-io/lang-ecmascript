@@ -1,0 +1,12 @@
+--- a/tools/mkimage.c
++++ b/tools/mkimage.c
+@@ -289,6 +289,9 @@
+     fprintf(f, "%s%u,", i % 24u == 0 ? "\n  " : "", bytes[i]);
+   }
+   fprintf(f, "%s};\nconst size_t glecma_image_size = %zu;\n\n", byte_count == 0 ? "0" : "\n", byte_count);
++#ifdef __OPTIMIZE__
++  fprintf(f, "/* optimized */\n");
++#endif
+   fprintf(f, "const GLECMA_ImageName glecma_image_names[%zu] = {\n", kept == 0 ? 1u : kept);
+   uint32_t ordinal = 1;
+   for (size_t i = 0; i < fn_count; i++) {

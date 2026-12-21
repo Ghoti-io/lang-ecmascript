@@ -1,6 +1,6 @@
 // flags: async
 // Await, async functions, async generators, for await and the queue's order (clauses 27.6 and 27.7).
-// check-builtins runs it paused at every poll as well.
+// check-builtin-scripts runs it paused at every poll as well.
 var log = [];
 function fail(m) { log.push("FAIL " + m); }
 async function a(x) { log.push("a-start"); var v = await x; log.push("a-got " + v); return v + 1; }

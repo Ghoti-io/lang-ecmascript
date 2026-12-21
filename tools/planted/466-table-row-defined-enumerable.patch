@@ -1,0 +1,11 @@
+--- a/src/builtins/builtins.c
++++ b/src/builtins/builtins.c
+@@ -627,7 +627,7 @@
+     uint8_t attrs, GLECMA_Failure * failure) {
+   GLECMA_PropertyDescriptor d = {GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_ENUMERABLE |
+                                      GLECMA_DESC_CONFIGURABLE,
+-      (attrs & GLECMA_PROP_W) != 0, (attrs & GLECMA_PROP_E) != 0, (attrs & GLECMA_PROP_C) != 0, value, GLECMA_NO_HANDLE,
++      (attrs & GLECMA_PROP_W) != 0, (attrs & GLECMA_PROP_E) != 0 || attrs == (GLECMA_PROP_W | GLECMA_PROP_C), (attrs & GLECMA_PROP_C) != 0, value, GLECMA_NO_HANDLE,
+       GLECMA_NO_HANDLE};
+   bool ok = false;
+   GLECMA_Result r = glecma_object_define_own_property(agent, holder, key, &d, &ok, failure);

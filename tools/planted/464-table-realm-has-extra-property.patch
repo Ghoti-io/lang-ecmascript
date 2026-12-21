@@ -1,0 +1,23 @@
+--- a/src/builtins/builtins.c
++++ b/src/builtins/builtins.c
+@@ -873,6 +873,20 @@
+     }
+     (void)glecma_scope_close(agent);
+   }
++  if (r == GLECMA_OK) {
++    GLECMA_Handle extra_key, extra_value;
++    r = make_key(agent, "toLocaleString", &extra_key, failure);
++    if (r == GLECMA_OK) {
++      r = glecma_handle_new(agent, GLECMA_UNDEFINED, &extra_value, failure);
++    }
++    GLECMA_Handle object_prototype;
++    if (r == GLECMA_OK) {
++      r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, &object_prototype, NULL, failure);
++    }
++    if (r == GLECMA_OK) {
++      r = define_data(agent, object_prototype, extra_key, extra_value, GLECMA_PROP_W | GLECMA_PROP_C, failure);
++    }
++  }
+   (void)glecma_scope_close(agent);
+   return r;
+ }

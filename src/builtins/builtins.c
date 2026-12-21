@@ -43,6 +43,7 @@
 #include "value/equal.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -52,10 +53,7 @@
 #define GLECMA_INTRINSIC_GLOBAL GLECMA_INTRINSIC_COUNT
 #define GLECMA_INTRINSIC_HIDDEN (GLECMA_INTRINSIC_COUNT + 1)
 
-enum { BK_UNIT = 0, BK_CTOR = 1, BK_NATIVE = 2 };
-#define BKIND_UNIT BK_UNIT
-#define BKIND_CTOR BK_CTOR
-#define BKIND_NATIVE BK_NATIVE
+/* builtins.def is walked several times below, each walk defining the three row macros as it needs them. */
 
 /* The steps of a row that is a C routine: declared first, defined below. */
 #define DECL_UNIT(r)
@@ -63,51 +61,127 @@ enum { BK_UNIT = 0, BK_CTOR = 1, BK_NATIVE = 2 };
 #define DECL_NATIVE(r)                                                                                         \
   static GLECMA_Result r(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value, GLECMA_Handle arguments, \
       GLECMA_Outcome * out, GLECMA_Failure * failure);
-#define GLECMA_BUILTIN(id, kind, owner, key, name, length, routine, proto, parent, data) DECL_##kind(routine)
+#define DECL_DIRECT(r) DECL_NATIVE(r)
+#define GLECMA_OBJECT(p_group, p_id, p_made, p_proto)
+#define GLECMA_VALUE(p_group, p_owner, p_key, p_attrs, p_value, p_option, p_feature)
+#define GLECMA_FUNCTION(p_row, p_group, p_role, p_kind, p_owner, p_key, p_name, p_length, p_attrs, p_routine, p_slot, \
+    p_data, p_fast, p_ef, p_option, p_feature)                                                                \
+  DECL_##p_kind(p_routine)
 #include "builtins/builtins.def"
-#undef GLECMA_BUILTIN
+#undef GLECMA_OBJECT
+#undef GLECMA_VALUE
+#undef GLECMA_FUNCTION
 
 static GLECMA_Result trampoline(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
     GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure);
 
+/* The layer-1 fast paths the rows name, defined below. */
+static GLECMA_Result fast_object_has_own_property(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_array_push(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+
 #define FN_UNIT(r) trampoline
 #define FN_CTOR(r) trampoline
 #define FN_NATIVE(r) r
-static const GLECMA_Native entries[] = {
-#define GLECMA_BUILTIN(id, kind, owner, key, name, length, routine, proto, parent, data) \
-  {sizeof(GLECMA_Native), length, name, FN_##kind(routine)},
-#include "builtins/builtins.def"
-#undef GLECMA_BUILTIN
-};
-
+#define FN_DIRECT(r) r
 #define NAME_UNIT(r) #r
 #define NAME_CTOR(r) #r
 #define NAME_NATIVE(r) NULL
-typedef struct {
-  uint8_t kind;
-  uint16_t owner, proto, parent;
-  const char * key;
-  const char * unit;
-  uint32_t data;
-} Row;
+#define NAME_DIRECT(r) NULL
+#define FASTPTR_NONE NULL
+#define FASTPTR_fast_object_has_own_property fast_object_has_own_property
+#define FASTPTR_fast_array_push fast_array_push
 
-static const Row rows[] = {
-#define GLECMA_BUILTIN(id, kind, owner, key, name, length, routine, proto, parent, data)                       \
-  {BKIND_##kind, GLECMA_INTRINSIC_##owner, GLECMA_INTRINSIC_##proto, GLECMA_INTRINSIC_##parent, key,        \
-      NAME_##kind(routine), data},
+/* The entries of the function rows, by the row's place among them. */
+static const GLECMA_Native entries[] = {
+#define GLECMA_OBJECT(p_group, p_id, p_made, p_proto)
+#define GLECMA_VALUE(p_group, p_owner, p_key, p_attrs, p_value, p_option, p_feature)
+#define GLECMA_FUNCTION(p_row, p_group, p_role, p_kind, p_owner, p_key, p_name, p_length, p_attrs, p_routine, p_slot, \
+    p_data, p_fast, p_ef, p_option, p_feature)                                                                \
+  {sizeof(GLECMA_Native), p_length, p_name, FN_##p_kind(p_routine)},
 #include "builtins/builtins.def"
-#undef GLECMA_BUILTIN
+#undef GLECMA_OBJECT
+#undef GLECMA_VALUE
+#undef GLECMA_FUNCTION
 };
 
-#define ROW_COUNT (sizeof(rows) / sizeof(rows[0]))
+#define ROW_COUNT (sizeof(entries) / sizeof(entries[0]))
 #define NATIVE_ID_BASE 16u
+
+/* What a call needs of a function row: its kind, its unit, its data word and its fast path. */
+typedef struct {
+  uint8_t kind;
+  const char * unit;
+  uint32_t data;
+  GLECMA_FastPath fast;
+} FunctionRow;
+
+static const FunctionRow fn_rows[] = {
+#define GLECMA_OBJECT(p_group, p_id, p_made, p_proto)
+#define GLECMA_VALUE(p_group, p_owner, p_key, p_attrs, p_value, p_option, p_feature)
+#define GLECMA_FUNCTION(p_row, p_group, p_role, p_kind, p_owner, p_key, p_name, p_length, p_attrs, p_routine, p_slot, \
+    p_data, p_fast, p_ef, p_option, p_feature)                                                                \
+  {GLECMA_FKIND_##p_kind, NAME_##p_kind(p_routine), p_data, FASTPTR_##p_fast},
+#include "builtins/builtins.def"
+#undef GLECMA_OBJECT
+#undef GLECMA_VALUE
+#undef GLECMA_FUNCTION
+};
+
+/* The production tables as rows the generic loader walks and the gate reads (builtins.h). */
+#define ATTRS_NONE 0u
+#define ATTRS_W GLECMA_PROP_W
+#define ATTRS_E GLECMA_PROP_E
+#define ATTRS_C GLECMA_PROP_C
+#define ATTRS_WE (GLECMA_PROP_W | GLECMA_PROP_E)
+#define ATTRS_WC (GLECMA_PROP_W | GLECMA_PROP_C)
+#define ATTRS_EC (GLECMA_PROP_E | GLECMA_PROP_C)
+#define ATTRS_WEC (GLECMA_PROP_W | GLECMA_PROP_E | GLECMA_PROP_C)
+#define EFFECT_ GLECMA_EFFECT_UNSTATED
+#define EFFECT_YES GLECMA_EFFECT_YES
+#define EFFECT_NO GLECMA_EFFECT_NO
+
+#define VALUEFIELDS_INTRINSIC(x) .vkind = GLECMA_VK_INTRINSIC, .vintrinsic = GLECMA_INTRINSIC_##x
+#define VALUEFIELDS_STRING(t) .vkind = GLECMA_VK_STRING, .vstring = t
+#define VALUEFIELDS_NUMBER(x) .vkind = GLECMA_VK_NUMBER, .vnumber = (double)(x)
+#define VALUEFIELDS_UNDEFINED .vkind = GLECMA_VK_UNDEFINED
+#define VALUEFIELDS_WELL_KNOWN(x) .vkind = GLECMA_VK_WELL_KNOWN, .vwell_known = (uint8_t)GLECMA_WELL_KNOWN_##x
+#define VALUEFIELDS_GLOBAL_OBJECT .vkind = GLECMA_VK_GLOBAL_OBJECT
+#define VALUEFIELDS_CREATION_NUMBER(x) .vkind = GLECMA_VK_CREATION_NUMBER, .vnumber = (double)(x)
+
+const GLECMA_PropertyRow glecma_builtin_rows[] = {
+#define GLECMA_OBJECT(p_group, p_id, p_made, p_proto)                                                          \
+  {.type = GLECMA_ROW_OBJECT, .group_id = #p_group, .row_id = #p_id, .made = GLECMA_MADE_##p_made,           \
+      .owner = GLECMA_INTRINSIC_##p_id, .parent = GLECMA_INTRINSIC_##p_proto},
+#define GLECMA_VALUE(p_group, p_owner, p_key, p_attrs, p_value, p_option, p_feature)                          \
+  {.type = GLECMA_ROW_VALUE, .group_id = #p_group, .owner = GLECMA_INTRINSIC_##p_owner, .key = p_key,        \
+      .attrs = ATTRS_##p_attrs, VALUEFIELDS_##p_value, .build_option = p_option, .feature = p_feature},
+#define GLECMA_FUNCTION(p_row, p_group, p_role, p_kind, p_owner, p_key, p_name, p_length, p_attrs, p_routine, p_slot, \
+    p_data, p_fast, p_ef, p_option, p_feature)                                                                \
+  {.type = GLECMA_ROW_FUNCTION, .group_id = #p_group, .row_id = #p_row, .role = GLECMA_ROLE_##p_role,        \
+      .kind = GLECMA_FKIND_##p_kind, .owner = GLECMA_INTRINSIC_##p_owner, .key = p_key, .name = p_name,      \
+      .length = p_length, .attrs = ATTRS_##p_attrs, .routine = #p_routine, .slot = GLECMA_INTRINSIC_##p_slot, \
+      .data = p_data, .fast_name = #p_fast, .effect_free = EFFECT_##p_ef, .build_option = p_option,           \
+      .feature = p_feature},
+#include "builtins/builtins.def"
+#undef GLECMA_OBJECT
+#undef GLECMA_VALUE
+#undef GLECMA_FUNCTION
+};
+
+uint64_t glecma_builtins_fast_taken(const GLECMA_Agent * agent) {
+  return agent->builtin_fast_taken;
+}
+
+const size_t glecma_builtin_row_count = sizeof(glecma_builtin_rows) / sizeof(glecma_builtin_rows[0]);
 
 uint32_t glecma_builtin_count(void) {
   return (uint32_t)ROW_COUNT;
 }
 
 const char * glecma_builtin_unit_name(uint32_t index) {
-  return index < ROW_COUNT ? rows[index].unit : NULL;
+  return index < ROW_COUNT ? fn_rows[index].unit : NULL;
 }
 
 static GLECMA_Result bound_call(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
@@ -148,7 +222,7 @@ static GLECMA_Result enter_unit(GLECMA_Agent * agent, uint32_t index, GLECMA_Han
   (void)glecma_slots_set(agent, list, 1, v);
   (void)glecma_handle_get(agent, callee, &v);
   (void)glecma_slots_set(agent, list, 2, v);
-  (void)glecma_slots_set(agent, list, 3, glecma_number_from_int32((int32_t)rows[index].data));
+  (void)glecma_slots_set(agent, list, 3, glecma_number_from_int32((int32_t)fn_rows[index].data));
   v = GLECMA_UNDEFINED;
   (void)glecma_handle_get(agent, arguments, &v);
   (void)glecma_slots_set(agent, list, 4, v);
@@ -175,7 +249,20 @@ static GLECMA_Result trampoline(GLECMA_Agent * agent, GLECMA_Handle callee, GLEC
   if (entry < entries || entry >= entries + ROW_COUNT) {
     return glecma_object_invalid(failure, "Not a built-in function");
   }
-  return enter_unit(agent, (uint32_t)(entry - entries), callee, this_value, GLECMA_NO_HANDLE, arguments, out, failure);
+  uint32_t index = (uint32_t)(entry - entries);
+  // Layer 1: the row's C fast path completes the call or declines before anything observable has happened; a call
+  // the agent is set to take down the general path only (the differential's second run) always declines.
+  if (fn_rows[index].fast != NULL && !agent->slow_paths_only) {
+    bool taken = false;
+    GLECMA_Result r = fn_rows[index].fast(agent, this_value, arguments, out, &taken, failure);
+    if (taken) {
+      agent->builtin_fast_taken++;
+    }
+    if (r != GLECMA_OK || taken) {
+      return r;
+    }
+  }
+  return enter_unit(agent, index, callee, this_value, GLECMA_NO_HANDLE, arguments, out, failure);
 }
 
 GLECMA_Result glecma_builtin_construct(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle arguments,
@@ -183,7 +270,7 @@ GLECMA_Result glecma_builtin_construct(GLECMA_Agent * agent, GLECMA_Handle calle
   GLECMA_Value f = GLECMA_UNDEFINED;
   (void)glecma_handle_get(agent, callee, &f);
   const GLECMA_Native * entry = glecma_native_entry(agent, f);
-  if (entry < entries || entry >= entries + ROW_COUNT || rows[entry - entries].kind != BK_CTOR) {
+  if (entry < entries || entry >= entries + ROW_COUNT || fn_rows[entry - entries].kind != GLECMA_FKIND_CTOR) {
     return glecma_object_invalid(failure, "Not a built-in constructor");
   }
   GLECMA_Handle undef;
@@ -313,7 +400,7 @@ GLECMA_Result glecma_bound_function_create(GLECMA_Agent * agent, GLECMA_Handle t
 }
 
 // Object.is (clause 20.1.2.14): SameValue, which runs no script.
-static GLECMA_Result builtin_native_object_is(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+static GLECMA_Result builtin_kernel_object_is(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
     GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
   (void)callee;
   (void)this_value;
@@ -323,7 +410,7 @@ static GLECMA_Result builtin_native_object_is(GLECMA_Agent * agent, GLECMA_Handl
 }
 
 // Array.isArray (clause 23.1.2.2): an Array exotic object. (A Proxy of an array is the Proxy story's.)
-static GLECMA_Result builtin_native_array_is_array(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+static GLECMA_Result builtin_kernel_array_is_array(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
     GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
   (void)callee;
   (void)this_value;
@@ -452,14 +539,74 @@ static GLECMA_Result builtin_native_function_apply(GLECMA_Agent * agent, GLECMA_
 GLECMA_Result glecma_builtin_function_new(GLECMA_Agent * agent, const char * routine, GLECMA_Handle proto,
     GLECMA_Handle * out_function, GLECMA_Failure * failure) {
   for (uint32_t i = 0; i < ROW_COUNT; i++) {
-    if (rows[i].unit != NULL && strcmp(rows[i].unit, routine) == 0) {
+    if (fn_rows[i].unit != NULL && strcmp(fn_rows[i].unit, routine) == 0) {
       return glecma_native_function_new(agent, &entries[i], proto, out_function, failure);
     }
   }
   return glecma_object_invalid(failure, "No built-in of that name");
 }
 
-/* ---- Installing the rows ---------------------------------------------------------------------------------- */
+/* ---- The layer-1 fast paths ------------------------------------------------------------------------------- */
+
+// A fast path completes the call or declines, and declines before anything observable has happened: it reads storage
+// and decides, then acts, and everything that can make it decline is decided before the act. It never runs script and
+// never throws (a throw is the general path's). `*taken` says which it was; with it false nothing was done.
+
+// Object.prototype.hasOwnProperty (clause 20.1.3.2) for a string or symbol key on an ordinary object: the answer is a
+// lookup of the object's own storage. ToPropertyKey of a primitive string or symbol runs no script, and ToObject of an
+// object is the object, so no step is observable. Every other call (a key that is an object or a number, a primitive
+// receiver, an exotic receiver, a watched shape) is the general path's.
+static GLECMA_Result fast_object_has_own_property(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  GLECMA_Value receiver = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, this_value, &receiver);
+  GLECMA_Value key_word = argument_word(agent, arguments, 0);
+  if (!glecma_value_is_object(receiver) || !(glecma_value_is_string(key_word) || glecma_value_is_symbol(key_word))) {
+    return GLECMA_OK;
+  }
+  GLECMA_Handle key_source, key;
+  if (glecma_handle_new(agent, key_word, &key_source, NULL) != GLECMA_OK) {
+    return GLECMA_OK;
+  }
+  GLECMA_Result r = glecma_value_is_symbol(key_word) ? glecma_key_from_symbol(agent, key_source, &key, NULL)
+                                                      : glecma_key_from_string(agent, key_source, &key, NULL);
+  if (r != GLECMA_OK) {
+    return GLECMA_OK; // the general path meets the same refusal in its own place
+  }
+  GLECMA_Value receiver_word = GLECMA_UNDEFINED, key_value = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, this_value, &receiver_word);
+  (void)glecma_handle_get(agent, key, &key_value);
+  bool has = false;
+  if (!glecma_object_fast_has_own(agent, receiver_word, key_value, &has)) {
+    return GLECMA_OK;
+  }
+  *taken = true;
+  return glecma_done_value(agent, out, glecma_value_from_bool(has), failure);
+}
+
+// Array.prototype.push (clause 23.1.3.23) of one value onto an Array exotic object whose chain has no indexed property:
+// Set(O, len, E, true) is then a CreateDataProperty at the end and the length follows from it (object/array.c).
+static GLECMA_Result fast_array_push(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  *taken = false;
+  GLECMA_Value list = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, arguments, &list);
+  uint32_t n = 0;
+  if (glecma_value_is_object(list)) {
+    (void)glecma_slots_value_words(list, &n);
+  }
+  if (n != 1u) {
+    return GLECMA_OK;
+  }
+  GLECMA_Handle value;
+  GLECMA_Result r = glecma_handle_new(agent, argument_word(agent, arguments, 0), &value, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  return glecma_array_fast_push(agent, this_value, value, taken, out, failure);
+}
+
+/* ---- Installing the tables --------------------------------------------------------------------------------- */
 
 static GLECMA_Result make_key(GLECMA_Agent * agent, const char * key, GLECMA_Handle * out, GLECMA_Failure * failure) {
   if (key[0] == '@' && key[1] == '@') {
@@ -483,290 +630,268 @@ static GLECMA_Result make_key(GLECMA_Agent * agent, const char * key, GLECMA_Han
   return glecma_key_from_latin1(agent, (const uint8_t *)key, strlen(key), out, failure);
 }
 
-static GLECMA_Result define_value(GLECMA_Agent * agent, GLECMA_Handle holder, GLECMA_Handle key, GLECMA_Handle value,
-    bool writable, bool enumerable, bool configurable, GLECMA_Failure * failure) {
+static GLECMA_Result define_data(GLECMA_Agent * agent, GLECMA_Handle holder, GLECMA_Handle key, GLECMA_Handle value,
+    uint8_t attrs, GLECMA_Failure * failure) {
   GLECMA_PropertyDescriptor d = {GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_ENUMERABLE |
                                      GLECMA_DESC_CONFIGURABLE,
-      writable, enumerable, configurable, value, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+      (attrs & GLECMA_PROP_W) != 0, (attrs & GLECMA_PROP_E) != 0, (attrs & GLECMA_PROP_C) != 0, value, GLECMA_NO_HANDLE,
+      GLECMA_NO_HANDLE};
   bool ok = false;
   GLECMA_Result r = glecma_object_define_own_property(agent, holder, key, &d, &ok, failure);
   return r == GLECMA_OK && !ok ? GLECMA_ERR_INTERNAL : r;
 }
 
-static GLECMA_Result define_named(GLECMA_Agent * agent, GLECMA_Handle holder, const char * name, GLECMA_Handle value,
-    bool writable, bool enumerable, bool configurable, GLECMA_Failure * failure) {
-  GLECMA_Handle key;
-  GLECMA_Result r = make_key(agent, name, &key, failure);
-  return r == GLECMA_OK ? define_value(agent, holder, key, value, writable, enumerable, configurable, failure) : r;
+// An accessor's two halves arrive as two rows; each defines its own half, the first with the attributes.
+static GLECMA_Result define_accessor_half(GLECMA_Agent * agent, GLECMA_Handle holder, GLECMA_Handle key, GLECMA_Handle fn,
+    bool getter, uint8_t attrs, GLECMA_Failure * failure) {
+  GLECMA_PropertyDescriptor d = {(getter ? GLECMA_DESC_GET : GLECMA_DESC_SET) | GLECMA_DESC_ENUMERABLE |
+                                     GLECMA_DESC_CONFIGURABLE,
+      false, (attrs & GLECMA_PROP_E) != 0, (attrs & GLECMA_PROP_C) != 0, GLECMA_NO_HANDLE, getter ? fn : GLECMA_NO_HANDLE,
+      getter ? GLECMA_NO_HANDLE : fn};
+  bool ok = false;
+  GLECMA_Result r = glecma_object_define_own_property(agent, holder, key, &d, &ok, failure);
+  return r == GLECMA_OK && !ok ? GLECMA_ERR_INTERNAL : r;
 }
 
-static GLECMA_Result install_row(GLECMA_Agent * agent, GLECMA_Handle realm, uint32_t i, GLECMA_Handle global,
+// Whether a row is part of this build and this realm: its build_option is one the build has, its feature one the
+// realm's feature set has.
+static bool option_in(const char * const * options, const char * name) {
+  for (size_t i = 0; options != NULL && options[i] != NULL; i++) {
+    if (strcmp(options[i], name) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool row_active(const GLECMA_Agent * agent, GLECMA_Handle realm, const GLECMA_PropertyRow * row,
+    const char * const * options) {
+  if (row->build_option != NULL && !option_in(options, row->build_option)) {
+    return false;
+  }
+  if (row->feature != NULL && !glecma_realm_has_feature(agent, realm, row->feature)) {
+    return false;
+  }
+  return true;
+}
+
+// The handle of the object that holds a row's property, or no handle when the intrinsic that holds it is not in this
+// realm (a feature-conditioned intrinsic its feature set lacks).
+static GLECMA_Result holder_of(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle global, uint16_t owner,
+    GLECMA_Handle * out, GLECMA_Failure * failure) {
+  if (owner == GLECMA_INTRINSIC_GLOBAL) {
+    *out = global;
+    return GLECMA_OK;
+  }
+  bool populated = false;
+  GLECMA_Result r = glecma_realm_intrinsic(agent, realm, (GLECMA_Intrinsic)owner, out, &populated, failure);
+  if (r == GLECMA_OK && !populated) {
+    *out = GLECMA_NO_HANDLE;
+  }
+  return r;
+}
+
+static const GLECMA_PropertyRow * header_of(const GLECMA_PropertyRow * rows, size_t count, uint16_t intrinsic) {
+  for (size_t i = 0; i < count; i++) {
+    if (rows[i].type == GLECMA_ROW_OBJECT && rows[i].owner == intrinsic) {
+      return &rows[i];
+    }
+  }
+  return NULL;
+}
+
+// Pass 0: the objects the tables make. A prototype that is made after the object that has it is waited for: the rows
+// are walked until a walk makes nothing.
+static GLECMA_Result make_objects(GLECMA_Agent * agent, GLECMA_Handle realm, const GLECMA_PropertyRow * rows, size_t count,
     GLECMA_Failure * failure) {
-  const Row * row = &rows[i];
-  if (row->owner == GLECMA_INTRINSIC_HIDDEN) {
-    return GLECMA_OK; // a function the engine makes by name when it needs one (a job, a resolving function)
+  bool progress = true;
+  bool * done = calloc(count > 0 ? count : 1u, sizeof(bool));
+  if (done == NULL) {
+    return GLECMA_ERR_OOM;
   }
-  GLECMA_Handle fn, parent, holder = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE;
-  GLECMA_Result r = glecma_realm_intrinsic(agent, realm,
-      row->parent == GLECMA_INTRINSIC_NONE ? GLECMA_INTRINSIC_FUNCTION_PROTOTYPE : (GLECMA_Intrinsic)row->parent, &parent,
-      NULL, failure);
-  if (r != GLECMA_OK) {
-    return r;
-  }
-  if (row->kind == BK_CTOR) {
-    r = glecma_native_constructor_new(agent, &entries[i], parent, &fn, failure);
-  } else {
-    r = glecma_native_function_new(agent, &entries[i], parent, &fn, failure);
-  }
-  if (r != GLECMA_OK) {
-    return r;
-  }
-  if (row->kind == BK_CTOR) {
-    r = glecma_realm_set_intrinsic(agent, realm, (GLECMA_Intrinsic)row->owner, fn);
-    if (r == GLECMA_OK) {
-      r = glecma_realm_intrinsic(agent, realm, (GLECMA_Intrinsic)row->proto, &proto, NULL, failure);
-    }
-    if (r == GLECMA_OK) {
-      r = define_named(agent, fn, "prototype", proto, false, false, false, failure);
-    }
-    if (r == GLECMA_OK) {
-      r = define_named(agent, proto, "constructor", fn, true, false, true, failure);
-    }
-    if (r == GLECMA_OK) {
-      r = define_named(agent, global, row->key, fn, true, false, true, failure);
-    }
-    return r;
-  }
-  if (row->owner == GLECMA_INTRINSIC_GLOBAL) {
-    holder = global;
-  } else {
-    r = glecma_realm_intrinsic(agent, realm, (GLECMA_Intrinsic)row->owner, &holder, NULL, failure);
-    if (r != GLECMA_OK) {
-      return r;
-    }
-  }
-  r = define_named(agent, holder, row->key, fn, true, false, true, failure);
-  if (r == GLECMA_OK && row->proto != GLECMA_INTRINSIC_NONE) {
-    // A function that is an intrinsic of its own (%eval%): the row names which.
-    r = glecma_realm_set_intrinsic(agent, realm, (GLECMA_Intrinsic)row->proto, fn);
-  }
-  return r;
-}
-
-typedef struct {
-  GLECMA_Intrinsic proto;
-  const char * name;
-} NamedProto;
-
-static const NamedProto error_names[] = {
-    {GLECMA_INTRINSIC_ERROR_PROTOTYPE, "Error"},
-    {GLECMA_INTRINSIC_EVAL_ERROR_PROTOTYPE, "EvalError"},
-    {GLECMA_INTRINSIC_RANGE_ERROR_PROTOTYPE, "RangeError"},
-    {GLECMA_INTRINSIC_REFERENCE_ERROR_PROTOTYPE, "ReferenceError"},
-    {GLECMA_INTRINSIC_SYNTAX_ERROR_PROTOTYPE, "SyntaxError"},
-    {GLECMA_INTRINSIC_TYPE_ERROR_PROTOTYPE, "TypeError"},
-    {GLECMA_INTRINSIC_URI_ERROR_PROTOTYPE, "URIError"},
-};
-
-typedef struct {
-  GLECMA_Intrinsic which;
-  GLECMA_Intrinsic parent;
-} PlainPrototype;
-
-// A generator function's prototype object and its generators' prototype name each other (clauses 27.3.3 and 27.4.3):
-// neither property is writable or enumerable.
-static const PlainPrototype generator_pairs[] = {
-    {GLECMA_INTRINSIC_GENERATOR_FUNCTION_PROTOTYPE, GLECMA_INTRINSIC_GENERATOR_PROTOTYPE},
-    {GLECMA_INTRINSIC_ASYNC_GENERATOR_FUNCTION_PROTOTYPE, GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE},
-};
-
-static GLECMA_Result install_values(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle global,
-    GLECMA_Failure * failure) {
-  GLECMA_Handle v;
-  GLECMA_Result r = glecma_handle_new(agent, glecma_hv(agent, global), &v, failure);
-  if (r == GLECMA_OK) {
-    r = define_named(agent, global, "globalThis", v, true, false, true, failure);
-  }
-  if (r == GLECMA_OK) {
-    r = glecma_handle_new(agent, GLECMA_UNDEFINED, &v, failure);
-  }
-  if (r == GLECMA_OK) {
-    r = define_named(agent, global, "undefined", v, false, false, false, failure);
-  }
-  if (r == GLECMA_OK) {
-    r = glecma_handle_new(agent, glecma_number((double)NAN), &v, failure);
-  }
-  if (r == GLECMA_OK) {
-    r = define_named(agent, global, "NaN", v, false, false, false, failure);
-  }
-  if (r == GLECMA_OK) {
-    r = glecma_handle_new(agent, glecma_number((double)INFINITY), &v, failure);
-  }
-  if (r == GLECMA_OK) {
-    r = define_named(agent, global, "Infinity", v, false, false, false, failure);
-  }
-  for (size_t i = 0; r == GLECMA_OK && i < sizeof(error_names) / sizeof(error_names[0]); i++) {
-    GLECMA_Handle proto, text;
-    r = glecma_realm_intrinsic(agent, realm, error_names[i].proto, &proto, NULL, failure);
-    if (r == GLECMA_OK) {
-      r = glecma_string_from_latin1(agent, (const uint8_t *)error_names[i].name, strlen(error_names[i].name), &text,
-          failure);
-    }
-    if (r == GLECMA_OK) {
-      r = define_named(agent, proto, "name", text, true, false, true, failure);
-    }
-    if (r == GLECMA_OK) {
-      r = glecma_string_from_latin1(agent, (const uint8_t *)"", 0, &text, failure);
-    }
-    if (r == GLECMA_OK) {
-      r = define_named(agent, proto, "message", text, true, false, true, failure);
-    }
-  }
-  // The @@toStringTag of the iterator prototypes (clauses 23.1.5.2.2 and 22.1.5.1.2).
-  static const NamedProto tags[] = {
-      {GLECMA_INTRINSIC_ARRAY_ITERATOR_PROTOTYPE, "Array Iterator"},
-      {GLECMA_INTRINSIC_STRING_ITERATOR_PROTOTYPE, "String Iterator"},
-      {GLECMA_INTRINSIC_GENERATOR_PROTOTYPE, "Generator"},
-      {GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE, "AsyncGenerator"},
-      {GLECMA_INTRINSIC_BIG_INT_PROTOTYPE, "BigInt"},
-      {GLECMA_INTRINSIC_PROMISE_PROTOTYPE, "Promise"},
-      {GLECMA_INTRINSIC_GENERATOR_FUNCTION_PROTOTYPE, "GeneratorFunction"},
-      {GLECMA_INTRINSIC_ASYNC_FUNCTION_PROTOTYPE, "AsyncFunction"},
-      {GLECMA_INTRINSIC_ASYNC_GENERATOR_FUNCTION_PROTOTYPE, "AsyncGeneratorFunction"},
-  };
-  for (size_t i = 0; r == GLECMA_OK && i < sizeof(tags) / sizeof(tags[0]); i++) {
-    GLECMA_Handle proto, text;
-    r = glecma_realm_intrinsic(agent, realm, tags[i].proto, &proto, NULL, failure);
-    if (r == GLECMA_OK) {
-      r = glecma_string_from_latin1(agent, (const uint8_t *)tags[i].name, strlen(tags[i].name), &text, failure);
-    }
-    if (r == GLECMA_OK) {
-      r = define_named(agent, proto, "@@toStringTag", text, false, false, true, failure);
-    }
-  }
-  for (size_t i = 0; r == GLECMA_OK && i < sizeof(generator_pairs) / sizeof(generator_pairs[0]); i++) {
-    GLECMA_Handle outer, inner;
-    r = glecma_realm_intrinsic(agent, realm, generator_pairs[i].which, &outer, NULL, failure);
-    if (r == GLECMA_OK) {
-      r = glecma_realm_intrinsic(agent, realm, generator_pairs[i].parent, &inner, NULL, failure);
-    }
-    if (r == GLECMA_OK) {
-      r = define_named(agent, outer, "prototype", inner, false, false, true, failure);
-    }
-    if (r == GLECMA_OK) {
-      r = define_named(agent, inner, "constructor", outer, false, false, true, failure);
-    }
-  }
-  return r;
-}
-
-// The prototype objects the wrappers, the iterators and the constructors above need, each an ordinary object whose
-// prototype is the intrinsic named beside it. (%String.prototype% and %Array.prototype% are exotic objects: made with
-// their types, below.)
-
-static const PlainPrototype plain_prototypes[] = {
-    {GLECMA_INTRINSIC_BOOLEAN_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
-    {GLECMA_INTRINSIC_NUMBER_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
-    {GLECMA_INTRINSIC_SYMBOL_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
-    {GLECMA_INTRINSIC_BIG_INT_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
-    {GLECMA_INTRINSIC_PROMISE_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
-    {GLECMA_INTRINSIC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
-    {GLECMA_INTRINSIC_ASYNC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_OBJECT_PROTOTYPE},
-    {GLECMA_INTRINSIC_ARRAY_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ITERATOR_PROTOTYPE},
-    {GLECMA_INTRINSIC_STRING_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ITERATOR_PROTOTYPE},
-    {GLECMA_INTRINSIC_GENERATOR_PROTOTYPE, GLECMA_INTRINSIC_ITERATOR_PROTOTYPE},
-    {GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE, GLECMA_INTRINSIC_ASYNC_ITERATOR_PROTOTYPE},
-    {GLECMA_INTRINSIC_ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ASYNC_ITERATOR_PROTOTYPE},
-    {GLECMA_INTRINSIC_GENERATOR_FUNCTION_PROTOTYPE, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE},
-    {GLECMA_INTRINSIC_ASYNC_FUNCTION_PROTOTYPE, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE},
-    {GLECMA_INTRINSIC_ASYNC_GENERATOR_FUNCTION_PROTOTYPE, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE},
-};
-
-static GLECMA_Result install_prototypes(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
-  GLECMA_Handle parent;
-  GLECMA_Result r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, &parent, NULL, failure);
-  if (r == GLECMA_OK) {
-    // %Array.prototype% is itself an Array exotic object (clause 23.1.3).
-    GLECMA_Handle a;
-    r = glecma_array_create(agent, 0, parent, &a, failure);
-    if (r == GLECMA_OK) {
-      r = glecma_realm_set_intrinsic(agent, realm, GLECMA_INTRINSIC_ARRAY_PROTOTYPE, a);
-    }
-  }
-  if (r == GLECMA_OK) {
-    // %String.prototype% is a String exotic object whose [[StringData]] is the empty string (clause 22.1.3).
-    GLECMA_Handle empty, o;
-    r = glecma_string_from_latin1(agent, (const uint8_t *)"", 0, &empty, failure);
-    if (r == GLECMA_OK) {
-      r = glecma_string_object_create(agent, empty, parent, &o, failure);
-    }
-    if (r == GLECMA_OK) {
-      r = glecma_realm_set_intrinsic(agent, realm, GLECMA_INTRINSIC_STRING_PROTOTYPE, o);
-    }
-  }
-  for (size_t i = 0; r == GLECMA_OK && i < sizeof(plain_prototypes) / sizeof(plain_prototypes[0]); i++) {
-    GLECMA_Handle o, up;
-    r = glecma_realm_intrinsic(agent, realm, plain_prototypes[i].parent, &up, NULL, failure);
-    if (r == GLECMA_OK) {
-      r = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, up, &o, failure);
-    }
-    if (r == GLECMA_OK) {
-      r = glecma_realm_set_intrinsic(agent, realm, plain_prototypes[i].which, o);
-    }
-  }
-  return r;
-}
-
-// The well-known symbols the table lists, as non-writable, non-enumerable, non-configurable properties of Symbol.
-static const char * const well_known_names[] = {"iterator", "asyncIterator", "hasInstance", "toPrimitive",
-    "unscopables", "toStringTag", "species"};
-
-static GLECMA_Result install_symbols(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
-  GLECMA_Handle symbol;
-  GLECMA_Result r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_SYMBOL, &symbol, NULL, failure);
-  for (size_t i = 0; r == GLECMA_OK && i < sizeof(well_known_names) / sizeof(well_known_names[0]); i++) {
-    char description[40];
-    snprintf(description, sizeof(description), "Symbol.%s", well_known_names[i]);
-    GLECMA_Handle value = GLECMA_NO_HANDLE;
-    for (uint32_t w = 0; w < (uint32_t)GLECMA_WELL_KNOWN_COUNT && value == GLECMA_NO_HANDLE; w++) {
-      if (strcmp(glecma_well_known_description((GLECMA_WellKnown)w), description) == 0) {
-        r = glecma_symbol_well_known(agent, (GLECMA_WellKnown)w, &value, failure);
+  GLECMA_Result r = GLECMA_OK;
+  while (progress && r == GLECMA_OK) {
+    progress = false;
+    for (size_t i = 0; i < count && r == GLECMA_OK; i++) {
+      const GLECMA_PropertyRow * row = &rows[i];
+      if (done[i] || row->type != GLECMA_ROW_OBJECT || row->made == GLECMA_MADE_REALM ||
+          row->made == GLECMA_MADE_FUNCTION) {
+        continue;
       }
-    }
-    if (r == GLECMA_OK && value == GLECMA_NO_HANDLE) {
-      return GLECMA_ERR_INTERNAL;
-    }
-    if (r == GLECMA_OK) {
-      r = define_named(agent, symbol, well_known_names[i], value, false, false, false, failure);
+      r = glecma_scope_open(agent, failure);
+      if (r != GLECMA_OK) {
+        break;
+      }
+      GLECMA_Handle parent, object;
+      bool populated = false;
+      r = glecma_realm_intrinsic(agent, realm, (GLECMA_Intrinsic)row->parent, &parent, &populated, failure);
+      if (r == GLECMA_OK && populated) {
+        switch (row->made) {
+          case GLECMA_MADE_ARRAY:
+            // An Array exotic object (clause 23.1.3 for %Array.prototype%).
+            r = glecma_array_create(agent, 0, parent, &object, failure);
+            break;
+          case GLECMA_MADE_STRING: {
+            // A String exotic object whose [[StringData]] is the empty string (clause 22.1.3 for %String.prototype%).
+            GLECMA_Handle empty;
+            r = glecma_string_from_latin1(agent, (const uint8_t *)"", 0, &empty, failure);
+            if (r == GLECMA_OK) {
+              r = glecma_string_object_create(agent, empty, parent, &object, failure);
+            }
+            break;
+          }
+          default:
+            r = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, parent, &object, failure);
+            break;
+        }
+        if (r == GLECMA_OK) {
+          r = glecma_realm_set_intrinsic(agent, realm, (GLECMA_Intrinsic)row->owner, object);
+          done[i] = true;
+          progress = true;
+        }
+      }
+      (void)glecma_scope_close(agent);
     }
   }
+  for (size_t i = 0; r == GLECMA_OK && i < count; i++) {
+    if (rows[i].type == GLECMA_ROW_OBJECT && !done[i] && rows[i].made != GLECMA_MADE_REALM &&
+        rows[i].made != GLECMA_MADE_FUNCTION) {
+      r = GLECMA_ERR_INTERNAL; // a prototype that no row makes
+    }
+  }
+  free(done);
   return r;
 }
 
-GLECMA_Result glecma_builtins_install(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
+// A value row's value, in a new handle.
+static GLECMA_Result value_of(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle global,
+    const GLECMA_PropertyRow * row, GLECMA_Handle * out, GLECMA_Failure * failure) {
+  switch (row->vkind) {
+    case GLECMA_VK_INTRINSIC: {
+      bool populated = false;
+      GLECMA_Result r = glecma_realm_intrinsic(agent, realm, (GLECMA_Intrinsic)row->vintrinsic, out, &populated, failure);
+      return r == GLECMA_OK && !populated ? GLECMA_ERR_INTERNAL : r;
+    }
+    case GLECMA_VK_STRING:
+      return glecma_string_from_latin1(agent, (const uint8_t *)row->vstring, strlen(row->vstring), out, failure);
+    case GLECMA_VK_NUMBER:
+      return glecma_handle_new(agent, glecma_number(row->vnumber), out, failure);
+    case GLECMA_VK_UNDEFINED:
+      return glecma_handle_new(agent, GLECMA_UNDEFINED, out, failure);
+    case GLECMA_VK_WELL_KNOWN:
+      return glecma_symbol_well_known(agent, (GLECMA_WellKnown)row->vwell_known, out, failure);
+    case GLECMA_VK_GLOBAL_OBJECT:
+      return glecma_handle_new(agent, glecma_hv(agent, global), out, failure);
+    default:
+      return GLECMA_ERR_INTERNAL;
+  }
+}
+
+GLECMA_Result glecma_builtins_install_rows(GLECMA_Agent * agent, GLECMA_Handle realm, const GLECMA_PropertyRow * rows,
+    size_t count, const GLECMA_Native * function_entries, const char * const * build_options, GLECMA_Failure * failure) {
   GLECMA_Result r = glecma_scope_open(agent, failure);
   if (r != GLECMA_OK) {
     return r;
   }
-  r = install_prototypes(agent, realm, failure);
-  GLECMA_Handle global;
-  if (r == GLECMA_OK) {
-    r = glecma_realm_global_object(agent, realm, &global, failure);
+  size_t functions = 0;
+  for (size_t i = 0; i < count; i++) {
+    functions += rows[i].type == GLECMA_ROW_FUNCTION ? 1u : 0u;
   }
-  for (uint32_t i = 0; r == GLECMA_OK && i < ROW_COUNT; i++) {
+  GLECMA_Handle global, made = GLECMA_NO_HANDLE;
+  r = glecma_realm_global_object(agent, realm, &global, failure);
+  if (r == GLECMA_OK) {
+    r = glecma_slots_new(agent, (uint32_t)(functions > 0 ? functions : 1u), &made, failure);
+  }
+  if (r == GLECMA_OK) {
+    r = make_objects(agent, realm, rows, count, failure);
+  }
+  // Pass 1: the function objects, and the intrinsics some of them are.
+  size_t ordinal = 0;
+  for (size_t i = 0; r == GLECMA_OK && i < count; i++) {
+    const GLECMA_PropertyRow * row = &rows[i];
+    if (row->type != GLECMA_ROW_FUNCTION) {
+      continue;
+    }
+    size_t mine = ordinal++;
+    if (row->owner == GLECMA_INTRINSIC_HIDDEN || !row_active(agent, realm, row, build_options)) {
+      continue; // a function the engine makes by name when it needs one, or a row this build or realm lacks
+    }
     r = glecma_scope_open(agent, failure);
     if (r != GLECMA_OK) {
       break;
     }
-    r = install_row(agent, realm, i, global, failure);
+    GLECMA_Handle fn, parent;
+    const GLECMA_PropertyRow * header = row->slot != GLECMA_INTRINSIC_NONE ? header_of(rows, count, row->slot) : NULL;
+    r = glecma_realm_intrinsic(agent, realm,
+        header != NULL ? (GLECMA_Intrinsic)header->parent : GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &parent, NULL, failure);
+    if (r == GLECMA_OK) {
+      r = row->kind == GLECMA_FKIND_CTOR ? glecma_native_constructor_new(agent, &function_entries[mine], parent, &fn, failure)
+                                         : glecma_native_function_new(agent, &function_entries[mine], parent, &fn, failure);
+    }
+    if (r == GLECMA_OK) {
+      (void)glecma_slots_set(agent, made, (uint32_t)mine, glecma_hv(agent, fn));
+      if (row->slot != GLECMA_INTRINSIC_NONE) {
+        r = glecma_realm_set_intrinsic(agent, realm, (GLECMA_Intrinsic)row->slot, fn);
+      }
+    }
     (void)glecma_scope_close(agent);
   }
-  if (r == GLECMA_OK) {
-    r = install_values(agent, realm, global, failure);
-  }
-  if (r == GLECMA_OK) {
-    r = install_symbols(agent, realm, failure);
+  // Pass 2: the properties, in the tables' order.
+  ordinal = 0;
+  for (size_t i = 0; r == GLECMA_OK && i < count; i++) {
+    const GLECMA_PropertyRow * row = &rows[i];
+    if (row->type == GLECMA_ROW_OBJECT) {
+      continue;
+    }
+    size_t mine = row->type == GLECMA_ROW_FUNCTION ? ordinal++ : 0;
+    if (row->owner == GLECMA_INTRINSIC_HIDDEN || !row_active(agent, realm, row, build_options)) {
+      continue;
+    }
+    r = glecma_scope_open(agent, failure);
+    if (r != GLECMA_OK) {
+      break;
+    }
+    GLECMA_Handle holder, key, value;
+    r = holder_of(agent, realm, global, row->owner, &holder, failure);
+    if (r == GLECMA_OK && holder == GLECMA_NO_HANDLE) {
+      // The intrinsic that holds the row is a feature's and this realm lacks it. A row of a build's own table with no
+      // holder is a defect of the table.
+      r = glecma_intrinsic_feature((GLECMA_Intrinsic)row->owner) != NULL ? GLECMA_OK : GLECMA_ERR_INTERNAL;
+      (void)glecma_scope_close(agent);
+      continue;
+    }
+    if (r == GLECMA_OK) {
+      r = make_key(agent, row->key, &key, failure);
+    }
+    if (r == GLECMA_OK && row->type == GLECMA_ROW_FUNCTION) {
+      GLECMA_Value fv = GLECMA_UNDEFINED;
+      (void)glecma_slots_get(agent, made, (uint32_t)mine, &fv);
+      r = glecma_handle_new(agent, fv, &value, failure);
+      if (r == GLECMA_OK) {
+        r = row->role == GLECMA_ROLE_DATA ? define_data(agent, holder, key, value, row->attrs, failure)
+                                          : define_accessor_half(agent, holder, key, value,
+                                                row->role == GLECMA_ROLE_GETTER, row->attrs, failure);
+      }
+    } else if (r == GLECMA_OK && row->vkind != GLECMA_VK_CREATION_NUMBER) {
+      r = value_of(agent, realm, global, row, &value, failure);
+      if (r == GLECMA_OK) {
+        r = define_data(agent, holder, key, value, row->attrs, failure);
+      }
+    }
+    (void)glecma_scope_close(agent);
   }
   (void)glecma_scope_close(agent);
   return r;
+}
+
+// The options this build has: the image's `--enable` options, as the Makefile names them.
+static const char * const build_options[] = {
+#ifdef GLECMA_BUILD_OPTION_LIST
+    GLECMA_BUILD_OPTION_LIST
+#endif
+    NULL};
+
+GLECMA_Result glecma_builtins_install(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
+  return glecma_builtins_install_rows(agent, realm, glecma_builtin_rows, glecma_builtin_row_count, entries, build_options,
+      failure);
 }

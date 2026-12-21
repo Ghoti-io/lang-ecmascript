@@ -283,7 +283,7 @@ LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-builtins check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay test-torture test-mark-torture test-weak-poison check-sanitizer-build
 
 # One test binary's run is bounded (tools/run-gtest-full.sh, GTEST_FULL_TIMEOUT,
 # 1800 s unless set); Valgrind runs the slow tests too, at many times the speed.
@@ -359,6 +359,13 @@ $(MKIMAGE): tools/mkimage.c $(CORE_OBJECTS) $(FLAGS_STAMP) | $(LIBVER_GEN)
 	@mkdir -p $(@D)
 	$(CC) $(LIB_CFLAGS) $(INCLUDE) -o $@ tools/mkimage.c $(CORE_OBJECTS) $(LDFLAGS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
 
+# The same tool built a second way (no optimization, no inlining, another object order), which check-image holds to the
+# same bytes: an image that depends on how the tool was built, on an uninitialized word or on an address, differs here.
+MKIMAGE_O0 := $(BUILD_DIR)/glecma-mkimage-o0$(EXE_EXTENSION)
+$(MKIMAGE_O0): tools/mkimage.c $(SOURCES) $(FLAGS_STAMP) | $(LIBVER_GEN)
+	@mkdir -p $(@D)
+	$(CC) $(filter-out -O2 -O3,$(LIB_CFLAGS)) -O0 -fno-inline $(INCLUDE) -o $@ tools/mkimage.c $(sort $(SOURCES)) $(LDFLAGS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
+
 $(IMAGE_C): $(MKIMAGE) $(IMAGE_DIALECT) $(IMAGE_MANIFEST)
 	@mkdir -p $(@D)
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(MKIMAGE) --dialect $(IMAGE_DIALECT) --manifest $(IMAGE_MANIFEST) --out $@.tmp $(addprefix --enable ,$(IMAGE_OPTIONS))
@@ -428,7 +435,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-libm check-fp-contract check-gtest-full check-install examples bench check-bench
 .PHONY: check-test262-exec check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
-.PHONY: check-coroutines check-builtins check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
+.PHONY: check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
 .PHONY: all install test test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
@@ -561,8 +568,18 @@ check-test262-exec: $(T262_EXEC) ## The test262 execution score of language/: bo
 		--tags tests/data-test262-tags.tsv --exec-pending $(T262_EXEC_PENDING) \
 		--exec-driver $(T262_EXEC) --torture-stride 40 $(T262_EXEC_ARGS)
 
-check-builtins: $(T262_EXEC) ## The minimal intrinsics' own scripts (tests/data/builtins) each pass in both modes
-	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-builtins.sh $(T262_EXEC) $(CURDIR)
+check-builtin-scripts: $(T262_EXEC) ## The minimal intrinsics' own scripts (tests/data/builtins) each pass in both modes
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-builtin-scripts.sh $(T262_EXEC) $(CURDIR)
+
+check-builtins: $(APP_DIR)/testBuiltins$(EXE_EXTENSION) ## Fail if a property table is not what a fresh realm holds, states no effect_free, or disagrees with the catalog
+	@python3 tools/check-builtins.py
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testBuiltins$(EXE_EXTENSION) >/dev/null || { LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testBuiltins$(EXE_EXTENSION) 2>&1 | tail -40; exit 1; }
+
+check-builtin-fast: $(APP_DIR)/testBuiltinfast$(EXE_EXTENSION) ## Fail if a built-in's fast path and its general path end differently, or a fast path took no call
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testBuiltinfast$(EXE_EXTENSION) >/dev/null || { LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testBuiltinfast$(EXE_EXTENSION) 2>&1 | tail -40; exit 1; }
+
+check-builtin-pause: $(APP_DIR)/testBuiltinpause$(EXE_EXTENSION) ## Fail if a built-in's polls do not pause and resume to the same result
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testBuiltinpause$(EXE_EXTENSION) >/dev/null || { LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testBuiltinpause$(EXE_EXTENSION) 2>&1 | tail -40; exit 1; }
 
 # The Unicode version `unicode`, `regex` and this library's pin report is one
 # string. Built from the static archive like every program that calls the library.
@@ -596,8 +613,8 @@ check-clauses: ## Fail if the clause concordance is stale, or a cited clause is 
 check-intrinsics: ## Fail if the intrinsics list, the generated enum and the 17th edition's table disagree
 	@python3 tools/check-intrinsics.py
 
-check-image: $(MKIMAGE) $(IMAGE_C) ## Fail if the image is not reproducible, or a conditional unit is in a build without its option
-	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" sh tools/check-image.sh $(MKIMAGE) "$$PWD" $(IMAGE_C)
+check-image: $(MKIMAGE) $(MKIMAGE_O0) $(IMAGE_C) ## Fail if the image is not reproducible across runs and across two builds of the tool, or a conditional unit is in a build without its option
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" sh tools/check-image.sh $(MKIMAGE) "$$PWD" $(IMAGE_C) $(MKIMAGE_O0)
 
 check-selfhost: ## Fail if the internal dialect is reachable from anywhere but the image tool
 	@python3 tools/check-selfhost.py

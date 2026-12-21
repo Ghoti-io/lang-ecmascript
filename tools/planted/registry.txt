@@ -391,78 +391,78 @@
 373|error-names-no-expression|A not-callable error names no expression|373-error-names-no-expression.patch|check-exceptions
 374|subtract-adds|Subtraction adds, in the integer fast path and the generic one, so the test262 execution score drops|374-subtract-adds.patch|check-test262-exec
 375|outside-name-detection-narrowed|The detection of a built-in outside the table skips a name whose root is in the table, so a test cannot be told from one that passes through an outside property|375-outside-name-detection-narrowed.patch|check-test262-exec
-376|array-length-keeps-elements|A shorter array length leaves the elements past it in place|376-array-length-keeps-elements.patch|check-builtins
-377|error-cause-never-read|The Error constructors never read the cause option|377-error-cause-never-read.patch|check-builtins
-378|number-wrapper-takes-boolean-prototype|ToObject of a number gives a wrapper whose prototype is Boolean.prototype|378-number-wrapper-takes-boolean-prototype.patch|check-builtins
-379|job-queue-never-drained|The run ends when its script does: the job queue is never drained|379-job-queue-never-drained.patch|check-builtins
-380|reject-reaction-gets-fulfill-handler|A promise's reject reactions are given the fulfill handler, so catch and then's second argument never run|380-reject-reaction-gets-fulfill-handler.patch|check-builtins
+376|array-length-keeps-elements|A shorter array length leaves the elements past it in place|376-array-length-keeps-elements.patch|check-builtin-scripts
+377|error-cause-never-read|The Error constructors never read the cause option|377-error-cause-never-read.patch|check-builtin-scripts
+378|number-wrapper-takes-boolean-prototype|ToObject of a number gives a wrapper whose prototype is Boolean.prototype|378-number-wrapper-takes-boolean-prototype.patch|check-builtin-scripts
+379|job-queue-never-drained|The run ends when its script does: the job queue is never drained|379-job-queue-never-drained.patch|check-builtin-scripts
+380|reject-reaction-gets-fulfill-handler|A promise's reject reactions are given the fulfill handler, so catch and then's second argument never run|380-reject-reaction-gets-fulfill-handler.patch|check-builtin-scripts
 381|compound-key-converted-before-base-check|A compound assignment converts its key before it checks the base, so a null base with a throwing key is not a TypeError|381-compound-key-converted-before-base-check.patch|check-test262-exec
-382|quoted-index-key-is-a-name|A quoted index key in an object literal is a string-named property, not the index key|382-quoted-index-key-is-a-name.patch|check-builtins
-383|sloppy-set-throws|An assignment to a read-only property throws in sloppy code|383-sloppy-set-throws.patch|check-builtins
-384|parenthesized-chain-loses-this|A parenthesized optional chain that ends in a member calls it without its object as this|384-parenthesized-chain-loses-this.patch|check-builtins
-385|eval-script-ignores-its-realm|evalScript runs a script in the current realm, not the one of the $262 it was called on|385-eval-script-ignores-its-realm.patch|check-builtins
-386|for-of-break-skips-the-iterator-close|A break out of a for-of loop does not close the iterator: the loop's own finally context is skipped|386-for-of-break-skips-the-iterator-close.patch|check-builtins
-387|for-of-throw-does-not-close-the-iterator|A throw out of a for-of body leaves the iterator open: the throw arm of the closing finalizer drops the IteratorClose|387-for-of-throw-does-not-close-the-iterator.patch|check-builtins
-388|pattern-step-leaves-done-false|An array pattern sets its iterator-done flag only after a step succeeds, so a next() that throws leaves the iterator open and it is closed|388-pattern-step-leaves-done-false.patch|check-builtins
-389|pattern-step-clears-done-when-exhausted|An array pattern clears its iterator-done flag also when the step finds the iterator finished, so an exhausted iterator is closed|389-pattern-step-clears-done-when-exhausted.patch|check-builtins
-390|bigint-right-shift-is-a-left-shift|A BigInt right shift is performed as a left shift by the same count|390-bigint-right-shift-is-a-left-shift.patch|check-builtins
-391|bigint-mixed-with-number-is-not-refused|An arithmetic operator on a BigInt and a Number is no longer a TypeError when only one operand is a BigInt|391-bigint-mixed-with-number-is-not-refused.patch|check-builtins
-392|template-object-not-frozen|The template object is not frozen|392-template-object-not-frozen.patch|check-builtins
-393|template-raw-array-not-frozen|The raw array of the template object is not frozen|393-template-raw-array-not-frozen.patch|check-builtins
-394|template-object-not-cached-per-site|A site makes a new template object each time it is evaluated: the object is never stored in the evaluation record|394-template-object-not-cached-per-site.patch|check-builtins
-395|destructuring-target-reference-after-the-read|An object pattern evaluates an assignment target's reference after it has read the source property, not before|395-destructuring-target-reference-after-the-read.patch|check-builtins
-396|check-global-binding-after-the-right-hand-side|A strict assignment to an unresolvable name resolves it after the right-hand side has run, so a right-hand side that creates the global makes the assignment legal|396-check-global-binding-after-the-right-hand-side.patch|check-builtins
+382|quoted-index-key-is-a-name|A quoted index key in an object literal is a string-named property, not the index key|382-quoted-index-key-is-a-name.patch|check-builtin-scripts
+383|sloppy-set-throws|An assignment to a read-only property throws in sloppy code|383-sloppy-set-throws.patch|check-builtin-scripts
+384|parenthesized-chain-loses-this|A parenthesized optional chain that ends in a member calls it without its object as this|384-parenthesized-chain-loses-this.patch|check-builtin-scripts
+385|eval-script-ignores-its-realm|evalScript runs a script in the current realm, not the one of the $262 it was called on|385-eval-script-ignores-its-realm.patch|check-builtin-scripts
+386|for-of-break-skips-the-iterator-close|A break out of a for-of loop does not close the iterator: the loop's own finally context is skipped|386-for-of-break-skips-the-iterator-close.patch|check-builtin-scripts
+387|for-of-throw-does-not-close-the-iterator|A throw out of a for-of body leaves the iterator open: the throw arm of the closing finalizer drops the IteratorClose|387-for-of-throw-does-not-close-the-iterator.patch|check-builtin-scripts
+388|pattern-step-leaves-done-false|An array pattern sets its iterator-done flag only after a step succeeds, so a next() that throws leaves the iterator open and it is closed|388-pattern-step-leaves-done-false.patch|check-builtin-scripts
+389|pattern-step-clears-done-when-exhausted|An array pattern clears its iterator-done flag also when the step finds the iterator finished, so an exhausted iterator is closed|389-pattern-step-clears-done-when-exhausted.patch|check-builtin-scripts
+390|bigint-right-shift-is-a-left-shift|A BigInt right shift is performed as a left shift by the same count|390-bigint-right-shift-is-a-left-shift.patch|check-builtin-scripts
+391|bigint-mixed-with-number-is-not-refused|An arithmetic operator on a BigInt and a Number is no longer a TypeError when only one operand is a BigInt|391-bigint-mixed-with-number-is-not-refused.patch|check-builtin-scripts
+392|template-object-not-frozen|The template object is not frozen|392-template-object-not-frozen.patch|check-builtin-scripts
+393|template-raw-array-not-frozen|The raw array of the template object is not frozen|393-template-raw-array-not-frozen.patch|check-builtin-scripts
+394|template-object-not-cached-per-site|A site makes a new template object each time it is evaluated: the object is never stored in the evaluation record|394-template-object-not-cached-per-site.patch|check-builtin-scripts
+395|destructuring-target-reference-after-the-read|An object pattern evaluates an assignment target's reference after it has read the source property, not before|395-destructuring-target-reference-after-the-read.patch|check-builtin-scripts
+396|check-global-binding-after-the-right-hand-side|A strict assignment to an unresolvable name resolves it after the right-hand side has run, so a right-hand side that creates the global makes the assignment legal|396-check-global-binding-after-the-right-hand-side.patch|check-builtin-scripts
 397|image-load-refusal-is-unsupported|A refused allocation while the built-in image is read is remembered as an image that cannot be read: the delegate ends the run as unsupported and never reads the image again|397-image-load-refusal-is-unsupported.patch|check-lazy
-398|class-prototype-is-writable|CreateClass defines the constructor's prototype property writable, which the clause makes non-writable|398-class-prototype-is-writable.patch|check-builtins
-399|class-constructor-callable|A class constructor called without new runs instead of throwing a TypeError|399-class-constructor-callable.patch|check-builtins
-400|class-inner-name-not-in-dead-zone|A class's inner name binding is read as undefined before the class is made, not a ReferenceError|400-class-inner-name-not-in-dead-zone.patch|check-builtins
-401|class-constructor-primitive-result|A base class constructor that returns a primitive gives the primitive, not the new object|401-class-constructor-primitive-result.patch|check-builtins
-402|class-methods-enumerable|A class's methods are defined enumerable, which for a class they are not|402-class-methods-enumerable.patch|check-builtins
-403|super-called-twice-allowed|A second super() call does not throw, the derived constructor's this is rebound|403-super-called-twice-allowed.patch|check-builtins
-404|derived-primitive-result-allowed|A derived constructor that returns a primitive gives it to the caller instead of a TypeError|404-derived-primitive-result-allowed.patch|check-builtins
-405|super-object-takes-parent-prototype|The object super() makes takes its prototype from the parent constructor, not from new.target|405-super-object-takes-parent-prototype.patch|check-builtins
-406|super-set-receiver-is-base|A super property write uses the prototype as the receiver instead of this|406-super-set-receiver-is-base.patch|check-builtins
-407|method-has-no-home-object|A method defined on an object has no home object, so super finds none|407-method-has-no-home-object.patch|check-builtins
-408|heritage-prototype-unchecked|A class heritage whose prototype is neither an object nor null is accepted|408-heritage-prototype-unchecked.patch|check-builtins
-409|super-key-converted-before-rhs|A super[key] write converts its key before the right-hand side is evaluated|409-super-key-converted-before-rhs.patch|check-builtins
-410|brand-check-always-true|A brand check answers true for an object with no such private element|410-brand-check-always-true.patch|check-builtins
-411|base-constructor-skips-fields|A base class's constructor does not add the class's fields and private methods to its object|411-base-constructor-skips-fields.patch|check-builtins
-412|super-call-skips-fields|A super() call does not add the class's fields to the object it returns|412-super-call-skips-fields.patch|check-builtins
-413|static-block-this-undefined|A static block and a static initializer run with this undefined instead of the class|413-static-block-this-undefined.patch|check-builtins
+398|class-prototype-is-writable|CreateClass defines the constructor's prototype property writable, which the clause makes non-writable|398-class-prototype-is-writable.patch|check-builtin-scripts
+399|class-constructor-callable|A class constructor called without new runs instead of throwing a TypeError|399-class-constructor-callable.patch|check-builtin-scripts
+400|class-inner-name-not-in-dead-zone|A class's inner name binding is read as undefined before the class is made, not a ReferenceError|400-class-inner-name-not-in-dead-zone.patch|check-builtin-scripts
+401|class-constructor-primitive-result|A base class constructor that returns a primitive gives the primitive, not the new object|401-class-constructor-primitive-result.patch|check-builtin-scripts
+402|class-methods-enumerable|A class's methods are defined enumerable, which for a class they are not|402-class-methods-enumerable.patch|check-builtin-scripts
+403|super-called-twice-allowed|A second super() call does not throw, the derived constructor's this is rebound|403-super-called-twice-allowed.patch|check-builtin-scripts
+404|derived-primitive-result-allowed|A derived constructor that returns a primitive gives it to the caller instead of a TypeError|404-derived-primitive-result-allowed.patch|check-builtin-scripts
+405|super-object-takes-parent-prototype|The object super() makes takes its prototype from the parent constructor, not from new.target|405-super-object-takes-parent-prototype.patch|check-builtin-scripts
+406|super-set-receiver-is-base|A super property write uses the prototype as the receiver instead of this|406-super-set-receiver-is-base.patch|check-builtin-scripts
+407|method-has-no-home-object|A method defined on an object has no home object, so super finds none|407-method-has-no-home-object.patch|check-builtin-scripts
+408|heritage-prototype-unchecked|A class heritage whose prototype is neither an object nor null is accepted|408-heritage-prototype-unchecked.patch|check-builtin-scripts
+409|super-key-converted-before-rhs|A super[key] write converts its key before the right-hand side is evaluated|409-super-key-converted-before-rhs.patch|check-builtin-scripts
+410|brand-check-always-true|A brand check answers true for an object with no such private element|410-brand-check-always-true.patch|check-builtin-scripts
+411|base-constructor-skips-fields|A base class's constructor does not add the class's fields and private methods to its object|411-base-constructor-skips-fields.patch|check-builtin-scripts
+412|super-call-skips-fields|A super() call does not add the class's fields to the object it returns|412-super-call-skips-fields.patch|check-builtin-scripts
+413|static-block-this-undefined|A static block and a static initializer run with this undefined instead of the class|413-static-block-this-undefined.patch|check-builtin-scripts
 414|lazy-compile-forgets-private-names|A function compiled alone is not told the private names around it, so the re-read refuses its #x|414-lazy-compile-forgets-private-names.patch|check-lazy
 # Milestone 3 story 7 (generators and async functions) registers 415 onward.
 415|lazy-function-kind-ignores-flags|A generator or async function left to be compiled records the kind of a plain function, so it is read again as another one|415-lazy-function-kind-ignores-flags.patch|check-lazy
 416|declare-globals-keeps-handles|A script's global declarations keep every name's handles, so a script with many names ends with the internal reason|416-declare-globals-keeps-handles.patch|check-lazy
-417|super-into-builtin-refused|The construct seam takes only an object with its own [[Construct]] as a new target, so super() into a built-in constructor ends the run with the internal reason|417-super-into-builtin-refused.patch|check-builtins
-418|resumption-kind-lost|Every resumption reads as a next, so a return or a throw into a generator is its yield value|418-resumption-kind-lost.patch|check-builtins
+417|super-into-builtin-refused|The construct seam takes only an object with its own [[Construct]] as a new target, so super() into a built-in constructor ends the run with the internal reason|417-super-into-builtin-refused.patch|check-builtin-scripts
+418|resumption-kind-lost|Every resumption reads as a next, so a return or a throw into a generator is its yield value|418-resumption-kind-lost.patch|check-builtin-scripts
 419|suspended-frame-not-traced|A suspended frame keeps no value of its frame alive or in place across a collection|419-suspended-frame-not-traced.patch|check-coroutines
-420|generator-return-skips-finally|A return into a suspended generator leaves without running the finally blocks around the yield|420-generator-return-skips-finally.patch|check-builtins
-421|await-rejection-taken-as-value|An await of a rejected promise gives the reason as its value instead of throwing it|421-await-rejection-taken-as-value.patch|check-builtins
+420|generator-return-skips-finally|A return into a suspended generator leaves without running the finally blocks around the yield|420-generator-return-skips-finally.patch|check-builtin-scripts
+421|await-rejection-taken-as-value|An await of a rejected promise gives the reason as its value instead of throwing it|421-await-rejection-taken-as-value.patch|check-builtin-scripts
 422|unfinished-frame-taken-into-an-image|A heap image is taken of an unfinished computation, which it cannot resume|422-unfinished-frame-taken-into-an-image.patch|check-coroutines
-423|thrown-out-frame-stays-running|An exception leaving a generator does not complete it, so it stays running|423-thrown-out-frame-stays-running.patch|check-builtins
-424|delegated-return-not-forwarded|A return while yield* delegates does not call the delegate's return|424-delegated-return-not-forwarded.patch|check-builtins
+423|thrown-out-frame-stays-running|An exception leaving a generator does not complete it, so it stays running|423-thrown-out-frame-stays-running.patch|check-builtin-scripts
+424|delegated-return-not-forwarded|A return while yield* delegates does not call the delegate's return|424-delegated-return-not-forwarded.patch|check-builtin-scripts
 425|completed-frame-keeps-its-unit|A completed computation keeps its code unit until it is collected|425-completed-frame-keeps-its-unit.patch|check-coroutines
 426|promise-realm-not-recorded|A promise is made without its creation realm|426-promise-realm-not-recorded.patch|check-coroutines
-427|async-generator-queue-newest-first|An async generator answers its newest request with its oldest result|427-async-generator-queue-newest-first.patch|check-builtins
+427|async-generator-queue-newest-first|An async generator answers its newest request with its oldest result|427-async-generator-queue-newest-first.patch|check-builtin-scripts
 # Milestone 3 story 8 (eval, with, Annex B, tail calls, modules) registers 428 onward.
-428|class-text-range-dropped|A class with a written constructor keeps the constructor's own range as its source text|428-class-text-range-dropped.patch|check-builtins
+428|class-text-range-dropped|A class with a written constructor keeps the constructor's own range as its source text|428-class-text-range-dropped.patch|check-builtin-scripts
 429|text-range-unchecked|The verifier accepts a source text range that does not enclose its function|429-text-range-unchecked.patch|test
 430|tail-call-keeps-frame|A tail call keeps its caller's frame|430-tail-call-keeps-frame.patch|check-test262-exec
 431|tail-inside-catch|A call inside a try block with a catch clause is compiled as a tail call|431-tail-inside-catch.patch|check-tail-calls
 432|tail-replaces-construct|A construct's frame is dropped by a tail call, losing the object it made|432-tail-replaces-construct.patch|check-tail-calls
-433|with-ignored|A name written under a with is resolved as if the with were not there|433-with-ignored.patch|check-builtins
-434|with-lazy-forgets|A function written under a with is compiled at its first call as if it were not|434-with-lazy-forgets.patch|check-builtins
-435|with-unscopables-ignored|A with object's Symbol.unscopables is not read|435-with-unscopables-ignored.patch|check-builtins
+433|with-ignored|A name written under a with is resolved as if the with were not there|433-with-ignored.patch|check-builtin-scripts
+434|with-lazy-forgets|A function written under a with is compiled at its first call as if it were not|434-with-lazy-forgets.patch|check-builtin-scripts
+435|with-unscopables-ignored|A with object's Symbol.unscopables is not read|435-with-unscopables-ignored.patch|check-builtin-scripts
 436|front-end-cap-is-memory|A front-end cap met by eval or Function is taken for a refused allocation|436-front-end-cap-is-memory.patch|check-dynamic-code
 437|run-time-caps-default|Text compiled at run time is held to the default caps, not the agent's|437-run-time-caps-default.patch|check-dynamic-code
 438|headroom-ignored|Text compiled at run time may use more native stack than the context leaves|438-headroom-ignored.patch|check-dynamic-code
-439|direct-eval-is-indirect|A call of eval is compiled as an ordinary call: the text sees no local|439-direct-eval-is-indirect.patch|check-builtins
-440|eval-hoisting-unchecked|A var of eval code is hoisted past a lexical declaration of its name|440-eval-hoisting-unchecked.patch|check-builtins
-441|eval-lexical-without-dead-zone|A lexical binding of eval code reads as undefined before its declaration|441-eval-lexical-without-dead-zone.patch|check-builtins
-442|eval-in-field-initializer-unmarked|Code a field initializer evals may name arguments|442-eval-in-field-initializer-unmarked.patch|check-builtins
-443|finally-completion-stale|A finalizer left by a jump with no value of its own completes with the value of the try block|443-finally-completion-stale.patch|check-builtins
-444|module-declares-globals|A module declares its bindings on the global object as a script does|444-module-declares-globals.patch|check-builtins
-445|module-method-read-without-await|A method with an awaited computed key is read again as if await could not be written there|445-module-method-read-without-await.patch|check-builtins
+439|direct-eval-is-indirect|A call of eval is compiled as an ordinary call: the text sees no local|439-direct-eval-is-indirect.patch|check-builtin-scripts
+440|eval-hoisting-unchecked|A var of eval code is hoisted past a lexical declaration of its name|440-eval-hoisting-unchecked.patch|check-builtin-scripts
+441|eval-lexical-without-dead-zone|A lexical binding of eval code reads as undefined before its declaration|441-eval-lexical-without-dead-zone.patch|check-builtin-scripts
+442|eval-in-field-initializer-unmarked|Code a field initializer evals may name arguments|442-eval-in-field-initializer-unmarked.patch|check-builtin-scripts
+443|finally-completion-stale|A finalizer left by a jump with no value of its own completes with the value of the try block|443-finally-completion-stale.patch|check-builtin-scripts
+444|module-declares-globals|A module declares its bindings on the global object as a script does|444-module-declares-globals.patch|check-builtin-scripts
+445|module-method-read-without-await|A method with an awaited computed key is read again as if await could not be written there|445-module-method-read-without-await.patch|check-builtin-scripts
 446|module-reexport-not-indirect|An exported import is recorded as a binding of the module's own|446-module-reexport-not-indirect.patch|test-quiet
 447|module-run-without-linking|A module that asks for others is run without them|447-module-run-without-linking.patch|test-quiet
 448|verify-module-local-unbound|The verifier accepts a module entry whose local name the module does not bind|448-verify-module-local-unbound.patch|test-quiet
@@ -482,3 +482,14 @@
 461|unwind-for-scope-never-ends|An unwind for one fuel scope alone is never ended by closing the scope|461-unwind-for-scope-never-ends.patch|test-quiet
 462|shift-count-not-masked|A left shift masks its count to four bits, not five|462-shift-count-not-masked.patch|check-node-behavior
 463|label-allocation-quadratic|Making a label does work in proportion to the labels made so far|463-label-allocation-quadratic.patch|test-quiet
+# Milestone 4 story 1 (built-in machinery, the property tables) registers 464 on. Append only.
+464|table-realm-has-extra-property|A realm holds a property of %Object.prototype% that no table lists|464-table-realm-has-extra-property.patch|check-builtins
+465|table-row-dropped-by-loader|The loader leaves out one row of a table|465-table-row-dropped-by-loader.patch|check-builtins
+466|table-row-defined-enumerable|The loader defines a row whose attributes are writable and configurable as enumerable too|466-table-row-defined-enumerable.patch|check-builtins
+467|table-row-states-no-effects|A function row states nothing of its effects|467-table-row-states-no-effects.patch|check-builtins
+468|table-row-names-a-missing-unit|A function row names a unit the dialect does not define|468-table-row-names-a-missing-unit.patch|check-builtins
+469|table-group-not-started-in-catalog|The catalog marks a group that has tables as not yet started|469-table-group-not-started-in-catalog.patch|check-builtins
+470|fast-has-own-answers-the-opposite-for-a-symbol|The fast path of hasOwnProperty answers the opposite for a symbol key|470-fast-has-own-answers-the-opposite-for-a-symbol.patch|check-builtin-fast
+471|fast-push-declines-after-it-appended|The fast path of push declines after it has appended, so the general path appends again|471-fast-push-declines-after-it-appended.patch|check-builtin-fast
+472|fast-push-ignores-the-prototype-chain|The fast path of push does not look at the indexed properties of the prototype chain|472-fast-push-ignores-the-prototype-chain.patch|check-builtin-fast
+473|image-differs-with-the-tools-optimization|The generated image source differs between a build of the tool that optimizes and one that does not|473-image-differs-with-the-tools-optimization.patch|check-image

@@ -1,0 +1,34 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * The extensions: behavior beyond the edition that engines share, each with a realm option that turns it off (a realm
+ * is made with the extensions on, and `GLECMA_RealmOptions` lists the ones it wants off).
+ *
+ *   GLECMA_EXTENSION(id, name, filled_by)
+ *     id         The enum identifier (GLECMA_EXTENSION_<id>).
+ *     name       The extension's name, as the implementation-defined table of documentation/design.md lists it.
+ *     filled_by  The story whose behavior the option governs ("M4 s2"). The option exists from the story that made the
+ *                registry, so a story that builds an extension reads it and adds no new mechanism.
+ *
+ * A row is appended when an extension is decided; the realm keeps one bit per row.
+ */
+GLECMA_EXTENSION(STACK, "stack", "M4 s2")
+GLECMA_EXTENSION(REGEXP_LEGACY_STATICS, "RegExp legacy static properties", "M4 s10")

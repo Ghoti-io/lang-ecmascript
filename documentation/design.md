@@ -3325,6 +3325,12 @@ naming `realm_ordinals`; the counter ends at 2^64 - 2, because a realm's
 `Math.random` seed is draw 1 + ordinal of its context's seed and draw 0 is the
 agent's hash seed, so no ordinal's draw can wrap onto it.
 
+**Extensions.** An extension (behavior beyond the edition that engines share: the `stack` property of errors, the
+RegExp legacy statics) is a row of `src/realm/extensions.def` and has a realm option that turns it off. A realm is made
+with every extension on unless the `GLECMA_RealmOptions` of `glecma_realm_create_with` set the extension's bit in
+`extensions_off`; `glecma_realm_extension_enabled` reads it, and the code of an extension reads that and not a
+global. The options exist before the extensions do: a story that builds an extension adds no mechanism.
+
 **Sharing.** Atoms, the registered-symbol table and the well-known symbols
 belong to the agent, so two realms of one agent make the same atom for the same
 name and the same registered symbol for the same key; each realm has its own
@@ -4103,7 +4109,7 @@ replacement of one instruction by another of the same length that the pause mach
 **The image.** `src/builtins/routines.js` is the dialect source and `src/builtins/image.manifest` lists the files and a
 `build_option` condition per function. `tools/mkimage.c` writes `image_data.c` (a C array of the sealed units), with the
 license header from its generator and bytes that depend on nothing about the build or the run (no process id, no time,
-no target word size); `make check-image` builds it twice and compares, builds with and without a test-only option to see
+no target word size); `make check-image` builds it twice, builds the tool a second way (no optimization, no inlining) and compares the bytes, builds with and without a test-only option to see
 the conditional function in one arm and not the other, and fails a nondeterministic tool. The loader
 (`src/builtins/image.c`) registers the image's routines in an agent lazily, at the first delegate whose routine the agent
 has not yet registered; a routine's record is bound in the agent's current realm so that its frames carry a record number
@@ -4154,13 +4160,76 @@ functions.
 
 ## The minimal intrinsics
 
-A built-in function is a native function object whose entry is one row of `src/builtins/builtins.def`. A row either
-names a C routine (`NATIVE`: it completes, throws, or delegates the whole remainder before any effect, as `Object.is`
-and `Function.prototype.call` do) or a public function of the internal dialect (`UNIT`, and `CTOR` for a constructor):
-the entry is then one trampoline that delegates in the routine form, to the unit registered under the row's own
-routine id, with `(this, new.target, callee, the row's data word, the argument list, the first three arguments)`.
-A constructor is a native function with a second object type that adds `[[Construct]]`; `new` on it delegates the same
-way with the new target. Everything that can run script is therefore dialect bytecode, and the image holds it.
+### The property tables
+
+Every built-in object is one **property table** in `src/builtins/builtins.def`: a `GLECMA_OBJECT` row naming the
+intrinsic, who makes it (realm creation, an ordinary object, an Array exotic object, a String exotic object, or the
+function row that is it) and its prototype, then one row per property, in the order the properties are created. A
+property is a `GLECMA_FUNCTION` row (a data property holding a built-in function, or one half of an accessor: a getter
+row, then a setter row) or a `GLECMA_VALUE` row (a string, a number, `undefined`, an intrinsic, a well-known symbol, the
+global object). The header of the file lists the columns; they are the key, the kind, the unit or kernel or value, an
+optional layer-1 fast path, `effect_free`, `build_option`, `feature`, the function's `length` and `name`, the
+attributes, and the intrinsic slot the function fills. A realm is made by walking the rows
+(`glecma_builtins_install_rows`): the objects first, then the function objects and the intrinsics they are, then the
+properties in order. The same loader takes a table of a test's own, which is how the two conditions are tested.
+
+- `build_option` and `feature` are conditions. A row whose `build_option` the build lacks (the image's `--enable`
+  options) is not created, and a row whose `feature` the realm's feature set lacks is not installed in that realm.
+  Every row of the library has both empty, and the gate treats a conditioned row as present; the first rows to use
+  them change no table format.
+- `effect_free` says whether calling the function writes nothing a program can observe: no store to an object that
+  existed before the call, no job enqueued, no hook called. It describes the function's own writes; the script a
+  coercion or a callback runs is vetted where it runs, so `call`, `apply` and `Array.prototype.join` are effect-free
+  and `Array.prototype.push` is not. A row that states neither value fails the gate.
+- A function is named by its unit, its kernel or its C routine, never by an address, and a built-in is never written to
+  a heap image: the image holds the dialect, and a realm made from it builds its functions from the tables.
+- A row never names a "pure" function (the word belongs to host type operations), and no row has a column for what a
+  unit catches: a unit has a handler table and a kernel never catches.
+
+`make check-builtins` is the gate. A script reads the tables and fails a function row with no `effect_free`, a row
+that names no unit, routine or kernel that exists, a repeated id or key, an accessor whose halves are not a getter
+then a setter named `get x` and `set x`, a populated intrinsic with no table, a table whose intrinsic is not populated, a
+condition on a row, and a disagreement with `documentation/builtins-catalog.tsv`: a group marked started with no table,
+a table of a group marked pending, or a kernel the catalog binds directly that no row binds. A test (`testBuiltins`)
+compares every table with a fresh realm: the own keys of each object in the table's order with its attributes, each
+function's name, length and constructorness, and the whole realm with a checked-in dump
+(`tests/data-realm-properties.tsv`), so a property no table lists fails as surely as a row the loader dropped. The
+test262 execution score reads its list of the built-ins the language tests may touch from the same tables
+(`tools/builtins_tables.py`), and no longer keeps a list of its own.
+
+### The layers
+
+A call to a built-in meets up to three layers (the third is the kernels, `src/interp/kernels.def`). Layer 1 is a **fast
+path**, a C function a row names: it completes the call or declines, and declines before anything observable has
+happened (it reads storage, decides, then acts), never runs script and never throws. Layer 2 is the general path,
+dialect code, which is the specification's steps. A fast path exists only where a named benchmark asks for it.
+`Object.prototype.hasOwnProperty` has one for a string or symbol key on an ordinary receiver; `Array.prototype.push` has
+one for one value onto an Array exotic object that is extensible, has a writable `length` and whose chain has no indexed
+property. The agent's slow-paths-only switch (`glecma_agent_set_slow_paths_only`), which the object model's fast paths
+already honor, takes every built-in fast path out too, so a test runs the same program both ways and compares: the
+**forced-general-path differential** (`testBuiltinfast`, `make check-builtin-fast`). It also counts the calls a fast
+path completed, so that a differential over a program the fast path declines throughout fails instead of passing
+by seeing nothing. The measured price of the layers is in the benchmark history.
+
+Polls, fuel and the call depth are the context's, not a built-in's: a built-in declares no cost and keeps no counter
+of work (the one counter on the agent is of fast-path completions, which tests read). A unit is charged the
+instructions it runs, a kernel charges work units through the engine's charge-and-poll wrapper, and a built-in that
+calls a callback pushes frames counted against `call_depth` like any call. `testBuiltinpause` runs built-in-heavy
+programs with a pause at every Nth poll for every N (with the fast paths on and off), a pause voted in a kernel's runtime
+poll (deferred to the next guest poll), counting getters, a long built-in loop (the same fuel charged paused or not),
+and a built-in calling a callback below, at and past the cap.
+
+### Function and constructor entries
+
+A built-in function is a native function object whose entry is one function row. A row either names a C routine
+(`NATIVE`: it completes, throws, or delegates the whole remainder before any effect, as `Function.prototype.call` does;
+`DIRECT`: a script-free kernel's routine bound as the function, as `Object.is` and `Array.isArray` are; the kernel's row of `kernels.def` is added by the story of the group that has it, and the routine is the C function until then) or a public function of
+the internal dialect (`UNIT`, and `CTOR` for a constructor): the entry is then one trampoline that tries the row's fast
+path and then delegates in the routine form, to the unit registered under the row's own routine id, with `(this,
+new.target, callee, the row's data word, the argument list, the first three arguments)`. A function row's place among
+the function rows is its routine id. A constructor is a native function with a second object type that adds
+`[[Construct]]`; `new` on it delegates the same way with the new target. Everything that can run script is therefore
+dialect bytecode, and the image holds it.
 
 Internal slots of the wrapper, promise, bound-function and iterator objects are private elements keyed by agent-wide
 private names (`src/object/islots.def`), so no brand or heap type is needed for each. The dialect reads and writes them

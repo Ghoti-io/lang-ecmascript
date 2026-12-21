@@ -44,6 +44,8 @@ import re
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from collections import Counter, defaultdict
 
 MODES = ("sloppy", "strict", "module", "raw")
@@ -624,37 +626,35 @@ def check(args):
 
 EXEC_DIRS = ("test/language/", "test/annexB/language/")
 
-# The built-ins the execution score takes as in scope (those the language/ tests rely on): a missing
-# name whose root is one of these is a defect of this milestone; any other missing name is a built-in outside the table.
-TABLE_ROOTS = {
-    "globalThis", "undefined", "NaN", "Infinity", "eval", "Object", "Function", "Error", "TypeError",
-    "ReferenceError", "RangeError", "SyntaxError", "EvalError", "URIError", "Array", "Symbol", "String", "Number",
-    "Boolean", "BigInt", "Promise", "$262", "print", "$DONE",
-}
-# The members of the table's objects that are in the table; a name under a table root that is not one of these is
-# outside the table (for example Array.prototype.map).
-TABLE_MEMBERS = {
-    "Object": {"prototype", "defineProperty", "getOwnPropertyDescriptor", "getPrototypeOf", "is"},
-    "Function": {"prototype"},
-    "Array": {"prototype", "isArray"},
-    "String": {"prototype"}, "Number": {"prototype"}, "Boolean": {"prototype"}, "BigInt": {"prototype"},
-    "Symbol": {"prototype", "iterator", "asyncIterator", "hasInstance", "toPrimitive", "unscopables", "toStringTag",
-               "species"},
-    "Promise": {"prototype", "resolve", "reject"},
-    "Error": {"prototype"}, "TypeError": {"prototype"}, "ReferenceError": {"prototype"}, "RangeError": {"prototype"},
-    "SyntaxError": {"prototype"}, "EvalError": {"prototype"}, "URIError": {"prototype"},
-}
-# The members of the table's prototype objects (X.prototype.<member>) that are in the table.
-PROTOTYPE_MEMBERS = {
-    "Object": {"hasOwnProperty", "toString", "valueOf", "constructor"},
-    "Function": {"call", "apply", "bind", "toString", "constructor"},
-    "Array": {"push", "join", "constructor"},
-    "String": {"valueOf", "toString", "constructor"}, "Number": {"valueOf", "toString", "constructor"},
-    "Boolean": {"valueOf", "toString", "constructor"}, "BigInt": {"valueOf", "toString", "constructor"},
-    "Symbol": {"constructor"},
-    "Promise": {"then", "catch", "constructor"},
-    "Error": {"toString", "name", "message", "constructor"},
-}
+# The built-ins the execution score takes as in scope are the ones the property tables list (src/builtins/builtins.def,
+# read by tools/builtins_tables.py): a missing name whose root is a global property of the tables is a defect; any other
+# missing name is a built-in outside the tables, pending for the story that builds it. The harness's own globals are
+# in scope too.
+def _derive_table():
+    import builtins_tables as bt
+    rows = bt.parse()
+    members = bt.table_members(rows)
+    prototypes = {}
+    for r in rows:
+        if r.kind == "VALUE" and bt.unquote(r.f["key"]) == "prototype" and r.f["value"].startswith("INTRINSIC("):
+            prototypes[r.f["owner"]] = r.f["value"][len("INTRINSIC("):-1]
+    roots = {"$262", "print", "$DONE"}
+    table_members = {}
+    prototype_members = {}
+    for r in rows:
+        if r.f.get("owner") != "GLOBAL" or r.kind == "OBJECT":
+            continue
+        root = bt.unquote(r.f["key"])
+        roots.add(root)
+        slot = r.f.get("slot", "NONE")
+        if r.kind == "FUNCTION" and slot != "NONE":
+            table_members[root] = {k for k in members.get(slot, []) if not k.startswith("@@")}
+            if slot in prototypes:
+                prototype_members[root] = {k for k in members.get(prototypes[slot], []) if not k.startswith("@@")}
+    return roots, table_members, prototype_members
+
+
+TABLE_ROOTS, TABLE_MEMBERS, PROTOTYPE_MEMBERS = _derive_table()
 NAME_PATTERN = re.compile(r"^(?:threw \w+: )?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[[^\]]*\])*) is not (?:a function|defined|a constructor)")
 
 

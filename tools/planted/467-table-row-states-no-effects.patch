@@ -1,0 +1,11 @@
+--- a/src/builtins/builtins.def
++++ b/src/builtins/builtins.def
+@@ -154,7 +154,7 @@
+ 
+ GLECMA_VALUE(O, OBJECT_PROTOTYPE, "constructor", WC, INTRINSIC(OBJECT), NULL, NULL)
+ GLECMA_FUNCTION(OBJECT_PROTOTYPE_HAS_OWN_PROPERTY, O, DATA, UNIT, OBJECT_PROTOTYPE, "hasOwnProperty", "hasOwnProperty", 1, WC,
+-    builtin_object_has_own_property, NONE, 0, fast_object_has_own_property, YES, NULL, NULL)
++    builtin_object_has_own_property, NONE, 0, fast_object_has_own_property, , NULL, NULL)
+ GLECMA_FUNCTION(OBJECT_PROTOTYPE_TO_STRING, O, DATA, UNIT, OBJECT_PROTOTYPE, "toString", "toString", 0, WC,
+     builtin_object_to_string, NONE, 0, NONE, YES, NULL, NULL)
+ GLECMA_FUNCTION(OBJECT_PROTOTYPE_VALUE_OF, O, DATA, UNIT, OBJECT_PROTOTYPE, "valueOf", "valueOf", 0, WC,

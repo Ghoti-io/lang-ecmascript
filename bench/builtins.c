@@ -1,0 +1,178 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file
+ *
+ * What a built-in call costs through each of the three layers (documentation/design.md, "The layers"), measured: a
+ * scalar built-in with its layer-1 fast path, the same call with the agent forced to the general path (the dialect's
+ * steps), the same call to a built-in that is a kernel bound directly, and a callback-heavy built-in (a join over
+ * objects whose toString is script). Each case is a script of one loop compiled and run in a realm with the built-ins,
+ * timed from the run's start to its end, and reported as nanoseconds an iteration; the empty loop is measured first, and
+ * the call's own cost is the case's figure less the empty loop's.
+ *
+ *   builtins          the cases, nine repeats each
+ *   builtins --smoke  1,000 iterations, once
+ */
+
+/* clock_gettime(CLOCK_MONOTONIC) is POSIX, and -std=c17 hides it. */
+#define _POSIX_C_SOURCE 200809L
+
+#include <ghoti.io/lang-ecmascript/lang-ecmascript.h>
+
+#include "measure.h"
+
+#include "agent/agent.h"
+#include "compile/compile.h"
+#include "interp/interp.h"
+#include "object/object.h"
+#include "realm/realm.h"
+#include "builtins/builtins.h"
+#include "unit/records.h"
+#include "unit/unit.h"
+
+#include <ghoti.io/runtime-core/b/run.h>
+
+#include <stdlib.h>
+
+static bool smoke = false;
+
+static int repeats(void) {
+  return smoke ? 1 : MEASURE_REPEATS;
+}
+
+/* Runs `text` (a script that ends with the loop's count in `i`) `repeats()` times and returns the figure per iteration. */
+static MeasureFigure measure_script(const char * text, int64_t n, bool general_only, uint64_t * fast_taken,
+    double * instructions) {
+  double ns[MEASURE_REPEATS];
+  for (int r = 0; r < repeats(); r++) {
+    MeasureWorld w;
+    GLECMA_Agent * agent = NULL;
+    measure_world_open(&w, UINT64_C(1) << 40);
+    if (glecma_agent_attach(w.ctx, NULL, &agent) != GLECMA_OK || glecma_scope_open(agent, NULL) != GLECMA_OK) {
+      measure_setup_failed("an agent");
+    }
+    glecma_agent_set_slow_paths_only(agent, general_only);
+    GLECMA_Source * source = NULL;
+    GLECMA_Tree * tree = NULL;
+    GLECMA_Unit * unit = NULL;
+    GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
+    if (glecma_source_create_utf8(text, strlen(text), NULL, NULL, NULL, &source) != GLECMA_OK ||
+        glecma_parse(source, &options, NULL, NULL, &tree) != GLECMA_OK ||
+        glecma_compile_mode(tree, GLECMA_COMPILE_LAZY, NULL, NULL, NULL, NULL, &unit) != GLECMA_OK) {
+      measure_setup_failed("a script's compile");
+    }
+    GLECMA_Handle realm, record;
+    if (glecma_realm_create(agent, GLECMA_REALM_HOST_HELD, NULL, &realm, NULL) != GLECMA_OK ||
+        glecma_realm_set_current(agent, realm, NULL) != GLECMA_OK ||
+        glecma_unit_record_bind(agent, realm, unit->identity, unit->ordinal, &record, NULL) != GLECMA_OK ||
+        glecma_unit_record_install(agent, record, unit, NULL) != GLECMA_OK || glecma_interp_setup(agent, NULL) != GLECMA_OK ||
+        glecma_run_prepare_script(agent, record, GLECMA_NO_HANDLE, NULL) != GLECMA_OK) {
+      measure_setup_failed("a script's record");
+    }
+    GRCORE_Outcome outcome;
+    double start = measure_now_ns();
+    GRCORE_Result result = grcore_run(w.ctx, glecma_agent_entry, agent, &outcome);
+    while (result == GRCORE_OK && outcome == GRCORE_OUTCOME_PAUSED) {
+      result = grcore_resume(w.ctx, &outcome);
+    }
+    ns[r] = measure_now_ns() - start;
+    GLECMA_Value v = glecma_agent_root(agent, GLECMA_ROOT_RUN_RESULT);
+    if (result != GRCORE_OK || !glecma_value_is_number(v) || glecma_number_value(v) != (double)n) {
+      fprintf(stderr, "builtins: the script ended with result %d and a value that is not %lld\n  %s\n", (int)result,
+          (long long)n, text);
+      measure_setup_failed("a script's answer");
+    }
+    *fast_taken = glecma_builtins_fast_taken(agent);
+    *instructions = (double)glecma_interp_stats(agent).instructions;
+    glecma_unit_release(unit);
+    glecma_tree_destroy(tree);
+    glecma_source_release(source);
+    glecma_scope_close(agent);
+    measure_world_close(&w);
+  }
+  return measure_figure(ns, repeats(), (double)n);
+}
+
+static void with_n(char * out, size_t cap, const char * body, int64_t n) {
+  char * o = out;
+  for (const char * c = body; *c != '\0' && o < out + cap - 24; c++) {
+    if (c[0] == 'N' && (c[1] == ';' || c[1] == ' ' || c[1] == ')') && (c == body || c[-1] == ' ' || c[-1] == '<')) {
+      o += snprintf(o, 24, "%lld", (long long)n);
+    } else {
+      *o++ = *c;
+    }
+  }
+  *o = '\0';
+}
+
+static double empty_loop_ns = 0.0;
+
+static void report(const char * label, const char * body, int64_t n, bool general_only, int64_t units_per_iteration) {
+  char text[1536];
+  with_n(text, sizeof(text), body, n);
+  uint64_t taken = 0;
+  double instructions = 0;
+  MeasureFigure f = measure_script(text, n, general_only, &taken, &instructions);
+  double per_call = (f.best - empty_loop_ns) / (double)units_per_iteration;
+  printf("%-52s %8.1f ns an iteration (median %.1f, spread %.1f%%), %7.1f ns a call over the empty loop, %.0f instructions "
+         "an iteration, %llu fast-path calls\n",
+      label, f.best, f.median, f.spread, empty_loop_ns > 0.0 ? per_call : 0.0, instructions / (double)n,
+      (unsigned long long)taken);
+  if (empty_loop_ns == 0.0) {
+    empty_loop_ns = f.best;
+  }
+}
+
+int main(int argc, char ** argv) {
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--smoke") == 0) {
+      smoke = true;
+    } else {
+      fprintf(stderr, "builtins: unknown argument '%s'\n", argv[i]);
+      return 2;
+    }
+  }
+  printf("lang-ecmascript %s, built-in call measurement, %s run\n", glecma_version_string(), smoke ? "smoke" : "full");
+  double cal[MEASURE_REPEATS];
+  uint64_t sink = 0;
+  uint64_t steps = smoke ? 1000000ull : 200000000ull;
+  for (int r = 0; r < repeats(); r++) {
+    sink ^= measure_calibration(steps, &cal[r]);
+  }
+  MeasureFigure fc = measure_figure(cal, repeats(), (double)steps);
+  printf("calibration-xorshift best %.2f ns/step  median %.2f  spread %.1f%%\n", fc.best, fc.median, fc.spread);
+  const int64_t n = smoke ? 1000 : 200000;
+  report("empty loop", "var s = 0; for (var i = 0; i < N; i++) { s += i; } s = i;", n, false, 1);
+  /* A scalar built-in, in the three forms: the fast path, the dialect's steps, and a kernel bound directly. */
+  report("hasOwnProperty, layer 1 (fast path)", "var o = {a: 1}; var s = 0; for (var i = 0; i < N; i++) { if (o.hasOwnProperty('a')) s++; } s = i;", n,
+      false, 1);
+  report("hasOwnProperty, layer 2 (general path)", "var o = {a: 1}; var s = 0; for (var i = 0; i < N; i++) { if (o.hasOwnProperty('a')) s++; } s = i;", n,
+      true, 1);
+  report("Object.is, layer 3 (a kernel bound directly)", "var s = 0; for (var i = 0; i < N; i++) { if (Object.is(i, i)) s++; } s = i;", n, false, 1);
+  report("push of one value, layer 1 (fast path)", "var a = []; for (var i = 0; i < N; i++) { a.push(i); } var s = i;", n, false, 1);
+  report("push of one value, layer 2 (general path)", "var a = []; for (var i = 0; i < N; i++) { a.push(i); } var s = i;", n, true, 1);
+  /* A callback-heavy built-in: a join over eight objects whose toString is script. */
+  const int64_t m = smoke ? 100 : 20000;
+  report("join of eight objects with a script toString", "var o = {toString() { return 'x'; }}; var l = [o, o, o, o, o, o, o, o];"
+         " var s = 0; for (var i = 0; i < N; i++) { s += l.join().length; } s = i;", m, false, 1);
+  printf("(sink %llx)\n", (unsigned long long)sink);
+  return 0;
+}

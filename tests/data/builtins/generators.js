@@ -1,5 +1,5 @@
 // Generator objects and their frames (clause 27.5): the protocol, return and throw through finally, yield* and what
-// encloses a yield. check-builtins runs it paused at every poll as well.
+// encloses a yield. check-builtin-scripts runs it paused at every poll as well.
 function assert(c, m) { if (!c) { throw new Error(m); } }
 var log = [];
 function show(r) { log.push(String(r.value) + ":" + r.done); }

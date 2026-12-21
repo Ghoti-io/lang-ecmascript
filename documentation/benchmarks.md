@@ -941,3 +941,29 @@ instructions), an object rest 16,800 ns (194, the copy of the rest), a call with
 tagged template 4,890 ns (17), a for-of over four values from a script iterator 10,700 ns (60.5) and a BigInt add 3,900
 ns (14). They are to be taken again on an idle host with the full
 gate set.
+
+### Built-in calls through the three layers
+
+`bench/builtins.c` times a script of one loop per case in a realm with the built-ins, from the run's start to its end,
+and reports nanoseconds an iteration, with the empty loop's cost taken away for "a call". The cases: a scalar built-in
+with its layer-1 fast path (`hasOwnProperty` on an own string key), the same call with the agent forced to the
+general path (the dialect's steps), a built-in that is a kernel bound directly (`Object.is`), `push` of one value with
+and without its fast path, and a callback-heavy built-in (`join` over eight objects whose `toString` is script). The
+fast-path column counts the calls a fast path completed, so a case that was meant to use one is seen to have done so.
+
+One full run in the pinned build image, release build, on a shared host (the calibration case reads 1.17 ns a step;
+the spread of each case was 2 to 14 percent):
+
+| Case | ns a call over the empty loop | Layer |
+| --- | --- | --- |
+| `hasOwnProperty`, fast path | 1,552 | 1 |
+| `hasOwnProperty`, general path | 6,684 | 2 |
+| `Object.is` (kernel bound directly) | 2,911 | 3 |
+| `push` of one value, fast path | 2,493 | 1 |
+| `push` of one value, general path | 7,418 | 2 |
+| `join` of eight objects, script `toString` | 44,379 an iteration, 797 instructions | 2 |
+
+The fast path takes the scalar call to a fifth of the general path's cost (instructions an iteration: 18 against 38 for
+`hasOwnProperty`, 12 against 49 for `push`). The figures are from a loaded host and show the ratios, not the
+machine's limit. The `join` case is the baseline a callback-heavy built-in is judged against when the group
+stories move built-ins from the dialect to kernels.
