@@ -725,6 +725,32 @@ TEST(Run, ArgumentsObjects) {
   EXPECT_EQ(Eval(m, "function f(a) { return arguments[0]; } f(8, 9);"), "8");
 }
 
+// Both kinds of arguments object have an own @@iterator, which is %Array.prototype.values% of the realm and not what
+// the program has made of `Array.prototype` since (clauses 10.4.4.6 and 10.4.4.7).
+TEST(Run, AnArgumentsObjectIsIterable) {
+  for (const char * mode : {"", "'use strict'; "}) {
+    Machine m;
+    const std::string f = std::string("function f(a) { ") + mode;
+    EXPECT_EQ(Eval(m, f + "var s = ''; for (var v of arguments) { s += v; } return s; } f(1, 2, 3);"), "123") << mode;
+    EXPECT_EQ(Eval(m, f + "return [...arguments].length; } f(1, 2, 3);"), "3") << mode;
+    EXPECT_EQ(Eval(m, f + "var [x, y] = arguments; return x + y; } f(1, 2, 3);"), "3") << mode;
+    EXPECT_EQ(Eval(m, f + "var d = Object.getOwnPropertyDescriptor(arguments, Symbol.iterator); return '' + "
+                          "(d.value === Array.prototype[Symbol.iterator]) + d.writable + d.enumerable + d.configurable; } f();"),
+        "truetruefalsetrue")
+        << mode;
+    EXPECT_EQ(Eval(m, f + "return '' + delete arguments[Symbol.iterator] + (Symbol.iterator in arguments); } f();"),
+        "truefalse")
+        << mode;
+    EXPECT_EQ(Eval(m, "var was = Array.prototype[Symbol.iterator]; Array.prototype[Symbol.iterator] = 1; " + f +
+                          "return arguments[Symbol.iterator] === was; } f();"),
+        "true")
+        << mode;
+  }
+  // A mapped object is read through its map as the loop goes.
+  Machine m;
+  EXPECT_EQ(Eval(m, "function f(a, b) { var s = ''; for (var v of arguments) { b = 7; s += v; } return s; } f(1, 2);"), "17");
+}
+
 // A unit needs its features from the realm it runs in, and text compiled at run time is compiled under the realm's
 // features, which the compile entry refuses when the build lacks one (contract 14).
 TEST(Run, AUnitNeedsItsFeaturesFromItsRealm) {

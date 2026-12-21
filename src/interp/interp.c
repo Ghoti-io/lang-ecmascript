@@ -5332,7 +5332,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     // An arguments object of the function's actual arguments (clauses 10.4.4.6 and 10.4.4.7): the argument list is
     // in the slot after the parameters. A mapped object aliases the parameters, which live in the first slots of
     // the function's environment. An unmapped object's `callee` is the accessor %ThrowTypeError% is both halves of.
-    // The @@iterator property waits for the built-in that supplies it.
+    // Both have an @@iterator that is %Array.prototype.values%.
     bool mapped_object = in->opcode == GLECMA_OP_CreateMappedArguments;
     uint32_t count = glecma_frame_argument_count(r->S[GLECMA_FRAME_ARGUMENTS]);
     uint32_t mapped_count = count < r->unit->param_count ? count : r->unit->param_count;
@@ -5381,6 +5381,13 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     if (s == GLECMA_OK) {
       s = define_named_data(r, obj, "length", num, true, false, true);
+    }
+    if (s == GLECMA_OK) {
+      GLECMA_Handle realm;
+      s = glecma_realm_current(agent, &realm, NULL);
+      if (s == GLECMA_OK) {
+        s = glecma_interp_define_arguments_iterator(agent, realm, obj);
+      }
     }
     if (s == GLECMA_OK && mapped_object) {
       GLECMA_Handle callee;

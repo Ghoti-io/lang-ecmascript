@@ -7,8 +7,9 @@
 #   identifier  the enum member (GLECMA_INTRINSIC_<identifier>)
 #   source      table: a row of "Well-Known Intrinsic Objects" (clause 6.1.7.4)
 #                      or of "Additional Well-known Intrinsic Objects" (B.2.1)
-#               named: an object the text names as %Constructor.prototype% and
-#                      uses as an intrinsic though no row lists it
+#               named: an object the text names as %Constructor.prototype%, or a
+#                      function it names the same way, and uses as an intrinsic
+#                      though no row lists it
 #               test: a row that exists only to prove a feature condition
 #   feature     a feature of src/core/features.def a realm's set must have for
 #               the slot to be installed; - for none
@@ -134,3 +135,4 @@
 %WeakSet.prototype%	WEAK_SET_PROTOTYPE	named	-	M4 s9
 %Uint8Array.prototype%	UINT_8_ARRAY_PROTOTYPE	named	-	M4 s11
 %IntrinsicsTestOnly%	INTRINSICS_TEST_ONLY	test	intrinsics-test-only	M2
+%Array.prototype.values%	ARRAY_PROTOTYPE_VALUES	named	-	M4 s3 done

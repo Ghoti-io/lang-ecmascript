@@ -3510,10 +3510,10 @@ constructors, `Symbol`, `Object.defineProperty`, `Object.defineProperties`, `Arr
 methods): the list is in `src/interp/function_legacy.c`. A function returned as `caller` may be an arrow, a method, a
 generator or an async function; never a strict one, never a built-in, never a bound function or a proxy.
 
-**`arguments`** is a new object at each read, holding the arguments of the call, `length` and `callee`, with no tie to
-the parameters either way. An argument that has a parameter reads as the frame holds that parameter now: `function
-f(x) { x = 9; return f.arguments[0] }` answers 9. A parameter that an environment holds (one a closure captures, or any
-of a function that uses `arguments`, `eval` or `with`) reads as it was passed. That is what V8 shows.
+**`arguments`** is a new object at each read, holding the arguments of the call, `length`, `callee` and `@@iterator`,
+with no tie to the parameters either way. An argument that has a parameter reads as the frame holds that parameter now:
+`function f(x) { x = 9; return f.arguments[0] }` answers 9. A parameter that an environment holds (one a closure
+captures, or any of a function that uses `arguments`, `eval` or `with`) reads as it was passed. That is what V8 shows.
 
 **Cost.** No call pays for the reads. A plain sloppy function's unit keeps one more slot
 (`GLECMA_UNIT_KEEPS_ARGUMENTS`), which the call fills only when it gave more arguments than there are parameters, and
@@ -4041,9 +4041,10 @@ clause 10.4.4) registered after the script function type: it holds the call's en
 function's environment slots 0 to P-1 are the parameter positions, and a parameter name repeated later in the list leaves
 the earlier position unmapped (the compiler gives it a hidden name that starts with a zero unit). Because the parameters
 of such a function live in the environment, no heap object refers to a guest-stack slot. A delete, an accessor definition
-or a non-writable definition of a mapped index unmaps it. The `callee` accessor of the strict object and the `@@iterator`
-property wait for the built-ins that supply the function they hold. [[Set]] writes through to the parameter and then
-runs the Ordinary algorithm, whose [[DefineOwnProperty]] on the receiver writes it again: the two are the specification's
+or a non-writable definition of a mapped index unmaps it. The strict object's `callee` is the accessor both halves of
+which are `%ThrowTypeError%`. Every arguments object has an own `@@iterator` that is `%Array.prototype.values%`, an
+intrinsic of the realm, so what a program does to `Array.prototype` does not reach it. [[Set]] writes through to the
+parameter and then runs the Ordinary algorithm, whose [[DefineOwnProperty]] on the receiver writes it again: the two are the specification's
 own, and one is redundant for a write to the object itself; the plants therefore target the mapping test, which both
 share. A plain sloppy function that cannot see `arguments` has the same reserved slot for its `arguments` property
 ("`caller` and `arguments`"), filled only when a call gives more arguments than there are parameters.

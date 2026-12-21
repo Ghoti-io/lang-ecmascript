@@ -359,6 +359,9 @@ LEGACY_ARGUMENTS = (
     "function a(x) { if (x > 0) return [a(x - 1), a.arguments[0]]; return a.arguments[0]; } return a(2);",
     "function a(x) { return a.arguments; } a(1); return [a.arguments, a.caller];",
     "function a(x) { var q = a.arguments; return [Object.prototype.toString.call(q), q.callee === a, q.length]; } return a(1);",
+    "function a(x) { var s = ''; for (var v of a.arguments) s += v; for (v of arguments) s += v; return s; } return a(1, 2);",
+    "function a(x) { 'use strict'; __own(arguments, Symbol.iterator); return [...arguments]; } return a(1, 2);",
+    "function a(x) { __own(arguments, Symbol.iterator); __own(a.arguments, Symbol.iterator); } return a(1, 2);",
     "function a(x) { a.caller = 1; return [a.caller === null, delete a.caller]; } return a(1);",
     "function a() { Object.defineProperty(a, 'caller', {value: null}); return 1; } function b() { return a(); } return b();",
 )

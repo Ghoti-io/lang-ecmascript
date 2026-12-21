@@ -49,7 +49,10 @@ P	%Array.prototype%	length	w--	num 0
 P	%Array.prototype%	constructor	w-c	obj %Array%
 P	%Array.prototype%	push	w-c	fn name=push length=1 ctor=0
 P	%Array.prototype%	join	w-c	fn name=join length=1 ctor=0
-P	%Array.prototype%	@@Symbol.iterator	w-c	fn name=values length=0 ctor=0
+P	%Array.prototype%	@@Symbol.iterator	w-c	obj %Array.prototype.values%
+OBJ	%Array.prototype.values%	proto=%Function.prototype%	callable=1	ctor=0
+P	%Array.prototype.values%	length	--c	num 0
+P	%Array.prototype.values%	name	--c	str values
 OBJ	%ArrayIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
 P	%ArrayIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
 P	%ArrayIteratorPrototype%	@@Symbol.toStringTag	--c	str Array Iterator

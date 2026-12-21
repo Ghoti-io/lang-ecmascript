@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -5382,7 +5382,7 @@
+     if (s == GLECMA_OK) {
+       s = define_named_data(r, obj, "length", num, true, false, true);
+     }
+-    if (s == GLECMA_OK) {
++    if (s == GLECMA_OK && !mapped_object) {
+       GLECMA_Handle realm;
+       s = glecma_realm_current(agent, &realm, NULL);
+       if (s == GLECMA_OK) {

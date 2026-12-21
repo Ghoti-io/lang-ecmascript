@@ -3312,14 +3312,6 @@ test/built-ins/ArrayIteratorPrototype/next/Uint16Array.js	*	M4 s11 (%TypedArray%
 test/built-ins/ArrayIteratorPrototype/next/Uint32Array.js	*	M4 s11 (%TypedArray%)	M4 s11
 test/built-ins/ArrayIteratorPrototype/next/Uint8Array.js	*	M4 s11 (%TypedArray%)	M4 s11
 test/built-ins/ArrayIteratorPrototype/next/Uint8ClampedArray.js	*	M4 s11 (%TypedArray%)	M4 s11
-test/built-ins/ArrayIteratorPrototype/next/args-mapped-expansion-after-exhaustion.js	*	M4 s6 (Array)	M4 s6
-test/built-ins/ArrayIteratorPrototype/next/args-mapped-expansion-before-exhaustion.js	*	M4 s6 (Array)	M4 s6
-test/built-ins/ArrayIteratorPrototype/next/args-mapped-iteration.js	*	M4 s6 (Array)	M4 s6
-test/built-ins/ArrayIteratorPrototype/next/args-mapped-truncation-before-exhaustion.js	*	M4 s6 (Array)	M4 s6
-test/built-ins/ArrayIteratorPrototype/next/args-unmapped-expansion-after-exhaustion.js	*	M4 s6 (Array)	M4 s6
-test/built-ins/ArrayIteratorPrototype/next/args-unmapped-expansion-before-exhaustion.js	*	M4 s6 (Array)	M4 s6
-test/built-ins/ArrayIteratorPrototype/next/args-unmapped-iteration.js	*	M4 s6 (Array)	M4 s6
-test/built-ins/ArrayIteratorPrototype/next/args-unmapped-truncation-before-exhaustion.js	*	M4 s6 (Array)	M4 s6
 test/built-ins/ArrayIteratorPrototype/next/detach-typedarray-in-progress.js	*	M4 s11 (%TypedArray%)	M4 s11
 test/built-ins/ArrayIteratorPrototype/next/length.js	*	M4 s4 (Math)	M4 s4
 test/built-ins/ArrayIteratorPrototype/next/name.js	*	M4 s4 (Math)	M4 s4

@@ -236,6 +236,10 @@ TEST(Legacy, ArgumentsIsACopyOfTheTopmostFrames) {
   EXPECT_EQ(Ev(m, "function a(x) { var q = a.arguments; var d = Object.getOwnPropertyDescriptor(q, 'callee');"
                   " return '' + (d.value === a) + d.writable + d.enumerable + d.configurable; } a(1)"),
       "truetruefalsetrue");
+  EXPECT_EQ(Ev(m, "function a() { var d = Object.getOwnPropertyDescriptor(a.arguments, Symbol.iterator); return '' + "
+                  "(d.value === Array.prototype[Symbol.iterator]) + d.writable + d.enumerable + d.configurable; } a(1)"),
+      "truetruefalsetrue");
+  EXPECT_EQ(Ev(m, "function a() { var s = ''; for (var v of a.arguments) { s += v; } return s; } a(1, 2)"), "12");
   EXPECT_EQ(Ev(m, "function a() { return a.arguments === a.arguments; } a(1)"), "false");
   EXPECT_EQ(Ev(m, "function a(x) { return a.arguments === arguments; } a(1)"), "false");
   // No tie to the parameters in either direction.

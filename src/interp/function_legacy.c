@@ -156,7 +156,21 @@ static GLECMA_Result define_named(GLECMA_Agent * agent, GLECMA_Handle object, co
   return r == GLECMA_OK ? define(agent, object, key, value, false) : r;
 }
 
-/* The arguments object of the frame: the elements, `length` and `callee`, with no tie to the parameters. */
+GLECMA_Result glecma_interp_define_arguments_iterator(GLECMA_Agent * agent, GLECMA_Handle realm,
+    GLECMA_Handle object) {
+  GLECMA_Handle key, values;
+  bool populated = false;
+  GLECMA_Result r = glecma_symbol_well_known(agent, GLECMA_WELL_KNOWN_ITERATOR, &key, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_ARRAY_PROTOTYPE_VALUES, &values, &populated, NULL);
+  }
+  if (r == GLECMA_OK && !populated) {
+    r = GLECMA_ERR_INTERNAL;
+  }
+  return r == GLECMA_OK ? define(agent, object, key, values, false) : r;
+}
+
+/* The arguments object of the frame: the elements, `length`, @@iterator and `callee`, with no tie to the parameters. */
 static GLECMA_Result arguments_of(GLECMA_Agent * agent, GLECMA_Handle function, GRCORE_FrameRef frame,
     GLECMA_Handle * out) {
   GRCORE_Stack * stack = grcore_context_stack(agent->context);
@@ -200,6 +214,9 @@ static GLECMA_Result arguments_of(GLECMA_Agent * agent, GLECMA_Handle function, 
   }
   if (s == GLECMA_OK) {
     s = define_named(agent, *out, "length", number);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_interp_define_arguments_iterator(agent, realm, *out);
   }
   if (s == GLECMA_OK) {
     (void)glecma_handle_get(agent, function, &f);

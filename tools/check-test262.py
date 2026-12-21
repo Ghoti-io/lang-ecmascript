@@ -732,8 +732,6 @@ def failure_cause(root, name, detail):
         return "outside the table: Object.prototype.toString and the Arguments class tag (M4)"
     if "/builtin-objects/GeneratorFunction/" in name:
         return "outside the table: the GeneratorFunction constructor (M4)"
-    if "the value is not iterable" in detail and ("/for-of/arguments-" in name or "...arguments]" in text):
-        return "outside the table: the arguments object's @@iterator, %Array.prototype.values% (M4)"
     if name.endswith("assign-to-global-undefined.js"):
         return "not built: a reference to an unresolvable global is resolved before the right-hand side (M3 story 5)"
     return None

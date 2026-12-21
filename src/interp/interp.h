@@ -318,6 +318,11 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_interp_function_caller(GLECMA_Agent * a
 GLECMA_INTERNAL_API GLECMA_Result glecma_interp_function_arguments(GLECMA_Agent * agent, GLECMA_Value function,
     GLECMA_Handle out);
 
+/** @brief Defines the @@iterator of an arguments object: %Array.prototype.values% of the realm, whatever the program has
+ *  made of `Array.prototype` since (clauses 10.4.4.6 step 7 and 10.4.4.7 step 20). A GC point. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_interp_define_arguments_iterator(GLECMA_Agent * agent, GLECMA_Handle realm,
+    GLECMA_Handle object);
+
 /** @brief The engine's entry function for `grcore_run`; `state` is the agent. */
 GLECMA_INTERNAL_API GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state);
 
