@@ -4043,7 +4043,9 @@ stores the whole argument list there as a slot array. The unmapped object (stric
 object built from it. The mapped object (sloppy, simple parameters) is an exotic type (`src/object/arguments.c`,
 clause 10.4.4) registered after the script function type: it holds the call's environment and a flag per index, the
 function's environment slots 0 to P-1 are the parameter positions, and a parameter name repeated later in the list leaves
-the earlier position unmapped (the compiler gives it a hidden name that starts with a zero unit). Because the parameters
+the earlier position unmapped (the compiler gives it a hidden name that starts with a zero unit). A function
+declared under a parameter's name is stored in the parameter's own binding, as clause 10.2.11 has it, so the mapped
+object shows the function and a write through either reaches the other. Because the parameters
 of such a function live in the environment, no heap object refers to a guest-stack slot. A delete, an accessor definition
 or a non-writable definition of a mapped index unmaps it. The strict object's `callee` is the accessor both halves of
 which are `%ThrowTypeError%`. Every arguments object has an own `@@iterator` that is `%Array.prototype.values%`, an

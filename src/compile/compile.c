@@ -809,6 +809,14 @@ static uint32_t param_position(Fn * f, uint32_t symbol) {
   return found;
 }
 
+/* Whether a declaration of the function's own scope is a parameter's binding. A function declared under a parameter's
+ * name is stored in that parameter's binding, not in one of its own (clause 10.2.11), so the mapped arguments
+ * object shows the function; a list that is not simple is never mapped, and its parameters have a binding each that
+ * the list's own instructions fill. */
+static bool is_parameter(const Fn * f, const GLECMA_Decl * d) {
+  return d->kind == GLECMA_BDECL_PARAM || (!f->param_tdz && (d->flags & GLECMA_DF_PARAM) != 0);
+}
+
 static GLECMA_Binding * table_entry(Fn * f, GLECMA_Binding * table, uint32_t * count, uint32_t name_index, uint32_t index,
     uint32_t home, bool tdz, uint32_t kind) {
   (void)f;
@@ -852,7 +860,7 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
       eval_var_count++;
       continue;
     }
-    if ((d->flags & GLECMA_DF_CAPTURED) != 0 && !(mapped_here && d->kind == GLECMA_BDECL_PARAM)) {
+    if ((d->flags & GLECMA_DF_CAPTURED) != 0 && !(mapped_here && is_parameter(f, d))) {
       env_bindings++;
     }
   }
@@ -922,7 +930,7 @@ static void frame_begin(Fn * f, Frame * fr, uint32_t scope, bool tdz_elision_ok)
       }
       continue;
     }
-    const bool param_here = d->kind == GLECMA_BDECL_PARAM && scope == f->scope;
+    const bool param_here = scope == f->scope && is_parameter(f, d);
     b->param_tdz = param_here && f->param_tdz ? 1u : 0u;
     const bool lexical = bind_lexical(d, b);
     if (global) {

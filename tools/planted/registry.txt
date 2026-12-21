@@ -520,3 +520,4 @@
 497|the-extra-arguments-are-dropped|A plain sloppy function's call keeps no list for the arguments past its parameters|497-the-extra-arguments-are-dropped.patch|test-quiet
 498|a-restart-clears-the-argument-list|A restarted frame loses the arguments past its parameters|498-a-restart-clears-the-argument-list.patch|test-quiet
 499|a-mapped-arguments-object-has-no-iterator|A mapped arguments object is made without its @@iterator|499-a-mapped-arguments-object-has-no-iterator.patch|test-quiet
+500|a-function-of-a-parameters-name-has-its-own-binding|A function declared under a parameter's name is not stored in the parameter's binding|500-a-function-of-a-parameters-name-has-its-own-binding.patch|test-quiet

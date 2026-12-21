@@ -725,6 +725,48 @@ TEST(Run, ArgumentsObjects) {
   EXPECT_EQ(Eval(m, "function f(a) { return arguments[0]; } f(8, 9);"), "8");
 }
 
+// A function declared under a parameter's name is stored in the parameter's binding (clause 10.2.11), so a mapped
+// arguments object shows it and writes reach it; an unmapped object holds what was passed.
+TEST(Run, AFunctionOfAParametersNameTakesTheParametersBinding) {
+  Machine m;
+  const std::vector<std::pair<std::string, std::string>> cases = {
+      {"function f(a) { function a() {} return typeof arguments[0]; } f(1);", "function"},
+      {"function f(a) { function a() {} arguments[0] = 5; return a; } f(1);", "5"},
+      {"function f(a) { function a() {} a = 6; return arguments[0]; } f(1);", "6"},
+      {"function f(a) { var a = 3; function a() {} return arguments[0]; } f(1);", "3"},
+      {"function f(a) { function a() { return 1; } function a() { return 2; } return arguments[0](); } f(1);", "2"},
+      // The last of a repeated name is the binding; the earlier position keeps its argument.
+      {"function f(a, a) { function a() {} return typeof arguments[0] + typeof arguments[1]; } f(1, 2);",
+          "numberfunction"},
+      {"function f(a, a) { function a() {} return typeof arguments[0] + typeof arguments[1] + typeof a; } f(1);",
+          "numberundefinedfunction"},
+      // Captured by a closure, and with an eval that sees, assigns and redeclares it.
+      {"function f(a) { function a() {} (() => { a = 3; })(); return arguments[0]; } f(1);", "3"},
+      {"function f(a) { function a() { return a; } return a() === arguments[0]; } f(1);", "true"},
+      {"function f(a) { function a() {} return typeof eval('arguments[0]') + typeof eval('a'); } f(1);",
+          "functionfunction"},
+      {"function f(a) { function a() {} eval('a = 4'); return arguments[0]; } f(1);", "4"},
+      {"function f(a) { function a() {} eval('function a() { return 8; }'); return arguments[0](); } f(1);", "8"},
+      // An index with no argument is not mapped.
+      {"function f(a) { function a() {} return typeof arguments[0] + arguments.length + typeof a; } f();",
+          "undefined0function"},
+      {"function* f(a) { function a() {} yield typeof arguments[0]; arguments[0] = 2; yield a; } var g = f(1);"
+       " g.next().value + g.next().value;", "function2"},
+      {"var out; async function f(a) { function a() {} out = typeof arguments[0]; arguments[0] = 2; out += a; } f(1);"
+       " out;", "function2"},
+      // Strict code and a list that is not simple have an unmapped object.
+      {"function f(a) { 'use strict'; function a() {} return typeof arguments[0] + typeof a; } f(1);", "numberfunction"},
+      {"function f(a, b = 1) { function a() {} return typeof arguments[0] + typeof a; } f(1);", "numberfunction"},
+      {"function f(a, ...r) { function a() {} return typeof arguments[0] + typeof a; } f(1);", "numberfunction"},
+      {"function f({a}) { function a() {} return typeof arguments[0] + typeof a; } f({a: 1});", "objectfunction"},
+      // A function of a block has a binding of its own.
+      {"function f(a) { { function a() {} } return typeof arguments[0] + typeof a; } f(1);", "numbernumber"},
+  };
+  for (const auto & c : cases) {
+    EXPECT_EQ(Eval(m, c.first.c_str()), c.second) << c.first;
+  }
+}
+
 // Both kinds of arguments object have an own @@iterator, which is %Array.prototype.values% of the realm and not what
 // the program has made of `Array.prototype` since (clauses 10.4.4.6 and 10.4.4.7).
 TEST(Run, AnArgumentsObjectIsIterable) {

@@ -1,0 +1,12 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -814,7 +814,8 @@
+  * object shows the function; a list that is not simple is never mapped, and its parameters have a binding each that
+  * the list's own instructions fill. */
+ static bool is_parameter(const Fn * f, const GLECMA_Decl * d) {
+-  return d->kind == GLECMA_BDECL_PARAM || (!f->param_tdz && (d->flags & GLECMA_DF_PARAM) != 0);
++  (void)f;
++  return d->kind == GLECMA_BDECL_PARAM; // a function of the name has a binding of its own
+ }
+ 
+ static GLECMA_Binding * table_entry(Fn * f, GLECMA_Binding * table, uint32_t * count, uint32_t name_index, uint32_t index,

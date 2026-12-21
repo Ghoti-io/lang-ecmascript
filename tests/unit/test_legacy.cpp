@@ -250,6 +250,12 @@ TEST(Legacy, ArgumentsIsACopyOfTheTopmostFrames) {
   EXPECT_EQ(Ev(m, "function a(x) { arguments[0] = 7; return '' + a.arguments[0] + x; } a(1)"), "17");
   EXPECT_EQ(Ev(m, "function a(x) { var k = () => x; x = 5; return a.arguments[0]; } a(1)"), "1");
   EXPECT_EQ(Ev(m, "function a(x) { x = 5; eval(''); return a.arguments[0]; } a(1)"), "1");
+  // The same for a function declared under the parameter's name, which is stored where the parameter is.
+  EXPECT_EQ(Ev(m, "function a(x) { function x() {} return typeof a.arguments[0]; } a(1)"), "function");
+  EXPECT_EQ(Ev(m, "function a(x) { function x() {} return typeof a.arguments[0] + typeof arguments[0]; } a(1)"), "numberfunction");
+  EXPECT_EQ(Ev(m, "function a(x) { function x() {} (() => x)(); return typeof a.arguments[0]; } a(1)"), "number");
+  EXPECT_EQ(Ev(m, "function a(x) { function x() {} return typeof a.arguments[0] + a.arguments.length; } a()"), "undefined0");
+  EXPECT_EQ(Ev(m, "function a(x, x) { function x() {} return typeof a.arguments[0] + typeof a.arguments[1]; } a(1, 2)"), "numberfunction");
   EXPECT_EQ(Ev(m, "function a(x, ...r) { return '' + a.arguments.length + a.arguments[2] + r.length; } a(1, 2, 3)"), "332");
   EXPECT_EQ(Ev(m, "function a(arguments) { return a.arguments.length; } a(1, 2)"), "2");
   EXPECT_EQ(Ev(m, "function a() { var arguments = 5; return a.arguments.length; } a(1)"), "1");
