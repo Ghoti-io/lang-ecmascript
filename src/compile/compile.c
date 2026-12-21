@@ -1142,7 +1142,7 @@ static bool dynamic_name(const Fn * f, uint32_t symbol) {
       if (decl->kind == GLECMA_BDECL_FUNCTION_NAME && (c->marks[s] & MARK_NAME_OUT) != 0) {
         return true;
       }
-      return passed || (c->marks[s] & MARK_SHADOW) != 0 ||
+      return passed || (c->marks[s] & MARK_SHADOW) != 0 || c->bind[d].home == HOME_EVAL_VAR ||
           (c->eval && !c->root_strict && an->scopes[s].kind == GLECMA_BSCOPE_SCRIPT && is_eval_var(decl));
     }
     if (an->scopes[s].kind == GLECMA_BSCOPE_WITH) {
@@ -3381,23 +3381,24 @@ static int32_t array_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
 }
 
 /* The key of a non-computed property: a name, or a register holding the key (a number). */
-/* Whether code units spell an array index (clause 6.1.7): a decimal integer below 2^32 - 1 with no leading zero. Such a
- * key is an index key whatever its spelling in the source, so an object literal's "6" and 6 name the one property. */
-static bool is_array_index_text(const uint16_t * units, size_t length, double * value) {
-  if (length == 0 || length > 10 || (units[0] == u'0' && length > 1)) {
+/* Whether code units spell an integer index (clause 6.1.7): a decimal integer at most 2^53 - 1 with no leading zero.
+ * Such a key is an index key whatever its spelling in the source (key/key.c), so an object literal's "6" and 6 name the
+ * one property, and its "4294967295" is found by the same lookups as the Number. */
+static bool is_integer_index_text(const uint16_t * units, size_t length, double * value) {
+  if (length == 0 || length > 16 || (units[0] == u'0' && length > 1)) {
     return false;
   }
-  double v = 0;
+  uint64_t v = 0;
   for (size_t i = 0; i < length; i++) {
     if (units[i] < u'0' || units[i] > u'9') {
       return false;
     }
-    v = v * 10 + (double)(units[i] - u'0');
+    v = v * 10u + (uint64_t)(units[i] - u'0');
   }
-  if (v >= 4294967295.0) {
+  if (v > (UINT64_C(1) << 53) - 1u) {
     return false;
   }
-  *value = v;
+  *value = (double)v;
   return true;
 }
 
@@ -3410,7 +3411,7 @@ static bool literal_key(Fn * f, const GLECMA_Node * key, uint32_t * name, int32_
     (void)text_of(key, 0, &units, &length);
     {
       double index;
-      if (kind_of(key) == GLECMA_NODE_STRING_LITERAL && is_array_index_text(units, length, &index)) {
+      if (kind_of(key) == GLECMA_NODE_STRING_LITERAL && is_integer_index_text(units, length, &index)) {
         uint32_t r = alloc_slot(f);
         load_number(f, r, index);
         *reg = (int32_t)r;
@@ -5337,11 +5338,11 @@ static void function_attempt(Compiler * c, Fn * outer, const GLECMA_Node * node,
       /* A pattern or a rest element: the list is not simple (clause 15.1.5), and a rest parameter is not counted. */
       simple = false;
       f.has_rest = f.has_rest || kind_of(p) == GLECMA_NODE_REST_ELEMENT;
-      counting = false;
     } else if (d) {
       simple = false;
-      counting = false;
     }
+    /* ExpectedArgumentCount (clause 15.1.5): a pattern with no initializer counts, as a child's record counts it. */
+    counting = counting && kind_of(p) != GLECMA_NODE_ASSIGNMENT_PATTERN && kind_of(p) != GLECMA_NODE_REST_ELEMENT;
     if (counting) {
       formal++;
     }
@@ -7032,6 +7033,9 @@ static GLECMA_Result compile_tree(const GLECMA_Tree * tree, const GLECMA_Allocat
     if (r != GLECMA_OK) {
       return r;
     }
+    if (c.eval) {
+      glecma_script_set_from_eval(c.script); // the frames of its functions say so (documentation/design.md, "Stack traces")
+    }
   }
   r = glecma_analyze(tree, allocator, &c.an);
   if (r != GLECMA_OK) {
@@ -7229,6 +7233,16 @@ GLECMA_Result glecma_compile_function_within(const GLECMA_Unit * parent, const G
       b->frame = &c.outer_frame;
       b->initialized = k->free[i].check != 0 ? 0u : 1u;
       b->no_elide = 0;
+    }
+    /* A declaration read again declares its own name around itself. Where the first compile resolved that name at run
+     * time (it is a sloppy eval's function), no free name records it: it is looked up by name. */
+    for (uint32_t i = 0; i < c.an->scopes[0].decl_count; i++) {
+      BindInfo * b = &c.bind[c.an->decl_order[c.an->scopes[0].decl_first + i]];
+      if (b->frame == NULL) {
+        b->home = HOME_EVAL_VAR;
+        b->initialized = 1;
+        b->frame = &c.outer_frame;
+      }
     }
     compile_ordinals(&c);
   }

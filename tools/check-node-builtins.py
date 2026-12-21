@@ -71,7 +71,8 @@ def ours_script(text, expected):
 def run_ours(driver, root, pairs):
     harness = ",".join(os.path.join(root, "harness", f) for f in ("assert.js", "sta.js", "doneprintHandle.js"))
     request = "".join("sloppy\t%s\t%s\tasync\tnone\n" % (path, harness) for _, path in pairs)
-    done = subprocess.run([driver, "--extensions", "off"], input=request.encode("utf-8"), stdout=subprocess.PIPE,
+    # With the extensions on: the other engine has them (a `stack` on every error).
+    done = subprocess.run([driver, "--extensions", "on"], input=request.encode("utf-8"), stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, check=False)
     lines = done.stdout.decode("utf-8", "replace").splitlines()
     out = {}
@@ -95,7 +96,8 @@ def selftest():
         subprocess.run([sys.executable, os.path.join(HERE, "gen-builtins-behavior.py"), "--out", d, "--count", "5"],
                        check=True)
         names = sorted(os.listdir(d))
-        if len(names) != 5:
+        # The five the count asks for, then the fixed ones.
+        if len(names) <= 5 or names[0] != "000000.js":
             fail("selftest: the generator wrote %d programs" % len(names))
         first = open(os.path.join(d, names[0]), encoding="utf-8").read()
         subprocess.run([sys.executable, os.path.join(HERE, "gen-builtins-behavior.py"), "--out", d, "--count", "5"],
@@ -125,7 +127,7 @@ def main():
     scratch = args.keep or tempfile.mkdtemp(prefix="glecma-builtins.")
     subprocess.run([sys.executable, os.path.join(HERE, "gen-builtins-behavior.py"), "--out", scratch + "/p", "--count",
                     str(args.count), "--seed", str(args.seed)], check=True, stdout=subprocess.DEVNULL)
-    names = ["%06d" % i for i in range(args.count)]
+    names = sorted(name[:-3] for name in os.listdir(scratch + "/p") if name.endswith(".js"))
     paths = {n: "%s/p/%s.js" % (scratch, n) for n in names}
     banner, node = nb.run_node(args.engine, pin, [paths[n] for n in names])
     programs, pairs, node_by_ident = [], [], {}

@@ -967,3 +967,17 @@ The fast path takes the scalar call to a fifth of the general path's cost (instr
 `hasOwnProperty`, 12 against 49 for `push`). The figures are from a loaded host and show the ratios, not the
 machine's limit. The `join` case is the baseline a callback-heavy built-in is judged against when the group
 stories move built-ins from the dialect to kernels.
+
+The fundamental objects have four more cases, from a later run of the same program in the same image on a shared host
+with a load average of 6 (the empty loop 4,034 ns, the spread of each case 5 to 11 percent; the cases above repeated
+within 12 percent in it):
+
+| Case | ns an iteration over the empty loop | instructions an iteration |
+| --- | --- | --- |
+| `Object.keys` of an object with eight properties | 38,141 | 386 |
+| `for-in` over an object with eight properties | 179,264 | 1,233 |
+| a call of a script function | 1,317 | 17 |
+| a call of the same function bound to one argument | 2,635 | 16 |
+
+A bound call costs about two calls: the delegation from the bound function to its target. Property enumeration has no
+fast path; these are the figures a later one is judged against.

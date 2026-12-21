@@ -55,7 +55,12 @@ struct GLECMA_Script {
   GLECMA_Limits limits;
   GLECMA_FeatureSet features;
   uint8_t identity[GLECMA_IDENTITY_SIZE];
+  uint64_t id;
+  bool from_eval;
 };
+
+/* The ids scripts have been given: never reused, so an id names one script for the life of the process. */
+static GCU_Atomic_Size script_ids;
 
 GLECMA_Result glecma_script_new(const GLECMA_Source * source, const GLECMA_Limits * limits,
     const GLECMA_FeatureSet * features, const uint8_t identity[GLECMA_IDENTITY_SIZE],
@@ -78,6 +83,7 @@ GLECMA_Result glecma_script_new(const GLECMA_Source * source, const GLECMA_Limit
     return GLECMA_ERR_INVALID;
   }
   gcu_atomic_size_init(&script->refs, 1);
+  script->id = (uint64_t)gcu_atomic_size_fetch_add(&script_ids, 1) + 1u;
   script->allocator = allocator;
   union {
     const GLECMA_Source * held;
@@ -140,6 +146,18 @@ const GLECMA_Limits * glecma_script_limits(const GLECMA_Script * script) {
 
 const GLECMA_FeatureSet * glecma_script_features(const GLECMA_Script * script) {
   return script != NULL ? &script->features : NULL;
+}
+
+uint64_t glecma_script_id(const GLECMA_Script * script) {
+  return script->id;
+}
+
+void glecma_script_set_from_eval(GLECMA_Script * script) {
+  script->from_eval = true;
+}
+
+bool glecma_script_from_eval(const GLECMA_Script * script) {
+  return script->from_eval;
 }
 
 const uint8_t * glecma_script_identity(const GLECMA_Script * script) {

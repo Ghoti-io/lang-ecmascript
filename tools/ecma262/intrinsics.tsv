@@ -25,7 +25,7 @@
 #
 # Rows are only appended, and a row's filled_by only changes from an M4 story
 # to M2 or to done; a row never leaves.
-%AggregateError%	AGGREGATE_ERROR	table	-	M4 s2
+%AggregateError%	AGGREGATE_ERROR	table	-	M4 s2 done
 %Array%	ARRAY	table	-	M2
 %ArrayBuffer%	ARRAY_BUFFER	table	-	M4 s11
 %ArrayIteratorPrototype%	ARRAY_ITERATOR_PROTOTYPE	table	-	M2
@@ -85,7 +85,7 @@
 %StringIteratorPrototype%	STRING_ITERATOR_PROTOTYPE	table	-	M2
 %Symbol%	SYMBOL	table	-	M2
 %SyntaxError%	SYNTAX_ERROR	table	-	M2
-%ThrowTypeError%	THROW_TYPE_ERROR	table	-	M4 s2
+%ThrowTypeError%	THROW_TYPE_ERROR	table	-	M4 s2 done
 %TypedArray%	TYPED_ARRAY	table	-	M4 s11
 %TypeError%	TYPE_ERROR	table	-	M2
 %Uint8Array%	UINT_8_ARRAY	table	-	M4 s11
@@ -99,7 +99,7 @@
 %WrapForValidIteratorPrototype%	WRAP_FOR_VALID_ITERATOR_PROTOTYPE	table	-	M4 s7
 %escape%	ESCAPE	table	-	M4 s2
 %unescape%	UNESCAPE	table	-	M4 s2
-%AggregateError.prototype%	AGGREGATE_ERROR_PROTOTYPE	named	-	M4 s2
+%AggregateError.prototype%	AGGREGATE_ERROR_PROTOTYPE	named	-	M4 s2 done
 %Array.prototype%	ARRAY_PROTOTYPE	named	-	M2
 %ArrayBuffer.prototype%	ARRAY_BUFFER_PROTOTYPE	named	-	M4 s11
 %AsyncFunction.prototype%	ASYNC_FUNCTION_PROTOTYPE	named	-	M3

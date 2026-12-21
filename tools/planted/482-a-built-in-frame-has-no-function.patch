@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1633,7 +1633,7 @@
+           unit->visibility == GLECMA_VISIBILITY_PUBLIC_BUILTIN) {
+         GLECMA_Value native = GLECMA_UNDEFINED;
+         (void)glecma_slots_get(agent, args, 2, &native);
+-        grcore_stack_slots(r->stack, frame)[GLECMA_FRAME_FUNCTION] = native;
++        (void)native;
+       }
+       if (s != GLECMA_OK && replace) {
+         return P_LOST;

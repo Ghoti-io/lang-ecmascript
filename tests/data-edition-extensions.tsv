@@ -1,0 +1,7 @@
+# owner	key	reason: a property the tables have that the inventory of the text does not list
+FUNCTION_PROTOTYPE	arguments	AddRestrictedFunctionProperties (clause 10.2.4) defines it, in no clause of the object's own properties
+FUNCTION_PROTOTYPE	caller	AddRestrictedFunctionProperties (clause 10.2.4) defines it, in no clause of the object's own properties
+GLOBAL	escape	Annex B.2.1.1, whose heading names no object
+GLOBAL	unescape	Annex B.2.1.2, whose heading names no object
+ERROR	captureStackTrace	The stack extension, which a realm option turns off
+ERROR	stackTraceLimit	The stack extension, which a realm option turns off

@@ -1,11 +1,11 @@
 --- a/src/builtins/builtins.def
 +++ b/src/builtins/builtins.def
-@@ -158,7 +158,7 @@
+@@ -211,7 +211,7 @@
  GLECMA_FUNCTION(OBJECT_PROTOTYPE_TO_STRING, O, DATA, UNIT, OBJECT_PROTOTYPE, "toString", "toString", 0, WC,
      builtin_object_to_string, NONE, 0, NONE, YES, NULL, NULL)
  GLECMA_FUNCTION(OBJECT_PROTOTYPE_VALUE_OF, O, DATA, UNIT, OBJECT_PROTOTYPE, "valueOf", "valueOf", 0, WC,
 -    builtin_object_value_of, NONE, 0, NONE, YES, NULL, NULL)
 +    builtin_object_value_off, NONE, 0, NONE, YES, NULL, NULL)
- 
- /* ---- Function.prototype (clause 20.2.3) ----------------------------------------------------------------------- */
- GLECMA_OBJECT(F, FUNCTION_PROTOTYPE, REALM, OBJECT_PROTOTYPE)
+ GLECMA_FUNCTION(OBJECT_PROTOTYPE_GET_PROTO, O, GETTER, UNIT, OBJECT_PROTOTYPE, "__proto__", "get __proto__", 0, C,
+     builtin_object_get_proto, NONE, 0, NONE, YES, NULL, NULL)
+ GLECMA_FUNCTION(OBJECT_PROTOTYPE_SET_PROTO, O, SETTER, UNIT, OBJECT_PROTOTYPE, "__proto__", "set __proto__", 1, C,

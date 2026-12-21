@@ -268,6 +268,11 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_throw_error(GLECMA_Agent * agent, GLECM
     GLECMA_ErrorKind kind, const char * message, GLECMA_Failure * failure);
 /** @brief The stable code of an error the engine raised itself (::GLECMA_ErrorCode), or 0: none, or not an error. */
 GLECMA_INTERNAL_API uint32_t glecma_error_code(const GLECMA_Agent * agent, GLECMA_Value v);
+/** @brief Keeps a structured stack trace (object/error_stack.h) on an error object; nothing for what is none. */
+GLECMA_INTERNAL_API void glecma_error_set_trace(GLECMA_Agent * agent, GLECMA_Handle error, GLECMA_Handle trace);
+/** @brief The trace an error object keeps, or ::GLECMA_NO_HANDLE: none, or not an error. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_error_trace(GLECMA_Agent * agent, GLECMA_Handle error, GLECMA_Handle * out,
+    GLECMA_Failure * failure);
 /** @brief Gives an error object a stable code. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_error_set_code(GLECMA_Agent * agent, GLECMA_Handle error, uint32_t code);
 /** @brief Whether a value is an error object (has [[ErrorData]]), and its

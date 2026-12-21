@@ -319,7 +319,8 @@ TEST(Builtins, EveryTableIsItsObjectsOwnPropertiesInOrder) {
       const GLECMA_PropertyRow * row = expected[k];
       EXPECT_EQ(p.key, row->key[0] == '@' && row->key[1] == '@' ? names.symbol(well_known(a, row->key)) : std::string(row->key))
           << intrinsic << " property " << k;
-      bool accessor = row->type == GLECMA_ROW_FUNCTION && row->role != GLECMA_ROLE_DATA;
+      bool accessor = (row->type == GLECMA_ROW_FUNCTION && row->role != GLECMA_ROLE_DATA) ||
+          (row->type == GLECMA_ROW_VALUE && row->vkind == GLECMA_VK_THROWER);
       EXPECT_EQ(p.attrs, attrs_text(row->attrs, accessor)) << intrinsic << " " << row->key;
       checked++;
     }

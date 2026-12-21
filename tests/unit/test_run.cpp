@@ -351,7 +351,11 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(25), static_cast<uint32_t>(GLECMA_ERROR_CODE_DELETE_SUPER_PROPERTY));
   EXPECT_EQ(glecma_error_code_of_name(26), static_cast<uint32_t>(GLECMA_ERROR_CODE_ITERATOR_NO_THROW));
   EXPECT_EQ(glecma_error_code_of_name(27), static_cast<uint32_t>(GLECMA_ERROR_CODE_GENERATOR_RUNNING));
-  EXPECT_EQ(glecma_error_code_of_name(28), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(28), static_cast<uint32_t>(GLECMA_ERROR_CODE_PREVENT_EXTENSIONS_FAILED));
+  EXPECT_EQ(glecma_error_code_of_name(29), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROTOTYPE_SET_FAILED));
+  EXPECT_EQ(glecma_error_code_of_name(30), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROTOTYPE_NOT_OBJECT_OR_NULL));
+  EXPECT_EQ(glecma_error_code_of_name(31), static_cast<uint32_t>(GLECMA_ERROR_CODE_STACK_BYTES));
+  EXPECT_EQ(glecma_error_code_of_name(32), 0u);
 }
 
 // A machine whose engine options hold the given caps (0: the default).
@@ -1272,6 +1276,25 @@ TEST(Run, CompilingRunTimeTextIsChargedByItsLengthWhateverTheResult) {
   EXPECT_GE(compiles, pad.size() / 4096u * 256u);
   EXPECT_LT(compiles > refused ? compiles - refused : refused - compiles, 512u)
       << "compiled " << compiles << " refused " << refused;
+}
+
+// Fuel is a property of the program, not of what the engine has kept: the second compile of one text is charged as the
+// first was.
+TEST(Run, AFirstAndARepeatedCompileOfOneTextAreChargedAlike) {
+  for (const char * call : {"(0, eval)(text);", "Function('a', text);"}) {
+    Machine m;
+    const std::string body = "var x = 0;" + std::string(40000, ' ') + "x = x + 1;";
+    EXPECT_EQ(Eval(m, "var text = '" + body + "'; 1;"), "1");
+    uint64_t spent[3];
+    for (uint64_t & one : spent) {
+      const uint64_t before = grcore_context_fuel_used(m.w.ctx);
+      (void)m.Run(call);
+      one = grcore_context_fuel_used(m.w.ctx) - before;
+    }
+    EXPECT_GE(spent[0], body.size() / 4096u * 256u) << call;
+    EXPECT_EQ(spent[0], spent[1]) << call;
+    EXPECT_EQ(spent[1], spent[2]) << call;
+  }
 }
 
 TEST(Run, EachEvalAndDynamicFunctionCallMakesItsOwnEvaluation) {

@@ -78,7 +78,7 @@ TEST(Intrinsics, TheEnumIsTheListAndEveryRowIsNamed) {
     }
   }
   EXPECT_EQ(names.size(), static_cast<size_t>(GLECMA_INTRINSIC_COUNT));
-  EXPECT_EQ(populated, 44) << "what realm creation populates: M2's and M3's";
+  EXPECT_EQ(populated, 47) << "what realm creation populates: M2's, M3's and the fundamental objects'";
   EXPECT_EQ(glecma_intrinsic_name(GLECMA_INTRINSIC_COUNT), nullptr);
   EXPECT_STREQ(glecma_intrinsic_name(GLECMA_INTRINSIC_OBJECT_PROTOTYPE), "%Object.prototype%");
   EXPECT_STREQ(glecma_intrinsic_feature(GLECMA_INTRINSIC_INTRINSICS_TEST_ONLY), "intrinsics-test-only");

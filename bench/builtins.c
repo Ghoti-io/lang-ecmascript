@@ -173,6 +173,15 @@ int main(int argc, char ** argv) {
   const int64_t m = smoke ? 100 : 20000;
   report("join of eight objects with a script toString", "var o = {toString() { return 'x'; }}; var l = [o, o, o, o, o, o, o, o];"
          " var s = 0; for (var i = 0; i < N; i++) { s += l.join().length; } s = i;", m, false, 1);
+  /* The enumeration of an object's own properties, and a call through a bound function beside the direct one. */
+  report("Object.keys of eight properties", "var o = {a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8}; var s = 0;"
+         " for (var i = 0; i < N; i++) { s += Object.keys(o).length; } s = i;", m, false, 1);
+  report("for-in over eight properties", "var o = {a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8}; var s = 0;"
+         " for (var i = 0; i < N; i++) { for (var k in o) { s++; } } s = i;", m, false, 1);
+  report("a call of a script function", "function f(a, b) { return b; } var s = 0; for (var i = 0; i < N; i++) { s += f(1, i); } s = i;",
+         n, false, 1);
+  report("a call of the same function bound to one argument", "function f(a, b) { return b; } var g = f.bind(null, 1); var s = 0;"
+         " for (var i = 0; i < N; i++) { s += g(i); } s = i;", n, false, 1);
   printf("(sink %llx)\n", (unsigned long long)sink);
   return 0;
 }

@@ -1,9 +1,9 @@
 --- a/tools/check-test262.py
 +++ b/tools/check-test262.py
-@@ -713,7 +713,7 @@
-             listed = TABLE_MEMBERS.get(base, ())
-             if member == "prototype":
-                 continue
+@@ -801,7 +801,7 @@
+         owner = base + (".prototype" if in_proto else "")
+         if base in TABLE_ROOTS and owner in EDITION_MEMBERS and member not in EDITION_MEMBERS[owner] and member not in ("length", "name"):
+             continue
 -        if base not in TABLE_ROOTS or member not in listed:
 +        if base not in TABLE_ROOTS and member not in listed:
              return "%s.%s%s" % (base, "prototype." if in_proto else "", member)

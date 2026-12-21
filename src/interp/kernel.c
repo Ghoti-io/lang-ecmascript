@@ -40,6 +40,7 @@
 #include "object/function.h"
 #include "object/string_object.h"
 #include "string/str.h"
+#include "value/equal.h"
 #include "unit/catalog.h"
 
 #include <string.h>
@@ -180,6 +181,28 @@ GLECMA_KernelStatus glecma_kernel_string_equal(GLECMA_KernelCall * call) {
   return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
 }
 
+/* object_is(x, y): SameValue (clause 7.2.10), which for two strings reads them. */
+GLECMA_KernelStatus glecma_kernel_object_is(GLECMA_KernelCall * call) {
+  GLECMA_Value x = GLECMA_UNDEFINED, y = GLECMA_UNDEFINED;
+  if (call->argc != 2 || glecma_handle_get(call->agent, call->args[0], &x) != GLECMA_OK ||
+      glecma_handle_get(call->agent, call->args[1], &y) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  bool same = false;
+  if (glecma_value_is_string(x) && glecma_value_is_string(y)) {
+    GLECMA_StringPoll poll = {string_work, call, false};
+    GLECMA_Failure f = GLECMA_FAILURE_INIT;
+    GLECMA_Result r = glecma_string_equal_polled(call->agent, call->args[0], call->args[1], &same, &poll, &f);
+    if (r != GLECMA_OK) {
+      return string_failure(call, r, &f, &poll);
+    }
+  } else {
+    same = glecma_same_value(x, y);
+  }
+  call->failure = glecma_handle_new(call->agent, glecma_value_from_bool(same), &call->result, NULL);
+  return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+}
+
 /* error_create(proto, kind): an error object of the kind (a number of GLECMA_ErrorKind, else the plain kind) whose
  * prototype is `proto` (else none), with no property of its own: what an Error constructor makes after it has read
  * the prototype from its new target. The dialect passes an object and a number; the kernel is total over anything else,
@@ -284,6 +307,8 @@ GLECMA_KernelStatus glecma_kernel_symbol_descriptive_string(GLECMA_KernelCall * 
   if (r == GLECMA_OK) {
     r = glecma_string_from_latin1(agent, (const uint8_t *)")", 1, &tail, &f);
   }
+  // The symbol is read again: the two strings above may have moved it.
+  (void)glecma_handle_get(agent, call->args[0], &v);
   GLECMA_Value d = glecma_value_is_symbol(v) ? glecma_symbol_value_description(v) : GLECMA_UNDEFINED;
   if (r == GLECMA_OK && glecma_value_is_string(d)) {
     r = glecma_handle_new(agent, d, &desc, &f);

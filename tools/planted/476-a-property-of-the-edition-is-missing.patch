@@ -1,10 +1,10 @@
 --- a/src/builtins/builtins.def
 +++ b/src/builtins/builtins.def
-@@ -119,7 +119,6 @@
- GLECMA_FUNCTION(ERROR_PROTOTYPE_TO_STRING, E, DATA, UNIT, ERROR_PROTOTYPE, "toString", "toString", 0, WC,
-     builtin_error_to_string, NONE, 0, NONE, YES, NULL, NULL)
+@@ -129,7 +129,6 @@
+ 
+ GLECMA_VALUE(E, ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(ERROR), NULL, NULL)
  GLECMA_VALUE(E, ERROR_PROTOTYPE, "name", WC, STRING("Error"), NULL, NULL)
 -GLECMA_VALUE(E, ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
+ GLECMA_FUNCTION(ERROR_PROTOTYPE_TO_STRING, E, DATA, UNIT, ERROR_PROTOTYPE, "toString", "toString", 0, WC,
+     builtin_error_to_string, NONE, 0, NONE, YES, NULL, NULL)
  GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(EVAL_ERROR), NULL, NULL)
- GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "name", WC, STRING("EvalError"), NULL, NULL)
- GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)

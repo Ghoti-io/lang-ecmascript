@@ -5,3 +5,76 @@
 test/built-ins/Array/fromAsync/	8	Array.fromAsync is a promise-returning built-in that needs async iteration
 test/built-ins/parseFloat/	4	parseFloat and parseInt belong to the number story
 test/built-ins/parseInt/	4	parseFloat and parseInt belong to the number story
+test/built-ins/Function/call-bind-this-realm-	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
+test/built-ins/Function/internals/Call/class-ctor-realm.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
+test/built-ins/Function/prototype/apply/argarray-not-object-realm.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
+test/built-ins/Function/prototype/apply/this-not-callable-realm.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
+test/built-ins/ThrowTypeError/distinct-cross-realm.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
+test/built-ins/Error/isError/non-error-objects-other-realm.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
+test/built-ins/Function/prototype/toString/proxy-non-callable-throws.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
+test/built-ins/Symbol/prototype/description/this-val-non-symbol.js	3	needs Proxy, or a function's own realm: a second realm's function runs in the current realm until Reflect and Proxy bring the realm of a function
+test/built-ins/global/S10.2.3_A1.3_T	4	calls parseInt or parseFloat, or a Number method
+test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-5.js	4	calls parseInt or parseFloat, or a Number method
+test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-6.js	4	calls parseInt or parseFloat, or a Number method
+test/built-ins/Number/prototype/toExponential/nan.js	4	calls parseInt or parseFloat, or a Number method
+test/built-ins/Number/prototype/toPrecision/nan.js	4	calls parseInt or parseFloat, or a Number method
+test/built-ins/Symbol/prototype/Symbol.toPrimitive/removed-symbol-wrapper-ordinary-toprimitive.js	5	calls a String method
+test/built-ins/String/prototype/toLocaleLowerCase/S15.5.4.17_A1_T	5	calls a String method
+test/built-ins/String/prototype/toLocaleUpperCase/S15.5.4.19_A1_T	5	calls a String method
+test/built-ins/String/prototype/toLowerCase/S15.5.4.16_A1_T	5	calls a String method
+test/built-ins/String/prototype/toUpperCase/S15.5.4.18_A1_T	5	calls a String method
+test/built-ins/AggregateError/order-of-args-evaluation.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Error/prototype/toString/called-as-function.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Error/prototype/toString/invalid-receiver.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Function/property-order.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Function/prototype/property-order.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Object/property-order.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/ThrowTypeError/property-order.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Object/create/15.2.3.5-4-14.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Object/create/15.2.3.5-4-37.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Object/entries/order-after-define-property	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Object/entries/return-order.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Object/defineProperty/15.2.3.6-2-39.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-38.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Object/getOwnPropertyNames/15.2.3.4-4-2.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Object/prototype/propertyIsEnumerable/S15.2.4.7_A2_T2.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Symbol/species/builtin-getter-name.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/isFinite/tonumber-operations.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/isNaN/tonumber-operations.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Function/prototype/toString/GeneratorFunction.js	7	needs the GeneratorFunction constructor or Iterator.prototype's tag
+test/built-ins/Object/prototype/toString/symbol-tag-array-builtin.js	7	needs the GeneratorFunction constructor or Iterator.prototype's tag
+test/built-ins/Object/prototype/toString/symbol-tag-string-builtin.js	7	needs the GeneratorFunction constructor or Iterator.prototype's tag
+test/built-ins/Promise/prototype/catch/this-value-obj-coercible.js	8	Promise.prototype.catch on a primitive needs the whole of Promise
+test/built-ins/Error/isError/non-error-objects.js	10	needs regular expressions
+test/built-ins/Function/prototype/apply/this-not-callable.js	10	needs regular expressions
+test/built-ins/Function/prototype/bind/S15.3.4.5_A16.js	10	needs regular expressions
+test/built-ins/Function/prototype/call/S15.3.4.4_A16.js	10	needs regular expressions
+test/built-ins/Function/prototype/toString/AsyncFunction.js	10	needs regular expressions
+test/built-ins/Function/prototype/toString/AsyncGenerator.js	10	needs regular expressions
+test/built-ins/Function/prototype/toString/bound-function.js	10	needs regular expressions
+test/built-ins/Function/prototype/toString/built-in-function-object.js	10	needs regular expressions
+test/built-ins/Object/prototype/toString/Object.prototype.toString.call-regexp.js	10	needs regular expressions
+test/built-ins/Boolean/prototype/valueOf/S15.6.4.3_A2_T3.js	12	needs Date, or the whole global object with it
+test/built-ins/Object/create/15.2.3.5-4-297.js	12	needs Date, or the whole global object with it
+test/built-ins/Object/getOwnPropertyNames/15.2.3.4-4-1.js	12	needs Date, or the whole global object with it
+test/harness/nativeFunctionMatcher.js	10	needs regular expressions
+test/built-ins/AggregateError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/Boolean/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/Error/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/Function/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/Object/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/Symbol/is-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/NativeErrors/EvalError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/NativeErrors/RangeError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/NativeErrors/ReferenceError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/NativeErrors/SyntaxError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/NativeErrors/TypeError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/NativeErrors/URIError/is-a-constructor.js	3	asks with Reflect.construct whether a value is a constructor
+test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-45.js	6	asks for the descriptor of an Array method
+test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-51.js	6	asks for the descriptor of an Array method
+test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-90.js	4	asks for the descriptor of a property of Number
+test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-196.js	4	asks for the descriptor of a property of Number
+test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-197.js	4	asks for the descriptor of a property of Number
+test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-198.js	4	asks for the descriptor of a property of Number
+test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-199.js	4	asks for the descriptor of a property of Number
+test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-200.js	4	asks for the descriptor of a property of Number

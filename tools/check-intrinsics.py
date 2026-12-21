@@ -30,6 +30,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILLED = {'M2', 'M3'}
 M4_STORIES = {'M4 s1', 'M4 s1b'} | {'M4 s%d' % i for i in range(2, 15)}
+# A slot a story of milestone 4 has filled says so, and realm creation then populates it.
+FILLED |= {'%s done' % story for story in M4_STORIES}
 
 
 def fail(msg):

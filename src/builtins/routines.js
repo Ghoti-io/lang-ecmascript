@@ -651,7 +651,7 @@ function _routine_keyed_get(base, key) {
 
 function _routine_keyed_set(base, key, value, strict) {
   const k = %ToPropertyKey(key);
-  if (!%InternalMethod("Set", base, k, value, base) && strict) {
+  if (!%InternalMethod("Set", %ToObject(base), k, value, base) && strict) {
     %Throw("CANNOT_ASSIGN_READ_ONLY");
   }
   return undefined;
@@ -665,7 +665,7 @@ function _routine_keyed_define(base, key, value) {
 
 function _routine_keyed_delete(base, key, strict) {
   const k = %ToPropertyKey(key);
-  const ok = %InternalMethod("Delete", base, k);
+  const ok = %InternalMethod("Delete", %ToObject(base), k);
   if (!ok && strict) {
     %Throw("CANNOT_DELETE_PROPERTY");
   }
@@ -689,6 +689,10 @@ function _routine_instance_of(v, target) {
   }
   if (typeof target !== "function") {
     %Throw("NOT_CALLABLE");
+  }
+  const bound = %GetSlot(target, 7, 10);
+  if (bound !== undefined) {
+    return %Routine("instance_of", v, bound);
   }
   if ((typeof v !== "object" || v === null) && typeof v !== "function") {
     return false;
@@ -958,6 +962,9 @@ function _routine_error_default_proto(kind) {
   if (kind === 6) {
     return %Get("%URIError.prototype%");
   }
+  if (kind === 7) {
+    return %Get("%AggregateError.prototype%");
+  }
   return %Get("%Error.prototype%");
 }
 
@@ -1034,14 +1041,74 @@ function builtin_error(thisv, newTarget, callee, data, args, message, options) {
   const target = newTarget === undefined ? callee : newTarget;
   const proto = %Routine("proto_from_ctor", target, %Routine("error_default_proto", data));
   const O = %error_create(proto, data);
+  // The trace is taken first, leaving out the frames down to the constructor's, and `stack` is the object's first
+  // property; its value is made last, once the message is there (documentation/design.md, "Stack traces").
+  const trace = %error_capture(target);
+  if (trace !== undefined) {
+    %DefinePropertyOrThrow(O, "stack", undefined, 61);
+  }
   if (message !== undefined) {
     %DefinePropertyOrThrow(O, "message", `${message}`, 61);
   }
+  %Routine("install_cause", O, options);
+  if (trace !== undefined) {
+    %DefinePropertyOrThrow(O, "stack", %error_stack(O, trace), 61);
+  }
+  return O;
+}
+
+// InstallErrorCause (clause 20.5.8.1).
+function _routine_install_cause(O, options) {
   if (options !== null && (typeof options === "object" || typeof options === "function") &&
       %HasProperty(options, "cause")) {
     %DefinePropertyOrThrow(O, "cause", options.cause, 61);
   }
+}
+
+// The AggregateError constructor (clause 20.5.7.1.1).
+function builtin_aggregate_error(thisv, newTarget, callee, data, args, errors, message, options) {
+  const target = newTarget === undefined ? callee : newTarget;
+  const proto = %Routine("proto_from_ctor", target, %Routine("error_default_proto", data));
+  const O = %error_create(proto, data);
+  const trace = %error_capture(target);
+  if (trace !== undefined) {
+    %DefinePropertyOrThrow(O, "stack", undefined, 61);
+  }
+  if (message !== undefined) {
+    %DefinePropertyOrThrow(O, "message", `${message}`, 61);
+  }
+  %Routine("install_cause", O, options);
+  const list = [];
+  const record = %Routine("get_iterator", errors);
+  const iterator = %Ordinary("ListGet", record, 0);
+  const next = %Ordinary("ListGet", record, 1);
+  for (;;) {
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      break;
+    }
+    %CreateDataPropertyOrThrow(list, list.length, result.value);
+  }
+  %DefinePropertyOrThrow(O, "errors", list, 61);
+  if (trace !== undefined) {
+    %DefinePropertyOrThrow(O, "stack", %error_stack(O, trace), 61);
+  }
   return O;
+}
+
+// Error.captureStackTrace (V8's): the running frames as the `stack` of an object, leaving out those through the
+// function given, or through this one's.
+function builtin_error_capture_stack_trace(thisv, newTarget, callee, data, args, targetObject, constructorOpt) {
+  if (targetObject === null || (typeof targetObject !== "object" && typeof targetObject !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const trace = %error_capture(typeof constructorOpt === "function" ? constructorOpt : callee);
+  if (trace !== undefined) {
+    %DefinePropertyOrThrow(targetObject, "stack", %error_stack(targetObject, trace), 61);
+  }
 }
 
 // Error.prototype.toString (clause 20.5.3.4).
@@ -1131,7 +1198,7 @@ function builtin_object_to_string(thisv) {
     tag = "Function";
   } else if (%HasBrand(O, 2)) {
     tag = "Error";
-  } else if (%HasBrand(O, 4)) {
+  } else if (%HasBrand(O, 4) || %GetSlot(O, 7, 25) !== undefined) {
     tag = "Arguments";
   } else if (%GetSlot(O, 7, 0) !== undefined) {
     tag = "Boolean";
@@ -1151,6 +1218,10 @@ function builtin_object_to_string(thisv) {
 function builtin_function_has_instance(thisv, newTarget, callee, data, args, V) {
   if (typeof thisv !== "function") {
     return false;
+  }
+  const bound = %GetSlot(thisv, 7, 10);
+  if (bound !== undefined) {
+    return %Routine("instance_of", V, bound);
   }
   if (V === null || (typeof V !== "object" && typeof V !== "function")) {
     return false;
@@ -1182,34 +1253,7 @@ function builtin_boolean(thisv, newTarget, callee, data, args, value) {
   return O;
 }
 
-// thisBooleanValue (clause 20.3.3.3.1) and Boolean.prototype.valueOf.
-function builtin_boolean_value_of(thisv) {
-  if (typeof thisv === "boolean") {
-    return thisv;
-  }
-  if (thisv !== null && typeof thisv === "object") {
-    const b = %GetSlot(thisv, 7, 0);
-    if (b !== undefined) {
-      return b;
-    }
-  }
-  %Throw("INCOMPATIBLE_RECEIVER");
-}
 
-// Boolean.prototype.toString (clause 20.3.3.2).
-function builtin_boolean_to_string(thisv) {
-  let b = thisv;
-  if (typeof b !== "boolean") {
-    b = undefined;
-    if (thisv !== null && typeof thisv === "object") {
-      b = %GetSlot(thisv, 7, 0);
-    }
-    if (b === undefined) {
-      %Throw("INCOMPATIBLE_RECEIVER");
-    }
-  }
-  return b ? "true" : "false";
-}
 
 // The Number constructor (clause 21.1.1.1): no argument is +0; a BigInt argument converts without ToNumber.
 function builtin_number(thisv, newTarget, callee, data, args, value) {
@@ -1594,25 +1638,6 @@ function builtin_function_bind(thisv, newTarget, callee, data, args, thisArg) {
   return F;
 }
 
-// Function.prototype.toString: the source text of a function of script code, the NativeFunction form for every other
-// callable (a built-in or a bound function), a TypeError for anything that is not callable.
-function builtin_function_to_string(thisv) {
-  if (typeof thisv !== "function") {
-    %Throw("NOT_CALLABLE");
-  }
-  const text = %function_source_text(thisv);
-  if (text !== undefined) {
-    return text;
-  }
-  let name = "";
-  if (%InternalMethod("GetOwnProperty", thisv, "name") !== undefined) {
-    const n = thisv.name;
-    if (typeof n === "string") {
-      name = n;
-    }
-  }
-  return "function " + name + "() { [native code] }";
-}
 
 // ---- Function and eval (clauses 20.2.1.1 and 19.2.1) ----------------------------------------------------------
 
@@ -2376,4 +2401,415 @@ function builtin_async_from_sync_throw(thisv, newTarget, callee, data, args, exc
     return promise;
   }
   return %Routine("async_from_sync_continuation", result, promise, record[0], true);
+}
+
+// isFinite (clause 19.2.2) and isNaN (clause 19.2.3).
+function builtin_is_finite(thisv, newTarget, callee, data, args, number) {
+  const n = +number;
+  return n - n === 0;
+}
+
+function builtin_is_nan(thisv, newTarget, callee, data, args, number) {
+  const n = +number;
+  return n !== n;
+}
+
+// decodeURI, decodeURIComponent, encodeURI and encodeURIComponent (clause 19.2.6): `data` is 1 for the two that take
+// a whole URI.
+function builtin_decode_uri(thisv, newTarget, callee, data, args, encoded) {
+  return %uri_decode(`${encoded}`, data);
+}
+
+function builtin_encode_uri(thisv, newTarget, callee, data, args, uri) {
+  return %uri_encode(`${uri}`, data);
+}
+
+// escape and unescape (clause B.2.1).
+function builtin_escape(thisv, newTarget, callee, data, args, string) {
+  return %global_escape(`${string}`);
+}
+
+function builtin_unescape(thisv, newTarget, callee, data, args, string) {
+  return %global_unescape(`${string}`);
+}
+
+/* ---- Object (clause 20.1) ------------------------------------------------------------------------------- */
+
+// Object.assign (clause 20.1.2.1).
+function builtin_object_assign(thisv, newTarget, callee, data, args, target) {
+  const to = %ToObject(target);
+  const n = %Ordinary("ListLength", args);
+  for (let i = 1; i < n; i++) {
+    const source = %Ordinary("ListGet", args, i);
+    if (source !== undefined && source !== null) {
+      const from = %ToObject(source);
+      const keys = %OwnKeys(from);
+      const count = %Ordinary("ListLength", keys);
+      for (let j = 0; j < count; j++) {
+        const k = %Ordinary("ListGet", keys, j);
+        const desc = %InternalMethod("GetOwnProperty", from, k);
+        if (desc !== undefined && desc.enumerable) {
+          %Routine("set_or_throw", to, k, %InternalMethod("Get", from, k, from));
+        }
+      }
+    }
+  }
+  return to;
+}
+
+// ObjectDefineProperties (clause 20.1.2.3.1): every descriptor is read before the first property is defined.
+function _routine_define_properties(O, Properties) {
+  const props = %ToObject(Properties);
+  const keys = %OwnKeys(props);
+  const n = %Ordinary("ListLength", keys);
+  const names = [];
+  const descriptors = [];
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    const k = %Ordinary("ListGet", keys, i);
+    const own = %InternalMethod("GetOwnProperty", props, k);
+    if (own !== undefined && own.enumerable) {
+      const descriptor = %Routine("to_property_descriptor", %InternalMethod("Get", props, k, props));
+      %CreateDataPropertyOrThrow(names, count, k);
+      %CreateDataPropertyOrThrow(descriptors, count, descriptor);
+      count = count + 1;
+    }
+  }
+  for (let i = 0; i < count; i++) {
+    %Routine("define_property_or_throw", O, names[i], descriptors[i]);
+  }
+  return O;
+}
+
+// Object.create (clause 20.1.2.2).
+function builtin_object_create(thisv, newTarget, callee, data, args, O, Properties) {
+  if (O !== null && typeof O !== "object" && typeof O !== "function") {
+    %Throw("PROTOTYPE_NOT_OBJECT_OR_NULL");
+  }
+  const obj = {};
+  %InternalMethod("SetPrototypeOf", obj, O);
+  if (Properties !== undefined) {
+    return %Routine("define_properties", obj, Properties);
+  }
+  return obj;
+}
+
+// Object.defineProperties (clause 20.1.2.3).
+function builtin_object_define_properties(thisv, newTarget, callee, data, args, O, Properties) {
+  if (O === null || (typeof O !== "object" && typeof O !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  return %Routine("define_properties", O, Properties);
+}
+
+// Object.getOwnPropertyDescriptors (clause 20.1.2.9).
+function builtin_object_get_own_property_descriptors(thisv, newTarget, callee, data, args, O) {
+  const obj = %ToObject(O);
+  const keys = %OwnKeys(obj);
+  const n = %Ordinary("ListLength", keys);
+  const result = {};
+  for (let i = 0; i < n; i++) {
+    const k = %Ordinary("ListGet", keys, i);
+    const desc = %Routine("from_property_descriptor", %InternalMethod("GetOwnProperty", obj, k));
+    if (desc !== undefined) {
+      %CreateDataPropertyOrThrow(result, k, desc);
+    }
+  }
+  return result;
+}
+
+// GetOwnPropertyKeys (clause 20.1.2.11.1): `data` is 1 for the symbol keys and 0 for the string keys.
+function builtin_object_get_own_property_keys(thisv, newTarget, callee, data, args, O) {
+  const obj = %ToObject(O);
+  const keys = %OwnKeys(obj);
+  const n = %Ordinary("ListLength", keys);
+  const result = [];
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    const k = %Ordinary("ListGet", keys, i);
+    if ((typeof k === "symbol") === (data === 1)) {
+      // An array index is a Number inside the engine; script sees the String.
+      %CreateDataPropertyOrThrow(result, count, typeof k === "number" ? "" + k : k);
+      count = count + 1;
+    }
+  }
+  return result;
+}
+
+// Object.hasOwn (clause 20.1.2.14).
+function builtin_object_has_own(thisv, newTarget, callee, data, args, O, P) {
+  const obj = %ToObject(O);
+  const key = %ToPropertyKey(P);
+  return %InternalMethod("GetOwnProperty", obj, key) !== undefined;
+}
+
+// Object.preventExtensions (clause 20.1.2.19).
+function builtin_object_prevent_extensions(thisv, newTarget, callee, data, args, O) {
+  if (O === null || (typeof O !== "object" && typeof O !== "function")) {
+    return O;
+  }
+  if (!%InternalMethod("PreventExtensions", O)) {
+    %Throw("PREVENT_EXTENSIONS_FAILED");
+  }
+  return O;
+}
+
+// Object.seal and Object.freeze (clauses 20.1.2.22 and 20.1.2.6): `data` is the integrity level.
+function builtin_object_set_integrity(thisv, newTarget, callee, data, args, O) {
+  if (O === null || (typeof O !== "object" && typeof O !== "function")) {
+    return O;
+  }
+  if (!%Routine("set_integrity_level", O, data)) {
+    %Throw("PREVENT_EXTENSIONS_FAILED");
+  }
+  return O;
+}
+
+// Object.setPrototypeOf (clause 20.1.2.23).
+function builtin_object_set_prototype_of(thisv, newTarget, callee, data, args, O, proto) {
+  if (O === undefined || O === null) {
+    %ToObject(O);
+  }
+  if (proto !== null && typeof proto !== "object" && typeof proto !== "function") {
+    %Throw("PROTOTYPE_NOT_OBJECT_OR_NULL");
+  }
+  if (typeof O !== "object" && typeof O !== "function") {
+    return O;
+  }
+  if (!%InternalMethod("SetPrototypeOf", O, proto)) {
+    %Throw("PROTOTYPE_SET_FAILED");
+  }
+  return O;
+}
+
+// Object.isExtensible (clause 20.1.2.15).
+function builtin_object_is_extensible(thisv, newTarget, callee, data, args, O) {
+  if (O === null || (typeof O !== "object" && typeof O !== "function")) {
+    return false;
+  }
+  return %InternalMethod("IsExtensible", O);
+}
+
+// Object.isFrozen and Object.isSealed (clauses 20.1.2.16 and 20.1.2.17): `data` is the integrity level.
+function builtin_object_test_integrity(thisv, newTarget, callee, data, args, O) {
+  if (O === null || (typeof O !== "object" && typeof O !== "function")) {
+    return true;
+  }
+  return %Routine("test_integrity_level", O, data);
+}
+
+// Object.keys, Object.entries and Object.values (clauses 20.1.2.18, 20.1.2.5 and 20.1.2.24): EnumerableOwnProperties
+// (clause 7.3.24), `data` 0 for keys, 1 for values and 2 for entries.
+function builtin_object_enumerate(thisv, newTarget, callee, data, args, O) {
+  const obj = %ToObject(O);
+  const keys = %OwnKeys(obj);
+  const n = %Ordinary("ListLength", keys);
+  const result = [];
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    const k = %Ordinary("ListGet", keys, i);
+    if (typeof k !== "symbol") {
+      const desc = %InternalMethod("GetOwnProperty", obj, k);
+      if (desc !== undefined && desc.enumerable) {
+        let item = typeof k === "number" ? "" + k : k;
+        if (data !== 0) {
+          const value = %InternalMethod("Get", obj, k, obj);
+          item = data === 1 ? value : [item, value];
+        }
+        %CreateDataPropertyOrThrow(result, count, item);
+        count = count + 1;
+      }
+    }
+  }
+  return result;
+}
+
+// Object.fromEntries (clause 20.1.2.7): AddEntriesFromIterable with CreateDataPropertyOrThrow as the adder. What
+// reading or adding an entry throws closes the iterator; what the iterator itself throws does not.
+function builtin_object_from_entries(thisv, newTarget, callee, data, args, iterable) {
+  if (iterable === undefined || iterable === null) {
+    %ToObject(iterable);
+  }
+  const obj = {};
+  const record = %Routine("get_iterator", iterable);
+  const iterator = %Ordinary("ListGet", record, 0);
+  const next = %Ordinary("ListGet", record, 1);
+  for (;;) {
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return obj;
+    }
+    const entry = result.value;
+    try {
+      if (entry === null || (typeof entry !== "object" && typeof entry !== "function")) {
+        %Throw("NOT_AN_OBJECT");
+      }
+      const key = entry[0];
+      const value = entry[1];
+      %CreateDataPropertyOrThrow(obj, %ToPropertyKey(key), value);
+    } catch (error) {
+      %Routine("iterator_close", iterator, true);
+      throw error;
+    }
+  }
+}
+
+// Object.groupBy (clause 20.1.2.13) over GroupBy (clause 7.3.34): the object's own properties are the groups, in the
+// order their keys first appear, which is the order [[OwnPropertyKeys]] gives a null-prototype object anyway.
+function builtin_object_group_by(thisv, newTarget, callee, data, args, items, callback) {
+  if (items === undefined || items === null) {
+    %ToObject(items);
+  }
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const groups = {};
+  %InternalMethod("SetPrototypeOf", groups, null);
+  const record = %Routine("get_iterator", items);
+  const iterator = %Ordinary("ListGet", record, 0);
+  const next = %Ordinary("ListGet", record, 1);
+  let k = 0;
+  for (;;) {
+    if (k >= 9007199254740991) {
+      %Routine("iterator_close", iterator, true);
+      %Throw("LENGTH_OVERFLOW");
+    }
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return groups;
+    }
+    const value = result.value;
+    let key;
+    try {
+      key = %ToPropertyKey(%Call(callback, undefined, value, k));
+    } catch (error) {
+      %Routine("iterator_close", iterator, true);
+      throw error;
+    }
+    let group = %InternalMethod("GetOwnProperty", groups, key);
+    if (group === undefined) {
+      %CreateDataPropertyOrThrow(groups, key, []);
+    }
+    const elements = groups[key];
+    %CreateDataPropertyOrThrow(elements, elements.length, value);
+    k = k + 1;
+  }
+}
+
+// Object.prototype.isPrototypeOf (clause 20.1.3.3).
+function builtin_object_is_prototype_of(thisv, newTarget, callee, data, args, V) {
+  if (V === null || (typeof V !== "object" && typeof V !== "function")) {
+    return false;
+  }
+  const O = %ToObject(thisv);
+  let current = %InternalMethod("GetPrototypeOf", V);
+  while (current !== null) {
+    if (current === O) {
+      return true;
+    }
+    current = %InternalMethod("GetPrototypeOf", current);
+  }
+  return false;
+}
+
+// Object.prototype.propertyIsEnumerable (clause 20.1.3.4).
+function builtin_object_property_is_enumerable(thisv, newTarget, callee, data, args, V) {
+  const P = %ToPropertyKey(V);
+  const O = %ToObject(thisv);
+  const desc = %InternalMethod("GetOwnProperty", O, P);
+  return desc === undefined ? false : desc.enumerable;
+}
+
+// Object.prototype.toLocaleString (clause 20.1.3.5).
+function builtin_object_to_locale_string(thisv) {
+  return thisv.toString();
+}
+
+// get and set Object.prototype.__proto__ (clause 20.1.3.8).
+function builtin_object_get_proto(thisv) {
+  return %InternalMethod("GetPrototypeOf", %ToObject(thisv));
+}
+
+function builtin_object_set_proto(thisv, newTarget, callee, data, args, proto) {
+  if (thisv === undefined || thisv === null) {
+    %ToObject(thisv);
+  }
+  if (proto !== null && typeof proto !== "object" && typeof proto !== "function") {
+    return undefined;
+  }
+  if (typeof thisv !== "object" && typeof thisv !== "function") {
+    return undefined;
+  }
+  if (!%InternalMethod("SetPrototypeOf", thisv, proto)) {
+    %Throw("PROTOTYPE_SET_FAILED");
+  }
+  return undefined;
+}
+
+// __defineGetter__ and __defineSetter__ (clauses 20.1.3.6 and 20.1.3.7): `data` is 0 for the getter.
+function builtin_object_define_accessor(thisv, newTarget, callee, data, args, P, accessor) {
+  const O = %ToObject(thisv);
+  if (typeof accessor !== "function") {
+    if (data === 0) {
+      %Throw("GETTER_NOT_FUNCTION");
+    }
+    %Throw("SETTER_NOT_FUNCTION");
+  }
+  const desc = {};
+  %InternalMethod("SetPrototypeOf", desc, null);
+  %CreateDataPropertyOrThrow(desc, data === 0 ? "get" : "set", accessor);
+  %CreateDataPropertyOrThrow(desc, "enumerable", true);
+  %CreateDataPropertyOrThrow(desc, "configurable", true);
+  const key = %ToPropertyKey(P);
+  %Routine("define_property_or_throw", O, key, desc);
+  return undefined;
+}
+
+// __lookupGetter__ and __lookupSetter__ (clauses 20.1.3.9 and 20.1.3.10): `data` is 0 for the getter.
+function builtin_object_lookup_accessor(thisv, newTarget, callee, data, args, P) {
+  let O = %ToObject(thisv);
+  const key = %ToPropertyKey(P);
+  while (O !== null) {
+    const desc = %InternalMethod("GetOwnProperty", O, key);
+    if (desc !== undefined) {
+      return data === 0 ? desc.get : desc.set;
+    }
+    O = %InternalMethod("GetPrototypeOf", O);
+  }
+  return undefined;
+}
+
+// Symbol.for (clause 20.4.2.2).
+function builtin_symbol_for(thisv, newTarget, callee, data, args, key) {
+  return %symbol_for(`${key}`);
+}
+
+// Function.prototype.apply of an array-like that runs script when read (CreateListFromArrayLike, clause 7.3.19): its
+// elements go into an array of the engine's own, which `apply` then reads without running any.
+function _routine_apply_array_like(apply, func, thisArg, arrayLike) {
+  const len = %ToLength(arrayLike.length);
+  if (len > 65536) {
+    %Throw("STACK_BYTES");
+  }
+  const list = [];
+  for (let i = 0; i < len; i++) {
+    %CreateDataPropertyOrThrow(list, i, arrayLike[i]);
+  }
+  return %TailCall(apply, func, thisArg, list);
+}
+
+// [[Construct]] of a bound function (clause 10.4.1.2): the target, the argument list and the new target.
+function _routine_bound_construct(target, list, newTarget) {
+  const args = [];
+  const n = %Ordinary("ListLength", list);
+  for (let i = 0; i < n; i++) {
+    %CreateDataPropertyOrThrow(args, i, %Ordinary("ListGet", list, i));
+  }
+  return %Construct(target, args, newTarget);
 }

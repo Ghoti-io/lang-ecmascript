@@ -70,6 +70,12 @@ GLECMA_INTERNAL_API GLECMA_Source * glecma_script_source(const GLECMA_Script * s
 GLECMA_INTERNAL_API const GLECMA_Limits * glecma_script_limits(const GLECMA_Script * script);
 /** @brief The feature set of the first parse. */
 GLECMA_INTERNAL_API const GLECMA_FeatureSet * glecma_script_features(const GLECMA_Script * script);
+/** @brief The script's id, given when it was made and never reused; never 0. */
+GLECMA_INTERNAL_API uint64_t glecma_script_id(const GLECMA_Script * script);
+/** @brief Marks the record as that of eval code or of a dynamic function; only while one thread holds it. */
+GLECMA_INTERNAL_API void glecma_script_set_from_eval(GLECMA_Script * script);
+/** @brief Whether the record is that of eval code or of a dynamic function. */
+GLECMA_INTERNAL_API bool glecma_script_from_eval(const GLECMA_Script * script);
 /** @brief The source's identity. */
 GLECMA_INTERNAL_API const uint8_t * glecma_script_identity(const GLECMA_Script * script);
 

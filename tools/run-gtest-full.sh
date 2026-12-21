@@ -8,6 +8,10 @@
 # means no limit). A binary that runs past it is stopped and reported as
 # "run-gtest-full: TIMEOUT", exit status 124, so a hang fails its gate loudly
 # instead of blocking it, and a planted defect that hangs counts as caught.
+#
+# GTEST_FULL_SHARD="i/n" runs shard i (from 0) of n: the caller then runs every
+# shard of 0 to n-1, which is the whole suite once. It is the only way to run
+# less than a whole binary, and the inherited GoogleTest variables stay cleared.
 
 set -u
 
@@ -68,6 +72,18 @@ if [[ ${1:-} == --selftest ]]; then
         printf 'run-gtest-full: named-skip inventory was not counted\n' >&2
         exit 1
     fi
+    sharded=$(GTEST_SHARD_INDEX=5 GTEST_FULL_SHARD=1/3 "$0" bash -c '
+        [[ $GTEST_SHARD_INDEX == 1 && $GTEST_TOTAL_SHARDS == 3 && -z ${GTEST_FULL_SHARD+x} ]] || exit 1
+        printf "[==========] Running 1 test from 1 test suite.\n[ RUN      ] Probe.Passes\n[       OK ] Probe.Passes (0 ms)\n[==========] 1 test from 1 test suite ran. (0 ms total)\n[  PASSED  ] 1 test.\n"
+    ' 2>&1)
+    if [[ $? -ne 0 ]]; then
+        printf 'run-gtest-full: the asked shard was not given to the child\n' >&2
+        exit 1
+    fi
+    if GTEST_FULL_SHARD=3/3 "$0" true >/dev/null 2>&1; then
+        printf 'run-gtest-full: a shard index past the count was accepted\n' >&2
+        exit 1
+    fi
     hung=$(GTEST_FULL_TIMEOUT=1 "$0" bash -c '
         printf "[==========] Running 1 test from 1 test suite.\n[ RUN      ] Probe.Hangs\n"
         end=$((SECONDS + 30)); while (( SECONDS < end )); do :; done
@@ -76,7 +92,7 @@ if [[ ${1:-} == --selftest ]]; then
         printf 'run-gtest-full: planted hang was not stopped and reported\n' >&2
         exit 1
     fi
-    printf 'run-gtest-full: selection, zero-case, all-skipped, named-skip and hang controls passed\n'
+    printf 'run-gtest-full: selection, shard, zero-case, all-skipped, named-skip and hang controls passed\n'
     exit 0
 fi
 
@@ -102,6 +118,15 @@ if (( limit > 0 )); then
     watch=(timeout --kill-after=10 "$limit")
 fi
 
+shard_env=()
+if [[ -n ${GTEST_FULL_SHARD:-} ]]; then
+    if [[ ! $GTEST_FULL_SHARD =~ ^([0-9]+)/([1-9][0-9]*)$ ]] || (( 10#${BASH_REMATCH[1]} >= 10#${BASH_REMATCH[2]} )); then
+        printf 'run-gtest-full: GTEST_FULL_SHARD must be "i/n" with i below n, not "%s"\n' "$GTEST_FULL_SHARD" >&2
+        exit 2
+    fi
+    shard_env=(GTEST_SHARD_INDEX="${BASH_REMATCH[1]}" GTEST_TOTAL_SHARDS="${BASH_REMATCH[2]}")
+fi
+
 child_preload=()
 if [[ ${GTEST_FULL_TEST_LD_PRELOAD+x} ]]; then
     child_preload=(LD_PRELOAD="$GTEST_FULL_TEST_LD_PRELOAD")
@@ -111,6 +136,7 @@ fi
     -u GTEST_FILTER -u GTEST_TOTAL_SHARDS -u GTEST_SHARD_INDEX \
     -u GTEST_SHARD_STATUS_FILE \
     -u GTEST_REPEAT -u GTEST_ALSO_RUN_DISABLED_TESTS \
+    -u GTEST_FULL_SHARD "${shard_env[@]}" \
     "${child_preload[@]}" \
     "$@" --gtest_brief=0 --gtest_color=no --gtest_filter='*' 2>&1 | tee "$output"
 statuses=("${PIPESTATUS[@]}")

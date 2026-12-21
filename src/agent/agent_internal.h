@@ -106,6 +106,14 @@ struct GLECMA_Agent {
   GLECMA_Limits run_limits;
   bool run_limits_set; ///< The host set them (else the defaults).
 
+  /** The stack formatter (object/error_stack.h) and its data; NULL for the default layout. */
+  GLECMA_Result (*stack_formatter)(GLECMA_Agent * agent, void * user, GLECMA_Handle realm, GLECMA_Handle header,
+      GLECMA_Handle trace, GLECMA_Handle * out_string, GLECMA_Failure * failure);
+  void * stack_formatter_user;
+  bool formatting_stack; ///< The formatter is running: a run is refused.
+  /** The built-in function running as C, which has no stack frame; ::GLECMA_NO_HANDLE with none (the agent's zero). */
+  GLECMA_Handle running_native;
+
   /** The six agent root slots, reported first by the root source. */
   GLECMA_Value roots[GLECMA_ROOT_COUNT];
 

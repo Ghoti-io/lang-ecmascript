@@ -706,15 +706,18 @@ PARAMETER_SCOPE = re.compile(r"dflt-params-ref|params-dflt|paramsbody|arguments-
                              r"scope-param|S13_A15_T4")
 
 
+# No function has an own caller, so a read of it throws (clause 10.2.4). A test that expects undefined instead relies
+# on an extension the edition permits and this engine does not have: the pair stays pending for good.
+IMPLEMENTATION_DEFINED_CALLER = "implementation-defined: reads a sloppy function's caller, which throws here"
+
+
 def failure_cause(root, name, detail):
     """The pending cause of a failing pair that a later story or milestone clears, or None when it is a defect."""
     text = test_text(root, name)
     if PARAMETER_SCOPE.search(name):
         return "not built: parameter scope and the arguments binding of function declaration instantiation (M3 story 5)"
-    if re.search(r"restricted-properties|13\.2-\d+-s", name) or ("TypeError to be thrown" in detail and
-                                                                 re.search(r"\.(caller|arguments)\b", text)) or \
-            ("/arguments-object/" in name and re.search(r"\bcallee\b", text)):
-        return "outside the table: %ThrowTypeError% and the restricted properties of functions (M4 story 2)"
+    if "/arguments-object/" in name and re.search(r"\bcallee\.caller\b", text):
+        return IMPLEMENTATION_DEFINED_CALLER
     if BARE_OUTSIDE.search(text) or re.search(r"\bsymA\b.*valueOf|valueOf\(\).*\bsymA\b", text, re.S):
         return "outside the table: a built-in the minimal intrinsics do not list (M4)"
     if "is not a constructor" in detail and ".bind(" in text:
@@ -748,6 +751,30 @@ OUTSIDE_ROOTS = ("Object", "Function", "Array", "String", "Number", "Boolean", "
 OUTSIDE_PATTERN = re.compile(r"\b(" + "|".join(OUTSIDE_ROOTS) + r")\.(prototype\.)?([A-Za-z_$][\w$]*)")
 
 
+# A comment, or a string that could hold what looks like one. Strings are matched so that they are kept whole.
+COMMENT_OR_STRING = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", re.S)
+
+
+def without_comments(text):
+    return COMMENT_OR_STRING.sub(lambda m: " " if m.group(0)[0] == "/" else m.group(0), text)
+
+
+def _edition_members():
+    """(owner -> the property names the edition gives it), from the inventory check-edition-properties keeps. A name
+    that the edition gives no object is no built-in, so a test that expects it to be absent relies on nothing."""
+    members = {}
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "data-edition-properties.tsv")
+    with open(path, encoding="utf-8") as handle:
+        next(handle)
+        for line in handle:
+            fields = line.split("\t")
+            members.setdefault(fields[1], set()).add(fields[2])
+    return members
+
+
+EDITION_MEMBERS = _edition_members()
+
+
 def outside_reference(root, name):
     """The first `Root.member` the test names that the minimal intrinsics do not have, or None. A pair that fails
     without a thrown name (an absent property reads undefined) fails because of it, and is pending for it: the table
@@ -756,14 +783,32 @@ def outside_reference(root, name):
         text = open(os.path.join(root, name), encoding="utf-8", errors="replace").read()
     except OSError:
         return None
+    text = without_comments(text)
+    # Every object inherits Object.prototype's members, and a constructor Function.prototype's too.
+    inherited = tuple(PROTOTYPE_MEMBERS.get("Object", ()))
     for m in OUTSIDE_PATTERN.finditer(text):
         base, in_proto, member = m.group(1), m.group(2), m.group(3)
         if in_proto:
-            listed = PROTOTYPE_MEMBERS.get(base, ("constructor",))
+            listed = tuple(PROTOTYPE_MEMBERS.get(base, ("constructor",))) + inherited
         else:
-            listed = TABLE_MEMBERS.get(base, ())
+            listed = tuple(TABLE_MEMBERS.get(base, ()))
+            if base in TABLE_ROOTS:
+                # A constructor is a function: it inherits from Function.prototype and has its own "length" and "name".
+                listed += tuple(PROTOTYPE_MEMBERS.get("Function", ())) + inherited + ("length", "name")
             if member == "prototype":
                 continue
+        # A property the test makes itself is no built-in it relies on.
+        owner = base + (".prototype" if in_proto else "")
+        # A member the edition gives no object is the test's own. One it does give stays a built-in the test relies on,
+        # even where the test assigns it: it then reads or expects the built-in's attributes.
+        edition = EDITION_MEMBERS.get(owner)
+        if edition is not None and member not in edition:
+            if re.search(r"\." + re.escape(member) + r"\s*=(?!=)", text) or \
+                    (base in TABLE_ROOTS and member not in ("length", "name")):
+                continue
+        if edition is None and (re.search(r"\." + re.escape(member) + r"\s*=(?!=)", text) or
+                re.search(r"defineProperty\([^,()]*,\s*[\"']" + re.escape(member) + r"[\"']", text)):
+            continue
         if base not in TABLE_ROOTS or member not in listed:
             return "%s.%s%s" % (base, "prototype." if in_proto else "", member)
     return None
@@ -774,10 +819,18 @@ def selftest_outside():
     names inside are not, and a pair that passes while naming one is reclassified, so that a test cannot pass through
     a built-in the table lacks."""
     import tempfile
-    cases = [("var x = Object.keys({});", "Object.keys"), ("Array.prototype.map.call(a, f);", "Array.prototype.map"),
+    cases = [("var x = Reflect.ownKeys({});", "Reflect.ownKeys"), ("Array.prototype.map.call(a, f);", "Array.prototype.map"),
              ("Number.NaN !== Number.NaN;", "Number.NaN"), ("Math.pow(2, 3);", "Math.pow"),
              ("Object.defineProperty(o, 'a', {}); Array.isArray(a); Function.prototype.call;", None),
-             ("Symbol.iterator; String.prototype.valueOf;", None)]
+             ("Symbol.iterator; String.prototype.valueOf;", None),
+             ("Object.call; Function.prototype.isPrototypeOf(Boolean);", None),
+             ("// Object.Assign\n/* Math.pow */ var s = '//'; Reflect.has(o);", "Reflect.has"),
+             ("Object.prototype.value = 1; Object.prototype.value;", None),
+             ("Object.prototype.prototype === undefined; Symbol.xyz;", None),
+             ("Function.indicator = 1; Function.indicator;", None),
+             ("Boolean.prototype.length = 2;", None),
+             ("Number.MAX_VALUE = 42;", "Number.MAX_VALUE"),
+             ("Array.prototype.reduce = f;", "Array.prototype.reduce")]
     with tempfile.TemporaryDirectory() as d:
         for i, (text, want) in enumerate(cases):
             with open(os.path.join(d, "t%d.js" % i), "w") as f:
@@ -1096,6 +1149,8 @@ def execute(args):
 
 
 def clear_milestone(cause):
+    if cause.startswith("implementation-defined"):
+        return "never: documentation/design.md records the choice"
     if cause.startswith("outside the table"):
         return "M4 (the story of that built-in's group)"
     if cause.startswith(("module", "import()", "host: $262.agent")):

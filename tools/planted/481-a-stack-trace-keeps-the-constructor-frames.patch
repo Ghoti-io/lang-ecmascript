@@ -1,0 +1,11 @@
+--- a/src/object/error_stack.c
++++ b/src/object/error_stack.c
+@@ -204,7 +204,7 @@
+ 
+ /* The frames to leave out: those through the first one running `skip`; every one when none runs it. */
+ static uint32_t frames_skipped(GLECMA_Agent * agent, GLECMA_Handle skip) {
+-  if (skip == GLECMA_NO_HANDLE) {
++  if (skip != GLECMA_NO_HANDLE || skip == GLECMA_NO_HANDLE) {
+     return 0;
+   }
+   GLECMA_Value want = GLECMA_UNDEFINED;

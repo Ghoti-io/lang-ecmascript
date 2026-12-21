@@ -79,7 +79,8 @@ typedef enum {
   GLECMA_VK_UNDEFINED,
   GLECMA_VK_WELL_KNOWN,
   GLECMA_VK_GLOBAL_OBJECT,
-  GLECMA_VK_CREATION_NUMBER
+  GLECMA_VK_CREATION_NUMBER,
+  GLECMA_VK_THROWER ///< an accessor whose get and set are both %ThrowTypeError% (clause 10.2.4)
 } GLECMA_ValueKind;
 
 /** @brief The attribute bits of a row (a function's or a value's property). */
@@ -121,6 +122,14 @@ typedef struct {
   const char * build_option;
   const char * feature;
 } GLECMA_PropertyRow;
+
+/** @brief The [[InitialName]] of a built-in function of the tables, or NULL for any other value. */
+GLECMA_INTERNAL_API const char * glecma_builtin_initial_name(const GLECMA_Agent * agent, GLECMA_Value v);
+
+/** @brief The name a stack trace gives a built-in function: the object it is a method of, without `.prototype`, a dot and
+ *  the name it was made with (`Array.map`); the name alone for a global function. False for anything else. */
+GLECMA_INTERNAL_API bool glecma_builtin_qualified_name(const GLECMA_Agent * agent, GLECMA_Value v, char * out,
+    size_t size);
 
 /** @brief The production tables: every row of builtins.def, in order. */
 extern const GLECMA_PropertyRow glecma_builtin_rows[];

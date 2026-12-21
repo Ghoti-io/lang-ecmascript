@@ -43,8 +43,9 @@ OPERANDS = (
     '({get length() { __log("length"); return 2; }, get 0() { __log("0"); return "a"; }, 1: "b"})',
     '({get name() { __log("name"); return "N"; }, get message() { __log("message"); return "M"; }})',
     '({get then() { __log("then"); return function (r) { __log("called"); r(7); }; }})',
-    '(function f(a, b) { __log("fn " + arguments.length); return a; })',
-    '(function () { __log("this " + typeof this); return this; })',
+    # Strict, so that neither engine gives the function own caller and arguments properties.
+    '(function f(a, b) { "use strict"; __log("fn " + arguments.length); return a; })',
+    '(function () { "use strict"; __log("this " + typeof this); return this; })',
     '({[Symbol.toPrimitive]: function (hint) { __log("hint " + hint); return 3; }})',
 )
 
@@ -60,7 +61,11 @@ def prune(root, built):
     for holder in sorted(keep):
         if holder == "globalThis":
             continue
-        lines.append("    [%s, [%s]]," % (holder, ", ".join(keep[holder])))
+        # The restricted properties of Function.prototype (clause 10.2.4) are the edition's and in no property table.
+        extra = ['"caller"', '"arguments"'] if holder == "Function.prototype" else []
+        # The stack extension's two properties, which the tables hold and the edition's inventory does not.
+        extra += ['"captureStackTrace"', '"stackTraceLimit"'] if holder == "Error" else []
+        lines.append("    [%s, [%s]]," % (holder, ", ".join(keep[holder] + extra)))
     lines += ["  ];",
               "  for (var __h = 0; __h < __keep.length; __h++) {",
               "    var __o = __keep[__h][0], __ks = Reflect.ownKeys(__o);",
@@ -137,6 +142,20 @@ def read_built(root):
     return functions, data
 
 
+def read_absent(root):
+    """holder -> the string keys the other engine has there that this library does not: properties of the edition not
+    built yet, which a pruned program cannot delete when they are not configurable, and Node's Symbol.dispose pair,
+    which the edition does not have."""
+    absent = {"Symbol": ['"dispose"', '"asyncDispose"']}
+    with open(os.path.join(root, "tests", "data-edition-properties.tsv"), encoding="utf-8") as handle:
+        next(handle)
+        for line in handle:
+            _clause, owner, key, _role, _attrs, _length, _group, status = line.rstrip("\n").split("\t")
+            if status != "built" and not key.startswith("@@"):
+                absent.setdefault(owner, []).append('"%s"' % key)
+    return absent
+
+
 def program(rng, functions, data, pruned):
     lines = []
     for _ in range(rng.randint(3, 7)):
@@ -167,6 +186,56 @@ def program(rng, functions, data, pruned):
             "__jobs.then(function () { return __t; }, function (e) { return __t + \"REJECTED\"; });\n")
 
 
+# The fixed programs, run whatever the seed: every intrinsic's own keys in their order with their attributes, and the
+# order Object.keys and Object.entries give. `__o` is the object asked about. The global object is asked name by name
+# (`__wanted`): a host adds to it, and the edition gives its properties no order.
+OWN_KEYS = r'''__run(function () {
+  var names = __wanted === null ? Object.getOwnPropertyNames(__o) : __wanted;
+  var symbols = Object.getOwnPropertySymbols(__o);
+  for (var i = 0; i < names.length; i++) {
+    var wanted = true;
+    for (var s = 0; s < __skip.length; s++) wanted = wanted && __skip[s] !== names[i];
+    if (wanted) { __log(names[i]); __own(__o, names[i]); }
+  }
+  for (var k = 0; __wanted === null && k < symbols.length; k++) { __log(symbols[k].description); __own(__o, symbols[k]); }
+  return 0;
+});'''
+
+ORDERED = (
+    "({b: 1, a: 2, 10: 3, 2: 4, [Symbol.iterator]: 5, c: 6})",
+    '({"4294967295": 1, "4294967294": 2, "-1": 3, "01": 4, "1": 5, "1.5": 6, "0": 7})',
+    "(function () { var o = {a: 1, b: 2, c: 3}; delete o.b; o.b = 4; o[5] = 5; return o; })()",
+    "(function () { var o = []; o[3] = 1; o.z = 2; o[1] = 3; return o; })()",
+    "(function () { var o = {x: 1}; Object.defineProperty(o, 'hidden', {value: 2}); o.y = 3; return o; })()",
+    "new String('ab')",
+    "(function (a, b) { return arguments; })(1, 2)",
+)
+
+LIST = r'''__run(function () {
+  var keys = Object.keys(__o), entries = Object.entries(__o), names = Object.getOwnPropertyNames(__o);
+  var out = "";
+  for (var i = 0; i < keys.length; i++) out = out + keys[i] + "|";
+  out = out + "/";
+  for (var j = 0; j < entries.length; j++) out = out + entries[j][0] + "=" + __fmt(entries[j][1], 1) + "|";
+  out = out + "/";
+  for (var k = 0; k < names.length; k++) out = out + names[k] + "|";
+  return out;
+});'''
+
+
+def fixed_programs(data, pruned, absent):
+    holders = {}
+    for holder, prop in data:
+        holders.setdefault(holder, []).append(prop)
+    bodies = []
+    for holder in sorted(holders):
+        wanted = "[%s]" % ", ".join(p for p in holders[holder] if p.startswith('"')) if holder == "globalThis" else "null"
+        skip = ", ".join(absent.get(holder, []))
+        bodies.append("var __o = %s, __wanted = %s, __skip = [%s];\n%s" % (holder, wanted, skip, OWN_KEYS))
+    bodies += ["var __o = %s;\n%s" % (source, LIST) for source in ORDERED]
+    return [pruned + PRELUDE + body + "\nPromise.resolve().then(function () { return __t; });\n" for body in bodies]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True)
@@ -183,6 +252,9 @@ def main():
         rng = random.Random("%d:%d" % (args.seed, i))
         with open(os.path.join(args.out, "%06d.js" % i), "w", encoding="utf-8") as handle:
             handle.write(program(rng, functions, data, pruned))
+    for i, text in enumerate(fixed_programs(data, pruned, read_absent(args.root)), args.count):
+        with open(os.path.join(args.out, "%06d.js" % i), "w", encoding="utf-8") as handle:
+            handle.write(text)
 
 
 main()

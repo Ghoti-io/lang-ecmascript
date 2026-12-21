@@ -14,7 +14,7 @@ property. This script fails when
   * a populated intrinsic (src/realm/intrinsics.def, filled by realm creation)
     has no table, or a table is for an intrinsic the list does not populate;
   * documentation/builtins-catalog.tsv and the tables disagree: a group marked
-    `started` has no table row, a table row names a group that is not started,
+    `started` or `done` has no table row, a table row names a group that is neither,
     a `pending` group has one, or the directly bound kernels of a group are
     not the DIRECT rows of its tables;
   * with GLECMA_CATALOG_SPEC set to a catalog of built-in groups (a markdown
@@ -121,7 +121,7 @@ def main():
         f = r.f
         if f['group'] not in groups:
             bad('line %d: group %s is not in documentation/builtins-catalog.tsv' % (r.line, f['group']))
-        elif groups[f['group']]['status'] != 'started':
+        elif groups[f['group']]['status'] not in ('started', 'done'):
             bad('line %d: group %s has a row and the catalog marks it %s' % (r.line, f['group'], groups[f['group']]['status']))
         owner = f['owner']
         if owner not in tables and owner not in ('HIDDEN',):
@@ -141,7 +141,9 @@ def main():
                 bad('line %d: role %s' % (r.line, f['role']))
             if f['fkind'] in ('UNIT', 'CTOR') and f['routine'] not in routines:
                 bad('line %d: unit %s is no function of src/builtins/routines.js' % (r.line, f['routine']))
-            if f['fkind'] in ('NATIVE', 'DIRECT') and not re.search(r'GLECMA_Result %s\(' % re.escape(f['routine']), c_source):
+            defined = re.search(r'GLECMA_Result %s\(' % re.escape(f['routine']), c_source) or re.search(
+                r'^DIRECT_BUILTIN\(%s,' % re.escape(re.sub(r'^builtin_kernel_', '', f['routine'])), c_source, re.M)
+            if f['fkind'] in ('NATIVE', 'DIRECT') and not defined:
                 bad('line %d: C routine %s is not defined in src/builtins/builtins.c' % (r.line, f['routine']))
             if f['fkind'] == 'DIRECT':
                 kernels.setdefault(f['group'], set()).add(re.sub(r'^builtin_kernel_', '', f['routine']))
@@ -171,12 +173,12 @@ def main():
         previous = r
     for gid, row in groups.items():
         listed = {r.f['group'] for r in rows if r.kind != 'OBJECT'} | {r.f['group'] for r in objects}
-        if row['status'] == 'started' and gid not in listed:
+        if row['status'] in ('started', 'done') and gid not in listed:
             bad('group %s is marked started and has no table row' % gid)
         want = set(filter(None, row['kernels'].split(',')))
         if want != kernels.get(gid, set()):
             bad('group %s: directly bound kernels %s in the catalog, %s in the tables' % (gid, sorted(want), sorted(kernels.get(gid, set()))))
-        if row['status'] not in ('started', 'pending'):
+        if row['status'] not in ('started', 'done', 'pending'):
             bad('group %s has status %s' % (gid, row['status']))
     spec = os.environ.get('GLECMA_CATALOG_SPEC')
     if spec:
@@ -186,7 +188,7 @@ def main():
             sys.stderr.write('check-builtins: %s\n' % p)
         return 1
     print('check-builtins: ok (%d tables, %d function rows, %d groups started)' %
-          (len(objects), len(seen_rows), sum(1 for g in catalog if g['status'] == 'started')))
+          (len(objects), len(seen_rows), sum(1 for g in catalog if g['status'] != 'pending')))
     return 0
 
 

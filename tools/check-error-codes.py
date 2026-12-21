@@ -18,6 +18,8 @@ host can rely on:
     message-taking throw functions (glecma_throw_error, glecma_throw_type_error)
     and glecma_error_new are for the host's natives and for the object
     layer's own construction only, and appear in no other file;
+  - the built-ins' dialect source makes no error of its own: a routine raises
+    by name (%Throw, an intrinsic that raises), so that the error has a code;
   - every row is raised somewhere: named by a throw site, or one of the two
     families raised through a base (the compiler caps) or an index (the names
     of unit/errors.def).
@@ -100,6 +102,13 @@ for path, body in text.items():
         if RAW.search(line):
             fail("%s:%d: an error raised with a message and no code row (%s); name a row of error-codes.def "
                  "through glecma_throw_code" % (path, number, RAW.search(line).group(1)))
+
+# A routine of the dialect raises by name. A constructor of an error there would make one with no code.
+DIALECT = "src/builtins/routines.js"
+MADE = re.compile(r"\bnew\s+%?[\w.]*Error\b|\bthrow\s+%?\w*Error\s*\(|\bthrow\s+[\"'`0-9]")
+for number, line in enumerate(read(root + "/" + DIALECT).splitlines(), 1):
+    if not line.lstrip().startswith(("//", "/*", "*")) and MADE.search(line):
+        fail("%s:%d: a routine makes its own error, which has no code; raise it by name with %%Throw" % (DIALECT, number))
 
 indirect = {"HOST_RAISED"} | {r[0] for r in rows if r[0].startswith("CAP_")} | set(named)
 used = set()

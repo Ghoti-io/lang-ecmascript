@@ -16,7 +16,7 @@ check(threw, "bind of a non-function");
 function foo(a, b) { return a; }
 check(foo.toString() === "function foo(a, b) { return a; }", "source text");
 check(Object.prototype.toString.call(function () {}) === "[object Function]", "tag");
-check(g.toString() === "function bound add() { [native code] }", "native form of a bound function");
+check(g.toString() === "function () { [native code] }", "native form of a bound function");
 check(FP.toString.call(Object.prototype.hasOwnProperty) === "function hasOwnProperty() { [native code] }", "native form of a built-in");
 threw = false;
 try { FP.toString.call({}); } catch (e) { threw = e instanceof TypeError; }

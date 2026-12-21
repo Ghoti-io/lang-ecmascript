@@ -501,3 +501,9 @@
 478|a-negative-test-passes-by-absence|A pair that passes while naming a built-in the tables lack is counted as passing|478-a-negative-test-passes-by-absence.patch|check-test262-builtins
 479|a-type-error-becomes-the-limit-result|Object.defineProperty on a non-object ends the run as unbuilt work instead of throwing|479-a-type-error-becomes-the-limit-result.patch|check-test262-builtins
 480|an-unwound-run-goes-on|The frames of a run stopped by a terminate request stay, and a later run goes on with them|480-an-unwound-run-goes-on.patch|check-adversarial
+481|a-stack-trace-keeps-the-constructor-frames|A trace does not leave out the frames down to the new target|481-a-stack-trace-keeps-the-constructor-frames.patch|test-quiet
+482|a-built-in-frame-has-no-function|The frame of a public built-in routine does not carry the built-in, so a trace cannot name it|482-a-built-in-frame-has-no-function.patch|test-quiet
+483|an-eval-function-cannot-name-itself|A function of sloppy eval code read again at its first call gives its own name no home|483-an-eval-function-cannot-name-itself.patch|test-quiet
+484|a-routine-makes-an-error-with-no-code|A dialect routine constructs its own error, which has no stable code|484-a-routine-makes-an-error-with-no-code.patch|check-error-codes
+485|a-stack-formatter-runs-a-script|A run may be prepared from inside the stack formatter|485-a-stack-formatter-runs-a-script.patch|test-quiet
+486|the-stack-extension-off-still-captures|A realm with the stack extension off still gives errors a stack|486-the-stack-extension-off-still-captures.patch|test-quiet

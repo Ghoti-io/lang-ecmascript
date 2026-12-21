@@ -1,10 +1,10 @@
 id	group	clause	test262	status	kernels	story
-G	Global object: globalThis, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, URI functions, Annex B escape/unescape	19, B.2.1	global, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, decodeURI, decodeURIComponent, encodeURI, encodeURIComponent; annexB: escape, unescape	started		2 (parseFloat, parseInt: 4)
-O	Object (incl. groupBy, fromEntries, hasOwn, the __proto__ accessor and the __defineGetter__ family)	20.1 (no Annex B section in the 17th edition)	Object; annexB: Object	started	object_is	2
-F	Function (constructor, apply, bind, call, toString, Symbol.hasInstance), %ThrowTypeError%	20.2, 10.2.4	Function, ThrowTypeError; annexB: Function	started		2
-B	Boolean	20.3	Boolean	started		2
-S	Symbol, registry, well-known symbols	20.4	Symbol	started		2
-E	Error, NativeErrors, AggregateError, cause, Error.isError; extension: stack	20.5	Error, NativeErrors, AggregateError	started		2
+G	Global object: globalThis, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, URI functions, Annex B escape/unescape	19, B.2.1	global, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, decodeURI, decodeURIComponent, encodeURI, encodeURIComponent; annexB: escape, unescape	done		2 (parseFloat, parseInt, Math: 4; Reflect: 3; JSON: 9; Atomics: 13)
+O	Object (incl. groupBy, fromEntries, hasOwn, the __proto__ accessor and the __defineGetter__ family)	20.1 (no Annex B section in the 17th edition)	Object; annexB: Object	done	object_is	2
+F	Function (constructor, apply, bind, call, toString, Symbol.hasInstance), %ThrowTypeError%	20.2, 10.2.4	Function, ThrowTypeError; annexB: Function	done	function_throw_type_error,function_to_string	2
+B	Boolean	20.3	Boolean	done	boolean_to_string,boolean_value_of	2
+S	Symbol, registry, well-known symbols	20.4	Symbol	done	symbol_get_description,symbol_key_for,symbol_to_primitive,symbol_to_string,symbol_value_of	2
+E	Error, NativeErrors, AggregateError, cause, Error.isError; extension: stack	20.5	Error, NativeErrors, AggregateError	done	error_is_error	2
 R	Reflect	28.1	Reflect	pending		3
 P	Proxy, Proxy.revocable	28.2, 10.5	Proxy	pending		3
 NS	Module namespace exotic object (type and internal methods only; bindings are M5 s3's)	28.3, 10.4.6	none in M4: language/module-code/namespace imports modules and is M5 s3's	pending		3

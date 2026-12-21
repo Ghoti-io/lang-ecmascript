@@ -70,8 +70,9 @@ GLECMA_KERNEL(bigint_compare, glecma_kernel_bigint_compare, POLLED, BITS, 2, ALL
 GLECMA_KERNEL(bigint_to_string, glecma_kernel_bigint_to_string, POLLED, BITS, 2, THROW | ALLOC, NONE, NONE)
 
 /* ---- Functions (clause 20.2) ------------------------------------------------------------------------------- */
-GLECMA_KERNEL(function_source_text, glecma_kernel_function_source_text, POLLED, STRING_CODE_UNITS, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(function_to_string, glecma_kernel_function_to_string, POLLED, STRING_CODE_UNITS, 1, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(bound_function_create, glecma_kernel_bound_function_create, BOUNDED, NONE, 4, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bound_unwrap, glecma_kernel_bound_unwrap, POLLED, NONE, 3, ALLOC, NONE, NONE)
 GLECMA_KERNEL(compile_source, glecma_kernel_compile_source, POLLED, SOURCE_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(direct_eval_source, glecma_kernel_direct_eval_source, POLLED, SOURCE_CODE_UNITS, 6, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(hidden_function, glecma_kernel_hidden_function, BOUNDED, NONE, 4, THROW | ALLOC, NONE, NONE)
@@ -79,3 +80,24 @@ GLECMA_KERNEL(hidden_function, glecma_kernel_hidden_function, BOUNDED, NONE, 4, 
 /* ---- Suspendable frames (clause 27) --------------------------------------------------------------------- */
 GLECMA_KERNEL(coroutine_state, glecma_kernel_coroutine_state, BOUNDED, NONE, 2, THROW | ALLOC, OBJECT, NONE)
 GLECMA_KERNEL(coroutine_close, glecma_kernel_coroutine_close, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, OBJECT)
+
+/* ---- The global object's string functions (clauses 19.2.6 and B.2.1) ------------------------------------- */
+GLECMA_KERNEL(uri_encode, glecma_kernel_uri_encode, POLLED, STRING_CODE_UNITS, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(uri_decode, glecma_kernel_uri_decode, POLLED, STRING_CODE_UNITS, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(global_escape, glecma_kernel_global_escape, POLLED, STRING_CODE_UNITS, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(global_unescape, glecma_kernel_global_unescape, POLLED, STRING_CODE_UNITS, 1, THROW | ALLOC, NONE, NONE)
+
+/* ---- Kernels bound directly as built-ins (clauses 20.2 to 20.5) ------------------------------------------ */
+GLECMA_KERNEL(boolean_value_of, glecma_kernel_boolean_value_of, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(boolean_to_string, glecma_kernel_boolean_to_string, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(symbol_value_of, glecma_kernel_symbol_value_of, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(symbol_to_primitive, glecma_kernel_symbol_to_primitive, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(symbol_to_string, glecma_kernel_symbol_to_string, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(symbol_get_description, glecma_kernel_symbol_get_description, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(symbol_key_for, glecma_kernel_symbol_key_for, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(symbol_for, glecma_kernel_symbol_for, POLLED, STRING_CODE_UNITS, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(error_is_error, glecma_kernel_error_is_error, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
+GLECMA_KERNEL(error_capture, glecma_kernel_error_capture, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
+GLECMA_KERNEL(error_stack, glecma_kernel_error_stack, BOUNDED, NONE, 2, ALLOC, NONE, NONE)
+GLECMA_KERNEL(function_throw_type_error, glecma_kernel_function_throw_type_error, BOUNDED, NONE, 0, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(object_is, glecma_kernel_object_is, POLLED, STRING_CODE_UNITS, 2, NONE, NONE, NONE)

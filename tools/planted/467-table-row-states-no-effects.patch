@@ -1,11 +1,11 @@
 --- a/src/builtins/builtins.def
 +++ b/src/builtins/builtins.def
-@@ -154,7 +154,7 @@
- 
- GLECMA_VALUE(O, OBJECT_PROTOTYPE, "constructor", WC, INTRINSIC(OBJECT), NULL, NULL)
+@@ -199,7 +199,7 @@
+ GLECMA_FUNCTION(OBJECT_PROTOTYPE_DEFINE_SETTER, O, DATA, UNIT, OBJECT_PROTOTYPE, "__defineSetter__", "__defineSetter__", 2, WC,
+     builtin_object_define_accessor, NONE, 1, NONE, NO, NULL, NULL)
  GLECMA_FUNCTION(OBJECT_PROTOTYPE_HAS_OWN_PROPERTY, O, DATA, UNIT, OBJECT_PROTOTYPE, "hasOwnProperty", "hasOwnProperty", 1, WC,
 -    builtin_object_has_own_property, NONE, 0, fast_object_has_own_property, YES, NULL, NULL)
 +    builtin_object_has_own_property, NONE, 0, fast_object_has_own_property, , NULL, NULL)
- GLECMA_FUNCTION(OBJECT_PROTOTYPE_TO_STRING, O, DATA, UNIT, OBJECT_PROTOTYPE, "toString", "toString", 0, WC,
-     builtin_object_to_string, NONE, 0, NONE, YES, NULL, NULL)
- GLECMA_FUNCTION(OBJECT_PROTOTYPE_VALUE_OF, O, DATA, UNIT, OBJECT_PROTOTYPE, "valueOf", "valueOf", 0, WC,
+ GLECMA_FUNCTION(OBJECT_PROTOTYPE_LOOKUP_GETTER, O, DATA, UNIT, OBJECT_PROTOTYPE, "__lookupGetter__", "__lookupGetter__", 1, WC,
+     builtin_object_lookup_accessor, NONE, 0, NONE, YES, NULL, NULL)
+ GLECMA_FUNCTION(OBJECT_PROTOTYPE_LOOKUP_SETTER, O, DATA, UNIT, OBJECT_PROTOTYPE, "__lookupSetter__", "__lookupSetter__", 1, WC,

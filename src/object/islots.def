@@ -50,3 +50,4 @@ GLECMA_ISLOT(ASYNC_GENERATOR_QUEUE, 21, "[[AsyncGeneratorQueue]]: a list of requ
 GLECMA_ISLOT(ASYNC_GENERATOR_STATE, 22, "[[AsyncGeneratorState]] as the driver sees it: 0 waiting, 1 running, 2 done")
 GLECMA_ISLOT(SYNC_ITERATOR_RECORD, 23, "[[SyncIteratorRecord]] of an async-from-sync iterator: [iterator, next]")
 GLECMA_ISLOT(PROMISE_REALM, 24, "the realm a promise was made in, written once when it is made (the host's rejection hook reports it)")
+GLECMA_ISLOT(PARAMETER_MAP, 25, "true on an unmapped arguments object, whose [[ParameterMap]] is present and undefined")

@@ -385,6 +385,15 @@ def build_inventory(root, spec_rows, catalog):
     return inventory, props, seen, problems, groups
 
 
+def later_properties(group):
+    """The property names a group's story column says a later story builds: "2 (parseFloat, parseInt: 4; JSON: 9)"."""
+    inside = re.search(r"\((.*)\)", group.get("story", ""))
+    names = set()
+    for part in inside.group(1).split(";") if inside else ():
+        names.update(n.strip() for n in part.split(":")[0].split(","))
+    return names
+
+
 def compare(inventory, props, seen, groups, extensions):
     problems = []
     for row in inventory:
@@ -418,7 +427,10 @@ def compare(inventory, props, seen, groups, extensions):
         problems.append("extra: tables line %d: %s.%s is no property of the 17th edition and no extension names it" %
                         (tp["line"], owner, key))
     for row in inventory:
-        if row["group"] != "?" and groups[row["group"]]["status"] == "done" and row["status"] != "built":
+        # The heading of an accessor is listed beside its getter and setter, which are what the tables hold.
+        heading = (row["owner_id"], row["key"], "GETTER") in props
+        if row["group"] != "?" and groups[row["group"]]["status"] == "done" and row["status"] != "built" and \
+                not heading and row["key"] not in later_properties(groups[row["group"]]):
             problems.append("missing: %s.%s (clause %s) of group %s, which the catalog marks done" %
                             (row["owner"], row["key"], row["clause"], row["group"]))
     return problems

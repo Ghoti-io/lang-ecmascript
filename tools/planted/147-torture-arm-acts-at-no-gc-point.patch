@@ -1,11 +1,11 @@
 --- a/Makefile
 +++ b/Makefile
-@@ -576,7 +576,7 @@
- 		if [ $$g = 0 ]; then want=$$(getconf PAGESIZE); genv=; else want=$$g; genv=GLECMA_TEST_PAGE_GRANULE=$$g; fi; \
- 		for t in $(TORTURE_SUITES); do \
- 			printf '\n### %s under torture, relocation and verify, granule %s ###\n\n' "$$t" "$$want"; \
--			$(TORTURE_ENV_CLEAN) $$genv GRHEAP_TORTURE=1 GRHEAP_VERIFY=1 GRHEAP_RELOCATE=1 GLECMA_TEST_GC_REPORT=$$report \
-+			$(TORTURE_ENV_CLEAN) $$genv GRHEAP_VERIFY=1 GRHEAP_RELOCATE=1 GLECMA_TEST_GC_REPORT=$$report \
- 				LD_LIBRARY_PATH="$(RELOCATE_LIBDIR):$(TEST_LD_PATH)" tools/run-gtest-full.sh $(APP_DIR)/$$t$(EXE_EXTENSION) || exit 1; \
- 		done; \
- 		python3 tools/check-gc-points.py --mode torture --granule $$want --report $$report --kinds tests/data-gc-point-kinds.tsv || exit 1; \
+@@ -855,7 +855,7 @@
+ granule-env = $(if $(filter 0,$(1)),,GLECMA_TEST_PAGE_GRANULE=$(1))
+ granule-size = $(if $(filter 0,$(1)),$(TORTURE_PAGE),$(1))
+ 
+-ARM_ENV_torture = GRHEAP_TORTURE=1 GRHEAP_VERIFY=1 GRHEAP_RELOCATE=1
++ARM_ENV_torture = GRHEAP_VERIFY=1 GRHEAP_RELOCATE=1
+ ARM_ENV_mark = GRHEAP_MARK_TORTURE=1
+ ARM_LIBPATH_torture = $(RELOCATE_LIBDIR):$(TEST_LD_PATH)
+ ARM_LIBPATH_mark = $(TEST_LD_PATH)

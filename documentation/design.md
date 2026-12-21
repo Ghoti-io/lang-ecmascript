@@ -3407,7 +3407,57 @@ agent's hash seed, so no ordinal's draw can wrap onto it.
 RegExp legacy statics) is a row of `src/realm/extensions.def` and has a realm option that turns it off. A realm is made
 with every extension on unless the `GLECMA_RealmOptions` of `glecma_realm_create_with` set the extension's bit in
 `extensions_off`; `glecma_realm_extension_enabled` reads it, and the code of an extension reads that and not a
-global. The options exist before the extensions do: a story that builds an extension adds no mechanism.
+global: the loader of the property tables skips the rows of an extension that is off (`Error.captureStackTrace` and
+`Error.stackTraceLimit`). Their rows state no `feature`.
+
+### The restricted properties of functions
+
+No function has an own `caller` or `arguments`, sloppy functions included. A read of either reaches the accessors of
+`Function.prototype`, which always throw a TypeError (clause 10.2.4). The edition permits a host to give sloppy
+functions own properties instead; this engine does not, so no script can walk its callers. The test262 tests that
+expect the permitted extension are recorded as implementation-defined.
+
+### Stack traces
+
+The **stack extension** (`GLECMA_EXTENSION_STACK`) is what engines share beyond the edition: the `stack` property of
+error objects, `Error.captureStackTrace` and `Error.stackTraceLimit`. With it off none of the three exists and an
+error object's own keys are the edition's.
+
+**The trace.** An error object holds a structured trace, taken when it is made (by a constructor, by the engine for
+an error it raises itself, or by `Error.captureStackTrace`): an array of slots, the reserved word for asynchronous
+parent frames (undefined today) and then ten fields a frame (`src/object/error_stack.h`): the function's name, the
+script's id, its URL and its source map URL, the line, the column, the source offset, the offset the function starts
+at, the realm, and the flags `native`, `async`, `constructor`, `top-level`, `eval` and `built-in`. The newest frame is
+first. A public built-in is one frame, with its name, `native` and `built-in` and no position, whether it runs as a
+frame of dialect code or is a kernel running in none; a private helper of the dialect is not a frame. The capture
+depth counts the frames a trace holds. A script's URL and source map URL are empty (no host API gives a source a name
+yet), the script id is unique in the process, and the realm is the current one, since a function carries none.
+
+**Which frames.** As V8 does, a trace leaves out the frames down to and including the one running the constructor the
+error was made by (its new target), so an error's constructors and their `super` calls are not frames; a new target
+that no frame runs leaves a trace with none. `Error.captureStackTrace(object, function)` leaves out the frames down to
+and including that function's. `Error.stackTraceLimit` is read at each capture: it starts at 10, is truncated toward
+zero, a negative number or NaN is zero, and a value that is no Number leaves the `stack` property `undefined`.
+
+**The string.** `stack` is an own data property, writable and configurable and not enumerable, made with the error
+and never recomputed. (V8 gives the object `captureStackTrace` is given an accessor; here it is the same data
+property.) The default layout is a header and one line a frame:
+
+```
+RangeError: boom
+    at f (script.js:2:3)
+    at new C (script.js:5:1)
+    at Array.map (native)
+```
+
+The header is made from the data properties `name` and `message` found along the prototype chain, without calling a
+getter or a conversion; a host's formatter (`glecma_agent_set_stack_formatter`, an internal entry until the host API
+publishes it) is given the header, the frames and the realm, may leave frames out, and runs no script: a run, a call
+or a construct asked for while it is running is refused.
+
+**Positions.** The position of a frame is the one the unit's position table gives for the instruction that was
+running, which is the start of the statement or expression that has one; a call has none of its own, so a column is
+the start of its statement. Columns in the string count from 1.
 
 **Sharing.** Atoms, the registered-symbol table and the well-known symbols
 belong to the agent, so two realms of one agent make the same atom for the same
@@ -4317,8 +4367,11 @@ The decisions that a reader may overrule:
 
 - The prototype that `GetPrototypeFromConstructor` falls back on is the current realm's, not the new target's function's
   realm, until a second realm is built.
-- `Function.prototype.apply` completes when the array-like is read without running script, and otherwise ends the run
-  with the internal unsupported reason: a general array-like needs a variadic call from the dialect.
+- `Function.prototype.call` and `apply` stay native routines: each already answers a delegate, which is the tail
+  call of clauses 20.2.3.1 and 20.2.3.3 (no frame stays under the callee), for any number of arguments, so a dialect
+  form would only add a frame and a copy. `apply` reads an array-like itself while that runs no script; one with an
+  accessor or a `length` that is no Number is read by the routine `apply_array_like` into an array of the engine's own
+  (at most 65,536 elements, the RangeError of too deep a stack past it), which then tail calls `apply` again.
 - The kernel `error_create` is total over its operands (a non-object prototype gives an object with none), as every
   kernel is, so that its gate row may feed it any operand.
 
@@ -4335,11 +4388,20 @@ The decisions that a reader may overrule:
 - `String.raw` is not built: no pair of `language/` names it (measured 2026-12-18 over the 44,065 pairs of the
   execution score, none of the tests of `language/` or `annexB/language/` mentions it), so it is M4 s5's.
 - A bound function (`src/builtins/builtins.c`) is a native function whose target, bound `this` and bound arguments are
-  in the `[[BoundTargetFunction]]`, `[[BoundThis]]` and `[[BoundArguments]]` slots; its call is a delegate to the target
-  with the bound arguments first. It is call-only: `[[Construct]]` of a bound function ends the run with the internal
-  unsupported reason, because the dialect has no construct form with an explicit new target yet. Its `length` and `name`
-  are defined by `Function.prototype.bind` in the dialect (clause 20.2.3.2) after the kernel `bound_function_create`
-  makes the object.
+  in the `[[BoundTargetFunction]]`, `[[BoundThis]]` and `[[BoundArguments]]` slots. The kernel `bound_unwrap` resolves a
+  whole chain of binds at once, polled: no step of it is observable, so a chain takes neither a frame nor a handle per
+  bind. A call is then a delegate to the final target; a construct (a bound function of a constructor has
+  `[[Construct]]`) is the routine `bound_construct`, which constructs that target with the new target the chain
+  leaves. Its `length` and `name` are defined by `Function.prototype.bind` in the dialect (clause 20.2.3.2) after the
+  kernel `bound_function_create` makes the object.
+- `%ThrowTypeError%` is one frozen function a realm, the getter and setter of `Function.prototype`'s `arguments` and
+  `caller` and of the `callee` of an unmapped arguments object (clause 10.2.4). No function has own `caller` or
+  `arguments` properties, so reading either of a sloppy function throws too; engines that add them as an extension
+  answer `null` there.
+- The own keys of an intrinsic are in the order of its table's rows, which follows V8's where the specification fixes
+  none. The global object's order is the tables' section order.
+- `Object.is`, `Function.prototype.toString`, the `Boolean.prototype` and `Symbol.prototype` methods, `Symbol.keyFor`
+  and `Error.isError` are kernels bound directly as the functions.
 - Dynamic code is compiled by one kernel, `compile_source`, which parses a string, compiles it and answers a function
   object that runs it in the current realm's global environment. Indirect `eval` compiles an *eval* unit (kind EVAL: its
   `this` is the global object, and `var` and function declarations it makes are deletable). An eval unit that declares
@@ -4359,8 +4421,8 @@ The decisions that a reader may overrule:
   was made in, in a slot written once when it is made, for the host's rejection hook. The resolving functions of
   one promise share an array holding the already-resolved flag. The constructor, `then`, `catch`, `Promise.resolve` and
   `Promise.reject` build the intrinsic capability only: a subclass, a species constructor or another receiver of
-  `Promise.resolve` needs a construct with an explicit new target from the dialect and ends the run with the unsupported
-  reason, as a bound function's construct does.
+  `Promise.resolve` needs a construct with an explicit new target from the dialect, which is not yet written there, and
+  ends the run with the unsupported reason.
 - The job queue is drained by the run itself. When the bottom frame of a run returns, the oldest job is called as a new
   bottom frame, and the run ends when the queue is empty (`next_job` in `src/interp/interp.c`); a job's value is not the
   run's result, and an exception that escapes a job is dropped (the engine's own jobs catch theirs, and reporting an

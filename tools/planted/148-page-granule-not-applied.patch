@@ -1,11 +1,11 @@
 --- a/Makefile
 +++ b/Makefile
-@@ -587,7 +587,7 @@
- 	@mkdir -p $(BUILD_DIR)
- 	@for g in $(TORTURE_GRANULES); do \
- 		report=$(BUILD_DIR)/mark-torture-$$g.report; : > $$report; \
--		if [ $$g = 0 ]; then want=$$(getconf PAGESIZE); genv=; else want=$$g; genv=GLECMA_TEST_PAGE_GRANULE=$$g; fi; \
-+		if [ $$g = 0 ]; then want=$$(getconf PAGESIZE); genv=; else want=$$g; genv=; fi; \
- 		for t in $(TORTURE_SUITES); do \
- 			printf '\n### %s under the interleaved mark, granule %s ###\n\n' "$$t" "$$want"; \
- 			$(TORTURE_ENV_CLEAN) $$genv GRHEAP_MARK_TORTURE=1 GLECMA_TEST_GC_REPORT=$$report \
+@@ -852,7 +852,7 @@
+ # The arm numbers of one suite: 0, or one a shard.
+ arm-shards = $(if $(TORTURE_SHARDS_$(1)),$(shell seq 0 $$(($(TORTURE_SHARDS_$(1)) - 1))),0)
+ arm-shard-word = $(if $(TORTURE_SHARDS_$(1)),$(2)/$(TORTURE_SHARDS_$(1)),-)
+-granule-env = $(if $(filter 0,$(1)),,GLECMA_TEST_PAGE_GRANULE=$(1))
++granule-env = 
+ granule-size = $(if $(filter 0,$(1)),$(TORTURE_PAGE),$(1))
+ 
+ ARM_ENV_torture = GRHEAP_TORTURE=1 GRHEAP_VERIFY=1 GRHEAP_RELOCATE=1

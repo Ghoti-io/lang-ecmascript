@@ -60,6 +60,11 @@ struct RoutineRow {
 
 // The routines a C routine returns: delegates.def's rows, less the ones an instruction of the interpreter returns
 // (those are tested with the interpreter).
+// A routine a built-in function's C code returns, which no object operation does.
+inline bool from_a_builtin(const std::string & producers) {
+  return producers.rfind("builtin_", 0) == 0 || producers.rfind("bound_", 0) == 0;
+}
+
 inline const std::vector<RoutineRow> & routine_table() {
   static const std::vector<RoutineRow> rows = {
 #define GLECMA_DELEGATE(id, name, arity, producers) {GLECMA_ROUTINE_##id, name, arity, producers},
@@ -70,7 +75,8 @@ inline const std::vector<RoutineRow> & routine_table() {
   if (c_rows.empty()) {
     for (const RoutineRow & r : rows) {
       if (std::string(r.returned_by).rfind("interp:", 0) != 0 && std::string(r.returned_by).rfind("later:", 0) != 0 &&
-          std::string(r.returned_by).rfind("image:", 0) != 0 && std::string(r.returned_by).rfind("array:", 0) != 0) {
+          std::string(r.returned_by).rfind("image:", 0) != 0 && std::string(r.returned_by).rfind("array:", 0) != 0 &&
+          !from_a_builtin(r.returned_by)) {
         c_rows.push_back(r);
       }
     }
@@ -80,7 +86,7 @@ inline const std::vector<RoutineRow> & routine_table() {
 
 inline size_t interpreter_routine_count() {
   size_t n = 0;
-#define GLECMA_DELEGATE(id, name, arity, producers) n += std::string(producers).rfind("interp:", 0) == 0 || std::string(producers).rfind("later:", 0) == 0 || std::string(producers).rfind("image:", 0) == 0 || std::string(producers).rfind("array:", 0) == 0 ? 1u : 0u;
+#define GLECMA_DELEGATE(id, name, arity, producers) n += std::string(producers).rfind("interp:", 0) == 0 || std::string(producers).rfind("later:", 0) == 0 || std::string(producers).rfind("image:", 0) == 0 || std::string(producers).rfind("array:", 0) == 0 || from_a_builtin(producers) ? 1u : 0u;
 #include "object/delegates.def"
 #undef GLECMA_DELEGATE
   return n;

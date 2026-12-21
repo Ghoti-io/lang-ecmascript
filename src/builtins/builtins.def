@@ -67,7 +67,8 @@
  *
  *   GLECMA_VALUE(group, owner, key, attrs, vkind, value, build_option, feature)
  *       A data property that holds a value. vkind and value: INTRINSIC(X) the intrinsic %X% (an object); STRING("t");
- *       NUMBER(x); UNDEFINED; WELL_KNOWN(X) the well-known symbol Symbol.x; GLOBAL_OBJECT; CREATION_NUMBER(x), a
+ *       NUMBER(x); UNDEFINED; WELL_KNOWN(X) the well-known symbol Symbol.x; GLOBAL_OBJECT; THROWER, which makes the
+ *       property an accessor whose get and set are %ThrowTypeError% (clause 10.2.4); CREATION_NUMBER(x), a
  *       number the object has from its creation (the length of an Array exotic or String exotic object), which the
  *       loader checks and does not define.
  *
@@ -86,6 +87,7 @@ GLECMA_OBJECT(E, REFERENCE_ERROR, FUNCTION, ERROR)
 GLECMA_OBJECT(E, SYNTAX_ERROR, FUNCTION, ERROR)
 GLECMA_OBJECT(E, TYPE_ERROR, FUNCTION, ERROR)
 GLECMA_OBJECT(E, URI_ERROR, FUNCTION, ERROR)
+GLECMA_OBJECT(E, AGGREGATE_ERROR, FUNCTION, ERROR)
 GLECMA_OBJECT(E, ERROR_PROTOTYPE, REALM, OBJECT_PROTOTYPE)
 GLECMA_OBJECT(E, EVAL_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
 GLECMA_OBJECT(E, RANGE_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
@@ -93,9 +95,16 @@ GLECMA_OBJECT(E, REFERENCE_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
 GLECMA_OBJECT(E, SYNTAX_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
 GLECMA_OBJECT(E, TYPE_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
 GLECMA_OBJECT(E, URI_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
+GLECMA_OBJECT(E, AGGREGATE_ERROR_PROTOTYPE, REALM, ERROR_PROTOTYPE)
 
 GLECMA_FUNCTION(ERROR, E, DATA, CTOR, GLOBAL, "Error", "Error", 1, WC, builtin_error, ERROR, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(E, ERROR, "prototype", NONE, INTRINSIC(ERROR_PROTOTYPE), NULL, NULL)
+/* The stack extension (documentation/design.md, "Stack traces"): a realm made with it off has neither. */
+GLECMA_FUNCTION(ERROR_CAPTURE_STACK_TRACE, E, DATA, UNIT, ERROR, "captureStackTrace", "captureStackTrace", 2, WC,
+    builtin_error_capture_stack_trace, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ERROR_IS_ERROR, E, DATA, DIRECT, ERROR, "isError", "isError", 1, WC, builtin_kernel_error_is_error, NONE, 0,
+    NONE, YES, NULL, NULL)
+GLECMA_VALUE(E, ERROR, "stackTraceLimit", WEC, NUMBER(10), NULL, NULL)
 GLECMA_FUNCTION(EVAL_ERROR, E, DATA, CTOR, GLOBAL, "EvalError", "EvalError", 1, WC, builtin_error, EVAL_ERROR, 1, NONE, YES,
     NULL, NULL)
 GLECMA_VALUE(E, EVAL_ERROR, "prototype", NONE, INTRINSIC(EVAL_ERROR_PROTOTYPE), NULL, NULL)
@@ -114,12 +123,15 @@ GLECMA_VALUE(E, TYPE_ERROR, "prototype", NONE, INTRINSIC(TYPE_ERROR_PROTOTYPE), 
 GLECMA_FUNCTION(URI_ERROR, E, DATA, CTOR, GLOBAL, "URIError", "URIError", 1, WC, builtin_error, URI_ERROR, 6, NONE, YES, NULL,
     NULL)
 GLECMA_VALUE(E, URI_ERROR, "prototype", NONE, INTRINSIC(URI_ERROR_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(AGGREGATE_ERROR, E, DATA, CTOR, GLOBAL, "AggregateError", "AggregateError", 2, WC, builtin_aggregate_error,
+    AGGREGATE_ERROR, 7, NONE, NO, NULL, NULL)
+GLECMA_VALUE(E, AGGREGATE_ERROR, "prototype", NONE, INTRINSIC(AGGREGATE_ERROR_PROTOTYPE), NULL, NULL)
 
 GLECMA_VALUE(E, ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(ERROR), NULL, NULL)
-GLECMA_FUNCTION(ERROR_PROTOTYPE_TO_STRING, E, DATA, UNIT, ERROR_PROTOTYPE, "toString", "toString", 0, WC,
-    builtin_error_to_string, NONE, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(E, ERROR_PROTOTYPE, "name", WC, STRING("Error"), NULL, NULL)
 GLECMA_VALUE(E, ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
+GLECMA_FUNCTION(ERROR_PROTOTYPE_TO_STRING, E, DATA, UNIT, ERROR_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_error_to_string, NONE, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(EVAL_ERROR), NULL, NULL)
 GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "name", WC, STRING("EvalError"), NULL, NULL)
 GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
@@ -138,6 +150,9 @@ GLECMA_VALUE(E, TYPE_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
 GLECMA_VALUE(E, URI_ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(URI_ERROR), NULL, NULL)
 GLECMA_VALUE(E, URI_ERROR_PROTOTYPE, "name", WC, STRING("URIError"), NULL, NULL)
 GLECMA_VALUE(E, URI_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
+GLECMA_VALUE(E, AGGREGATE_ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(AGGREGATE_ERROR), NULL, NULL)
+GLECMA_VALUE(E, AGGREGATE_ERROR_PROTOTYPE, "name", WC, STRING("AggregateError"), NULL, NULL)
+GLECMA_VALUE(E, AGGREGATE_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
 
 /* ---- Object (clause 20.1) ------------------------------------------------------------------------------------- */
 GLECMA_OBJECT(O, OBJECT, FUNCTION, FUNCTION_PROTOTYPE)
@@ -145,33 +160,98 @@ GLECMA_OBJECT(O, OBJECT_PROTOTYPE, REALM, NONE)
 
 GLECMA_FUNCTION(OBJECT, O, DATA, CTOR, GLOBAL, "Object", "Object", 1, WC, builtin_object, OBJECT, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(O, OBJECT, "prototype", NONE, INTRINSIC(OBJECT_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(OBJECT_ASSIGN, O, DATA, UNIT, OBJECT, "assign", "assign", 2, WC,
+    builtin_object_assign, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_GET_OWN_PROPERTY_DESCRIPTOR, O, DATA, UNIT, OBJECT, "getOwnPropertyDescriptor", "getOwnPropertyDescriptor", 2, WC,
+    builtin_object_get_own_property_descriptor, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_GET_OWN_PROPERTY_DESCRIPTORS, O, DATA, UNIT, OBJECT, "getOwnPropertyDescriptors", "getOwnPropertyDescriptors", 1, WC,
+    builtin_object_get_own_property_descriptors, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_GET_OWN_PROPERTY_NAMES, O, DATA, UNIT, OBJECT, "getOwnPropertyNames", "getOwnPropertyNames", 1, WC,
+    builtin_object_get_own_property_keys, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_GET_OWN_PROPERTY_SYMBOLS, O, DATA, UNIT, OBJECT, "getOwnPropertySymbols", "getOwnPropertySymbols", 1, WC,
+    builtin_object_get_own_property_keys, NONE, 1, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_HAS_OWN, O, DATA, UNIT, OBJECT, "hasOwn", "hasOwn", 2, WC,
+    builtin_object_has_own, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_IS, O, DATA, DIRECT, OBJECT, "is", "is", 2, WC,
+    builtin_kernel_object_is, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PREVENT_EXTENSIONS, O, DATA, UNIT, OBJECT, "preventExtensions", "preventExtensions", 1, WC,
+    builtin_object_prevent_extensions, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_SEAL, O, DATA, UNIT, OBJECT, "seal", "seal", 1, WC,
+    builtin_object_set_integrity, NONE, 1, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_CREATE, O, DATA, UNIT, OBJECT, "create", "create", 2, WC,
+    builtin_object_create, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_DEFINE_PROPERTIES, O, DATA, UNIT, OBJECT, "defineProperties", "defineProperties", 2, WC,
+    builtin_object_define_properties, NONE, 0, NONE, NO, NULL, NULL)
 GLECMA_FUNCTION(OBJECT_DEFINE_PROPERTY, O, DATA, UNIT, OBJECT, "defineProperty", "defineProperty", 3, WC,
     builtin_object_define_property, NONE, 0, NONE, NO, NULL, NULL)
-GLECMA_FUNCTION(OBJECT_GET_OWN_PROPERTY_DESCRIPTOR, O, DATA, UNIT, OBJECT, "getOwnPropertyDescriptor",
-    "getOwnPropertyDescriptor", 2, WC, builtin_object_get_own_property_descriptor, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_FREEZE, O, DATA, UNIT, OBJECT, "freeze", "freeze", 1, WC,
+    builtin_object_set_integrity, NONE, 2, NONE, NO, NULL, NULL)
 GLECMA_FUNCTION(OBJECT_GET_PROTOTYPE_OF, O, DATA, UNIT, OBJECT, "getPrototypeOf", "getPrototypeOf", 1, WC,
     builtin_object_get_prototype_of, NONE, 0, NONE, YES, NULL, NULL)
-GLECMA_FUNCTION(OBJECT_IS, O, DATA, DIRECT, OBJECT, "is", "is", 2, WC, builtin_kernel_object_is, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_SET_PROTOTYPE_OF, O, DATA, UNIT, OBJECT, "setPrototypeOf", "setPrototypeOf", 2, WC,
+    builtin_object_set_prototype_of, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_IS_EXTENSIBLE, O, DATA, UNIT, OBJECT, "isExtensible", "isExtensible", 1, WC,
+    builtin_object_is_extensible, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_IS_FROZEN, O, DATA, UNIT, OBJECT, "isFrozen", "isFrozen", 1, WC,
+    builtin_object_test_integrity, NONE, 2, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_IS_SEALED, O, DATA, UNIT, OBJECT, "isSealed", "isSealed", 1, WC,
+    builtin_object_test_integrity, NONE, 1, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_KEYS, O, DATA, UNIT, OBJECT, "keys", "keys", 1, WC,
+    builtin_object_enumerate, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_ENTRIES, O, DATA, UNIT, OBJECT, "entries", "entries", 1, WC,
+    builtin_object_enumerate, NONE, 2, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_FROM_ENTRIES, O, DATA, UNIT, OBJECT, "fromEntries", "fromEntries", 1, WC,
+    builtin_object_from_entries, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_VALUES, O, DATA, UNIT, OBJECT, "values", "values", 1, WC,
+    builtin_object_enumerate, NONE, 1, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_GROUP_BY, O, DATA, UNIT, OBJECT, "groupBy", "groupBy", 2, WC,
+    builtin_object_group_by, NONE, 0, NONE, YES, NULL, NULL)
 
 GLECMA_VALUE(O, OBJECT_PROTOTYPE, "constructor", WC, INTRINSIC(OBJECT), NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_DEFINE_GETTER, O, DATA, UNIT, OBJECT_PROTOTYPE, "__defineGetter__", "__defineGetter__", 2, WC,
+    builtin_object_define_accessor, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_DEFINE_SETTER, O, DATA, UNIT, OBJECT_PROTOTYPE, "__defineSetter__", "__defineSetter__", 2, WC,
+    builtin_object_define_accessor, NONE, 1, NONE, NO, NULL, NULL)
 GLECMA_FUNCTION(OBJECT_PROTOTYPE_HAS_OWN_PROPERTY, O, DATA, UNIT, OBJECT_PROTOTYPE, "hasOwnProperty", "hasOwnProperty", 1, WC,
     builtin_object_has_own_property, NONE, 0, fast_object_has_own_property, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_LOOKUP_GETTER, O, DATA, UNIT, OBJECT_PROTOTYPE, "__lookupGetter__", "__lookupGetter__", 1, WC,
+    builtin_object_lookup_accessor, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_LOOKUP_SETTER, O, DATA, UNIT, OBJECT_PROTOTYPE, "__lookupSetter__", "__lookupSetter__", 1, WC,
+    builtin_object_lookup_accessor, NONE, 1, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_IS_PROTOTYPE_OF, O, DATA, UNIT, OBJECT_PROTOTYPE, "isPrototypeOf", "isPrototypeOf", 1, WC,
+    builtin_object_is_prototype_of, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_PROPERTY_IS_ENUMERABLE, O, DATA, UNIT, OBJECT_PROTOTYPE, "propertyIsEnumerable", "propertyIsEnumerable", 1, WC,
+    builtin_object_property_is_enumerable, NONE, 0, NONE, YES, NULL, NULL)
 GLECMA_FUNCTION(OBJECT_PROTOTYPE_TO_STRING, O, DATA, UNIT, OBJECT_PROTOTYPE, "toString", "toString", 0, WC,
     builtin_object_to_string, NONE, 0, NONE, YES, NULL, NULL)
 GLECMA_FUNCTION(OBJECT_PROTOTYPE_VALUE_OF, O, DATA, UNIT, OBJECT_PROTOTYPE, "valueOf", "valueOf", 0, WC,
     builtin_object_value_of, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_GET_PROTO, O, GETTER, UNIT, OBJECT_PROTOTYPE, "__proto__", "get __proto__", 0, C,
+    builtin_object_get_proto, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_SET_PROTO, O, SETTER, UNIT, OBJECT_PROTOTYPE, "__proto__", "set __proto__", 1, C,
+    builtin_object_set_proto, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(OBJECT_PROTOTYPE_TO_LOCALE_STRING, O, DATA, UNIT, OBJECT_PROTOTYPE, "toLocaleString", "toLocaleString", 0, WC,
+    builtin_object_to_locale_string, NONE, 0, NONE, YES, NULL, NULL)
 
 /* ---- Function.prototype (clause 20.2.3) ----------------------------------------------------------------------- */
 GLECMA_OBJECT(F, FUNCTION_PROTOTYPE, REALM, OBJECT_PROTOTYPE)
+GLECMA_OBJECT(F, THROW_TYPE_ERROR, FUNCTION, FUNCTION_PROTOTYPE)
 
-GLECMA_FUNCTION(FUNCTION_PROTOTYPE_CALL, F, DATA, NATIVE, FUNCTION_PROTOTYPE, "call", "call", 1, WC,
-    builtin_native_function_call, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(THROW_TYPE_ERROR, F, DATA, DIRECT, HIDDEN, "", "", 0, NONE, builtin_kernel_function_throw_type_error,
+    THROW_TYPE_ERROR, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(F, FUNCTION_PROTOTYPE, "arguments", C, THROWER, NULL, NULL)
+GLECMA_VALUE(F, FUNCTION_PROTOTYPE, "caller", C, THROWER, NULL, NULL)
+GLECMA_VALUE(F, FUNCTION_PROTOTYPE, "constructor", WC, INTRINSIC(FUNCTION), NULL, NULL)
 GLECMA_FUNCTION(FUNCTION_PROTOTYPE_APPLY, F, DATA, NATIVE, FUNCTION_PROTOTYPE, "apply", "apply", 2, WC,
     builtin_native_function_apply, NONE, 0, NONE, YES, NULL, NULL)
 GLECMA_FUNCTION(FUNCTION_PROTOTYPE_BIND, F, DATA, UNIT, FUNCTION_PROTOTYPE, "bind", "bind", 1, WC, builtin_function_bind, NONE,
     0, NONE, YES, NULL, NULL)
-GLECMA_FUNCTION(FUNCTION_PROTOTYPE_TO_STRING, F, DATA, UNIT, FUNCTION_PROTOTYPE, "toString", "toString", 0, WC,
-    builtin_function_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(FUNCTION_PROTOTYPE_CALL, F, DATA, NATIVE, FUNCTION_PROTOTYPE, "call", "call", 1, WC,
+    builtin_native_function_call, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(FUNCTION_PROTOTYPE_TO_STRING, F, DATA, DIRECT, FUNCTION_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_kernel_function_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(FUNCTION_PROTOTYPE_HAS_INSTANCE, F, DATA, UNIT, FUNCTION_PROTOTYPE, "@@hasInstance", "[Symbol.hasInstance]", 1,
+    NONE, builtin_function_has_instance, NONE, 0, NONE, YES, NULL, NULL)
 
 /* ---- Boolean, Number and Symbol (clauses 20.3, 21.1 and 20.4) ------------------------------------------------- */
 GLECMA_OBJECT(B, BOOLEAN, FUNCTION, FUNCTION_PROTOTYPE)
@@ -184,10 +264,10 @@ GLECMA_OBJECT(S, SYMBOL_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
 GLECMA_FUNCTION(BOOLEAN, B, DATA, CTOR, GLOBAL, "Boolean", "Boolean", 1, WC, builtin_boolean, BOOLEAN, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(B, BOOLEAN, "prototype", NONE, INTRINSIC(BOOLEAN_PROTOTYPE), NULL, NULL)
 GLECMA_VALUE(B, BOOLEAN_PROTOTYPE, "constructor", WC, INTRINSIC(BOOLEAN), NULL, NULL)
-GLECMA_FUNCTION(BOOLEAN_PROTOTYPE_TO_STRING, B, DATA, UNIT, BOOLEAN_PROTOTYPE, "toString", "toString", 0, WC,
-    builtin_boolean_to_string, NONE, 0, NONE, YES, NULL, NULL)
-GLECMA_FUNCTION(BOOLEAN_PROTOTYPE_VALUE_OF, B, DATA, UNIT, BOOLEAN_PROTOTYPE, "valueOf", "valueOf", 0, WC,
-    builtin_boolean_value_of, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(BOOLEAN_PROTOTYPE_TO_STRING, B, DATA, DIRECT, BOOLEAN_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_kernel_boolean_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(BOOLEAN_PROTOTYPE_VALUE_OF, B, DATA, DIRECT, BOOLEAN_PROTOTYPE, "valueOf", "valueOf", 0, WC,
+    builtin_kernel_boolean_value_of, NONE, 0, NONE, YES, NULL, NULL)
 
 GLECMA_FUNCTION(NUMBER, N, DATA, CTOR, GLOBAL, "Number", "Number", 1, WC, builtin_number, NUMBER, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(N, NUMBER, "prototype", NONE, INTRINSIC(NUMBER_PROTOTYPE), NULL, NULL)
@@ -199,14 +279,33 @@ GLECMA_FUNCTION(NUMBER_PROTOTYPE_VALUE_OF, N, DATA, UNIT, NUMBER_PROTOTYPE, "val
 
 GLECMA_FUNCTION(SYMBOL, S, DATA, CTOR, GLOBAL, "Symbol", "Symbol", 0, WC, builtin_symbol, SYMBOL, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(S, SYMBOL, "prototype", NONE, INTRINSIC(SYMBOL_PROTOTYPE), NULL, NULL)
-GLECMA_VALUE(S, SYMBOL, "iterator", NONE, WELL_KNOWN(ITERATOR), NULL, NULL)
+GLECMA_FUNCTION(SYMBOL_FOR, S, DATA, UNIT, SYMBOL, "for", "for", 1, WC,
+    builtin_symbol_for, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SYMBOL_KEY_FOR, S, DATA, DIRECT, SYMBOL, "keyFor", "keyFor", 1, WC,
+    builtin_kernel_symbol_key_for, NONE, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(S, SYMBOL, "asyncIterator", NONE, WELL_KNOWN(ASYNC_ITERATOR), NULL, NULL)
 GLECMA_VALUE(S, SYMBOL, "hasInstance", NONE, WELL_KNOWN(HAS_INSTANCE), NULL, NULL)
-GLECMA_VALUE(S, SYMBOL, "toPrimitive", NONE, WELL_KNOWN(TO_PRIMITIVE), NULL, NULL)
-GLECMA_VALUE(S, SYMBOL, "unscopables", NONE, WELL_KNOWN(UNSCOPABLES), NULL, NULL)
-GLECMA_VALUE(S, SYMBOL, "toStringTag", NONE, WELL_KNOWN(TO_STRING_TAG), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "isConcatSpreadable", NONE, WELL_KNOWN(IS_CONCAT_SPREADABLE), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "iterator", NONE, WELL_KNOWN(ITERATOR), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "match", NONE, WELL_KNOWN(MATCH), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "matchAll", NONE, WELL_KNOWN(MATCH_ALL), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "replace", NONE, WELL_KNOWN(REPLACE), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "search", NONE, WELL_KNOWN(SEARCH), NULL, NULL)
 GLECMA_VALUE(S, SYMBOL, "species", NONE, WELL_KNOWN(SPECIES), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "split", NONE, WELL_KNOWN(SPLIT), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "toPrimitive", NONE, WELL_KNOWN(TO_PRIMITIVE), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "toStringTag", NONE, WELL_KNOWN(TO_STRING_TAG), NULL, NULL)
+GLECMA_VALUE(S, SYMBOL, "unscopables", NONE, WELL_KNOWN(UNSCOPABLES), NULL, NULL)
 GLECMA_VALUE(S, SYMBOL_PROTOTYPE, "constructor", WC, INTRINSIC(SYMBOL), NULL, NULL)
+GLECMA_FUNCTION(SYMBOL_PROTOTYPE_TO_STRING, S, DATA, DIRECT, SYMBOL_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_kernel_symbol_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SYMBOL_PROTOTYPE_VALUE_OF, S, DATA, DIRECT, SYMBOL_PROTOTYPE, "valueOf", "valueOf", 0, WC,
+    builtin_kernel_symbol_value_of, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SYMBOL_PROTOTYPE_DESCRIPTION, S, GETTER, DIRECT, SYMBOL_PROTOTYPE, "description", "get description", 0, C,
+    builtin_kernel_symbol_get_description, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(S, SYMBOL_PROTOTYPE, "@@toStringTag", C, STRING("Symbol"), NULL, NULL)
+GLECMA_FUNCTION(SYMBOL_PROTOTYPE_TO_PRIMITIVE, S, DATA, DIRECT, SYMBOL_PROTOTYPE, "@@toPrimitive", "[Symbol.toPrimitive]", 1, C,
+    builtin_kernel_symbol_to_primitive, NONE, 0, NONE, YES, NULL, NULL)
 
 /* ---- Array (clause 23.1) -------------------------------------------------------------------------------------- */
 GLECMA_OBJECT(A, ARRAY, FUNCTION, FUNCTION_PROTOTYPE)
@@ -288,9 +387,6 @@ GLECMA_OBJECT(G, EVAL, FUNCTION, FUNCTION_PROTOTYPE)
 GLECMA_FUNCTION(FUNCTION, F, DATA, CTOR, GLOBAL, "Function", "Function", 1, WC, builtin_function, FUNCTION, 0, NONE, NO, NULL,
     NULL)
 GLECMA_VALUE(F, FUNCTION, "prototype", NONE, INTRINSIC(FUNCTION_PROTOTYPE), NULL, NULL)
-GLECMA_VALUE(F, FUNCTION_PROTOTYPE, "constructor", WC, INTRINSIC(FUNCTION), NULL, NULL)
-GLECMA_FUNCTION(FUNCTION_PROTOTYPE_HAS_INSTANCE, F, DATA, UNIT, FUNCTION_PROTOTYPE, "@@hasInstance", "[Symbol.hasInstance]", 1,
-    NONE, builtin_function_has_instance, NONE, 0, NONE, YES, NULL, NULL)
 GLECMA_FUNCTION(EVAL, G, DATA, UNIT, GLOBAL, "eval", "eval", 1, WC, builtin_eval, EVAL, 0, NONE, NO, NULL, NULL)
 
 /* ---- Promise (clause 27.2) ---------------------------------------------------------------------------------- */
@@ -360,6 +456,22 @@ GLECMA_FUNCTION(GENERATOR_RETURN_FULFILLED, AG, DATA, UNIT, HIDDEN, "", "", 1, N
     NONE, 0, NONE, NO, NULL, NULL)
 GLECMA_FUNCTION(GENERATOR_RETURN_REJECTED, AG, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_async_generator_return_rejected,
     NONE, 0, NONE, NO, NULL, NULL)
+
+/* ---- The global functions (clauses 19.2 and B.2.1) --------------------------------------------------------- */
+GLECMA_FUNCTION(IS_FINITE, G, DATA, UNIT, GLOBAL, "isFinite", "isFinite", 1, WC, builtin_is_finite, NONE, 0, NONE, YES,
+    NULL, NULL)
+GLECMA_FUNCTION(IS_NAN, G, DATA, UNIT, GLOBAL, "isNaN", "isNaN", 1, WC, builtin_is_nan, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DECODE_URI, G, DATA, UNIT, GLOBAL, "decodeURI", "decodeURI", 1, WC, builtin_decode_uri, NONE, 1, NONE,
+    YES, NULL, NULL)
+GLECMA_FUNCTION(DECODE_URI_COMPONENT, G, DATA, UNIT, GLOBAL, "decodeURIComponent", "decodeURIComponent", 1, WC,
+    builtin_decode_uri, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(ENCODE_URI, G, DATA, UNIT, GLOBAL, "encodeURI", "encodeURI", 1, WC, builtin_encode_uri, NONE, 1, NONE,
+    YES, NULL, NULL)
+GLECMA_FUNCTION(ENCODE_URI_COMPONENT, G, DATA, UNIT, GLOBAL, "encodeURIComponent", "encodeURIComponent", 1, WC,
+    builtin_encode_uri, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(ESCAPE, G, DATA, UNIT, GLOBAL, "escape", "escape", 1, WC, builtin_escape, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(UNESCAPE, G, DATA, UNIT, GLOBAL, "unescape", "unescape", 1, WC, builtin_unescape, NONE, 0, NONE, YES,
+    NULL, NULL)
 
 /* ---- The global values (clause 19.1) ----------------------------------------------------------------------- */
 GLECMA_VALUE(G, GLOBAL, "globalThis", WC, GLOBAL_OBJECT, NULL, NULL)

@@ -1,0 +1,11 @@
+--- a/src/object/error_stack.c
++++ b/src/object/error_stack.c
+@@ -341,7 +341,7 @@
+   GLECMA_Handle realm = GLECMA_NO_HANDLE, out = GLECMA_NO_HANDLE;
+   GLECMA_Result r = glecma_realm_current(agent, &realm, failure);
+   if (r != GLECMA_OK || realm == GLECMA_NO_HANDLE ||
+-      !glecma_realm_extension_enabled(agent, realm, GLECMA_EXTENSION_STACK)) {
++      false) {
+     return r;
+   }
+   r = glecma_handle_new(agent, GLECMA_UNDEFINED, &out, failure);

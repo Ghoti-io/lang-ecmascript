@@ -834,44 +834,81 @@ RELOCATE_PREFIX ?=
 RELOCATE_LIBDIR = $(abspath $(RELOCATE_PREFIX))/lib/$(SUITE)
 TORTURE_ENV_CLEAN := env -u GRHEAP_TORTURE -u GRHEAP_VERIFY -u GRHEAP_RELOCATE -u GRHEAP_MARK_TORTURE -u GRHEAP_WEAK_POISON -u GLECMA_TEST_PAGE_GRANULE -u GLECMA_TEST_GC_REPORT
 
+# Each gate is a set of independent arms, one a suite (or a shard of a suite) and granule, so that `make -j` runs
+# them beside each other; without a -j of the caller's, the gate runs TORTURE_JOBS of them at once. An arm writes its
+# output to a log of its own and prints it whole when it fails. The logs and collection-point reports of one run of
+# make are under a directory of that run (ARM_RUN), so no run reads another's.
+#
+# TORTURE_SHARDS_<suite> cuts a long suite into that many arms, each running its share of the tests; together they run
+# every test once, and the collection points they report are checked together.
+TORTURE_SHARDS_testRun := 8
+# Arms at once when the caller gave no -j: one a processor, and no more than one a gigabyte of available memory.
+TORTURE_JOBS ?= $(shell awk -v n="$$(nproc 2>/dev/null || echo 1)" '/^MemAvailable:/ { g = int($$2 / 1048576); if (g < n) n = g } END { print (n < 1) ? 1 : n }' /proc/meminfo 2>/dev/null || echo 1)
+TORTURE_PARALLEL = $(if $(filter -j% --jobserver%,$(MAKEFLAGS)),,-j$(TORTURE_JOBS))
+ARM_RUN := $(shell date +%Y%m%d-%H%M%S 2>/dev/null)
+ARM_DIR = $(BUILD_DIR)/arms/$(ARM_RUN)
+TORTURE_PAGE := $(shell getconf PAGESIZE 2>/dev/null)
+
+# The arm numbers of one suite: 0, or one a shard.
+arm-shards = $(if $(TORTURE_SHARDS_$(1)),$(shell seq 0 $$(($(TORTURE_SHARDS_$(1)) - 1))),0)
+arm-shard-word = $(if $(TORTURE_SHARDS_$(1)),$(2)/$(TORTURE_SHARDS_$(1)),-)
+granule-env = $(if $(filter 0,$(1)),,GLECMA_TEST_PAGE_GRANULE=$(1))
+granule-size = $(if $(filter 0,$(1)),$(TORTURE_PAGE),$(1))
+
+ARM_ENV_torture = GRHEAP_TORTURE=1 GRHEAP_VERIFY=1 GRHEAP_RELOCATE=1
+ARM_ENV_mark = GRHEAP_MARK_TORTURE=1
+ARM_LIBPATH_torture = $(RELOCATE_LIBDIR):$(TEST_LD_PATH)
+ARM_LIBPATH_mark = $(TEST_LD_PATH)
+
+# $(1) mode (torture or mark), $(2) granule, $(3) suite, $(4) shard number.
+define GRANULE_ARM
+.PHONY: arm-$(1)-$(2)-$(3)-$(4)
+arm-$(1)-$(2)-$(3)-$(4): $(APP_DIR)/$(3)$(EXE_EXTENSION)
+	@$$(TORTURE_ENV_CLEAN) $$(call granule-env,$(2)) $$(ARM_ENV_$(1)) GLECMA_TEST_GC_REPORT=$$(ARM_DIR)/$(1)-$(2)-$(3)-$(4).report \
+		LD_LIBRARY_PATH="$$(ARM_LIBPATH_$(1))" tools/run-arm.sh $$(ARM_DIR)/$(1)-$(2)-$(3)-$(4).log $(call arm-shard-word,$(3),$(4)) $$<
+
+endef
+
+# $(1) mode, $(2) granule: every arm, then the check of the collection points they reported together.
+define GRANULE_CHECK
+.PHONY: granule-$(1)-$(2)
+granule-$(1)-$(2): $(foreach t,$(TORTURE_SUITES),$(foreach i,$(call arm-shards,$(t)),arm-$(1)-$(2)-$(t)-$(i)))
+	@cat $(foreach t,$(TORTURE_SUITES),$(foreach i,$(call arm-shards,$(t)),$$(ARM_DIR)/$(1)-$(2)-$(t)-$(i).report)) 2>/dev/null >$$(ARM_DIR)/$(1)-$(2).report; \
+	python3 tools/check-gc-points.py --mode $(1) --granule $(call granule-size,$(2)) --report $$(ARM_DIR)/$(1)-$(2).report --kinds tests/data-gc-point-kinds.tsv
+
+endef
+
+# $(1) suite, $(2) shard number.
+define WEAK_ARM
+.PHONY: arm-weak-$(1)-$(2)
+arm-weak-$(1)-$(2): $(APP_DIR)/$(1)$(EXE_EXTENSION)
+	@$$(TORTURE_ENV_CLEAN) GRHEAP_WEAK_POISON=1 GRHEAP_VERIFY=2 LD_LIBRARY_PATH="$$(TEST_LD_PATH)" \
+		tools/run-arm.sh $$(ARM_DIR)/weak-$(1)-$(2).log $(call arm-shard-word,$(1),$(2)) $$<
+
+endef
+
+$(foreach m,torture mark,$(foreach g,$(TORTURE_GRANULES),$(foreach t,$(TORTURE_SUITES),$(foreach i,$(call arm-shards,$(t)),$(eval $(call GRANULE_ARM,$(m),$(g),$(t),$(i)))))$(eval $(call GRANULE_CHECK,$(m),$(g)))))
+$(foreach t,$(TORTURE_SUITES),$(foreach i,$(call arm-shards,$(t)),$(eval $(call WEAK_ARM,$(t),$(i)))))
+
+.PHONY: torture-arms mark-arms weak-arms
+torture-arms: $(foreach g,$(TORTURE_GRANULES),granule-torture-$(g))
+mark-arms: $(foreach g,$(TORTURE_GRANULES),granule-mark-$(g))
+weak-arms: $(foreach t,$(TORTURE_SUITES),$(foreach i,$(call arm-shards,$(t)),arm-weak-$(t)-$(i)))
+
 test-torture: $(TORTURE_EXECUTABLES) ## Every heap-making suite with collection and relocation at every GC point and verify aborting, under each page granule (needs RELOCATE_PREFIX)
 	@if [ -z "$(RELOCATE_PREFIX)" ]; then \
 		printf 'test-torture: RELOCATE_PREFIX is not set. It names the prefix of a runtime-heap built and installed with RELOCATE=yes (make install RELOCATE=yes PREFIX=<it> in runtime-heap); without it nothing moves, and the gate would pass for the wrong reason.\n' >&2; exit 1; \
 	fi
 	@if [ -z "$(strip $(TORTURE_SUITES))" ]; then printf 'test-torture: no suite makes a heap, so this gate measures nothing\n' >&2; exit 1; fi
-	@mkdir -p $(BUILD_DIR)
-	@for g in $(TORTURE_GRANULES); do \
-		report=$(BUILD_DIR)/torture-$$g.report; : > $$report; \
-		if [ $$g = 0 ]; then want=$$(getconf PAGESIZE); genv=; else want=$$g; genv=GLECMA_TEST_PAGE_GRANULE=$$g; fi; \
-		for t in $(TORTURE_SUITES); do \
-			printf '\n### %s under torture, relocation and verify, granule %s ###\n\n' "$$t" "$$want"; \
-			$(TORTURE_ENV_CLEAN) $$genv GRHEAP_TORTURE=1 GRHEAP_VERIFY=1 GRHEAP_RELOCATE=1 GLECMA_TEST_GC_REPORT=$$report \
-				LD_LIBRARY_PATH="$(RELOCATE_LIBDIR):$(TEST_LD_PATH)" tools/run-gtest-full.sh $(APP_DIR)/$$t$(EXE_EXTENSION) || exit 1; \
-		done; \
-		python3 tools/check-gc-points.py --mode torture --granule $$want --report $$report --kinds tests/data-gc-point-kinds.tsv || exit 1; \
-	done
+	+@$(MAKE) --no-print-directory $(TORTURE_PARALLEL) torture-arms ARM_RUN=$(ARM_RUN)
 
 test-mark-torture: $(TORTURE_EXECUTABLES) ## Every heap-making suite with a marking step at every GC point, under each page granule
 	@if [ -z "$(strip $(TORTURE_SUITES))" ]; then printf 'test-mark-torture: no suite makes a heap, so this gate measures nothing\n' >&2; exit 1; fi
-	@mkdir -p $(BUILD_DIR)
-	@for g in $(TORTURE_GRANULES); do \
-		report=$(BUILD_DIR)/mark-torture-$$g.report; : > $$report; \
-		if [ $$g = 0 ]; then want=$$(getconf PAGESIZE); genv=; else want=$$g; genv=GLECMA_TEST_PAGE_GRANULE=$$g; fi; \
-		for t in $(TORTURE_SUITES); do \
-			printf '\n### %s under the interleaved mark, granule %s ###\n\n' "$$t" "$$want"; \
-			$(TORTURE_ENV_CLEAN) $$genv GRHEAP_MARK_TORTURE=1 GLECMA_TEST_GC_REPORT=$$report \
-				LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $(APP_DIR)/$$t$(EXE_EXTENSION) || exit 1; \
-		done; \
-		python3 tools/check-gc-points.py --mode mark --granule $$want --report $$report --kinds tests/data-gc-point-kinds.tsv || exit 1; \
-	done
+	+@$(MAKE) --no-print-directory $(TORTURE_PARALLEL) mark-arms ARM_RUN=$(ARM_RUN)
 
 test-weak-poison: $(TORTURE_EXECUTABLES) ## Every heap-making suite with weak slots poisoned in memory: a read of one that is not the weak-read entry reads a wrong word
 	@if [ -z "$(strip $(TORTURE_SUITES))" ]; then printf 'test-weak-poison: no suite makes a heap, so this gate measures nothing\n' >&2; exit 1; fi
-	@for t in $(TORTURE_SUITES); do \
-		printf '\n### %s with weak slots poisoned and verify aborting ###\n\n' "$$t"; \
-		$(TORTURE_ENV_CLEAN) GRHEAP_WEAK_POISON=1 GRHEAP_VERIFY=2 \
-			LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $(APP_DIR)/$$t$(EXE_EXTENSION) || exit 1; \
-	done
+	+@$(MAKE) --no-print-directory $(TORTURE_PARALLEL) weak-arms ARM_RUN=$(ARM_RUN)
 
 examples: $(EXAMPLE_EXECUTABLES) ## Build and run every example
 	@for example in $(EXAMPLE_EXECUTABLES); do \

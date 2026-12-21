@@ -1,11 +1,13 @@
 # One row per kernel (tools/check-kernels.py): id, the adversarial operand, its size in work units, the fuel scope budget the row runs under.
-# operand: string_pair = the same long Latin-1 string twice (this, this), result of a prior concat for compare.
+# operand: string_pair = the same long Latin-1 string twice (this, this), result of a prior concat for compare; string_key = such a string, for a kernel that allocates one small object whatever its length (no memory-budget row); bound_chain = a function bound `units` times with forty arguments each.
 # operand: bigint = a BigInt of `units` bits; bigint_op = the same, with the operator number 2 as the first operand; script_function = a script function whose source is `units` code units long; array = an array of `units` elements; argument_list = the list of `units` arguments a call keeps.
 id	operand	units	fuel_budget
 string_concat	string_pair	1000000	200
 string_compare	string_pair	1000000	200
 string_equal	string_pair	1000000	200
 error_create	string_pair	1000	200
+error_capture	string_key	1000	200
+error_stack	string_pair	1000	200
 symbol_new	string_pair	1000	200
 string_create	string_pair	1000	200
 string_code_point_at	string_pair	1000	200
@@ -18,10 +20,26 @@ bigint_arith	bigint_op	1000000	200
 bigint_unary	bigint_op	1000000	200
 bigint_compare	bigint	1000000	200
 bigint_to_string	bigint	1000000	200
-function_source_text	script_function	1000000	200
+function_to_string	script_function	1000000	200
 bound_function_create	string_pair	1000	200
+bound_unwrap	bound_chain	200	50
 compile_source	string_pair	1000000	200
 direct_eval_source	string_pair	1000000	200
 hidden_function	string_pair	1000	200
 coroutine_state	string_pair	1000	200
 coroutine_close	string_pair	1000	200
+uri_encode	string_pair	1000000	200
+uri_decode	string_pair	1000000	200
+global_escape	string_pair	1000000	200
+global_unescape	string_pair	1000000	200
+boolean_value_of	string_pair	1000	200
+boolean_to_string	string_pair	1000	200
+symbol_value_of	string_pair	1000	200
+symbol_to_primitive	string_pair	1000	200
+symbol_to_string	string_pair	1000	200
+symbol_get_description	string_pair	1000	200
+symbol_key_for	string_pair	1000	200
+symbol_for	string_key	1000000	200
+error_is_error	string_pair	1000	200
+function_throw_type_error	string_pair	1000	200
+object_is	string_pair	1000000	200

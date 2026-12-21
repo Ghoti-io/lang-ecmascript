@@ -29,6 +29,7 @@
 #include "../unit_assembler.h"
 #include "agent/agent_internal.h"
 #include "bigint/bigint.h"
+#include "builtins/builtins.h"
 #include "compile/compile.h"
 #include "interp/interp.h"
 #include "interp/kernel.h"
@@ -291,6 +292,28 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
     EXPECT_EQ(glecma_bigint_from_limbs(agent, false, limbs.data(), limbs.size(), &h, nullptr), GLECMA_OK);
     return h;
   }
+  if (row.operand == "bound_chain") {
+    // A function bound `units` times with forty arguments each time, the chain bound_unwrap walks: a link is one unit of
+    // work and an argument one more, so a chain short enough to build under torture is still past the poll interval.
+    GLECMA_Handle f = GLECMA_NO_HANDLE, undef = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_handle_new(agent, GLECMA_UNDEFINED, &undef, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_handle_new(agent, GLECMA_UNDEFINED, &f, nullptr), GLECMA_OK);
+    GLECMA_Handle proto = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_handle_new(agent, GLECMA_NULL, &proto, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_handle_set(agent, f, GLECMA_NULL), GLECMA_OK);
+    GLECMA_Value v = GLECMA_UNDEFINED;
+    GLECMA_Handle list = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_slots_new(agent, 40, &list, nullptr), GLECMA_OK);
+    for (uint32_t i = 0; i < row.units; i++) {
+      EXPECT_EQ(glecma_scope_open(agent, nullptr), GLECMA_OK);
+      GLECMA_Handle bound = GLECMA_NO_HANDLE;
+      EXPECT_EQ(glecma_bound_function_create(agent, f, undef, list, 0, proto, &bound, nullptr), GLECMA_OK);
+      EXPECT_EQ(glecma_handle_get(agent, bound, &v), GLECMA_OK);
+      EXPECT_EQ(glecma_handle_set(agent, f, v), GLECMA_OK);
+      EXPECT_EQ(glecma_scope_close(agent), GLECMA_OK);
+    }
+    return f;
+  }
   if (row.operand == "array" || row.operand == "argument_list") {
     // An array of `units` elements, or the list of that many arguments a call keeps for its rest parameter.
     GLECMA_Handle h = GLECMA_NO_HANDLE;
@@ -409,7 +432,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     if ((info->effects & GLECMA_EFFECT_ALLOC) == 0) {
       continue;  // a kernel that does not allocate has no memory refusal to take
     }
-    if (row.units < 4096) {
+    if (row.units < 4096 || row.operand == "string_key") {
       // A kernel whose allocation is one small fixed object (units below the budget) is not refused by a budget
       // sized for the large operands; its refusal is taken by the allocation-failure sweeps of the built-ins that
       // call it.

@@ -32,6 +32,7 @@
 #include "agent/agent_internal.h"
 #include "compile/compile.h"
 #include "bigint/bigint.h"
+#include "builtins/builtins.h"
 #include "call/call.h"
 #include "core/core_internal.h"
 #include "engine/engine.h"
@@ -433,6 +434,9 @@ static GLECMA_Result prepare_check(GLECMA_Agent * agent, GLECMA_Failure * failur
   if (r != GLECMA_OK) {
     return r;
   }
+  if (agent->formatting_stack) {
+    return bad_prepare(failure, "A stack formatter runs no script");
+  }
   if (grcore_context_state(agent->context) == GRCORE_CONTEXT_RUNNING) {
     return bad_prepare(failure, "The context is running");
   }
@@ -473,6 +477,9 @@ GLECMA_Result glecma_interp_push_foreign_call(GLECMA_Agent * agent, GLECMA_Handl
   if (agent->interp == NULL || grcore_context_state(agent->context) != GRCORE_CONTEXT_RUNNING ||
       grcore_activation_count(stack) == 0) {
     return bad_prepare(failure, "A foreign call is made from inside a boundary of a running context, after the engine's setup");
+  }
+  if (agent->formatting_stack) {
+    return bad_prepare(failure, "A stack formatter runs no script");
   }
   return push_script_run(agent, record, this_value, failure);
 }
@@ -1506,7 +1513,12 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
             s = GLECMA_ERR_INTERNAL; // only a resumable operation may answer PENDING
           }
         } else if (s == GLECMA_OK) {
+          const GLECMA_Handle outer = agent->running_native;
+          GLECMA_Value native = GLECMA_UNDEFINED;
+          (void)glecma_handle_get(agent, callee, &native);
+          agent->running_native = glecma_builtin_initial_name(agent, native) != NULL ? callee : GLECMA_NO_HANDLE;
           s = glecma_op_call(agent, callee, this_value, args, &o, NULL);
+          agent->running_native = outer;
         }
         r->S = grcore_stack_slots(r->stack, r->frame);
         bool pending = s == GLECMA_OK && o.completion == GLECMA_PENDING;
@@ -1615,6 +1627,14 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
         pop_frame(agent, r->stack, r->frame);
       }
       s = push_frame(agent, unit, function, frame_this_value, frame_target, evaluation, record, number, &frame, NULL);
+      // The frame of a public built-in's routine runs the built-in function, which is the third word its arguments give
+      // (the callee), so that a stack trace can name it and leave out an error's own constructor.
+      if (s == GLECMA_OK && routine >= GLECMA_BUILTIN_ROUTINE_BASE &&
+          unit->visibility == GLECMA_VISIBILITY_PUBLIC_BUILTIN) {
+        GLECMA_Value native = GLECMA_UNDEFINED;
+        (void)glecma_slots_get(agent, args, 2, &native);
+        grcore_stack_slots(r->stack, frame)[GLECMA_FRAME_FUNCTION] = native;
+      }
       if (s != GLECMA_OK && replace) {
         return P_LOST;
       }
@@ -1683,6 +1703,7 @@ static Flow finish_at(Run * r, uint32_t step, GLECMA_Value value) {
   case GLECMA_OP_IntrinsicHasProperty:
   case GLECMA_OP_IntrinsicOwnKeys:
   case GLECMA_OP_IntrinsicCall:
+  case GLECMA_OP_IntrinsicConstruct:
   case GLECMA_OP_IntrinsicInternalMethod:
   case GLECMA_OP_IntrinsicOrdinary:
   case GLECMA_OP_IntrinsicRoutine:
@@ -2518,10 +2539,6 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       }
     }
     if (!glecma_value_is_object(bv)) {
-      if (!get && !glecma_value_is_undefined(bv) && !glecma_value_is_null(bv)) {
-        (void)glecma_scope_close(agent);
-        return unsupported(r); // a write to a primitive's property
-      }
       if (glecma_value_is_undefined(bv) || glecma_value_is_null(bv)) {
         p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result);
         dst = UINT32_MAX;
@@ -2548,9 +2565,12 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       s = glecma_outcome_prepare(agent, &o, NULL);
     }
     if (s == GLECMA_OK) {
-      s = primitive != GLECMA_NO_HANDLE ? glecma_obj_get(agent, h1, key, primitive, &o, NULL)
-          : get                         ? glecma_op_get(agent, h1, key, &o, NULL)
-                                        : glecma_op_set(agent, h1, key, h2, (r->unit->flags & GLECMA_UNIT_STRICT) != 0, &o, NULL);
+      // A write through a primitive (PutValue, clause 6.2.5.6) sets on its wrapper with the primitive as the receiver.
+      s = primitive == GLECMA_NO_HANDLE
+          ? (get ? glecma_op_get(agent, h1, key, &o, NULL)
+                 : glecma_op_set(agent, h1, key, h2, (r->unit->flags & GLECMA_UNIT_STRICT) != 0, &o, NULL))
+          : (get ? glecma_obj_get(agent, h1, key, primitive, &o, NULL)
+                 : glecma_obj_set(agent, h1, key, h2, primitive, &o, NULL));
     }
     r->S = grcore_stack_slots(r->stack, r->frame);
     if (s != GLECMA_OK) {
@@ -2559,7 +2579,10 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       break;
     }
     dst = get ? (uint32_t)in->operands[0] : UINT32_MAX;
-    if (o.completion == GLECMA_THREW) {
+    if (!get && primitive != GLECMA_NO_HANDLE && o.completion == GLECMA_DONE && !o.boolean &&
+        (r->unit->flags & GLECMA_UNIT_STRICT) != 0) {
+      p = throw_row(r, GLECMA_ERROR_CODE_CANNOT_ASSIGN_READ_ONLY, NULL, &result);
+    } else if (o.completion == GLECMA_THREW) {
       p = P_THREW;
     } else if (o.completion == GLECMA_DONE) {
       value = o.value;
@@ -2580,19 +2603,23 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_SuperCallSpread:
   case GLECMA_OP_TailCall:
   case GLECMA_OP_TailCallWithThis:
-  case GLECMA_OP_TailCallSpread: {
+  case GLECMA_OP_TailCallSpread:
+  case GLECMA_OP_IntrinsicConstruct: {
     // A tail call is the call without a destination, so its operands are one place earlier; what it answers is this
     // frame's result (finish_at), when its frame is not dropped first.
     // A spread call carries its arguments in an array the call collected (the kernel args_from_array reads it); the
     // others carry them in a range of slots. super(...) (clause 13.3.7.1) is a construct of the constructor's
     // [[Prototype]] with the frame's new target, whose arguments are the operands one place earlier (it has no callee).
     const bool super_call = in->opcode == GLECMA_OP_SuperCall || in->opcode == GLECMA_OP_SuperCallSpread;
+    // The routines' construct (clause 7.3.14) has its arguments in an array and names its new target.
+    const bool intrinsic = in->opcode == GLECMA_OP_IntrinsicConstruct;
     bool spread = in->opcode == GLECMA_OP_CallSpread || in->opcode == GLECMA_OP_ConstructSpread ||
-        in->opcode == GLECMA_OP_SuperCallSpread || in->opcode == GLECMA_OP_TailCallSpread;
+        in->opcode == GLECMA_OP_SuperCallSpread || in->opcode == GLECMA_OP_TailCallSpread || intrinsic;
     const bool tail = in->opcode == GLECMA_OP_TailCall || in->opcode == GLECMA_OP_TailCallWithThis ||
         in->opcode == GLECMA_OP_TailCallSpread;
     const uint32_t shift = tail ? 1u : 0u;
-    bool constructs = in->opcode == GLECMA_OP_Construct || in->opcode == GLECMA_OP_ConstructSpread || super_call;
+    bool constructs = in->opcode == GLECMA_OP_Construct || in->opcode == GLECMA_OP_ConstructSpread || super_call ||
+        intrinsic;
     uint32_t first = spread ? 0u : (uint32_t)in->operands[super_call ? 1u : 2u - shift];
     uint32_t count = spread ? 0u : (uint32_t)in->operands[super_call ? 2u : 3u - shift];
     bool with_this = in->opcode == GLECMA_OP_CallWithThis || in->opcode == GLECMA_OP_TailCallWithThis;
@@ -2619,6 +2646,9 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       }
     } else {
       s = glecma_handle_new(agent, SLOT(r, in->operands[1u - shift]), &h1, NULL);
+      if (s == GLECMA_OK && intrinsic) {
+        s = glecma_handle_new(agent, SLOT(r, in->operands[3]), &new_target, NULL);
+      }
     }
     if (s == GLECMA_OK) {
       GLECMA_Value tv = with_this ? SLOT(r, first)
@@ -4157,8 +4187,8 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     GLECMA_Value kv = SLOT(r, in->operands[has_dst ? 2 : 1]);
     GLECMA_Handle primitive = GLECMA_NO_HANDLE; // the receiver of a read of a primitive's property
     if (!receiver_object(bv)) {
-      if (op != GLECMA_OP_GetKeyed && !glecma_value_is_undefined(bv) && !glecma_value_is_null(bv)) {
-        return decline(r); // a write through a primitive
+      if (op == GLECMA_OP_DefineKeyed && !glecma_value_is_undefined(bv) && !glecma_value_is_null(bv)) {
+        return decline(r); // no program defines a property on a primitive
       }
       if (glecma_value_is_undefined(bv) || glecma_value_is_null(bv)) {
         p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result);
@@ -4168,7 +4198,11 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     GLECMA_ConvStatus st = GLECMA_CONV_DONE;
     GLECMA_Handle hk;
+    // Both operands are held in handles before anything allocates: a collection moves what a plain value names.
     s = glecma_handle_new(agent, bv, &base, NULL);
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, kv, &hk, NULL);
+    }
     if (s == GLECMA_OK && !receiver_object(bv)) {
       // Clause 6.2.5.5: the property is looked up on the wrapper object with the primitive as the receiver.
       primitive = base;
@@ -4176,9 +4210,6 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       if (s == GLECMA_ERR_UNSUPPORTED) {
         return decline(r);
       }
-    }
-    if (s == GLECMA_OK) {
-      s = glecma_handle_new(agent, kv, &hk, NULL);
     }
     if (s == GLECMA_OK) {
       (void)glecma_handle_get(agent, hk, &kv);
@@ -4211,7 +4242,10 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         s = primitive != GLECMA_NO_HANDLE ? glecma_obj_get(agent, base, key, primitive, &o, NULL)
                                           : glecma_op_get(agent, base, key, &o, NULL);
         break;
-      case GLECMA_OP_SetKeyed: s = glecma_op_set(agent, base, key, v, strict, &o, NULL); break;
+      case GLECMA_OP_SetKeyed:
+        s = primitive != GLECMA_NO_HANDLE ? glecma_obj_set(agent, base, key, v, primitive, &o, NULL)
+                                          : glecma_op_set(agent, base, key, v, strict, &o, NULL);
+        break;
       case GLECMA_OP_DefineKeyed: s = glecma_op_create_data_property_or_throw(agent, base, key, v, &o, NULL); break;
       default: s = strict ? glecma_op_delete_property_or_throw(agent, base, key, &o, NULL)
                           : glecma_obj_delete(agent, base, key, &o, NULL);
@@ -4226,6 +4260,11 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       result = s;
       break;
     }
+    if (op == GLECMA_OP_SetKeyed && primitive != GLECMA_NO_HANDLE && strict && s == GLECMA_OK &&
+        o.completion == GLECMA_DONE && !o.boolean) {
+      p = throw_row(r, GLECMA_ERROR_CODE_CANNOT_ASSIGN_READ_ONLY, NULL, &result);
+      break;
+    }
     p = settle_outcome(r, pc, s, &o, &value, &result);
     break;
   }
@@ -4234,14 +4273,17 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     bool del = op == GLECMA_OP_DeleteNamed;
     GLECMA_Value bv = SLOT(r, in->operands[del ? 1 : 0]);
     uint32_t name = (uint32_t)in->operands[del ? 2 : 1];
-    if (!receiver_object(bv)) {
-      if (!glecma_value_is_undefined(bv) && !glecma_value_is_null(bv)) {
-        return decline(r);
-      }
+    if (glecma_value_is_undefined(bv) || glecma_value_is_null(bv)) {
       p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result); // ToObject of the base (clause 6.2.5.5)
       break;
     }
+    if (!receiver_object(bv) && !del) {
+      return decline(r); // no program defines a property on a primitive
+    }
     s = glecma_handle_new(agent, bv, &base, NULL);
+    if (s == GLECMA_OK && !receiver_object(bv)) {
+      s = glecma_to_object_value(agent, base, &base, NULL);
+    }
     if (s == GLECMA_OK) {
       s = name_atom(r, name, &key);
     }
@@ -5083,8 +5125,8 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_CreateMappedArguments: {
     // An arguments object of the function's actual arguments (clauses 10.4.4.6 and 10.4.4.7): the argument list is
     // in the slot after the parameters. A mapped object aliases the parameters, which live in the first slots of
-    // the function's environment. A strict function's `callee` accessor and the @@iterator property wait for the
-    // built-ins that supply them.
+    // the function's environment. An unmapped object's `callee` is the accessor %ThrowTypeError% is both halves of.
+    // The @@iterator property waits for the built-in that supplies it.
     bool mapped_object = in->opcode == GLECMA_OP_CreateMappedArguments;
     uint32_t count = glecma_frame_argument_count(r->S[GLECMA_FRAME_ARGUMENTS]);
     uint32_t mapped_count = count < r->unit->param_count ? count : r->unit->param_count;
@@ -5134,12 +5176,37 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     if (s == GLECMA_OK) {
       s = define_named_data(r, obj, "length", num, true, false, true);
     }
-    if (s == GLECMA_OK && !strict) {
+    if (s == GLECMA_OK && mapped_object) {
       GLECMA_Handle callee;
       refresh(r);
       s = glecma_handle_new(agent, r->S[GLECMA_FRAME_FUNCTION], &callee, NULL);
       if (s == GLECMA_OK) {
         s = define_named_data(r, obj, "callee", callee, true, false, true);
+      }
+    } else if (s == GLECMA_OK) {
+      GLECMA_Handle thrower, key;
+      // The mark Object.prototype.toString knows an arguments object by (clause 20.1.3.6 step 7): an unmapped one is
+      // an ordinary object otherwise.
+      GLECMA_Handle mark;
+      s = glecma_handle_new(agent, GLECMA_TRUE, &mark, NULL);
+      if (s == GLECMA_OK) {
+        s = glecma_islot_set(agent, obj, GLECMA_ISLOT_PARAMETER_MAP, mark, NULL);
+      }
+      if (s == GLECMA_OK) {
+        s = realm_intrinsic(r, GLECMA_INTRINSIC_THROW_TYPE_ERROR, &thrower);
+      }
+      if (s == GLECMA_OK) {
+        s = glecma_key_from_latin1(agent, (const uint8_t *)"callee", 6, &key, NULL);
+      }
+      if (s == GLECMA_OK) {
+        GLECMA_PropertyDescriptor d = {GLECMA_DESC_GET | GLECMA_DESC_SET | GLECMA_DESC_ENUMERABLE |
+                                           GLECMA_DESC_CONFIGURABLE,
+            false, false, false, GLECMA_NO_HANDLE, thrower, thrower};
+        bool ok = false;
+        s = glecma_object_define_own_property(agent, obj, key, &d, &ok, NULL);
+        if (s == GLECMA_OK && !ok) {
+          s = GLECMA_ERR_INTERNAL;
+        }
       }
     }
     value = obj;
@@ -5609,6 +5676,7 @@ again:;
   case GLECMA_OP_TailCall:
   case GLECMA_OP_TailCallWithThis:
   case GLECMA_OP_TailCallSpread:
+  case GLECMA_OP_IntrinsicConstruct:
     return object_op(r, &in, pc);
   case GLECMA_OP_PushScope: case GLECMA_OP_PopScope: case GLECMA_OP_CopyScope: case GLECMA_OP_CheckTdz:
   case GLECMA_OP_BindThis: case GLECMA_OP_DerivedReturn: case GLECMA_OP_CheckHeritage:
@@ -5708,7 +5776,8 @@ again:;
         grcore_context_memory_refusals(r->context));
   }
   default:
-    if ((in.opcode >= GLECMA_OP_IntrinsicToObject && in.opcode <= GLECMA_OP_IntrinsicThrow) ||
+    if ((in.opcode >= GLECMA_OP_IntrinsicToObject && in.opcode <= GLECMA_OP_IntrinsicThrow &&
+           in.opcode != GLECMA_OP_IntrinsicConstruct) ||
         in.opcode == GLECMA_OP_IntrinsicWellKnown || in.opcode == GLECMA_OP_IntrinsicRoutine ||
         in.opcode == GLECMA_OP_CallHostOperation || in.opcode == GLECMA_OP_IntrinsicResumeGenerator ||
         in.opcode == GLECMA_OP_IntrinsicTypeOf || in.opcode == GLECMA_OP_IntrinsicIsArray) {

@@ -46,7 +46,8 @@ default-on run and the collector-torture sample). documentation/design.md states
 
 Usage: check-test262-builtins.py run --root DIR --sums FILE --classification FILE --tags FILE --catalog FILE
            --pending FILE --exclusions FILE --differences FILE --stories FILE --driver PROGRAM
-           [--scope commit|whole] [--default-run] [--update-ledger] [--seed-exclusions] [--torture-stride N]
+           [--scope commit|whole] [--default-run] [--update-ledger (with --scope whole)] [--seed-exclusions]
+           [--torture-stride N]
            [--language-ledger FILE]
        check-test262-builtins.py --selftest
 """
@@ -69,6 +70,9 @@ REASONS = ("edition", "facility", "test262-defect", "implementation-defined")
 #   facility                the test depends on a facility another milestone owns (name the milestone and story)
 #   test262-defect          a test262 defect (the upstream issue, or the contradiction with the clause)
 #   implementation-defined  the test assumes one of the choices an implementation may make (name ours and the decision)
+
+# Globals of a group that a later story than the group's builds.
+LATER_GLOBALS = {"parseFloat": (4, "Number, BigInt and Math"), "parseInt": (4, "Number, BigInt and Math")}
 
 # A global a test names, and the catalog directory whose group builds it.
 ROOT_ALIASES = {
@@ -198,7 +202,9 @@ def pending_cause(catalog, name, observed_cause):
         return "M5 s3", "M5 s3 (module loading and import())"
     m = re.match(r"outside the table: ([A-Za-z_$][\w$]*)", observed_cause)
     if m:
-        owner = catalog.story_of_root(m.group(1))
+        # A value of the global object is no built-in: what is missing is a member it inherits, which its directory says.
+        root = None if m.group(1) in ("Infinity", "NaN", "undefined") else m.group(1)
+        owner = None if root is None else LATER_GLOBALS.get(root) or catalog.story_of_root(root)
         if owner is not None:
             return "M4 s%d" % owner[0], "M4 s%d (%s)" % owner
         if m.group(1) == "Intl":
@@ -376,6 +382,9 @@ def main_run(args):
         write_seed_exclusions(args, gate, edition, keys)
         return
     if args.update_ledger:
+        if args.scope != "whole":
+            # What a narrower run did not observe it would drop from the file.
+            fail("--update-ledger rewrites the whole ledger: run it with --scope whole")
         # Passing pairs are given too: a directory row may cover only a directory in which no pair passes.
         observed = {k: v for k, v in edition.items() if v[0] == "pass" or excluded.find(*k) is None}
         write_ledger(args, gate, observed)

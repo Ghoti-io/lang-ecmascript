@@ -1,0 +1,12 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -433,9 +433,6 @@
+   GLECMA_Result r = glecma_interp_setup(agent, failure);
+   if (r != GLECMA_OK) {
+     return r;
+-  }
+-  if (agent->formatting_stack) {
+-    return bad_prepare(failure, "A stack formatter runs no script");
+   }
+   if (grcore_context_state(agent->context) == GRCORE_CONTEXT_RUNNING) {
+     return bad_prepare(failure, "The context is running");

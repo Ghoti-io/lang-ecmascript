@@ -48,3 +48,7 @@ GLECMA_ERROR(INVALID_ASSIGNMENT_TARGET, "ReferenceError", "Invalid left-hand sid
 GLECMA_ERROR(DELETE_SUPER_PROPERTY, "ReferenceError", "Unsupported reference to 'super'")
 GLECMA_ERROR(ITERATOR_NO_THROW, "TypeError", "the delegated iterator has no throw method")
 GLECMA_ERROR(GENERATOR_RUNNING, "TypeError", "Generator is already running")
+GLECMA_ERROR(PREVENT_EXTENSIONS_FAILED, "TypeError", "Cannot prevent extensions")
+GLECMA_ERROR(PROTOTYPE_SET_FAILED, "TypeError", "Cannot set the prototype of this object")
+GLECMA_ERROR(PROTOTYPE_NOT_OBJECT_OR_NULL, "TypeError", "Object prototype may only be an Object or null")
+GLECMA_ERROR(STACK_BYTES, "RangeError", "Maximum call stack size exceeded")

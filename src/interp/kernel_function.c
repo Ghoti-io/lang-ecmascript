@@ -52,75 +52,97 @@
 
 #include <string.h>
 
-/* function_source_text(f): the source text of a function of script code (clause 20.2.3.5 step 3): the characters of
- * its source range, as the program wrote them. Answers `undefined` for anything that is not such a function (a built-in
- * answers the NativeFunction form from the dialect). Total over operands. */
-GLECMA_KernelStatus glecma_kernel_function_source_text(GLECMA_KernelCall * call) {
+/* function_to_string(f): Function.prototype.toString (clause 20.2.3.5). A script function or class answers its source
+ * text; a built-in, a bound function, a host function and anything else callable answers the NativeFunction form.
+ * Not callable is a TypeError. */
+GLECMA_KernelStatus glecma_kernel_function_to_string(GLECMA_KernelCall * call) {
   GLECMA_Agent * agent = call->agent;
   GLECMA_Value v = GLECMA_UNDEFINED;
   if (call->argc != 1 || glecma_handle_get(agent, call->args[0], &v) != GLECMA_OK) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
-  GLECMA_Handle origin = GLECMA_NO_HANDLE;
-  uint32_t index = UINT32_MAX;
-  GLECMA_UnitRecordView view;
-  if (!glecma_value_is_script_function(agent, v) ||
-      glecma_script_function_origin(agent, call->args[0], &origin, &index) != GLECMA_OK || origin == GLECMA_NO_HANDLE ||
-      glecma_unit_record_view(agent, origin, &view) != GLECMA_OK || view.unit == NULL ||
-      index >= view.unit->constant_count) {
-    call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
-    return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
-  }
-  const GLECMA_Unit * parent = view.unit;
-  const GLECMA_Constant * k = &parent->constants[index];
-  uint64_t start = 0, end = 0;
-  if (k->type == GLECMA_CONSTANT_UNIT) {
-    start = k->u.unit->source_start;
-    end = k->u.unit->source_end;
-  } else if (k->type == GLECMA_CONSTANT_UNCOMPILED) {
-    start = k->u.uncompiled.start;
-    end = k->u.uncompiled.end;
-  } else {
-    call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
-    return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
-  }
-  if (k->text_end != 0) {
-    start = k->text_start;
-    end = k->text_end;
-  }
-  const GLECMA_Source * source = parent->script != NULL ? glecma_script_source(parent->script) : NULL;
-  GLECMA_SourceCursor cursor;
-  if (source == NULL || start > end || end > source->units || glecma_source_cursor_seek(&cursor, source, (size_t)start) != GLECMA_OK) {
-    call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
-    return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
-  }
-  size_t capacity = (size_t)(end - start) * 2u + 2u; // a code point is at most two UTF-16 units
-  uint16_t * units = gcu_allocator_malloc(agent->allocator, capacity * sizeof(uint16_t));
-  if (units == NULL) {
+  if (!glecma_is_callable(agent, v)) {
+    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+    if (glecma_outcome_prepare(agent, &o, NULL) == GLECMA_OK &&
+        glecma_throw_code(agent, &o, GLECMA_ERROR_CODE_NOT_CALLABLE, "Function.prototype.toString", NULL) == GLECMA_OK) {
+      return GLECMA_KSTATUS_THREW;
+    }
     call->failure = GLECMA_ERR_OOM;
     return GLECMA_KSTATUS_RETRY_MEMORY;
   }
-  size_t n = 0;
-  uint32_t cp;
-  GLECMA_KernelStatus status = GLECMA_KSTATUS_RETRY_MEMORY;
-  while (cursor.offset < end && glecma_source_cursor_next(&cursor, &cp, NULL)) {
-    if (cp >= 0x10000u) {
-      cp -= 0x10000u;
-      units[n++] = (uint16_t)(0xD800u + (cp >> 10));
-      units[n++] = (uint16_t)(0xDC00u + (cp & 0x3FFu));
-    } else {
-      units[n++] = (uint16_t)cp;
+  // A function of script code answers the characters of its source range, as the program wrote them.
+  do {
+    GLECMA_Handle origin = GLECMA_NO_HANDLE;
+    uint32_t index = UINT32_MAX;
+    GLECMA_UnitRecordView view;
+    if (!glecma_value_is_script_function(agent, v) ||
+        glecma_script_function_origin(agent, call->args[0], &origin, &index) != GLECMA_OK || origin == GLECMA_NO_HANDLE ||
+        glecma_unit_record_view(agent, origin, &view) != GLECMA_OK || view.unit == NULL ||
+        index >= view.unit->constant_count) {
+        break;
     }
+    const GLECMA_Unit * parent = view.unit;
+    const GLECMA_Constant * k = &parent->constants[index];
+    uint64_t start = 0, end = 0;
+    if (k->type == GLECMA_CONSTANT_UNIT) {
+      start = k->u.unit->source_start;
+      end = k->u.unit->source_end;
+    } else if (k->type == GLECMA_CONSTANT_UNCOMPILED) {
+      start = k->u.uncompiled.start;
+      end = k->u.uncompiled.end;
+    } else {
+        break;
+    }
+    if (k->text_end != 0) {
+      start = k->text_start;
+      end = k->text_end;
+    }
+    const GLECMA_Source * source = parent->script != NULL ? glecma_script_source(parent->script) : NULL;
+    GLECMA_SourceCursor cursor;
+    if (source == NULL || start > end || end > source->units || glecma_source_cursor_seek(&cursor, source, (size_t)start) != GLECMA_OK) {
+        break;
+    }
+    size_t capacity = (size_t)(end - start) * 2u + 2u; // a code point is at most two UTF-16 units
+    uint16_t * units = gcu_allocator_malloc(agent->allocator, capacity * sizeof(uint16_t));
+    if (units == NULL) {
+      call->failure = GLECMA_ERR_OOM;
+      return GLECMA_KSTATUS_RETRY_MEMORY;
+    }
+    size_t n = 0;
+    uint32_t cp;
+    GLECMA_KernelStatus status = GLECMA_KSTATUS_RETRY_MEMORY;
+    while (cursor.offset < end && glecma_source_cursor_next(&cursor, &cp, NULL)) {
+      if (cp >= 0x10000u) {
+        cp -= 0x10000u;
+        units[n++] = (uint16_t)(0xD800u + (cp >> 10));
+        units[n++] = (uint16_t)(0xDC00u + (cp & 0x3FFu));
+      } else {
+        units[n++] = (uint16_t)cp;
+      }
+    }
+    if (!glecma_kernel_work(call, (uint64_t)n)) {
+      status = GLECMA_KSTATUS_UNWIND;
+    } else {
+      GLECMA_Failure f = GLECMA_FAILURE_INIT;
+      call->failure = glecma_string_from_utf16(agent, units, n, &call->result, &f);
+      status = call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+    }
+    gcu_allocator_free(agent->allocator, units);
+    return status;
+  } while (false);
+  // A built-in shows its [[InitialName]]; a bound or a host function shows none, its name being any String.
+  GLECMA_Handle name = GLECMA_NO_HANDLE;
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  (void)glecma_handle_get(agent, call->args[0], &v);
+  const char * initial = glecma_builtin_initial_name(agent, v);
+  call->failure = GLECMA_OK;
+  if (initial != NULL) {
+    call->failure = glecma_string_from_latin1(agent, (const uint8_t *)initial, strlen(initial), &name, &f);
   }
-  if (!glecma_kernel_work(call, (uint64_t)n)) {
-    status = GLECMA_KSTATUS_UNWIND;
-  } else {
-    GLECMA_Failure f = GLECMA_FAILURE_INIT;
-    call->failure = glecma_string_from_utf16(agent, units, n, &call->result, &f);
-    status = call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+  if (call->failure == GLECMA_OK) {
+    call->failure = glecma_native_function_to_string(agent, name, &call->result, &f);
   }
-  gcu_allocator_free(agent->allocator, units);
-  return status;
+  return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
 }
 
 /* bound_function_create(target, this, args, proto): BoundFunctionCreate (clause 10.4.1.3) for Function.prototype.bind,
@@ -522,6 +544,111 @@ GLECMA_KernelStatus glecma_kernel_hidden_function(GLECMA_KernelCall * call) {
     return GLECMA_KSTATUS_RETRY_MEMORY;
   }
   call->result = fn;
+  return GLECMA_KSTATUS_DONE;
+}
+
+/* bound_unwrap(function, arguments, newTarget): what calling or constructing the bound function `function` comes to
+ * (clauses 10.4.1.1 and 10.4.1.2), the whole chain of binds at once: a slot array of the target that is not bound, the
+ * bound this the last step gives it, the new target (each bound function it names becomes that one's target) and the
+ * argument list, the innermost bound arguments first and the call's own last. No step of the chain is observable, so
+ * unwinding it here takes no frame and no handle for each bind; the walk is linear and polled. Total: a function that
+ * is not bound is its own target. */
+GLECMA_KernelStatus glecma_kernel_bound_unwrap(GLECMA_KernelCall * call) {
+  GLECMA_Agent * agent = call->agent;
+  GLECMA_Value fv = GLECMA_UNDEFINED, av = GLECMA_UNDEFINED;
+  if (call->argc != 3 || glecma_handle_get(agent, call->args[0], &fv) != GLECMA_OK ||
+      glecma_handle_get(agent, call->args[1], &av) != GLECMA_OK) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  uint32_t na = 0;
+  if (glecma_slots_length(agent, call->args[1], &na) != GLECMA_OK) {
+    na = 0; // not a slot array: a call with no arguments of its own, and nothing is read from it
+  }
+  GLECMA_Handle current = GLECMA_NO_HANDLE, bthis = GLECMA_NO_HANDLE, target_nt = GLECMA_NO_HANDLE;
+  GLECMA_Handle list = GLECMA_NO_HANDLE, out = GLECMA_NO_HANDLE;
+  GLECMA_Value nt = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, call->args[2], &nt);
+  GLECMA_Result r = glecma_handle_new(agent, fv, &current, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, GLECMA_UNDEFINED, &bthis, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, nt, &target_nt, NULL);
+  }
+  if (r != GLECMA_OK) {
+    call->failure = r;
+    return GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  // The first walk finds the target and counts the arguments; nothing allocates during either walk.
+  uint64_t total = na;
+  for (;;) {
+    GLECMA_Value target = GLECMA_UNDEFINED, v = GLECMA_UNDEFINED, args = GLECMA_UNDEFINED;
+    (void)glecma_handle_get(agent, current, &fv);
+    if (!glecma_value_is_object(fv) || !glecma_islot_get(agent, fv, GLECMA_ISLOT_BOUND_TARGET, &target) ||
+        glecma_value_is_undefined(target)) {
+      break;
+    }
+    uint32_t nb = 0;
+    if (glecma_islot_get(agent, fv, GLECMA_ISLOT_BOUND_ARGUMENTS, &args) && glecma_value_is_object(args)) {
+      (void)glecma_slots_value_words(args, &nb);
+    }
+    total += nb;
+    (void)glecma_islot_get(agent, fv, GLECMA_ISLOT_BOUND_THIS, &v);
+    (void)glecma_handle_set(agent, bthis, v);
+    (void)glecma_handle_get(agent, target_nt, &nt);
+    if (nt == fv) {
+      (void)glecma_handle_set(agent, target_nt, target);
+    }
+    (void)glecma_handle_set(agent, current, target);
+    if (!glecma_kernel_work(call, 1u + nb)) {
+      return GLECMA_KSTATUS_UNWIND;
+    }
+  }
+  if (total > UINT32_MAX / 2u) {
+    total = UINT32_MAX / 2u; // no heap holds as many: the allocation below is refused
+  }
+  r = glecma_slots_new(agent, (uint32_t)total, &list, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_slots_new(agent, 4, &out, NULL);
+  }
+  if (r != GLECMA_OK) {
+    call->failure = r;
+    return GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  uint32_t at = (uint32_t)total - na;
+  for (uint32_t i = 0; i < na; i++) {
+    (void)glecma_handle_get(agent, call->args[1], &av);
+    (void)glecma_slots_set(agent, list, at + i, glecma_slots_value_words(av, &na)[i]);
+  }
+  (void)glecma_handle_get(agent, call->args[0], &fv);
+  (void)glecma_handle_set(agent, current, fv);
+  for (;;) {
+    GLECMA_Value target = GLECMA_UNDEFINED, args = GLECMA_UNDEFINED;
+    (void)glecma_handle_get(agent, current, &fv);
+    if (!glecma_value_is_object(fv) || !glecma_islot_get(agent, fv, GLECMA_ISLOT_BOUND_TARGET, &target) ||
+        glecma_value_is_undefined(target)) {
+      break;
+    }
+    uint32_t nb = 0;
+    if (glecma_islot_get(agent, fv, GLECMA_ISLOT_BOUND_ARGUMENTS, &args) && glecma_value_is_object(args)) {
+      const GLECMA_Value * words = glecma_slots_value_words(args, &nb);
+      at -= nb;
+      for (uint32_t i = 0; i < nb; i++) {
+        (void)glecma_slots_set(agent, list, at + i, words[i]);
+      }
+    }
+    (void)glecma_handle_set(agent, current, target);
+    if (!glecma_kernel_work(call, 1u + nb)) {
+      return GLECMA_KSTATUS_UNWIND;
+    }
+  }
+  const GLECMA_Handle parts[4] = {current, bthis, target_nt, list};
+  for (uint32_t i = 0; i < 4; i++) {
+    GLECMA_Value v = GLECMA_UNDEFINED;
+    (void)glecma_handle_get(agent, parts[i], &v);
+    (void)glecma_slots_set(agent, out, i, v);
+  }
+  call->result = out;
   return GLECMA_KSTATUS_DONE;
 }
 

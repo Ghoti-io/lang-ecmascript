@@ -52,7 +52,7 @@ def render(rows):
     out = [HEADER]
     for name, ident, source, feature, filled in rows:
         feat = 'NULL' if feature == '-' else '"%s"' % feature
-        fb = 'NULL' if filled in ('M2', 'M3') else '"%s"' % filled
+        fb = 'NULL' if filled in ('M2', 'M3') or filled.endswith(' done') else '"%s"' % filled
         out.append('GLECMA_INTRINSIC(%s, "%s", %s, %s)\n' % (ident, name, feat, fb))
     return ''.join(out)
 

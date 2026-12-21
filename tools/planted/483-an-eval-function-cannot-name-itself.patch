@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -7238,7 +7238,7 @@
+      * time (it is a sloppy eval's function), no free name records it: it is looked up by name. */
+     for (uint32_t i = 0; i < c.an->scopes[0].decl_count; i++) {
+       BindInfo * b = &c.bind[c.an->decl_order[c.an->scopes[0].decl_first + i]];
+-      if (b->frame == NULL) {
++      if (b->frame == NULL && c.an->decl_count == 0) {
+         b->home = HOME_EVAL_VAR;
+         b->initialized = 1;
+         b->frame = &c.outer_frame;

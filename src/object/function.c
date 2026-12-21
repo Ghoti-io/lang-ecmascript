@@ -33,6 +33,7 @@
 #include "call/call.h"
 #include "heap/heap.h"
 #include "key/key.h"
+#include "object/error_stack.h"
 #include "object/function.h"
 
 #include "unit/records.h"
@@ -60,6 +61,7 @@ typedef struct {
 /** @brief An error's tail: its kind, an int32 Number word, and the stable code the engine gave it (0 for none). */
 typedef struct {
   GLECMA_Value kind;
+  GLECMA_Value trace; ///< The structured stack trace (object/error_stack.h); undefined for none.
   uint32_t code;
   uint32_t reserved;
 } ErrorTail;
@@ -125,6 +127,8 @@ static void native_trace(GRHEAP_Tracer * tracer, void * payload) {
 
 static void error_trace(GRHEAP_Tracer * tracer, void * payload) {
   glecma_object_trace_common(tracer, payload); // the kind is a Number
+  ErrorTail * t = glecma_object_tail(payload);
+  grheap_trace_word(tracer, &t->trace);
 }
 
 static const GRHEAP_Type native_function_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript native function",
@@ -740,7 +744,33 @@ GLECMA_Result glecma_error_create(GLECMA_Agent * agent, GLECMA_ErrorKind kind, G
   }
   ErrorTail * t = glecma_object_tail(glecma_cell_of(glecma_hv(agent, *out_error)));
   t->kind = glecma_number_from_int32((int32_t)kind);
+  glecma_store(agent, glecma_cell_of(glecma_hv(agent, *out_error)), &t->trace, GLECMA_UNDEFINED);
   return glecma_object_ok(failure);
+}
+
+void glecma_error_set_trace(GLECMA_Agent * agent, GLECMA_Handle error, GLECMA_Handle trace) {
+  GLECMA_Value v = GLECMA_UNDEFINED, t = GLECMA_UNDEFINED;
+  if (glecma_handle_get(agent, error, &v) != GLECMA_OK || glecma_handle_get(agent, trace, &t) != GLECMA_OK ||
+      !glecma_value_is_object(v) || grheap_type_of(agent->heap, glecma_value_cell(v)) != &error_type) {
+    return;
+  }
+  ErrorTail * tail = glecma_object_tail(glecma_cell_of(v));
+  glecma_store(agent, glecma_cell_of(v), &tail->trace, t);
+}
+
+GLECMA_Result glecma_error_trace(GLECMA_Agent * agent, GLECMA_Handle error, GLECMA_Handle * out,
+    GLECMA_Failure * failure) {
+  *out = GLECMA_NO_HANDLE;
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  if (glecma_handle_get(agent, error, &v) != GLECMA_OK || !glecma_value_is_object(v) ||
+      grheap_type_of(agent->heap, glecma_value_cell(v)) != &error_type) {
+    return glecma_object_ok(failure);
+  }
+  const ErrorTail * t = glecma_object_tail(glecma_cell_of(v));
+  if (glecma_value_is_undefined(t->trace)) {
+    return glecma_object_ok(failure);
+  }
+  return glecma_handle_new(agent, t->trace, out, failure);
 }
 
 GLECMA_Result glecma_error_new(GLECMA_Agent * agent, GLECMA_ErrorKind kind, const char * message,
@@ -769,23 +799,39 @@ GLECMA_Result glecma_error_new(GLECMA_Agent * agent, GLECMA_ErrorKind kind, cons
   }
   ErrorTail * t = glecma_object_tail(glecma_cell_of(glecma_hv(agent, error)));
   t->kind = glecma_number_from_int32((int32_t)kind); // a Number: no reference to record
-  if (message != NULL) {
-    r = glecma_scope_open(agent, failure);
-    if (r == GLECMA_OK) {
-      GLECMA_Handle text;
+  glecma_store(agent, glecma_cell_of(glecma_hv(agent, error)), &t->trace, GLECMA_UNDEFINED);
+  // The trace is taken here, and `stack` is the object's first property, as an Error constructor makes it.
+  r = glecma_scope_open(agent, failure);
+  if (r == GLECMA_OK) {
+    GLECMA_Handle text, trace = GLECMA_NO_HANDLE, stack = GLECMA_NO_HANDLE;
+    r = glecma_stack_capture(agent, GLECMA_NO_HANDLE, &trace, failure);
+    if (r == GLECMA_OK && trace != GLECMA_NO_HANDLE) {
+      r = glecma_handle_new(agent, GLECMA_UNDEFINED, &stack, failure);
+      if (r == GLECMA_OK) {
+        r = glecma_stack_define(agent, error, stack, failure);
+      }
+    }
+    if (r == GLECMA_OK && message != NULL) {
       r = glecma_string_from_latin1(agent, (const uint8_t *)message, strlen(message), &text, failure);
       if (r == GLECMA_OK) {
         r = own_data(agent, error, "message", text, true, failure);
       }
-      (void)glecma_scope_close(agent);
     }
-    if (r != GLECMA_OK) {
-      glecma_handle_drop_last(agent);
-      if (proto != GLECMA_NO_HANDLE) {
-        glecma_handle_drop_last(agent);
+    // Last, once the header can read the message and the prototype's name.
+    if (r == GLECMA_OK && trace != GLECMA_NO_HANDLE) {
+      r = glecma_stack_format(agent, error, trace, &stack, failure);
+      if (r == GLECMA_OK) {
+        r = glecma_stack_define(agent, error, stack, failure);
       }
-      return r;
     }
+    (void)glecma_scope_close(agent);
+  }
+  if (r != GLECMA_OK) {
+    glecma_handle_drop_last(agent);
+    if (proto != GLECMA_NO_HANDLE) {
+      glecma_handle_drop_last(agent);
+    }
+    return r;
   }
   if (proto != GLECMA_NO_HANDLE) {
     // One handle for the caller: the prototype's, now holding the error.

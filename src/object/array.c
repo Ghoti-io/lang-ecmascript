@@ -212,7 +212,7 @@ static GLECMA_Result array_define_own_property(GLECMA_Agent * agent, GLECMA_Hand
       return glecma_delegate_routine(agent, out, GLECMA_ROUTINE_ARRAY_SET_LENGTH, 2, args, NULL, failure);
     }
     double clamped = (number != number || isinf(number)) ? 0.0 : trunc(number);
-    double modulo = fmod(clamped, 4294967296.0);
+    double modulo = fmod(clamped, 4294967296.0) + 0.0; // ToUint32 has no -0
     if (modulo < 0.0) {
       modulo += 4294967296.0;
     }
