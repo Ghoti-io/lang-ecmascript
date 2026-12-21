@@ -164,6 +164,18 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_IntrinsicWellKnown:
     s = glecma_symbol_well_known(agent, (GLECMA_WellKnown)in->operands[1], &value, NULL);
     break;
+  case GLECMA_OP_IntrinsicTypeOf: {
+    // Type(v) of the edition, as a string: the dialect's `typeof`, which Annex B.3.6 does not touch.
+    const char * name = typeof_name_for(r, SLOT(r, in->operands[1]), false);
+    s = glecma_string_from_latin1(agent, (const uint8_t *)name, strlen(name), &value, NULL);
+    break;
+  }
+  case GLECMA_OP_IntrinsicIsArray: {
+    // IsArray(v), clause 7.2.2 (a proxy is its target's answer when Proxy is built).
+    bool array = glecma_value_is_array(agent, SLOT(r, in->operands[1]));
+    s = glecma_handle_new(agent, glecma_value_from_bool(array), &value, NULL);
+    break;
+  }
   case GLECMA_OP_IntrinsicHasBrand: {
     bool has = has_brand(agent, SLOT(r, in->operands[1]), (uint32_t)in->operands[2]);
     s = glecma_handle_new(agent, glecma_value_from_bool(has), &value, NULL);

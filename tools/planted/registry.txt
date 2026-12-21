@@ -493,3 +493,11 @@
 471|fast-push-declines-after-it-appended|The fast path of push declines after it has appended, so the general path appends again|471-fast-push-declines-after-it-appended.patch|check-builtin-fast
 472|fast-push-ignores-the-prototype-chain|The fast path of push does not look at the indexed properties of the prototype chain|472-fast-push-ignores-the-prototype-chain.patch|check-builtin-fast
 473|image-differs-with-the-tools-optimization|The generated image source differs between a build of the tool that optimizes and one that does not|473-image-differs-with-the-tools-optimization.patch|check-image
+# Milestone 4 story 1b (the instruments) registers 474 onward. Append only.
+474|push-marked-effect-free|Array.prototype.push is marked effect_free although it writes its receiver|474-push-marked-effect-free.patch|check-adversarial
+475|a-property-the-edition-lacks|Error.prototype has a property the edition does not define|475-a-property-the-edition-lacks.patch|check-edition-properties
+476|a-property-of-the-edition-is-missing|Error.prototype.message is no longer defined though the inventory says it is built|476-a-property-of-the-edition-is-missing.patch|check-edition-properties
+477|a-property-mis-attributed|Error.prototype.name is not writable|477-a-property-mis-attributed.patch|check-edition-properties
+478|a-negative-test-passes-by-absence|A pair that passes while naming a built-in the tables lack is counted as passing|478-a-negative-test-passes-by-absence.patch|check-test262-builtins
+479|a-type-error-becomes-the-limit-result|Object.defineProperty on a non-object ends the run as unbuilt work instead of throwing|479-a-type-error-becomes-the-limit-result.patch|check-test262-builtins
+480|an-unwound-run-goes-on|The frames of a run stopped by a terminate request stay, and a later run goes on with them|480-an-unwound-run-goes-on.patch|check-adversarial

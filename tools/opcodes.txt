@@ -202,3 +202,5 @@
 236 DeclareEval
 237 VarEnv
 238 BindThisByName
+239 IntrinsicTypeOf
+240 IntrinsicIsArray

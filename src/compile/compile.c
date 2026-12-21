@@ -2384,6 +2384,11 @@ static int32_t unary_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   case GLECMA_OP_TYPEOF: {
     int32_t v = kind_of(a) == GLECMA_NODE_IDENTIFIER ? identifier_value(f, a, -1, true) : expr(f, a, -1);
     uint32_t to = temp_dst(f, dst);
+    if (f->c->builtin) {
+      // The dialect's `typeof` is the edition's Type(v): Annex B.3.6 changes the operator for programs only.
+      emit2(f, GLECMA_OP_IntrinsicTypeOf, to, (uint32_t)v);
+      return (int32_t)to;
+    }
     emit_unary(f, GLECMA_OP_TypeOf, to, (uint32_t)v);
     return (int32_t)to;
   }
@@ -2949,6 +2954,8 @@ typedef struct IntrinsicForm {
 
 static const IntrinsicForm intrinsic_forms[] = {
   {"ToObject", GLECMA_OP_IntrinsicToObject, "Wv"},
+  {"TypeOf", GLECMA_OP_IntrinsicTypeOf, "Wv"},
+  {"IsArray", GLECMA_OP_IntrinsicIsArray, "Wv"},
   {"ToLength", GLECMA_OP_IntrinsicToLength, "Wv"},
   {"ToPropertyKey", GLECMA_OP_IntrinsicToPropertyKey, "Wv"},
   {"ToPrimitive", GLECMA_OP_IntrinsicToPrimitive, "Wvi"},

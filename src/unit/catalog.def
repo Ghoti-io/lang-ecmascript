@@ -411,4 +411,9 @@ GLECMA_OP(DeclareEval, 236, CORE, OPS1(SCOPE), 5, STEPS0(), THROW | ALLOC, GLOBA
 GLECMA_OP(VarEnv, 237, CORE, OPS1(W), 1, STEPS0(), ALLOC, ENV | REALM | FRAME, NONE, NONE, NONE, NONE, NEXT)
 /* BindThisValue through the environments, for a super() that eval code holds (clause 13.3.7.1 step 8). */
 GLECMA_OP(BindThisByName, 238, CORE, OPS1(R), 2, STEPS0(), THROW | ALLOC, ENV, ENV | AGENT, NONE, NONE, NONE, NEXT)
+/* Type(v) of the edition as a string: the built-in dialect's `typeof`. The `typeof` operator of a program gives
+ * "undefined" to an object with [[IsHTMLDDA]] (Annex B.3.6); an algorithm of the edition asks for the type, and this is
+ * how the dialect does. */
+GLECMA_OP(IntrinsicTypeOf, 239, PRIVILEGED, OPS2(W, R), 1, STEPS0(), ALLOC | THROW, NONE, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(IntrinsicIsArray, 240, PRIVILEGED, OPS2(W, R), 1, STEPS0(), THROW, NONE, NONE, NONE, NONE, NONE, NEXT)
 

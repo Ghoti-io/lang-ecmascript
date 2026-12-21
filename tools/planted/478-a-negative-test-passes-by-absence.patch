@@ -1,0 +1,11 @@
+--- a/tools/check-test262.py
++++ b/tools/check-test262.py
+@@ -792,7 +792,7 @@
+     of the last two. The table is the contract: a pair that names a built-in outside it does not count as passing,
+     because it may pass only because that property reads undefined; and one that fails is pending for it."""
+     state = classify_answer(answer)
+-    if state[0] in ("fail", "pass"):
++    if state[0] == "fail":
+         outside = outside_reference(root, name)
+         if outside is not None:
+             return "pending", "outside the table: %s" % outside

@@ -30,6 +30,7 @@
 
 #include "bigint/bigint.h"
 #include "key/key.h"
+#include "object/host.h"
 #include "object/methods.h"
 #include "string/str.h"
 
@@ -330,7 +331,7 @@ static GLECMA_Result read_field(GLECMA_Agent * agent, GLECMA_Handle object, cons
   }
 }
 
-static bool to_bool(GLECMA_Value v) {
+static bool to_bool(const GLECMA_Agent * agent, GLECMA_Value v) {
   if (glecma_value_is_undefined(v) || glecma_value_is_null(v) || v == GLECMA_FALSE) {
     return false;
   }
@@ -344,7 +345,7 @@ static bool to_bool(GLECMA_Value v) {
   if (glecma_value_is_bigint(v)) {
     return glecma_bigint_value_sign(v) != 0;
   }
-  return true;
+  return !glecma_value_is_htmldda(agent, v); // ToBoolean, Annex B.3.6
 }
 
 GLECMA_Result glecma_fast_to_property_descriptor(GLECMA_Agent * agent, GLECMA_Handle object,
@@ -374,9 +375,9 @@ GLECMA_Result glecma_fast_to_property_descriptor(GLECMA_Agent * agent, GLECMA_Ha
     (void)glecma_handle_get(agent, value, &v);
     out->fields |= fields[i].field;
     switch (fields[i].field) {
-    case GLECMA_DESC_ENUMERABLE: out->enumerable = to_bool(v); break;
-    case GLECMA_DESC_CONFIGURABLE: out->configurable = to_bool(v); break;
-    case GLECMA_DESC_WRITABLE: out->writable = to_bool(v); break;
+    case GLECMA_DESC_ENUMERABLE: out->enumerable = to_bool(agent, v); break;
+    case GLECMA_DESC_CONFIGURABLE: out->configurable = to_bool(agent, v); break;
+    case GLECMA_DESC_WRITABLE: out->writable = to_bool(agent, v); break;
     case GLECMA_DESC_VALUE: out->value = value; break;
     case GLECMA_DESC_GET: out->get = value; break;
     default: out->set = value; break;

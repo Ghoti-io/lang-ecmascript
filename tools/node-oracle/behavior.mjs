@@ -13,7 +13,11 @@ for await (const line of rl) {
   const text = fs.readFileSync(line, "utf8");
   let answer;
   try {
-    answer = vm.runInNewContext(prelude + text + "\n__t", {}, { timeout: 20000 });
+    // A program that ends with a promise (the built-ins differential) answers what it resolves to, after its jobs ran;
+    // any other answers the trace.
+    const builtins = text.includes("__jobs");
+    answer = vm.runInNewContext(prelude + text + (builtins ? "" : "\n__t"), {}, { timeout: 20000 });
+    if (builtins) answer = await answer;
   } catch (e) {
     answer = "UNCAUGHT:" + (e && e.name);
   }

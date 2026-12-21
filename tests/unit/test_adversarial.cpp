@@ -1,0 +1,555 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// The adversarial harness over the built-ins: the hostile operands of every class that applies to the built functions
+// (tests/adversarial_operands.h) are driven through every function row of the property tables
+// (src/builtins/builtins.def), so a story that adds a row is attacked by the same file in the same commit.
+//
+//   * every built-in under hostile receivers and arguments, with a fuel budget and a memory limit, ends in an answer or
+//     in the limit result, never anything else;
+//   * a row marked effect_free writes nothing to an object that existed before the call (the write check);
+//   * every step of a call, refused for memory in turn, pauses and then ends in the answer of the unrefused call (a
+//     kernel's RETRY_MEMORY leaves nothing changed, so the retried step answers the same);
+//   * every allocation of a call failing in turn ends the run with the limit result or the unrefused answer, and the
+//     agent still runs afterwards (the allocation-failure smoke);
+//   * a terminate request during a long built-in stops the run, and the heap verifies and the agent runs again after the
+//     request is cleared;
+//   * with every configurable property of the intrinsics the built-ins read replaced by an accessor that throws, every
+//     built-in still answers.
+//
+// The suite makes a heap, so `make test-torture` and `make test-mark-torture` run it in both torture modes.
+
+#include "../adversarial_operands.h"
+#include "../script_machine.h"
+
+#include "builtins/builtins.h"
+#include "object/methods.h"
+
+#include <ghoti.io/runtime-core/b/budget.h>
+#include <ghoti.io/runtime-core/b/poll.h>
+#include <ghoti.io/runtime-core/b/request.h>
+#include <ghoti.io/runtime-core/a/activation.h>
+#include <ghoti.io/runtime-core/b/run.h>
+
+#include <cstdlib>
+#include <memory>
+#include <set>
+
+using namespace glecma_test;
+
+namespace {
+
+// Under the heap's collection torture every allocation collects and a machine costs a hundred times as much, so the
+// sweeps take a sample: every `stride`th row, operand and step. The plain run takes them all.
+bool under_torture() {
+  return std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+}
+
+size_t stride() {
+  return under_torture() ? 23 : 1;
+}
+
+const GLECMA_PropertyRow * row_at(size_t i) {
+  return &glecma_builtin_rows[i];
+}
+
+// The function rows a program can reach: every one owned by an object, in table order (a sample of them under torture).
+std::vector<const GLECMA_PropertyRow *> function_rows() {
+  std::vector<const GLECMA_PropertyRow *> out;
+  for (size_t i = 0; i < glecma_builtin_row_count; i++) {
+    const GLECMA_PropertyRow * r = row_at(i);
+    if (r->type == GLECMA_ROW_FUNCTION && r->owner != static_cast<uint16_t>(GLECMA_INTRINSIC_COUNT + 1)) {
+      out.push_back(r);
+    }
+  }
+  std::vector<const GLECMA_PropertyRow *> sample;
+  for (size_t i = 0; i < out.size(); i += stride()) {
+    sample.push_back(out[i]);
+  }
+  return sample;
+}
+
+// A machine whose global `__h` is the object that holds a row's property.
+struct RowMachine {
+  Machine m;
+  bool reachable = false;
+
+  RowMachine(const GLECMA_PropertyRow * row, const WorldConfig & config = WorldConfig()) : m(config) {
+    GLECMA_Agent * a = m.w.agent;
+    GLECMA_Handle holder = GLECMA_NO_HANDLE, global = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_realm_global_object(a, m.realm, &global, nullptr), GLECMA_OK);
+    if (row->owner == GLECMA_INTRINSIC_COUNT) {
+      holder = global;
+    } else {
+      bool populated = false;
+      EXPECT_EQ(glecma_realm_intrinsic(a, m.realm, static_cast<GLECMA_Intrinsic>(row->owner), &holder, &populated, nullptr),
+          GLECMA_OK);
+      if (!populated) {
+        return;
+      }
+    }
+    Define("__h", holder);
+    reachable = true;
+  }
+
+  void Define(const char * name, GLECMA_Handle value) {
+    GLECMA_Handle global = GLECMA_NO_HANDLE;
+    ASSERT_EQ(glecma_realm_global_object(m.w.agent, m.realm, &global, nullptr), GLECMA_OK);
+    GLECMA_PropertyDescriptor d{};
+    d.fields = GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_ENUMERABLE | GLECMA_DESC_CONFIGURABLE;
+    d.writable = d.enumerable = d.configurable = true;
+    d.value = value;
+    bool ok = false;
+    ASSERT_EQ(glecma_object_define_own_property(m.w.agent, global, name_key(m.w.agent, name), &d, &ok, nullptr), GLECMA_OK);
+    ASSERT_TRUE(ok);
+  }
+};
+
+// Source that reads the row's function out of its holder into `__f`.
+std::string read_function(const GLECMA_PropertyRow * row) {
+  std::string key = row->key;
+  std::string prop = key.rfind("@@", 0) == 0 ? "Symbol." + key.substr(2) : "\"" + key + "\"";
+  if (row->role == GLECMA_ROLE_DATA) {
+    return "var __f = __h[" + prop + "];";
+  }
+  return std::string("var __f = Object.getOwnPropertyDescriptor(__h, ") + prop + ")." +
+      (row->role == GLECMA_ROLE_GETTER ? "get" : "set") + ";";
+}
+
+// The call of `__f` on operand `thisv` with the arguments, and the answer reduced to a word: the typeof of the value,
+// or the error's constructor name.
+std::string call_program(const GLECMA_PropertyRow * row, const std::string & thisv, const std::string & args) {
+  return read_function(row) +
+      " var __r; try { var __v = __f.call(" + thisv + (args.empty() ? "" : ", " + args) + "); __r = 'v ' + typeof __v; }"
+      " catch (e) { __r = 'e ' + (e !== null && typeof e === 'object' && e.constructor ? e.constructor.name : typeof e); }"
+      " __r;";
+}
+
+// What a run ended in, for comparing: the program's word, or the way the run ended.
+std::string answer_of(const Ran & r) {
+  if (r.result == GRCORE_OK && r.outcome == GRCORE_OUTCOME_FINISHED) {
+    return r.text;
+  }
+  if (r.result == GRCORE_ERR_GUEST) {
+    return "threw";
+  }
+  // The outcome is written only for a run that did not fail.
+  return r.result == GRCORE_OK ? std::string("paused") : "stopped result " + std::to_string(r.result);
+}
+
+struct Budget {
+  uint64_t scope = 0;
+  GRCORE_Context * ctx;
+
+  Budget(Machine & m, uint64_t fuel) : ctx(m.w.ctx) {
+    EXPECT_EQ(grcore_context_fuel_scope_open(ctx, fuel, GRCORE_SCOPE_POLICY_UNWIND, &scope), GRCORE_OK);
+  }
+  ~Budget() {
+    (void)grcore_context_fuel_scope_close(ctx, scope);
+  }
+};
+
+// The agent still answers.
+void expect_usable(Machine & m, const std::string & what) {
+  Ran r = m.Run("'again';");
+  EXPECT_EQ(r.result, GRCORE_OK) << what;
+  EXPECT_EQ(r.text, "again") << what;
+}
+
+std::string label(const GLECMA_PropertyRow * row) {
+  return std::string(row->row_id) + " (" + row->key + ")";
+}
+
+}  // namespace
+
+TEST(Adversarial, EveryBuiltInUnderHostileOperandsEndsInAnAnswerOrTheLimitResult) {
+  const std::vector<std::string> ops(
+      glecma_adversarial_operands, glecma_adversarial_operands + GLECMA_ADVERSARIAL_OPERANDS);
+  size_t calls = 0, stopped = 0;
+  for (const GLECMA_PropertyRow * row : function_rows()) {
+    WorldConfig config;
+    config.memory = 64u * 1024u * 1024u;
+    std::unique_ptr<RowMachine> r;
+    // Each operand as the receiver with two others as arguments, and each as the only argument of a plain receiver.
+    for (size_t i = 0; i < ops.size(); i++) {
+      const std::string a = ops[(i * 7 + 3) % ops.size()], b = ops[(i * 11 + 5) % ops.size()];
+      for (const std::string & program :
+          {call_program(row, ops[i], a + ", " + b), call_program(row, "({length: 3, 0: 'a'})", ops[i])}) {
+        if (!r) {
+          r = std::make_unique<RowMachine>(row, config);
+          r->m.resume_pauses = false;
+        }
+        if (!r->reachable) {
+          break;
+        }
+        Ran ran;
+        {
+          Budget budget(r->m, 400000);
+          ran = r->m.Run(program);
+        }
+        calls++;
+        const bool finished = ran.result == GRCORE_OK && ran.outcome == GRCORE_OUTCOME_FINISHED;
+        stopped += finished ? 0 : 1;
+        // The program catches what the call throws, so a run that does not finish was stopped by a limit: the fuel
+        // budget (an unwind) or the memory limit (a pause).
+        EXPECT_TRUE(finished || (ran.result == GRCORE_OK && ran.outcome == GRCORE_OUTCOME_PAUSED) ||
+            ran.result == GRCORE_ERR_LIMIT)
+            << label(row) << ": " << program << " ended " << answer_of(ran);
+        EXPECT_NE(ran.reason, GLECMA_REASON_INTERNAL) << label(row) << ": " << program;
+        if (!finished) {
+          r.reset();  // a stopped run is not reused
+        }
+      }
+    }
+  }
+  EXPECT_GT(calls, under_torture() ? 20u : 1000u);
+  EXPECT_LT(stopped * 10, calls) << "most calls end in an answer";
+}
+
+namespace {
+
+// Every object a call could write: the holders of the rows and the operands, as handles, and a description of each one's
+// own properties: the keys, the descriptor bits and, for a primitive value, the value; for an object value which of the
+// tracked objects it is, or "other object".
+struct Tracked {
+  Machine & m;
+  std::vector<GLECMA_Handle> objects;
+
+  explicit Tracked(Machine & machine) : m(machine) {
+  }
+
+  void Add(GLECMA_Handle h) {
+    GLECMA_Value v = GLECMA_UNDEFINED;
+    if (glecma_handle_get(m.w.agent, h, &v) == GLECMA_OK && glecma_value_is_object(v)) {
+      objects.push_back(h);
+    }
+  }
+
+  std::string Which(GLECMA_Value v) {
+    for (size_t i = 0; i < objects.size(); i++) {
+      if (get(m.w.agent, objects[i]) == v) {
+        return "#" + std::to_string(i);
+      }
+    }
+    return "other object";
+  }
+
+  std::string Value(GLECMA_Handle h) {
+    if (h == GLECMA_NO_HANDLE) {
+      return "-";
+    }
+    GLECMA_Value v = get(m.w.agent, h);
+    return glecma_value_is_object(v) ? Which(v) : Machine::Describe(v);
+  }
+
+  std::string Snapshot() {
+    std::string out;
+    for (size_t i = 0; i < objects.size(); i++) {
+      GLECMA_Agent * a = m.w.agent;
+      Scope scope(a);
+      GLECMA_Handle keys = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE;
+      if (glecma_object_own_keys(a, objects[i], &keys, nullptr) != GLECMA_OK) {
+        out += "#" + std::to_string(i) + " has no ordinary keys\n";
+        continue;
+      }
+      uint32_t n = 0;
+      EXPECT_EQ(glecma_slots_length(a, keys, &n), GLECMA_OK);
+      bool extensible = false;
+      EXPECT_EQ(glecma_object_get_prototype(a, objects[i], &proto, nullptr), GLECMA_OK);
+      EXPECT_EQ(glecma_object_is_extensible(a, objects[i], &extensible, nullptr), GLECMA_OK);
+      out += "#" + std::to_string(i) + (extensible ? "" : " frozen") + " proto " + Value(proto) + ":";
+      for (uint32_t k = 0; k < n; k++) {
+        Scope inner(a);
+        GLECMA_Value kv = GLECMA_UNDEFINED;
+        EXPECT_EQ(glecma_slots_get(a, keys, k, &kv), GLECMA_OK);
+        GLECMA_Handle key = hold(a, kv);
+        bool found = false;
+        GLECMA_PropertyDescriptor d{};
+        if (glecma_object_get_own_property(a, objects[i], key, &found, &d, nullptr) != GLECMA_OK || !found) {
+          out += " ?";
+          continue;
+        }
+        out += " " + (glecma_value_is_string(kv) ? Machine::Describe(kv) : std::string("@")) + "=" +
+            ((d.fields & GLECMA_DESC_VALUE) != 0 ? Value(d.value) + (d.writable ? "w" : "") : "accessor" + Value(d.get) + Value(d.set)) +
+            (d.enumerable ? "e" : "") + (d.configurable ? "c" : "") + ";";
+      }
+      out += "\n";
+    }
+    return out;
+  }
+};
+
+// The global object holds the program's own variables, so it is compared apart from them: only the objects the call was
+// given and the intrinsics.
+}  // namespace
+
+TEST(Adversarial, ARowMarkedEffectFreeWritesNothingToAnObjectThatExisted) {
+  const std::vector<std::string> ops(
+      glecma_adversarial_operands, glecma_adversarial_operands + GLECMA_ADVERSARIAL_OPERANDS);
+  size_t checked = 0;
+  for (const GLECMA_PropertyRow * row : function_rows()) {
+    if (row->effect_free != GLECMA_EFFECT_YES) {
+      continue;
+    }
+    for (size_t i = 0; i < ops.size(); i += under_torture() ? 7 : 1) {
+      // An operand whose own conversion writes (a valueOf that pushes, a getter that truncates) is left out: that write
+      // is the script's, not the built-in's.
+      if (ops[i].find(".push(") != std::string::npos || ops[i].find("o.length = 0") != std::string::npos) {
+        continue;
+      }
+      WorldConfig config;
+      config.memory = 64u * 1024u * 1024u;
+      RowMachine r(row, config);
+      if (!r.reachable) {
+        break;
+      }
+      r.m.resume_pauses = false;  // a call past the memory limit stays paused, and is not compared
+      std::string a = ops[(i * 7 + 3) % ops.size()], b = ops[(i * 11 + 5) % ops.size()];
+      for (std::string * arg : {&a, &b}) {
+        if (arg->find(".push(") != std::string::npos || arg->find("o.length = 0") != std::string::npos) {
+          *arg = "({})";
+        }
+      }
+      // The operands are made first, in an array, so they exist before the call that might write them.
+      Ran made = r.m.Run("var __ops = [" + ops[i] + ", " + a + ", " + b + "]; " + read_function(row) + " 'made';");
+      ASSERT_EQ(made.text, "made") << label(row);
+      GLECMA_Agent * agent = r.m.w.agent;
+      Tracked t(r.m);
+      GLECMA_Handle global = GLECMA_NO_HANDLE;
+      ASSERT_EQ(glecma_realm_global_object(agent, r.m.realm, &global, nullptr), GLECMA_OK);
+      GLECMA_GetResult array{};
+      ASSERT_EQ(glecma_object_get(agent, global, name_key(agent, "__ops"), global, &array, nullptr), GLECMA_OK);
+      t.Add(array.handle);
+      for (uint32_t k = 0; k < 3; k++) {
+        GLECMA_GetResult element{};
+        ASSERT_EQ(glecma_object_get(agent, array.handle, index_key(agent, k), array.handle, &element, nullptr), GLECMA_OK);
+        if (element.handle != GLECMA_NO_HANDLE) {
+          t.Add(element.handle);
+        }
+      }
+      std::set<uint16_t> owners;
+      for (const GLECMA_PropertyRow * other : function_rows()) {
+        owners.insert(other->owner);
+      }
+      for (uint16_t owner : owners) {
+        if (owner == GLECMA_INTRINSIC_COUNT) {
+          continue;  // the global object: the program's own variables are on it
+        }
+        GLECMA_Handle holder = GLECMA_NO_HANDLE;
+        bool populated = false;
+        ASSERT_EQ(glecma_realm_intrinsic(agent, r.m.realm, static_cast<GLECMA_Intrinsic>(owner), &holder, &populated, nullptr),
+            GLECMA_OK);
+        if (populated) {
+          t.Add(holder);
+        }
+      }
+      const std::string before = t.Snapshot();
+      Ran ran;
+      {
+        Budget budget(r.m, 200000);
+        ran = r.m.Run("try { __f.call(__ops[0], __ops[1], __ops[2]); } catch (e) {} 'called';");
+      }
+      if (ran.result != GRCORE_OK || ran.outcome != GRCORE_OUTCOME_FINISHED) {
+        continue;
+      }
+      checked++;
+      EXPECT_EQ(t.Snapshot(), before) << label(row) << " is marked effect_free and wrote, on " << ops[i] << ", " << a
+                                      << ", " << b;
+    }
+  }
+  EXPECT_GT(checked, under_torture() ? 4u : 100u);
+}
+
+namespace {
+
+// The programs of the allocation sweeps: every row on a receiver and an argument that make it allocate.
+std::vector<std::string> sweep_programs(const GLECMA_PropertyRow * row) {
+  return {call_program(row, "[1, 2, 3]", "'a'"), call_program(row, "'abc'", "2"),
+      call_program(row, "({a: 1})", "({b: 'c'})")};
+}
+
+}  // namespace
+
+// The room a run is given past what its prepared script holds grows from nothing, so the first allocation that does not
+// fit moves through the run one step at a time. A refused step pauses for memory; the host raises the budget, resumes and
+// compares. A refusal outside a step (nothing can be retried there) ends the run with the memory unwind, nothing left.
+TEST(Adversarial, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAnswer) {
+  size_t paused = 0, retried = 0;
+  WorldConfig config;
+  config.reserve = 0;  // nothing behind the budget, so its refusal is a refusal
+  for (const GLECMA_PropertyRow * row : function_rows()) {
+    for (const std::string & program : sweep_programs(row)) {
+      if (under_torture() && program != sweep_programs(row)[0]) {
+        break;
+      }
+      std::string expected;
+      {
+        RowMachine r(row, config);
+        if (!r.reachable) {
+          break;
+        }
+        expected = answer_of(r.m.Run(program));
+      }
+      for (uint64_t room = 0;; room += (room < 4096 ? 64 : room / 8) * (under_torture() ? 11 : 1)) {
+        ASSERT_LT(room, 64u * 1024u * 1024u) << label(row) << ": " << program;
+        RowMachine r(row, config);
+        r.m.room = room;
+        Ran ran = r.m.Run(program);
+        retried += glecma_interp_stats(r.m.w.agent).allocation_retries;
+        paused += r.m.pauses != 0 ? 1 : 0;
+        if (ran.result == GRCORE_OK) {
+          EXPECT_EQ(answer_of(ran), expected) << label(row) << " with room " << room << ": " << program;
+          if (r.m.pauses == 0) {
+            break;  // room for the whole run
+          }
+        } else if (ran.reason == GLECMA_REASON_UNSUPPORTED) {
+          EXPECT_EQ(answer_of(ran), expected) << label(row) << " with room " << room << ": " << program;
+          if (r.m.pauses == 0) {
+            break;  // work not built yet, reached with room to spare
+          }
+        } else {
+          EXPECT_EQ(grcore_context_unwind_reason(r.m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY)
+              << label(row) << " with room " << room << ": " << program;
+          EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(r.m.w.ctx)), 0u) << label(row) << " with room " << room;
+        }
+      }
+    }
+  }
+  EXPECT_GT(paused, under_torture() ? 0u : 100u);
+  EXPECT_GT(retried, under_torture() ? 0u : 100u);
+}
+
+TEST(Adversarial, EveryAllocationFailingInTurnEndsInTheLimitResultAndTheAgentStillRuns) {
+  size_t failures = 0;
+  for (const GLECMA_PropertyRow * row : function_rows()) {
+    const std::string program = sweep_programs(row)[0];
+    std::string expected;
+    {
+      RowMachine r(row);
+      if (!r.reachable) {
+        continue;
+      }
+      expected = answer_of(r.m.Run(program));
+    }
+    for (uint64_t at = 1; at < 4000; at += under_torture() ? 101 : 1) {
+      RowMachine r(row);
+      Ran ran = r.m.Run(program, false, GLECMA_FAULT_OOM, at);
+      if (answer_of(ran) == expected && ran.reason == GLECMA_REASON_NONE) {
+        break;  // past the last allocation
+      }
+      failures++;
+      EXPECT_TRUE(ran.result != GRCORE_OK || ran.outcome != GRCORE_OUTCOME_FINISHED) << label(row) << " at " << at;
+      EXPECT_EQ(grcore_context_unwind_reason(r.m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << label(row) << " at " << at;
+      RowMachine again(row);
+      expect_usable(again.m, label(row));
+    }
+  }
+  EXPECT_GT(failures, under_torture() ? 0u : 100u);
+}
+
+namespace {
+
+struct Terminator {
+  uint64_t at = 0, seen = 0;
+};
+
+void terminator_poll(GRCORE_Context * context, void * value, GRCORE_PollCall *) {
+  auto * t = static_cast<Terminator *>(value);
+  if (++t->seen == t->at) {
+    (void)grcore_context_terminate(context);
+  }
+}
+
+const GRCORE_Key terminator_key = GRCORE_KEY_INIT("test terminator", GRCORE_CARDINALITY_ONE, GRCORE_PHASE_DECIDE, nullptr,
+    terminator_poll, nullptr, nullptr, nullptr, nullptr);
+
+void install(Machine & m, Terminator & t) {
+  GRCORE_RequestKind kind;
+  GRCORE_Port * port = nullptr;
+  ASSERT_EQ(glecma_interp_setup(m.w.agent, nullptr), GLECMA_OK);
+  ASSERT_EQ(grcore_context_request_kind(m.w.ctx, &terminator_key, &kind), GRCORE_OK);
+  ASSERT_EQ(grcore_context_port(m.w.ctx, &port), GRCORE_OK);
+  ASSERT_EQ(grcore_context_register(m.w.ctx, &terminator_key, &t), GRCORE_OK);
+  ASSERT_EQ(grcore_port_post(port, kind), GRCORE_OK);
+  grcore_port_release(port);
+}
+
+}  // namespace
+
+TEST(Adversarial, ATerminateDuringALongBuiltInStopsTheRunAndTheHeapVerifies) {
+  // A join over a long array polls at its back edge; the terminate arrives in the middle of it.
+  for (uint64_t at : {50u, 500u, 2000u}) {
+    WorldConfig config;
+    config.verify = 2;
+    Machine m(config);
+    Terminator t;
+    t.at = at;
+    install(m, t);
+    Ran r = m.Run("var a = []; for (var i = 0; i < 4000; i++) a.push('x'); var s = a.join('-'); s.length;");
+    EXPECT_EQ(r.result, GRCORE_ERR_LIMIT) << at;
+    EXPECT_GE(t.seen, at);
+    // The stopped run never goes on, even when the host runs the context again without preparing anything.
+    GRCORE_Outcome outcome = GRCORE_OUTCOME_PAUSED;
+    EXPECT_EQ(grcore_run(m.w.ctx, glecma_agent_entry, m.w.agent, &outcome), GRCORE_OK) << at;
+    EXPECT_EQ(outcome, GRCORE_OUTCOME_FINISHED) << at;
+    EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u) << at;
+    EXPECT_EQ(glecma_agent_root(m.w.agent, GLECMA_ROOT_RUN_RESULT), GLECMA_UNDEFINED) << at;
+    EXPECT_LE(t.seen, at + 2u) << "the run stops within a poll of the request";
+    expect_usable(m, "after terminate at " + std::to_string(at));
+  }
+}
+
+TEST(Adversarial, WithTheReadPropertiesReplacedByThrowingAccessorsEveryBuiltInStillAnswers) {
+  // The replacement is made before each call; the call is reached through a bound function taken before it.
+  const std::string tamper =
+      "var __go = Function.prototype.call.bind(Function.prototype.call);"
+      " var __protos = [Object.prototype, Function.prototype, Array.prototype, String.prototype, Error.prototype,"
+      " Promise.prototype, Number.prototype, Boolean.prototype];"
+      " var __keys = ['constructor', 'toString', 'valueOf', 'push', 'join', 'then', 'call', 'apply', 'bind', 'name', 'message'];"
+      " for (var i = 0; i < __protos.length; i++) for (var j = 0; j < __keys.length; j++)"
+      " Object.defineProperty(__protos[i], __keys[j], {get: function () { throw 'tampered'; }, configurable: true});";
+  size_t calls = 0;
+  for (const GLECMA_PropertyRow * row : function_rows()) {
+    const std::vector<std::string> receivers = under_torture()
+        ? std::vector<std::string>{"[1, 2]"}
+        : std::vector<std::string>{"[1, 2]", "'abc'", "({length: 1, 0: 'a'})", "undefined", "5"};
+    for (const std::string & thisv : receivers) {
+      RowMachine r(row);  // the program takes what it needs before it tampers, so each tampering starts afresh
+      if (!r.reachable) {
+        break;
+      }
+      r.m.resume_pauses = false;
+      Budget budget(r.m, 4000000);
+      Ran ran = r.m.Run(read_function(row) + tamper + " var __r; try { __go(__f, " + thisv +
+          ", 'x'); __r = 'v'; } catch (e) { __r = 'e'; } __r;");
+      calls++;
+      // The answer, or the end of a run that reached work not built yet; nothing else.
+      EXPECT_TRUE((ran.result == GRCORE_OK && ran.outcome == GRCORE_OUTCOME_FINISHED) ||
+          (ran.result == GRCORE_ERR_LIMIT && ran.reason == GLECMA_REASON_UNSUPPORTED))
+          << label(row) << " on " << thisv << ": " << answer_of(ran) << " reason " << static_cast<int>(ran.reason);
+    }
+  }
+  EXPECT_GT(calls, under_torture() ? 0u : 200u);
+}
+
+int main(int argc, char ** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

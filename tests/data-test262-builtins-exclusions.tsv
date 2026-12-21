@@ -1,0 +1,12 @@
+# The built-ins exclusions: pairs that stay pending at the close of M4 for a reason the scope document allows
+# (test262-scope.md, "The ledger and the exclusions"), one row per pair or per named pattern.
+#
+# reason: edition (the test asserts behavior the 17th edition does not have: cite the clause),
+#         facility (the test needs a facility another milestone owns: name the milestone and story),
+#         test262-defect (the upstream issue, or the contradiction with the clause),
+#         implementation-defined (the test assumes one choice: name ours and the decision).
+# "Not implemented", "slow", "flaky", "unknown" and "a sibling library lacks it" are not reasons.
+# A row that matches no pending pair fails the gate; so does one whose pair passes. The count is printed with the
+# score; the target is zero, and every row is an admitted gap reviewed at the close.
+# selector	mode	reason	detail	who has to act
+test/built-ins/Proxy/preventExtensions/trap-is-undefined-target-is-proxy.js	*	facility	needs module loading or import() (M5 s3)	M5 s8, when the glecma host loads modules

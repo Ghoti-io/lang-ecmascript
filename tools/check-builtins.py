@@ -71,15 +71,15 @@ def check_spec_catalog(path, catalog):
             break
         if inside and line.startswith('| ') and not line.startswith('| Id') and not line.startswith('| ---'):
             c = [x.strip() for x in line.strip().strip('|').split(' | ')]
-            spec[c[0]] = (c[2].replace('`', ''), c[4].replace('`', ''))
-    mine = {r['id']: (r['clause'], r['test262']) for r in catalog}
+            spec[c[0]] = (c[2].replace('`', ''), c[4].replace('`', ''), c[5].replace('`', ''))
+    mine = {r['id']: (r['clause'], r['test262'], r['story']) for r in catalog}
     for gid in sorted(set(spec) | set(mine)):
         if gid not in spec:
             bad('catalog group %s is not in %s' % (gid, path))
         elif gid not in mine:
             bad('%s has group %s, which documentation/builtins-catalog.tsv lacks' % (path, gid))
         elif spec[gid] != mine[gid]:
-            bad('group %s: clause or test262 directories differ from %s: %r against %r' % (gid, path, mine[gid], spec[gid]))
+            bad('group %s: clause, test262 directories or story differ from %s: %r against %r' % (gid, path, mine[gid], spec[gid]))
 
 
 def main():

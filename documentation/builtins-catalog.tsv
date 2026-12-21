@@ -1,32 +1,32 @@
-id	group	clause	test262	status	kernels
-G	Global object: globalThis, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, URI functions, Annex B escape/unescape	19, B.2.1	global, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, decodeURI, decodeURIComponent, encodeURI, encodeURIComponent; annexB: escape, unescape	started	
-O	Object (incl. groupBy, fromEntries, hasOwn, the __proto__ accessor and the __defineGetter__ family)	20.1 (no Annex B section in the 17th edition)	Object; annexB: Object	started	object_is
-F	Function (constructor, apply, bind, call, toString, Symbol.hasInstance), %ThrowTypeError%	20.2, 10.2.4	Function, ThrowTypeError; annexB: Function	started	
-B	Boolean	20.3	Boolean	started	
-S	Symbol, registry, well-known symbols	20.4	Symbol	started	
-E	Error, NativeErrors, AggregateError, cause, Error.isError; extension: stack	20.5	Error, NativeErrors, AggregateError	started	
-R	Reflect	28.1	Reflect	pending	
-P	Proxy, Proxy.revocable	28.2, 10.5	Proxy	pending	
-NS	Module namespace exotic object (type and internal methods only; bindings are M5 s3's)	28.3, 10.4.6	none in M4: language/module-code/namespace imports modules and is M5 s3's	pending	
-N	Number	21.1	Number	started	
-I	BigInt	21.2	BigInt	started	
-M	Math (incl. f16round, sumPrecise)	21.3	Math	pending	
-T	String, string iterator, Annex B substr, trimLeft/trimRight, HTML methods	22.1, B.2.2	String, StringIteratorPrototype; annexB: String	started	
-A	Array, array iterator (incl. by-copy methods, fromAsync in story 8)	23.1 (no Annex B section)	Array, ArrayIteratorPrototype; annexB: Array	started	array_is_array
-IT	%IteratorPrototype%, Iterator, helpers, Iterator.concat, %AsyncIteratorPrototype%, async-from-sync	27.1	Iterator, AsyncIteratorPrototype, AsyncFromSyncIteratorPrototype	started	
-GN	GeneratorFunction, generator objects	27.3, 27.5	GeneratorFunction, GeneratorPrototype	started	
-AG	AsyncGeneratorFunction, async generator objects	27.4, 27.6	AsyncGeneratorFunction, AsyncGeneratorPrototype	started	
-PR	Promise (incl. try, withResolvers) and promise jobs	27.2, 9.5	Promise	started	
-AF	AsyncFunction	27.7	AsyncFunction	started	
-J	JSON (source text access, rawJSON)	25.5	JSON	pending	
-MP	Map (incl. groupBy, getOrInsert), map iterator	24.1	Map, MapIteratorPrototype	pending	
-ST	Set (incl. set methods), set iterator	24.2	Set, SetIteratorPrototype	pending	
-WM	WeakMap (incl. getOrInsert), WeakSet	24.3, 24.4	WeakMap, WeakSet	pending	
-WR	WeakRef, FinalizationRegistry	26.1, 26.2, 9.9 to 9.13	WeakRef, FinalizationRegistry	pending	
-RX	RegExp, RegExp string iterator, RegExp.escape, Annex B compile; extension: legacy statics	22.2, B.2.4	RegExp, RegExpStringIteratorPrototype; annexB: RegExp	pending	
-AB	ArrayBuffer (resizable, transfer)	25.1	ArrayBuffer	pending	
-TA	%TypedArray%, the eleven constructors, Uint8Array base64/hex	23.2	TypedArray, TypedArrayConstructors, Uint8Array; annexB: TypedArrayConstructors	pending	
-DV	DataView	25.3	DataView	pending	
-D	Date, Annex B getYear/setYear/toGMTString	21.4, B.2.3	Date; annexB: Date	pending	
-SB	SharedArrayBuffer (growable)	25.2	SharedArrayBuffer	pending	
-AT	Atomics (incl. waitAsync; no pause, which is not in this edition)	25.4	Atomics	pending	
+id	group	clause	test262	status	kernels	story
+G	Global object: globalThis, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, URI functions, Annex B escape/unescape	19, B.2.1	global, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, decodeURI, decodeURIComponent, encodeURI, encodeURIComponent; annexB: escape, unescape	started		2 (parseFloat, parseInt: 4)
+O	Object (incl. groupBy, fromEntries, hasOwn, the __proto__ accessor and the __defineGetter__ family)	20.1 (no Annex B section in the 17th edition)	Object; annexB: Object	started	object_is	2
+F	Function (constructor, apply, bind, call, toString, Symbol.hasInstance), %ThrowTypeError%	20.2, 10.2.4	Function, ThrowTypeError; annexB: Function	started		2
+B	Boolean	20.3	Boolean	started		2
+S	Symbol, registry, well-known symbols	20.4	Symbol	started		2
+E	Error, NativeErrors, AggregateError, cause, Error.isError; extension: stack	20.5	Error, NativeErrors, AggregateError	started		2
+R	Reflect	28.1	Reflect	pending		3
+P	Proxy, Proxy.revocable	28.2, 10.5	Proxy	pending		3
+NS	Module namespace exotic object (type and internal methods only; bindings are M5 s3's)	28.3, 10.4.6	none in M4: language/module-code/namespace imports modules and is M5 s3's	pending		3
+N	Number	21.1	Number	started		4
+I	BigInt	21.2	BigInt	started		4
+M	Math (incl. f16round, sumPrecise)	21.3	Math	pending		4
+T	String, string iterator, Annex B substr, trimLeft/trimRight, HTML methods	22.1, B.2.2	String, StringIteratorPrototype; annexB: String	started		5
+A	Array, array iterator (incl. by-copy methods, fromAsync in story 8)	23.1 (no Annex B section)	Array, ArrayIteratorPrototype; annexB: Array	started	array_is_array	6 (fromAsync: 8)
+IT	%IteratorPrototype%, Iterator, helpers, Iterator.concat, %AsyncIteratorPrototype%, async-from-sync	27.1	Iterator, AsyncIteratorPrototype, AsyncFromSyncIteratorPrototype	started		7
+GN	GeneratorFunction, generator objects	27.3, 27.5	GeneratorFunction, GeneratorPrototype	started		7
+AG	AsyncGeneratorFunction, async generator objects	27.4, 27.6	AsyncGeneratorFunction, AsyncGeneratorPrototype	started		7
+PR	Promise (incl. try, withResolvers) and promise jobs	27.2, 9.5	Promise	started		8
+AF	AsyncFunction	27.7	AsyncFunction	started		8
+J	JSON (source text access, rawJSON)	25.5	JSON	pending		9
+MP	Map (incl. groupBy, getOrInsert), map iterator	24.1	Map, MapIteratorPrototype	pending		9
+ST	Set (incl. set methods), set iterator	24.2	Set, SetIteratorPrototype	pending		9
+WM	WeakMap (incl. getOrInsert), WeakSet	24.3, 24.4	WeakMap, WeakSet	pending		9
+WR	WeakRef, FinalizationRegistry	26.1, 26.2, 9.9 to 9.13	WeakRef, FinalizationRegistry	pending		9
+RX	RegExp, RegExp string iterator, RegExp.escape, Annex B compile; extension: legacy statics	22.2, B.2.4	RegExp, RegExpStringIteratorPrototype; annexB: RegExp	pending		10
+AB	ArrayBuffer (resizable, transfer)	25.1	ArrayBuffer	pending		11
+TA	%TypedArray%, the twelve constructors, Uint8Array base64/hex	23.2, 23.3	TypedArray, TypedArrayConstructors, Uint8Array; annexB: TypedArrayConstructors	pending		11
+DV	DataView	25.3	DataView	pending		11
+D	Date, Annex B getYear/setYear/toGMTString	21.4, B.2.3	Date; annexB: Date	pending		12
+SB	SharedArrayBuffer (growable)	25.2	SharedArrayBuffer	pending		13
+AT	Atomics (incl. waitAsync; no pause, which is not in this edition)	25.4	Atomics	pending		13

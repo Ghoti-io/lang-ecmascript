@@ -1,10 +1,10 @@
 --- a/documentation/builtins-catalog.tsv
 +++ b/documentation/builtins-catalog.tsv
 @@ -1,6 +1,6 @@
- id	group	clause	test262	status	kernels
- G	Global object: globalThis, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, URI functions, Annex B escape/unescape	19, B.2.1	global, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, decodeURI, decodeURIComponent, encodeURI, encodeURIComponent; annexB: escape, unescape	started	
--O	Object (incl. groupBy, fromEntries, hasOwn, the __proto__ accessor and the __defineGetter__ family)	20.1 (no Annex B section in the 17th edition)	Object; annexB: Object	started	object_is
-+O	Object (incl. groupBy, fromEntries, hasOwn, the __proto__ accessor and the __defineGetter__ family)	20.1 (no Annex B section in the 17th edition)	Object; annexB: Object	pending	object_is
- F	Function (constructor, apply, bind, call, toString, Symbol.hasInstance), %ThrowTypeError%	20.2, 10.2.4	Function, ThrowTypeError; annexB: Function	started	
- B	Boolean	20.3	Boolean	started	
- S	Symbol, registry, well-known symbols	20.4	Symbol	started	
+ id	group	clause	test262	status	kernels	story
+ G	Global object: globalThis, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, URI functions, Annex B escape/unescape	19, B.2.1	global, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, decodeURI, decodeURIComponent, encodeURI, encodeURIComponent; annexB: escape, unescape	started		2 (parseFloat, parseInt: 4)
+-O	Object (incl. groupBy, fromEntries, hasOwn, the __proto__ accessor and the __defineGetter__ family)	20.1 (no Annex B section in the 17th edition)	Object; annexB: Object	started	object_is	2
++O	Object (incl. groupBy, fromEntries, hasOwn, the __proto__ accessor and the __defineGetter__ family)	20.1 (no Annex B section in the 17th edition)	Object; annexB: Object	pending	object_is	2
+ F	Function (constructor, apply, bind, call, toString, Symbol.hasInstance), %ThrowTypeError%	20.2, 10.2.4	Function, ThrowTypeError; annexB: Function	started		2
+ B	Boolean	20.3	Boolean	started		2
+ S	Symbol, registry, well-known symbols	20.4	Symbol	started		2

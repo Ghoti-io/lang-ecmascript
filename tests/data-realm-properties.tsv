@@ -35,9 +35,9 @@ OBJ	%ArrayIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
 P	%ArrayIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
 P	%ArrayIteratorPrototype%	@@Symbol.toStringTag	--c	str Array Iterator
 OBJ	%AsyncFromSyncIteratorPrototype%	proto=%AsyncIteratorPrototype%	callable=0	ctor=0
-P	%AsyncFromSyncIteratorPrototype%	next	w-c	fn name=next length=1 ctor=0
-P	%AsyncFromSyncIteratorPrototype%	return	w-c	fn name=return length=1 ctor=0
-P	%AsyncFromSyncIteratorPrototype%	throw	w-c	fn name=throw length=1 ctor=0
+P	%AsyncFromSyncIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
+P	%AsyncFromSyncIteratorPrototype%	return	w-c	fn name=return length=0 ctor=0
+P	%AsyncFromSyncIteratorPrototype%	throw	w-c	fn name=throw length=0 ctor=0
 OBJ	%AsyncFunction.prototype%	proto=%Function.prototype%	callable=0	ctor=0
 P	%AsyncFunction.prototype%	@@Symbol.toStringTag	--c	str AsyncFunction
 OBJ	%AsyncGeneratorFunction.prototype%	proto=%Function.prototype%	callable=0	ctor=0

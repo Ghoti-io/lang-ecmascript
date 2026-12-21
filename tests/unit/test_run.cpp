@@ -77,6 +77,18 @@ TEST(Run, ArithmeticAndLiterals) {
   EXPECT_EQ(Eval(m, "!0;"), "true");
 }
 
+// Object.prototype.toString names an array "Array" (IsArray, its step 4), and the two prototypes that are wrapper objects
+// have their data (clauses 20.3.3 and 21.1.3).
+TEST(Run, BuiltinTagsAndTheWrapperPrototypesData) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "var t = Object.prototype.toString; [t.call([]), t.call(Array.prototype), t.call(Boolean.prototype),"
+                    " t.call(Number.prototype)].join();"),
+      "[object Array],[object Array],[object Boolean],[object Number]");
+  EXPECT_EQ(Eval(m, "[Boolean.prototype.valueOf.call(Boolean.prototype), Number.prototype.valueOf.call(Number.prototype)]"
+                    ".join();"),
+      "false,0");
+}
+
 TEST(Run, VariablesFunctionsAndClosures) {
   Machine m;
   // A binding two environments out: the hop count is the compiler's, and one hop off reads the wrong binding.

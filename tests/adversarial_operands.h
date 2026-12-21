@@ -1,0 +1,55 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// The hostile operands of the adversarial harness and of the call-sequence fuzzer, one source expression each, grouped by
+// the class of attack they carry out. A story that brings a new class of value (a detached buffer, a revoked proxy)
+// adds it here and every built-in is driven with it.
+
+#ifndef GHOTI_IO_GLECMA_TESTS_ADVERSARIAL_OPERANDS_H
+#define GHOTI_IO_GLECMA_TESTS_ADVERSARIAL_OPERANDS_H
+
+// Plain C, so that the fuzz harness (tests/fuzz/fuzz_callseq.c) reads the same list.
+
+static const char * const glecma_adversarial_operands[] = {
+  // primitives and their edges
+  "undefined", "null", "true", "-0", "NaN", "1.5", "-1", "''", "'abc'", "10n",
+  // huge lengths: array-likes whose claimed length is far past what exists
+  "4294967295", "({length: 4294967295})", "({length: 9007199254740991, 0: 'a'})", "({length: -1})",
+  "({length: NaN})",
+  // ordinary and exotic objects
+  "({})", "[1, 2, 3]", "[, 2]", "new Error('m')", "new Number(5)", "new String('ab')", "Symbol.iterator",
+  // getter and conversion re-entrancy: a conversion that changes the object it is asked about
+  "(function () { var a = [1, 2, 3]; a.valueOf = function () { a.push(4); return 1; }; return a; })()",
+  "(function () { var o = {length: 2, get 0() { o.length = 0; return 'a'; }, 1: 'b'}; return o; })()",
+  "({toString: function () { return {}; }, valueOf: function () { return {}; }})",
+  // callback exits: conversions and callbacks that throw
+  "({valueOf: function () { throw new Error('v'); }, toString: function () { throw new Error('s'); }})",
+  "({get length() { throw new Error('l'); }})",
+  "({get then() { throw new Error('t'); }})",
+  // recursion: a cycle
+  "(function () { var c = [1]; c.push(c); return c; })()",
+  // functions, the receiver-sensitive kind
+  "(function f(a, b) { return a; })", "(function () { return this; })",
+  "(function () { throw new Error('call'); })",
+};
+
+#define GLECMA_ADVERSARIAL_OPERANDS (sizeof glecma_adversarial_operands / sizeof glecma_adversarial_operands[0])
+
+#endif  // GHOTI_IO_GLECMA_TESTS_ADVERSARIAL_OPERANDS_H

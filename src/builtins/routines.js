@@ -1125,7 +1125,9 @@ function builtin_object_to_string(thisv) {
   }
   const O = %ToObject(thisv);
   let tag = "Object";
-  if (typeof O === "function") {
+  if (%IsArray(O)) {
+    tag = "Array";
+  } else if (typeof O === "function") {
     tag = "Function";
   } else if (%HasBrand(O, 2)) {
     tag = "Error";

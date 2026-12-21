@@ -76,6 +76,8 @@ TEST(BuiltinCompile, EachIntrinsicLowersToItsInstruction) {
     const char * op;
   } cases[] = {
       {"%ToObject(a)", "IntrinsicToObject"},
+      {"%TypeOf(a)", "IntrinsicTypeOf"},
+      {"%IsArray(a)", "IntrinsicIsArray"},
       {"%ToLength(a)", "IntrinsicToLength"},
       {"%ToPropertyKey(a)", "IntrinsicToPropertyKey"},
       {"%ToPrimitive(a, 1)", "IntrinsicToPrimitive"},
@@ -101,6 +103,7 @@ TEST(BuiltinCompile, EachIntrinsicLowersToItsInstruction) {
       {"%Throw(\"NOT_CALLABLE\")", "IntrinsicThrow"},
       {"%CallHostOperation(0, a, b)", "CallHostOperation"},
       {"%string_concat(a, b)", "KernelCall"},
+      {"typeof a", "IntrinsicTypeOf"}, // the dialect's typeof is the edition's Type(v), not the operator of a program
   };
   for (const auto & c : cases) {
     Built b;

@@ -891,7 +891,36 @@ static const char * const build_options[] = {
 #endif
     NULL};
 
+// %Boolean.prototype% has [[BooleanData]] false (clause 20.3.3) and %Number.prototype% [[NumberData]] +0 (clause
+// 21.1.3), so that their own methods accept them. The slot numbers are the wrapper kinds the dialect uses.
+static GLECMA_Result set_primitive_prototypes(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
+  static const struct {
+    GLECMA_Intrinsic proto;
+    uint32_t slot;
+  } rows[] = {{GLECMA_INTRINSIC_BOOLEAN_PROTOTYPE, 0u}, {GLECMA_INTRINSIC_NUMBER_PROTOTYPE, 1u}};
+  GLECMA_Result r = GLECMA_OK;
+  for (size_t i = 0; r == GLECMA_OK && i < sizeof(rows) / sizeof(rows[0]); i++) {
+    r = glecma_scope_open(agent, failure);
+    if (r != GLECMA_OK) {
+      break;
+    }
+    GLECMA_Handle proto, data;
+    bool populated = false;
+    r = glecma_realm_intrinsic(agent, realm, rows[i].proto, &proto, &populated, failure);
+    if (r == GLECMA_OK && populated) {
+      r = glecma_handle_new(agent,
+          rows[i].slot == 0u ? glecma_value_from_bool(false) : glecma_number_from_int32(0), &data, failure);
+      if (r == GLECMA_OK) {
+        r = glecma_islot_set(agent, proto, rows[i].slot, data, failure);
+      }
+    }
+    (void)glecma_scope_close(agent);
+  }
+  return r;
+}
+
 GLECMA_Result glecma_builtins_install(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
-  return glecma_builtins_install_rows(agent, realm, glecma_builtin_rows, glecma_builtin_row_count, entries, build_options,
-      failure);
+  GLECMA_Result r = glecma_builtins_install_rows(agent, realm, glecma_builtin_rows, glecma_builtin_row_count, entries,
+      build_options, failure);
+  return r == GLECMA_OK ? set_primitive_prototypes(agent, realm, failure) : r;
 }

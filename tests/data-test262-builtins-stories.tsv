@@ -1,0 +1,7 @@
+# Which story must make the pairs under a test262 directory pass, where it is not the story of the catalog row that owns the
+# directory (documentation/builtins-catalog.tsv, column story). The longest selector wins. A pair that names a global the
+# property tables lack is assigned to the group that builds that global instead, whatever directory it is in.
+# selector	story	why
+test/built-ins/Array/fromAsync/	8	Array.fromAsync is a promise-returning built-in that needs async iteration
+test/built-ins/parseFloat/	4	parseFloat and parseInt belong to the number story
+test/built-ins/parseInt/	4	parseFloat and parseInt belong to the number story

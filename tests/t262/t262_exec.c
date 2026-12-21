@@ -42,6 +42,13 @@
  * compiles each on its first call. `--torture` runs the collector at every allocation of the heap.
  * `GLECMA_TEST_PAUSE_EVERY=N` makes the run pause at every Nth poll and resume at once, so a poll that falls inside a
  * getter, a coercion, an iterator step or a callback passed to a built-in is paused at and the answer must not change.
+ *
+ * The host's `$262` (INTERPRETING.md; the members the command-line host of the public API will have): `createRealm`,
+ * `evalScript`, `gc`, `global`, `detachArrayBuffer` (a stub until ArrayBuffer exists: it ends the run with the
+ * unsupported reason, so a pair that reaches it is pending and never passes) and `IsHTMLDDA`, a callable object with the
+ * [[IsHTMLDDA]] slot of Annex B.3.6 whose call answers null. `$262.agent` arrives with the agents' story.
+ * `--extensions off` (the default) makes every realm without the extensions of src/realm/extensions.def, the
+ * edition score; `--extensions on` leaves them on, the default-on run printed beside it.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -54,7 +61,9 @@
 #include "interp/interp.h"
 #include "key/key.h"
 #include "object/function.h"
+#include "object/host.h"
 #include "object/islots.h"
+#include "object/methods.h"
 #include "object/object.h"
 #include "realm/realm.h"
 #include "string/str.h"
@@ -79,6 +88,8 @@
 #include <string.h>
 
 static bool torture = false;
+// The extensions the realms of a run have on: none (the edition score), or all of them (the default-on run).
+static bool extensions_on = false;
 
 typedef struct {
   GRCORE_Group * group;
@@ -188,6 +199,48 @@ static GLECMA_Result native_gc(GLECMA_Agent * agent, GLECMA_Handle callee, GLECM
   return glecma_done_value(agent, out, GLECMA_UNDEFINED, failure);
 }
 
+// $262.detachArrayBuffer(buffer): DetachArrayBuffer through the engine. The engine has no ArrayBuffer until the story that
+// builds it, so until then this is a stub that ends the run with the unsupported reason: a pair that reaches it is
+// pending for that story and cannot pass by calling a function that does nothing.
+static GLECMA_Result native_detach_array_buffer(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)callee;
+  (void)this_value;
+  (void)arguments;
+  (void)out;
+  (void)failure;
+  glecma_interp_note_unsupported(agent, "$262.detachArrayBuffer needs ArrayBuffer (M4 s11)");
+  return GLECMA_ERR_UNSUPPORTED;
+}
+
+// $262.IsHTMLDDA: a callable object whose type has the [[IsHTMLDDA]] slot; called, it answers null (INTERPRETING.md
+// says it does so for no argument and for the empty string, the two calls the tests make; this answers null to any).
+static GLECMA_Result htmldda_call(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
+    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  (void)callee;
+  (void)this_value;
+  (void)arguments;
+  return glecma_done_value(agent, out, GLECMA_NULL, failure);
+}
+
+static GLECMA_HostType htmldda_type;
+
+// The object type of $262.IsHTMLDDA, registered with the agent (once per agent: a second registration finds the first).
+static bool htmldda_type_register(GLECMA_Agent * agent, uint32_t * ordinal) {
+  static bool described = false; // the descriptor is filled once: a later realm of the run registers the same bytes
+  if (!described) {
+    memset(&htmldda_type, 0, sizeof(htmldda_type));
+    htmldda_type.header = (GRCORE_HostType)GRCORE_HOST_TYPE_INIT("test262_ishtmldda", 1);
+    htmldda_type.table.table_size = sizeof(GLECMA_HostTable);
+    htmldda_type.table.flags = GLECMA_HOST_IS_HTMLDDA;
+    htmldda_type.table.methods.size = sizeof(GLECMA_ObjectMethods);
+    htmldda_type.table.methods.call = htmldda_call;
+    described = true;
+  }
+  return glecma_host_type_register(agent, &htmldda_type.header, ordinal, NULL) == GLECMA_OK;
+}
+
+static const GLECMA_Native detach_entry = {sizeof(GLECMA_Native), 1, "detachArrayBuffer", native_detach_array_buffer};
 static const GLECMA_Native print_entry = {sizeof(GLECMA_Native), 1, "print", native_print};
 static const GLECMA_Native gc_entry = {sizeof(GLECMA_Native), 0, "gc", native_gc};
 
@@ -316,6 +369,15 @@ static GLECMA_Result native_eval_script(GLECMA_Agent * agent, GLECMA_Handle call
   return s;
 }
 
+// A realm of this run: every extension off (the edition score) unless the run asks for the default.
+static GLECMA_Result create_realm(GLECMA_Agent * agent, GLECMA_Handle * out_realm) {
+  GLECMA_RealmOptions options = GLECMA_REALM_OPTIONS_INIT;
+  if (!extensions_on) {
+    options.extensions_off = (1u << GLECMA_EXTENSION_COUNT) - 1u;
+  }
+  return glecma_realm_create_with(agent, GLECMA_REALM_HOST_HELD, NULL, &options, out_realm, NULL);
+}
+
 // $262.createRealm(): a new realm with the host installed, and its $262.
 static GLECMA_Result native_create_realm(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
     GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
@@ -323,7 +385,7 @@ static GLECMA_Result native_create_realm(GLECMA_Agent * agent, GLECMA_Handle cal
   (void)this_value;
   (void)arguments;
   GLECMA_Handle realm = GLECMA_NO_HANDLE, global = GLECMA_NO_HANDLE, key = GLECMA_NO_HANDLE;
-  GLECMA_Result s = glecma_realm_create(agent, GLECMA_REALM_HOST_HELD, NULL, &realm, NULL);
+  GLECMA_Result s = create_realm(agent, &realm);
   if (s == GLECMA_OK && !install_host(agent, realm)) {
     s = GLECMA_ERR_INTERNAL;
   }
@@ -375,6 +437,19 @@ static bool install_host(GLECMA_Agent * agent, GLECMA_Handle realm) {
   if (glecma_native_function_new(agent, &create_realm_entry, GLECMA_NO_HANDLE, &fn, NULL) != GLECMA_OK ||
       !define_data(agent, host, "createRealm", fn)) {
     return false;
+  }
+  if (glecma_native_function_new(agent, &detach_entry, GLECMA_NO_HANDLE, &fn, NULL) != GLECMA_OK ||
+      !define_data(agent, host, "detachArrayBuffer", fn)) {
+    return false;
+  }
+  {
+    uint32_t ordinal = 0;
+    GLECMA_Handle dda = GLECMA_NO_HANDLE;
+    if (!htmldda_type_register(agent, &ordinal) ||
+        glecma_host_object_new(agent, ordinal, object_proto, &dda, NULL) != GLECMA_OK ||
+        !define_data(agent, host, "IsHTMLDDA", dda)) {
+      return false;
+    }
   }
   return define_data(agent, host, "global", global) && define_data(agent, global, "$262", host);
 }
@@ -535,8 +610,7 @@ static void answer(const char * kind, const char * detail) {
 
 // The host members a test names that this host does not provide: the pair is pending on them, never run.
 static const char * missing_host_member(const char * text) {
-  static const char * const members[] = {"$262.detachArrayBuffer",
-      "$262.IsHTMLDDA", "$262.agent"};
+  static const char * const members[] = {"$262.agent"};
   for (size_t i = 0; i < sizeof(members) / sizeof(members[0]); i++) {
     if (strstr(text, members[i]) != NULL) {
       return members[i];
@@ -647,7 +721,7 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
   char detail[300];
   detail[0] = '\0';
   if (glecma_scope_open(agent, NULL) != GLECMA_OK ||
-      glecma_realm_create(agent, GLECMA_REALM_HOST_HELD, NULL, &realm, NULL) != GLECMA_OK ||
+      create_realm(agent, &realm) != GLECMA_OK ||
       glecma_realm_set_current(agent, realm, NULL) != GLECMA_OK || !install_host(agent, realm) ||
       glecma_realm_global_object(agent, realm, &global, NULL) != GLECMA_OK) {
     answer("FAIL", "the realm could not be made");
@@ -754,6 +828,9 @@ int main(int argc, char ** argv) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--torture") == 0) {
       torture = true;
+    } else if (strcmp(argv[i], "--extensions") == 0 && i + 1 < argc &&
+               (strcmp(argv[i + 1], "on") == 0 || strcmp(argv[i + 1], "off") == 0)) {
+      extensions_on = strcmp(argv[++i], "on") == 0;
     } else {
       fprintf(stderr, "t262_exec: unknown argument '%s'\n", argv[i]);
       return 2;

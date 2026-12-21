@@ -1,0 +1,10 @@
+--- a/src/builtins/builtins.def
++++ b/src/builtins/builtins.def
+@@ -120,6 +120,7 @@
+     builtin_error_to_string, NONE, 0, NONE, YES, NULL, NULL)
+ GLECMA_VALUE(E, ERROR_PROTOTYPE, "name", WC, STRING("Error"), NULL, NULL)
+ GLECMA_VALUE(E, ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)
++GLECMA_VALUE(E, ERROR_PROTOTYPE, "stack", WC, STRING(""), NULL, NULL)
+ GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "constructor", WC, INTRINSIC(EVAL_ERROR), NULL, NULL)
+ GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "name", WC, STRING("EvalError"), NULL, NULL)
+ GLECMA_VALUE(E, EVAL_ERROR_PROTOTYPE, "message", WC, STRING(""), NULL, NULL)

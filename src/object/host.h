@@ -83,8 +83,14 @@ extern "C" {
  *  instance (a TypeError, the object unchanged). */
 #define GLECMA_HOST_REFUSES_PRIVATE 0x1u
 
+/** @brief ::GLECMA_HostTable::flags: the type's instances have the [[IsHTMLDDA]] internal slot of Annex B.3.6: typeof
+ *  gives "undefined", ToBoolean false, and IsLooselyEqual is true against null and undefined (::glecma_value_is_htmldda).
+ *  Every other operation treats such an object as the ordinary object it is. The test host's `$262.IsHTMLDDA` is the
+ *  one holder until the host API exposes this as the descriptor's flag. */
+#define GLECMA_HOST_IS_HTMLDDA 0x2u
+
 /** @brief Every flag this version knows; any other bit is refused. */
-#define GLECMA_HOST_FLAGS_KNOWN GLECMA_HOST_REFUSES_PRIVATE
+#define GLECMA_HOST_FLAGS_KNOWN (GLECMA_HOST_REFUSES_PRIVATE | GLECMA_HOST_IS_HTMLDDA)
 
 /**
  * @brief How a host operation (a host type's operation that is no internal method, reached by the instruction
@@ -164,6 +170,12 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_host_object_new(GLECMA_Agent * agent, u
 
 /** @brief Whether a value is a host object. */
 GLECMA_INTERNAL_API bool glecma_value_is_host_object(const GLECMA_Agent * agent, GLECMA_Value v);
+
+/** @brief Whether a value is an object with the [[IsHTMLDDA]] internal slot (Annex B.3.6): a host object whose type's
+ *  table has ::GLECMA_HOST_IS_HTMLDDA. False for every primitive and every other object; no allocation, no script. The
+ *  one definition typeof, ToBoolean and IsLooselyEqual share, in the interpreter, the environment code and the
+ *  conversions alike. */
+GLECMA_INTERNAL_API bool glecma_value_is_htmldda(const GLECMA_Agent * agent, GLECMA_Value v);
 
 /** @brief A host object's descriptor; NULL for any other value. */
 GLECMA_INTERNAL_API const GRCORE_HostType * glecma_host_object_type(const GLECMA_Agent * agent, GLECMA_Value v);

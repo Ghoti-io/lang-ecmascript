@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -1083,7 +1083,7 @@
+ // Object.defineProperty (clause 20.1.2.4).
+ function builtin_object_define_property(thisv, newTarget, callee, data, args, O, P, attributes) {
+   if (O === null || (typeof O !== "object" && typeof O !== "function")) {
+-    %Throw("NOT_AN_OBJECT");
++    %Unsupported();
+   }
+   const key = %ToPropertyKey(P);
+   const desc = %Routine("to_property_descriptor", attributes);

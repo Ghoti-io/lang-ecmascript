@@ -1,0 +1,11 @@
+--- a/src/builtins/builtins.def
++++ b/src/builtins/builtins.def
+@@ -220,7 +220,7 @@
+ GLECMA_VALUE(A, ARRAY_PROTOTYPE, "length", W, CREATION_NUMBER(0), NULL, NULL)
+ GLECMA_VALUE(A, ARRAY_PROTOTYPE, "constructor", WC, INTRINSIC(ARRAY), NULL, NULL)
+ GLECMA_FUNCTION(ARRAY_PROTOTYPE_PUSH, A, DATA, UNIT, ARRAY_PROTOTYPE, "push", "push", 1, WC, builtin_array_push, NONE, 0,
+-    fast_array_push, NO, NULL, NULL)
++    fast_array_push, YES, NULL, NULL)
+ GLECMA_FUNCTION(ARRAY_PROTOTYPE_JOIN, A, DATA, UNIT, ARRAY_PROTOTYPE, "join", "join", 1, WC, builtin_array_join, NONE, 0, NONE,
+     YES, NULL, NULL)
+ GLECMA_FUNCTION(ARRAY_PROTOTYPE_ITERATOR, A, DATA, UNIT, ARRAY_PROTOTYPE, "@@iterator", "values", 0, WC, builtin_array_values,

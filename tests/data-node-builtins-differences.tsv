@@ -1,0 +1,2 @@
+# Disagreements of tools/check-node-builtins.py that are not defects of this library: program id, class (edition or v8-defect), reason.
+# A defect is fixed with a test, never listed; a row that classifies nothing fails.

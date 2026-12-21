@@ -101,6 +101,7 @@ struct GLECMA_Interp {
   GRCORE_RequestKind limit_kind; ///< The engine's own limit: unwind with GRCORE_ERR_LIMIT.
   GRCORE_Port * port;
   bool keys_registered;
+  bool dead_frames; ///< The last run ended by a poll's unwind verdict and left frames, which never run again.
   GLECMA_InterpStats stats;
   GLECMA_EngineReason reason;
   const char * unsupported_what; ///< What the last unsupported ending was for (a literal), or NULL.
@@ -421,6 +422,12 @@ static GLECMA_Result bad_prepare(GLECMA_Failure * failure, const char * why) {
   return GLECMA_ERR_INVALID;
 }
 
+/* Drops the frames of a run that ended unwound by a poll's verdict (glecma_agent_entry). */
+static void drop_dead_frames(GLECMA_Agent * agent) {
+  (void)grcore_unwind_all(grcore_context_stack(agent->context), NULL);
+  agent->interp->dead_frames = false;
+}
+
 static GLECMA_Result prepare_check(GLECMA_Agent * agent, GLECMA_Failure * failure) {
   GLECMA_Result r = glecma_interp_setup(agent, failure);
   if (r != GLECMA_OK) {
@@ -431,6 +438,9 @@ static GLECMA_Result prepare_check(GLECMA_Agent * agent, GLECMA_Failure * failur
   }
   if (!glecma_value_is_undefined(glecma_agent_root(agent, GLECMA_ROOT_PENDING_EXCEPTION))) {
     return bad_prepare(failure, "A pending exception blocks the next run");
+  }
+  if (agent->interp->dead_frames) {
+    drop_dead_frames(agent);
   }
   if (grcore_stack_frame_count(grcore_context_stack(agent->context)) != 0) {
     return bad_prepare(failure, "A run is already prepared or paused");
@@ -1092,7 +1102,7 @@ static int32_t to_int32(double d) {
 
 /* The loop answers what it can answer without the conversions of story 3:
  * `known` false means the operand wants one. */
-static bool truthy(GLECMA_Value v, bool * known) {
+static bool truthy(const GLECMA_Agent * agent, GLECMA_Value v, bool * known) {
   *known = true;
   if (glecma_value_is_undefined(v) || glecma_value_is_null(v)) {
     return false;
@@ -1111,7 +1121,7 @@ static bool truthy(GLECMA_Value v, bool * known) {
     return true;
   }
   if (glecma_value_is_object(v)) {
-    return true;
+    return !glecma_value_is_htmldda(agent, v); // ToBoolean, Annex B.3.6: an [[IsHTMLDDA]] object is false
   }
   if (glecma_value_is_bigint(v)) {
     return glecma_bigint_value_sign(v) != 0;
@@ -3837,12 +3847,16 @@ static bool is_relational(uint32_t opcode) {
 
 /* IsLooselyEqual (clause 7.2.14) for primitives; `*known` false for an operand that needs more (an object, a
  * BigInt). */
-static bool loosely_equal(GLECMA_Value a, GLECMA_Value b, bool * known) {
+static bool loosely_equal(const GLECMA_Agent * agent, GLECMA_Value a, GLECMA_Value b, bool * known) {
   *known = true;
   bool an = glecma_value_is_undefined(a) || glecma_value_is_null(a);
   bool bn = glecma_value_is_undefined(b) || glecma_value_is_null(b);
   if (an || bn) {
-    return an && bn;
+    if (an && bn) {
+      return true;
+    }
+    // Annex B.3.6: null and undefined are loosely equal to an object with [[IsHTMLDDA]], and to nothing else.
+    return glecma_value_is_htmldda(agent, an ? b : a);
   }
   if (glecma_value_is_object(a) || glecma_value_is_object(b) || glecma_value_is_bigint(a) ||
       glecma_value_is_bigint(b)) {
@@ -3890,7 +3904,7 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
   }
   if (op == GLECMA_OP_Equal || op == GLECMA_OP_NotEqual) {
     bool known;
-    bool eq = loosely_equal(a, b, &known);
+    bool eq = loosely_equal(agent, a, b, &known);
     if (!known) {
       GLECMA_Value av[3] = {a, b, glecma_value_from_bool(op == GLECMA_OP_NotEqual)};
       return operator_delegate(r, in, pc, GLECMA_ROUTINE_LOOSE_EQUALS, av, 3, dst, refusals_before);
@@ -3970,7 +3984,10 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
 
 /* The unary operators and the conversions: LogicalNot, TypeOf, Negate, BitNot, Increment, Decrement, ToNumber,
  * ToNumeric, ToString, ToPropertyKey. */
-static const char * typeof_name(const Run * r, GLECMA_Value v) {
+/* The result of the `typeof` operator. `language` is false for the built-in dialect's `typeof`, which is the edition's
+ * Type(v) test: Annex B.3.6 changes the operator and nothing else, so an [[IsHTMLDDA]] object is "undefined" to a
+ * program and an object to a built-in. */
+static const char * typeof_name_for(const Run * r, GLECMA_Value v, bool language) {
   if (glecma_value_is_undefined(v)) {
     return "undefined";
   }
@@ -3992,7 +4009,14 @@ static const char * typeof_name(const Run * r, GLECMA_Value v) {
   if (glecma_value_is_bigint(v)) {
     return "bigint";
   }
+  if (language && glecma_value_is_htmldda(r->agent, v)) {
+    return "undefined";
+  }
   return glecma_is_callable(r->agent, v) ? "function" : "object";
+}
+
+static const char * typeof_name(const Run * r, GLECMA_Value v) {
+  return typeof_name_for(r, v, true);
 }
 
 static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
@@ -4052,7 +4076,7 @@ static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   }
   case GLECMA_OP_LogicalNot: {
     bool known;
-    bool t = truthy(a, &known);
+    bool t = truthy(agent, a, &known);
     if (!known) {
       return decline(r);
     }
@@ -5495,7 +5519,7 @@ again:;
   case GLECMA_OP_JumpIfTrue:
   case GLECMA_OP_JumpIfFalse: {
     bool known;
-    bool t = truthy(SLOT(r, in.operands[0]), &known);
+    bool t = truthy(r->agent, SLOT(r, in.operands[0]), &known);
     if (!known) {
       return unsupported(r);
     }
@@ -5686,7 +5710,8 @@ again:;
   default:
     if ((in.opcode >= GLECMA_OP_IntrinsicToObject && in.opcode <= GLECMA_OP_IntrinsicThrow) ||
         in.opcode == GLECMA_OP_IntrinsicWellKnown || in.opcode == GLECMA_OP_IntrinsicRoutine ||
-        in.opcode == GLECMA_OP_CallHostOperation || in.opcode == GLECMA_OP_IntrinsicResumeGenerator) {
+        in.opcode == GLECMA_OP_CallHostOperation || in.opcode == GLECMA_OP_IntrinsicResumeGenerator ||
+        in.opcode == GLECMA_OP_IntrinsicTypeOf || in.opcode == GLECMA_OP_IntrinsicIsArray) {
       return intrinsic_op(r, &in, pc);
     }
     if (in.opcode == GLECMA_OP_IntrinsicUnsupported) {
@@ -5803,6 +5828,10 @@ GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state) {
   if (r.in == NULL || grcore_stack_frame_count(r.stack) == 0) {
     return GRCORE_STEP_FINISHED;
   }
+  if (__builtin_expect(r.in->dead_frames, 0)) {
+    drop_dead_frames(agent); // the frames of a run that ended unwound never run again
+    return GRCORE_STEP_FINISHED;
+  }
   Flow f = run_frames(&r);
   flush_fuel(&r);
   if (__builtin_expect(agent->seam != NULL, 0) && f != F_PAUSE) {
@@ -5814,6 +5843,10 @@ GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state) {
   case F_END:
     return GRCORE_STEP_FINISHED;
   default:
+    // A poll's unwind verdict (a terminate request, a budget) left the frames where they were. The run is over: they are
+    // dropped by whatever comes next, the next prepare or a run made without one. They are not dropped here, because
+    // dropping them inside the run ends a fuel scope's unwind, and core then finds no unwind to report.
+    r.in->dead_frames = grcore_stack_frame_count(r.stack) != 0;
     return GRCORE_STEP_UNWOUND;
   }
 }

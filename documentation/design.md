@@ -1564,6 +1564,46 @@ index. The oracle itself needs a container engine and the pinned image
 132 (`delete x` accepted in strict code) and 133 (a disagreement without a row)
 are seen to fail it.
 
+### The built-ins differential
+
+`make check-node-builtins` (`tools/check-node-builtins.py`, programs from `tools/gen-builtins-behavior.py`) calls the built
+functions the property tables hold over operands that log what is asked of them, reads the descriptors and the enumerable keys
+of what comes back, and orders jobs, in the pinned Node and in the test host. Node has more built-ins than the tables, so the
+program first deletes from Node's intrinsics every property the tables lack: a conversion that falls back on a method then takes
+the same path in both. A program that reaches unbuilt work is counted apart and never counts as agreement. A difference is
+`edition` or `v8-defect` with its reason in `tests/data-node-builtins-differences.tsv`, or it fails. It needs a container
+engine, so it is not in `make test`; its generator and wrapper are checked offline by `check-node-selftest`.
+
+### The adversarial harness
+
+`tests/unit/test_adversarial.cpp` (`make check-adversarial`, also part of `make test` and of both torture modes) drives
+every function row of the property tables, so a story that adds a row is attacked in the same commit. The hostile values
+are one list, `tests/adversarial_operands.h`, read also by the call-sequence fuzzer; a new class of value is added there.
+
+* Under hostile receivers and arguments, a fuel budget and a memory limit, every call ends in an answer or a limit
+  result, never an internal reason.
+* A row marked `effect_free` leaves every existing object it could reach exactly as it was. Operands whose own
+  conversion writes are left out of this check, since that write is the script's.
+* Every step refused for memory pauses, and after the budget is raised the run gives the unrefused answer. A refusal
+  outside a step cannot be retried and ends the run with the memory unwind, the stack empty.
+* Every allocation failing in turn ends the run with the limit result, the unwind reason out of memory.
+* A terminate request during a long built-in stops the run within a poll, the heap verifies, and the agent takes the
+  next run.
+* With the properties the built-ins read replaced by throwing accessors, every built-in still answers.
+
+Under collector torture the sweeps take a sample of the rows, operands and steps.
+
+The frames of a run that a poll's verdict ended (a terminate request, a budget) are dead: they are dropped by the next
+prepare, or by a run made without one. They are not dropped inside the run, because unwinding them there ends a fuel
+scope's unwind and core then has no unwind to report.
+
+The call-sequence fuzzer (`tests/fuzz/fuzz_callseq.c`) builds a program from the input: calls of the rows over a pool
+of the hostile values, each result replacing its receiver. `make fuzz-replay` runs its seeds
+(`tests/fuzz/make-callseq-seeds.py`), `make fuzz-callseq` searches.
+
+The kernels' own adversarial rows are `tests/data-kernels.tsv`, checked by `make check-kernels`: a story that adds a
+kernel adds its row there. The built-ins built so far add no kernel.
+
 ## test262
 
 The conformance suite is `tc39/test262`, the whole repository, at one pinned
@@ -1675,8 +1715,10 @@ with the Module goal.
 ### The execution score
 
 `make check-test262-exec` runs every in-scope (file, mode) pair of `test/language/` and `test/annexB/language/` in a test host
-(`tests/t262/t262_exec.c`, test-only code outside `src/`). The host makes a fresh world and realm per pair, installs `print`
-and `$262.global`/`$262.gc`, and runs the harness files and the test as one script through the engine's entry function. It
+(`tests/t262/t262_exec.c`, test-only code outside `src/`). The host makes a fresh world and realm per pair (every
+extension off and the feature set empty, so the score is the edition's; `--extensions on` leaves the default realm), installs
+`print` and `$262`'s `global`, `gc`, `evalScript`, `createRealm`, `IsHTMLDDA` (a host object with the Annex B.3.6 flag) and
+`detachArrayBuffer` (which ends the run as unsupported until ArrayBuffer is built), and runs the harness files and the test as one script through the engine's entry function. It
 reaches the engine only through the run, the uncaught exception of the agent's slot and the job mechanisms. A pair ends in one
 of three answers:
 
@@ -1696,6 +1738,35 @@ counted and allowed), and a sample of the passing pairs (every fortieth) is run 
 must still pass. `check-test262.py execute --update-ledger` rewrites the ledger from what was observed; the change is reviewed
 like any other.
 
+### The built-ins score
+
+`make check-test262-builtins` (`tools/check-test262-builtins.py`) runs the pairs of `test/built-ins/`,
+`test/annexB/built-ins/` and `test/harness/` in the same host, per directory. A pair that does not pass is pending for the
+story that supplies what it lacks (the catalog's `story` column; `tests/data-test262-builtins-stories.tsv` moves a
+sub-directory; a pair that names a global the tables lack is the story of the group that builds that global), and is listed
+in `tests/data-test262-builtins-pending.tsv` with that cause. The gate fails on a pair that is not a pass and not listed, on a
+listed pair that passes, on a pair pending for another story than the one recorded, on a row that names no pair, on a pair
+pending for a story the catalog marks done, and on a directory in no catalog group. A pair that will stay pending has a row
+in `tests/data-test262-builtins-exclusions.tsv`, whose reason is one of `edition`, `facility`, `test262-defect` and
+`implementation-defined`, with who has to act; "not implemented", "slow" and "flaky" are not reasons.
+
+The score is split in two, and the split is stated here so it is never silent:
+
+- **in every `make test`** (`check-test262-builtins`): the directories of the groups the catalog marks `started` or `done`,
+  lazy compile mode, extensions off;
+- **at a story's close** (`make check-test262-builtins-whole`): every directory, both compile modes (which must agree), the
+  default-on run beside the edition score (each pair that differs is listed with its reason in
+  `tests/data-test262-builtins-extension-differences.tsv`) and the collector-torture sample of every fortieth passing pair.
+
+Measured on a 12-thread x86-64 laptop host with a release build, the library and host already built: the per-change part takes
+59 s; the whole takes 258 s (lazy 77 s, eager 95 s, default-on 80 s, torture 3 s). If the per-change part passes three minutes
+on that class of host, the groups that are not the change's own move to the whole and this list says which.
+
+`make check-edition-properties` confirms the property tables against the 17th edition's text: every property of every
+intrinsic of clauses 19 to 28 and B.2 is a row of `tests/data-edition-properties.tsv`, marked built or pending. It fails on an
+extra, a missing or a mis-attributed property (role, attributes, `length`, name or owning group). Properties defined only in
+prose (the `length` and `name` of `Function.prototype`, of `%ThrowTypeError%`) are not headings and are not in the
+inventory; `check-builtins` holds the tables to a fresh realm.
 
 ## The clause concordance
 
@@ -3106,6 +3177,13 @@ while the controls, plain data in the same bytes and the value in a slot, are
 not. Planted defect 260 has the engine keep a copy of a stored slot value in
 the raw bytes, and only the scan's count catches it. The scan reads aligned
 8-byte words.
+
+A type may set two flags. `GLECMA_HOST_REFUSES_PRIVATE` makes a private element of its objects a TypeError.
+`GLECMA_HOST_IS_HTMLDDA` is the [[IsHTMLDDA]] internal slot of Annex B.3.6: `typeof` answers "undefined", ToBoolean answers
+false (including the attributes of a property descriptor), and the loosely-equal comparison with `null` or `undefined`
+answers true; everything else treats the object as an ordinary one. The dialect's `typeof` is the edition's Type(v), which the
+annex does not change, so it compiles to its own privileged instruction (`IntrinsicTypeOf`). A flag the engine does not know
+is refused at registration.
 
 A descriptor that lists a weak slot is refused. The registry of host types
 and its seal, the scheduling of finalizers and the images of raw bytes are

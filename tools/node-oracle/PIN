@@ -13,9 +13,18 @@
 # --experimental-vm-modules makes vm.SourceTextModule, which parses a module
 # without linking or running it, available. --no-warnings keeps its
 # experimental-feature warning off standard error, where the first line is the
-# version the gate checks.
+# version the gate checks. --stack-size is V8's default (in KiB), written so that
+# a later default does not move the depth at which a program overflows. No
+# --harmony-* flag is passed: an answer behind one is not the shipped one.
+#
+# Its full ICU is 78.3 (CLDR 48.0, Unicode 17.0, tz data 2026c). V8 does not
+# accept the tag "und", so the root locale is asked for with LC_ALL=und and no
+# locale argument. Of the 17th edition's built-ins it lacks Math.sumPrecise,
+# Iterator.concat, Uint8Array.fromBase64 and toHex with their relatives, and
+# getOrInsert and getOrInsertComputed of Map and WeakMap: no differential can
+# ask it about those.
 image=docker.io/library/node:24-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6
 node=v24.21.0
 v8=13.6.233.17-node.53
 unicode=17.0
-flags=--regexp-interpret-all --experimental-vm-modules --no-warnings
+flags=--regexp-interpret-all --stack-size=984 --experimental-vm-modules --no-warnings

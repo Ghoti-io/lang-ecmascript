@@ -387,6 +387,7 @@ def survey(root, files, classifier, tags, features_on):
     problems = []
     skips = Counter()          # reason -> files
     pairs = []
+    skipped = {}               # name -> the reason a file is out of scope (kept for the per-directory score)
     meta_of = {}
     tag_seen = set()
     fixtures = {}              # name -> (decision, importers)
@@ -402,6 +403,7 @@ def survey(root, files, classifier, tags, features_on):
         decision, reason, where = verdict
         if decision == "out":
             skips["out: " + reason] += 1
+            skipped[name] = reason
             # A tag is "present" wherever a file carries it, in scope or not.
             if name.endswith(".js") and name.startswith("test/"):
                 try:
@@ -460,6 +462,7 @@ def survey(root, files, classifier, tags, features_on):
         in_scope[name] = file_state(name) is None
         if not in_scope[name]:
             skips["out: " + file_state(name)] += 1
+            skipped[name] = file_state(name)
 
     # A fixture is in scope when some importer is: a test in scope, or a
     # fixture in scope. Iterate to a fixed point so chains and cycles settle.
@@ -485,6 +488,7 @@ def survey(root, files, classifier, tags, features_on):
         elif decision in ("fixture", "fixture-refuse"):
             if not fixture_in.get(name):
                 skips["out: fixture imported only by out-of-scope tests"] += 1
+                skipped[name] = "fixture imported only by out-of-scope tests"
                 continue
             in_files += 1
             pairs.append((name, "module", "refuse" if decision == "fixture-refuse" else "accept"))
@@ -508,6 +512,7 @@ def survey(root, files, classifier, tags, features_on):
             for mode in modes:
                 pairs.append((name, mode, expect))
     survey.meta = meta_of
+    survey.skipped = skipped
     return in_files, skips, pairs, problems, tag_seen
 
 
@@ -707,7 +712,8 @@ def failure_cause(root, name, detail):
     if PARAMETER_SCOPE.search(name):
         return "not built: parameter scope and the arguments binding of function declaration instantiation (M3 story 5)"
     if re.search(r"restricted-properties|13\.2-\d+-s", name) or ("TypeError to be thrown" in detail and
-                                                                 re.search(r"\.(caller|arguments)\b", text)):
+                                                                 re.search(r"\.(caller|arguments)\b", text)) or \
+            ("/arguments-object/" in name and re.search(r"\bcallee\b", text)):
         return "outside the table: %ThrowTypeError% and the restricted properties of functions (M4 story 2)"
     if BARE_OUTSIDE.search(text) or re.search(r"\bsymA\b.*valueOf|valueOf\(\).*\bsymA\b", text, re.S):
         return "outside the table: a built-in the minimal intrinsics do not list (M4)"
@@ -781,12 +787,33 @@ def selftest_outside():
                 fail("the outside-the-table detection answered %r for %r, which should be %r" % (got, text, want))
 
 
-def exec_requests(root, pairs, meta_of):
-    """The driver's request lines and the (name, mode) each is for, for the pairs the M3 score takes."""
+def classify_observed(root, name, answer):
+    """(state, cause) of one pair's answer, as the execution score takes it: 'pass', 'pending' or 'fail', with the cause
+    of the last two. The table is the contract: a pair that names a built-in outside it does not count as passing,
+    because it may pass only because that property reads undefined; and one that fails is pending for it."""
+    state = classify_answer(answer)
+    if state[0] in ("fail", "pass"):
+        outside = outside_reference(root, name)
+        if outside is not None:
+            return "pending", "outside the table: %s" % outside
+    if state[0] == "fail":
+        cause = failure_cause(root, name, answer)
+        if cause is not None:
+            return "pending", cause
+    if state[0] == "fail" and names_second_realm(root, name):
+        # A function carries no realm of its own yet (the interpreter's current realm is every callee's), so what
+        # a function of the second realm does with its own realm's intrinsics is not built: the pair is pending
+        # for that, and the cause is recorded rather than the pair left failing.
+        return "pending", "not built: a function's own realm (a second realm's function runs in the current realm)"
+    return state
+
+
+def exec_requests(root, pairs, meta_of, dirs=EXEC_DIRS):
+    """The driver's request lines and the (name, mode) each is for, for the pairs the score of `dirs` takes."""
     harness = os.path.join(root, "harness")
     lines, keys = [], []
     for name, mode, expect in pairs:
-        if not name.startswith(EXEC_DIRS):
+        if not name.startswith(dirs):
             continue
         meta = meta_of.get(name)
         if meta is None:
@@ -906,23 +933,7 @@ def execute(args):
     selftest_outside()
 
     def classify_pair(key, answer):
-        state = classify_answer(answer)
-        if state[0] in ("fail", "pass"):
-            # The table is the contract: a pair that names a built-in outside it does not count as passing, because it
-            # may pass only because that property reads undefined; and one that fails is pending for it.
-            outside = outside_reference(args.root, key[0])
-            if outside is not None:
-                return "pending", "outside the table: %s" % outside
-        if state[0] == "fail":
-            cause = failure_cause(args.root, key[0], answer)
-            if cause is not None:
-                return "pending", cause
-        if state[0] == "fail" and names_second_realm(args.root, key[0]):
-            # A function carries no realm of its own yet (the interpreter's current realm is every callee's), so what
-            # a function of the second realm does with its own realm's intrinsics is not built: the pair is pending
-            # for that, and the cause is recorded rather than the pair left failing.
-            return "pending", "not built: a function's own realm (a second realm's function runs in the current realm)"
-        return state
+        return classify_observed(args.root, key[0], answer)
 
     observed = {key: classify_pair(key, a) for key, a in zip(keys, lazy)}
     eager_state = {key: classify_pair(key, a) for key, a in zip(keys, eager)}

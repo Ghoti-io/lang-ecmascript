@@ -22,29 +22,6 @@ test/language/expressions/in/	*	import() and import.meta (M5)	M5 s8
 test/language/expressions/instanceof/	*	import() and import.meta (M5)	M5 s8
 test/language/module-code/ambiguous-export-bindings/	*	module resolution (M5)	M5 s8
 test/language/module-code/namespace/	*	module resolution (M5)	M5 s8
-test/annexB/language/expressions/assignment/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/coalesce/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/conditional/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/does-not-equals/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/equals/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/logical-and/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/logical-assignment/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/logical-not/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/logical-or/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/strict-does-not-equals/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/strict-equals/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/template-literal/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/typeof/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/yield/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/statements/class/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/statements/const/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/statements/for-await-of/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/statements/for-of/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/statements/function/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/statements/if/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/statements/labeled/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/statements/switch/	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/statements/try/	*	host: $262.IsHTMLDDA	M4 s1b
 test/language/expressions/class/elements/private-methods/	*	outside the table: Reflect	M4 (the story of that built-in's group)
 test/language/statements/class/elements/private-methods/	*	outside the table: Reflect	M4 (the story of that built-in's group)
 test/language/statements/class/subclass/builtin-objects/ArrayBuffer/	*	outside the table: ArrayBuffer	M4 (the story of that built-in's group)
@@ -104,8 +81,6 @@ test/annexB/language/eval-code/indirect/global-switch-case-eval-global-init.js	*
 test/annexB/language/eval-code/indirect/global-switch-dflt-eval-global-existing-global-init.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/annexB/language/eval-code/indirect/global-switch-dflt-eval-global-existing-non-enumerable-global-init.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/annexB/language/eval-code/indirect/global-switch-dflt-eval-global-init.js	*	outside the table: Math	M4 (the story of that built-in's group)
-test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-in-lhs.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-of-lhs.js	*	host: $262.IsHTMLDDA	M4 s1b
 test/annexB/language/function-code/block-decl-func-skip-arguments.js	*	outside the table: Object.prototype.toString and the Arguments class tag (M4)	M4 (the story of that built-in's group)
 test/annexB/language/global-code/block-decl-global-existing-global-init.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/annexB/language/global-code/block-decl-global-existing-non-enumerable-global-init.js	*	outside the table: Math	M4 (the story of that built-in's group)
@@ -131,53 +106,17 @@ test/annexB/language/global-code/switch-case-global-init.js	*	outside the table:
 test/annexB/language/global-code/switch-dflt-global-existing-global-init.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/annexB/language/global-code/switch-dflt-global-existing-non-enumerable-global-init.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/annexB/language/global-code/switch-dflt-global-init.js	*	outside the table: Math	M4 (the story of that built-in's group)
-test/annexB/language/statements/for-in/bare-initializer.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/statements/for-in/const-initializer.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/annexB/language/statements/for-in/let-initializer.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.5-1-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.5-1gs.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.5-7-b-1-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.5-7-b-2-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.5-7-b-3-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.5-7-b-4-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-10-c-ii-1-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-10-c-ii-1.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-10-c-ii-2.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-11-b-1.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-12-1.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-12-2.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-13-a-1.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-13-a-2.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-13-a-3.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-13-c-1-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-13-c-2-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-13-c-3-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-14-c-1-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-14-c-4-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-2gs.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-5-1.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-6-1.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-6-2.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-6-3-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-6-3.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-6-4-s.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-6-4.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/10.6-7-1.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.1.6_A1_T2.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A1.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A2.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A3_T1.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A3_T2.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A3_T3.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A3_T4.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A4.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A5_T1.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A5_T2.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A5_T3.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A5_T4.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A6.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/S10.6_A7.js	*	host: $262.IsHTMLDDA	M4 s1b
-test/language/arguments-object/arguments-caller.js	*	host: $262.IsHTMLDDA	M4 s1b
+test/language/arguments-object/10.6-11-b-1.js	*	outside the table: Math	M4 (the story of that built-in's group)
+test/language/arguments-object/10.6-13-a-1.js	*	outside the table: Math	M4 (the story of that built-in's group)
+test/language/arguments-object/10.6-13-c-1-s.js	*	outside the table: %ThrowTypeError% and the restricted properties of functions (M4 story 2)	M4 (the story of that built-in's group)
+test/language/arguments-object/10.6-13-c-2-s.js	strict	outside the table: %ThrowTypeError% and the restricted properties of functions (M4 story 2)	M4 (the story of that built-in's group)
+test/language/arguments-object/10.6-13-c-3-s.js	*	outside the table: %ThrowTypeError% and the restricted properties of functions (M4 story 2)	M4 (the story of that built-in's group)
+test/language/arguments-object/10.6-14-c-1-s.js	*	outside the table: Math	M4 (the story of that built-in's group)
+test/language/arguments-object/10.6-14-c-4-s.js	*	outside the table: %ThrowTypeError% and the restricted properties of functions (M4 story 2)	M4 (the story of that built-in's group)
+test/language/arguments-object/10.6-2gs.js	*	outside the table: %ThrowTypeError% and the restricted properties of functions (M4 story 2)	M4 (the story of that built-in's group)
+test/language/arguments-object/10.6-6-2.js	*	outside the table: Math	M4 (the story of that built-in's group)
+test/language/arguments-object/10.6-7-1.js	*	outside the table: Math	M4 (the story of that built-in's group)
+test/language/arguments-object/S10.6_A3_T1.js	strict	outside the table: %ThrowTypeError% and the restricted properties of functions (M4 story 2)	M4 (the story of that built-in's group)
 test/language/arguments-object/mapped/Symbol.iterator.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/arguments-object/mapped/nonconfigurable-descriptors-basic.js	*	outside the table: Math	M4 (the story of that built-in's group)
 test/language/arguments-object/mapped/nonconfigurable-descriptors-set-value-by-arguments.js	*	outside the table: Math	M4 (the story of that built-in's group)

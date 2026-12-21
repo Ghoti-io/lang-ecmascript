@@ -126,6 +126,8 @@ struct Machine {
   // with the limit the world started with.
   uint64_t pauses = 0;
   bool keep_pending = false; // leave the uncaught exception in the agent for the test to read
+  bool resume_pauses = true; // false: a paused run is returned as it is, and the machine is done with
+  uint64_t room = UINT64_MAX; // the bytes the run may charge past what the prepared script holds, when not the maximum
   Ran Run(const std::string & source, bool strict = false, GLECMA_FaultKind fault = GLECMA_FAULT_NONE, uint64_t fault_at = 0) {
     Ran out;
     Parsed p = Parse(source, strict);
@@ -146,12 +148,15 @@ struct Machine {
     EXPECT_EQ(glecma_unit_record_install(w.agent, record, unit, nullptr), GLECMA_OK);
     EXPECT_EQ(glecma_run_prepare_script(w.agent, record, GLECMA_NO_HANDLE, nullptr), GLECMA_OK);
     uint64_t limit = grcore_context_memory_limit(w.ctx);
+    if (room != UINT64_MAX) {
+      EXPECT_EQ(grcore_context_set_memory_bytes(w.ctx, grcore_context_memory_in_use(w.ctx) + room), GRCORE_OK);
+    }
     if (fault != GLECMA_FAULT_NONE) {
       EXPECT_EQ(glecma_agent_set_alloc_fault(w.agent, fault, fault_at), GLECMA_OK);
     }
     out.result = grcore_run(w.ctx, glecma_agent_entry, w.agent, &out.outcome);
     pauses = 0;
-    while (out.result == GRCORE_OK && out.outcome == GRCORE_OUTCOME_PAUSED) {
+    while (resume_pauses && out.result == GRCORE_OK && out.outcome == GRCORE_OUTCOME_PAUSED) {
       pauses++;
       grcore_context_set_memory_bytes(w.ctx, limit);
       out.result = grcore_resume(w.ctx, &out.outcome);

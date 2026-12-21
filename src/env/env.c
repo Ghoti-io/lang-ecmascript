@@ -26,6 +26,7 @@
 #include "heap/heap.h"
 #include "key/key.h"
 #include "object/function.h"
+#include "object/host.h"
 #include "object/object_internal.h"
 #include "object/private.h"
 #include "string/str.h"
@@ -697,7 +698,7 @@ static GLECMA_Result resume_at(GLECMA_Agent * agent, const GLECMA_Outcome * sub,
   return glecma_delegate_routine(agent, out, GLECMA_ROUTINE_ENV_OP, 7, hs, im, failure);
 }
 
-static bool truthy(GLECMA_Value v) {
+static bool truthy(const GLECMA_Agent * agent, GLECMA_Value v) {
   if (v == GLECMA_UNDEFINED || v == GLECMA_NULL || v == GLECMA_FALSE) {
     return false;
   }
@@ -711,7 +712,7 @@ static bool truthy(GLECMA_Value v) {
   if (glecma_value_is_bigint(v)) {
     return glecma_bigint_value_sign(v) != 0;
   }
-  return true;
+  return !glecma_value_is_htmldda(agent, v); // Annex B.3.6
 }
 
 static GLECMA_Outcome fresh(void) {
@@ -802,7 +803,7 @@ static GLECMA_Result run_op(GLECMA_Agent * agent, GLECMA_EnvOp op, GLECMA_Handle
       if (sub.completion != GLECMA_DONE) {
         DELEGATED(2, unscopables);
       }
-      return glecma_done_boolean(out, !truthy(glecma_hv(agent, sub.value)), failure);
+      return glecma_done_boolean(out, !truthy(agent, glecma_hv(agent, sub.value)), failure);
     }
     case GLECMA_ENV_OP_OBJ_SET: {
       {

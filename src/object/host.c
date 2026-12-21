@@ -235,6 +235,19 @@ bool glecma_value_is_host_object(const GLECMA_Agent * agent, GLECMA_Value v) {
   return host_tail(agent, v) != NULL;
 }
 
+bool glecma_value_is_htmldda(const GLECMA_Agent * agent, GLECMA_Value v) {
+  if (!glecma_value_is_object(v)) {
+    return false;
+  }
+  const HostTail * t = host_tail(agent, v);
+  if (t == NULL || t->type == NULL) {
+    return false;
+  }
+  // The descriptor was checked when its type was registered, and the table's flags are read there, so no check here.
+  const GLECMA_HostTable * table = (const GLECMA_HostTable *)(uintptr_t)grcore_host_type_table(t->type);
+  return (table->flags & GLECMA_HOST_IS_HTMLDDA) != 0;
+}
+
 const GRCORE_HostType * glecma_host_object_type(const GLECMA_Agent * agent, GLECMA_Value v) {
   HostTail * t = host_tail(agent, v);
   return t == NULL ? NULL : t->type;
