@@ -288,6 +288,9 @@ TEST_GATES ?= check-symbols check-elements check-storage check-calls check-alias
 # One test binary's run is bounded (tools/run-gtest-full.sh, GTEST_FULL_TIMEOUT,
 # 1800 s unless set); Valgrind runs the slow tests too, at many times the speed.
 VALGRIND_TIMEOUT ?= 14400
+# A torture arm collects at every point: the longest suites run for 1600 s with a few arms beside them on a 32-thread
+# host, and a gate runs one arm a processor.
+TORTURE_TIMEOUT ?= 5400
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
 ECMALIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
@@ -864,7 +867,7 @@ ARM_LIBPATH_mark = $(TEST_LD_PATH)
 define GRANULE_ARM
 .PHONY: arm-$(1)-$(2)-$(3)-$(4)
 arm-$(1)-$(2)-$(3)-$(4): $(APP_DIR)/$(3)$(EXE_EXTENSION)
-	@$$(TORTURE_ENV_CLEAN) $$(call granule-env,$(2)) $$(ARM_ENV_$(1)) GLECMA_TEST_GC_REPORT=$$(ARM_DIR)/$(1)-$(2)-$(3)-$(4).report \
+	@$$(TORTURE_ENV_CLEAN) $$(call granule-env,$(2)) $$(ARM_ENV_$(1)) GTEST_FULL_TIMEOUT=$$$${GTEST_FULL_TIMEOUT:-$$(TORTURE_TIMEOUT)} GLECMA_TEST_GC_REPORT=$$(ARM_DIR)/$(1)-$(2)-$(3)-$(4).report \
 		LD_LIBRARY_PATH="$$(ARM_LIBPATH_$(1))" tools/run-arm.sh $$(ARM_DIR)/$(1)-$(2)-$(3)-$(4).log $(call arm-shard-word,$(3),$(4)) $$<
 
 endef
