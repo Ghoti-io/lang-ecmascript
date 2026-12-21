@@ -718,6 +718,52 @@ std::string text_of(GLECMA_Agent * agent, GLECMA_Value v) {
 
 }  // namespace
 
+// The add for an object the engine has just made leaves what a define of the full data descriptor leaves: the same shape,
+// attributes and value, as a dictionary too. It changes nothing when the key is there or the object is not extensible.
+TEST(Object, AddingADataPropertyIsTheDefineOfOne) {
+  for (uint32_t most : {128u, 0u}) {
+    World w;
+    thresholds(w.agent, most, 64, 1);
+    for (uint32_t attrs = 0; attrs <= GLECMA_ATTR_ALL; attrs++) {
+      Scope scope(w.agent);
+      GLECMA_Handle added = new_object(w.agent), defined = new_object(w.agent), value = GLECMA_NO_HANDLE;
+      ASSERT_EQ(glecma_handle_new(w.agent, glecma_number_from_int32(7), &value, nullptr), GLECMA_OK);
+      for (const char * name : {"one", "two", "three"}) {
+        GLECMA_Handle key = name_key(w.agent, name);
+        bool ok = false;
+        ASSERT_EQ(glecma_object_add_data(w.agent, added, key, attrs, value, &ok, nullptr), GLECMA_OK);
+        EXPECT_TRUE(ok);
+        EXPECT_TRUE(define(w.agent, defined, key,
+            data_desc(value, attrs & GLECMA_ATTR_WRITABLE, attrs & GLECMA_ATTR_ENUMERABLE,
+                attrs & GLECMA_ATTR_CONFIGURABLE)));
+        GLECMA_Value a = GLECMA_UNDEFINED, d = GLECMA_UNDEFINED;
+        GLECMA_OwnPeek pa = glecma_object_peek(w.agent, get(w.agent, added), get(w.agent, key), &a);
+        GLECMA_OwnPeek pd = glecma_object_peek(w.agent, get(w.agent, defined), get(w.agent, key), &d);
+        EXPECT_TRUE(pa.found && pd.found);
+        EXPECT_EQ(pa.attributes, attrs);
+        EXPECT_EQ(pa.attributes, pd.attributes);
+        EXPECT_EQ(pa.kind, pd.kind);
+        EXPECT_EQ(a, d);
+        const GLECMA_Value oa = get(w.agent, added), od = get(w.agent, defined);
+        const bool dict_a = glecma_object_is_dictionary(oa), dict_d = glecma_object_is_dictionary(od);
+        EXPECT_EQ(dict_a, most == 0u);
+        EXPECT_EQ(dict_a, dict_d);
+        EXPECT_TRUE(dict_a || glecma_object_shape_value(oa) == glecma_object_shape_value(od));
+        ASSERT_EQ(glecma_object_add_data(w.agent, added, key, GLECMA_ATTR_ALL, value, &ok, nullptr), GLECMA_OK);
+        EXPECT_FALSE(ok);
+        EXPECT_EQ(glecma_object_peek(w.agent, get(w.agent, added), get(w.agent, key), &a).attributes, attrs);
+      }
+      bool ok = true;
+      GLECMA_Handle key = name_key(w.agent, "four");
+      ASSERT_EQ(glecma_object_prevent_extensions(w.agent, added, nullptr), GLECMA_OK);
+      ok = true;
+      ASSERT_EQ(glecma_object_add_data(w.agent, added, key, attrs, value, &ok, nullptr), GLECMA_OK);
+      EXPECT_FALSE(ok);
+      EXPECT_FALSE(glecma_object_peek(w.agent, get(w.agent, added), get(w.agent, key), nullptr).found);
+    }
+  }
+}
+
 // Every way of reading an own property tells the lazy object from the plain
 // one by nothing: descriptors, gets, has, the order of keys, sets,
 // redefinitions, deletes, integrity levels. Each path starts from a fresh

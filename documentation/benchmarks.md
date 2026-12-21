@@ -1013,3 +1013,18 @@ functions gained their own `caller` and `arguments`, alternating runs on a share
 A call pays nothing, extra arguments included. Making a plain sloppy function costs about 6 percent more an iteration
 of the loop that makes one: two more properties are defined. The interpreter's cases (one run after, one loaded run
 discarded) are as before.
+
+A fifth property was also one more than an object's inline slots, so `prototype` went to a store of its own. A script
+function now has a fifth inline slot, and the properties of a new function are added without the general define. Counted
+by `callgrind` for 1,000 iterations of the same loop, empty loop included (76.8 million instructions of each figure):
+
+| Build | instructions, millions |
+| --- | --- |
+| before the two properties | 153.2 |
+| with them | 160.9 |
+| and with the fifth inline slot | 160.0 |
+| and with the direct add | 157.4 |
+
+So a creation costs about 5.5 percent more instructions than before the two properties, where it was 10 percent; what
+is left is the two adds and the interning of their two names. In time, the best of three runs each on a loaded host was
+5,922 ns an iteration before, 6,688 with the properties, and 6,410 with both changes.

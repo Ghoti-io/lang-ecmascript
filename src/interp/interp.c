@@ -3888,6 +3888,18 @@ static GLECMA_Result frame_evaluation(Run * r, GLECMA_Handle * out) {
   return s;
 }
 
+/* A data property of an object just made, which cannot have it yet. */
+static GLECMA_Result add_named(GLECMA_Agent * agent, GLECMA_Handle object, const char * name, GLECMA_Handle value,
+    uint32_t attributes) {
+  GLECMA_Handle key;
+  bool ok = false;
+  GLECMA_Result s = glecma_key_from_latin1(agent, (const uint8_t *)name, strlen(name), &key, NULL);
+  if (s == GLECMA_OK) {
+    s = glecma_object_add_data(agent, object, key, attributes, value, &ok, NULL);
+  }
+  return s == GLECMA_OK && !ok ? GLECMA_ERR_INTERNAL : s;
+}
+
 static GLECMA_Result define_legacy(GLECMA_Agent * agent, GLECMA_Handle function, const char * name,
     GLECMA_Materializer materializer) {
   GLECMA_Handle key;
@@ -3977,13 +3989,13 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
     GLECMA_Handle len, name;
     t = glecma_handle_new(agent, glecma_number((double)formal_length), &len, NULL);
     if (t == GLECMA_OK) {
-      t = define_named_data(r, fn, "length", len, false, false, true);
+      t = add_named(agent, fn, "length", len, GLECMA_ATTR_CONFIGURABLE);
     }
     if (t == GLECMA_OK) {
       t = glecma_string_from_latin1(agent, (const uint8_t *)"", 0, &name, NULL);
     }
     if (t == GLECMA_OK) {
-      t = define_named_data(r, fn, "name", name, false, false, true);
+      t = add_named(agent, fn, "name", name, GLECMA_ATTR_CONFIGURABLE);
     }
   }
   if (t == GLECMA_OK && sloppy_plain) {
@@ -4001,10 +4013,10 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
       t = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, object_proto, &prototype, NULL);
     }
     if (t == GLECMA_OK) {
-      t = define_named_data(r, prototype, "constructor", fn, true, false, true);
+      t = add_named(agent, prototype, "constructor", fn, GLECMA_ATTR_WRITABLE | GLECMA_ATTR_CONFIGURABLE);
     }
     if (t == GLECMA_OK) {
-      t = define_named_data(r, fn, "prototype", prototype, true, false, false);
+      t = add_named(agent, fn, "prototype", prototype, GLECMA_ATTR_WRITABLE);
     }
   }
   if (t == GLECMA_OK && (suspends & GLECMA_UNIT_GENERATOR) != 0) {
@@ -4017,7 +4029,7 @@ static Performed create_closure(Run * r, uint32_t k, GLECMA_Handle * value, GLEC
       t = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, generator_proto, &prototype, NULL);
     }
     if (t == GLECMA_OK) {
-      t = define_named_data(r, fn, "prototype", prototype, true, false, false);
+      t = add_named(agent, fn, "prototype", prototype, GLECMA_ATTR_WRITABLE);
     }
   }
   if (t != GLECMA_OK) {

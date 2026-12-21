@@ -608,6 +608,15 @@ GLECMA_INTERNAL_API const char * glecma_materializer_name(GLECMA_Materializer id
 GLECMA_INTERNAL_API GLECMA_MaterializeFn glecma_materializer_fn(GLECMA_Materializer id);
 
 /**
+ * @brief Adds a data property the object does not have, as CreateDataProperty of an engine-made object with chosen
+ *   attributes: what a [[DefineOwnProperty]] of a full data descriptor would do, without the descriptor. For an object
+ *   the engine has just made, whose type has the Ordinary algorithm. `*out_ok` false when the key exists or the object
+ *   is not extensible (nothing changed). A GC point.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_add_data(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle key, uint32_t attributes, GLECMA_Handle value, bool * out_ok, GLECMA_Failure * failure);
+
+/**
  * @brief Adds a lazy data property: a new own property `key` with
  *   `attributes`, whose value the materializer makes from `argument` on first
  *   touch. `*out_ok` false when the key exists or the object is not

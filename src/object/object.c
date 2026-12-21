@@ -504,7 +504,10 @@ GLECMA_Result glecma_object_alloc(GLECMA_Agent * agent, uint32_t type, const GRH
   if (r == GLECMA_OK && dictionary) {
     r = glecma_dict_new(agent, 4u, &dict, failure);
   }
-  uint32_t inline_capacity = dictionary ? 0u : agent->thresholds.inline_slots;
+  // A script function has one slot more: a plain sloppy one is made with five properties (`length`, `name`, `arguments`,
+  // `caller`, `prototype`), and a fifth past the inline slots would cost every such function a store of its own.
+  uint32_t inline_capacity =
+      dictionary ? 0u : agent->thresholds.inline_slots + (type == agent->script_function_type ? 1u : 0u);
   void * cell = NULL;
   if (r == GLECMA_OK) {
     r = glecma_alloc(agent, heap_type,
@@ -1973,6 +1976,48 @@ uint32_t glecma_object_value_watch_bits(GLECMA_Value object) {
          glecma_elements_watch_bits(object);
 }
 
+/* ---- Adding a property that is not there --------------------------------------------------------- */
+
+// Adds `key` with the entry `info` and the word `word` when the object has no such property and is extensible;
+// `*out_ok` false, and nothing changed, otherwise. A GC point.
+static GLECMA_Result add_new(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key, uint32_t info,
+    GLECMA_Value word, GLECMA_CellStore element_store, bool * out_ok, GLECMA_Failure * failure) {
+  GLECMA_Value ow = glecma_hv(agent, object);
+  *out_ok = false;
+  if (own_find(agent, ow, glecma_hv(agent, key)).found ||
+      (glecma_shape_of_object(ow)->flags & GLECMA_SHAPE_EXTENSIBLE) == 0) {
+    return glecma_object_ok(failure);
+  }
+  GLECMA_Handle value;
+  GLECMA_Result r = glecma_handle_new(agent, word, &value, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  r = own_add(agent, object, key, info, value, element_store, failure);
+  glecma_handle_drop_last(agent);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  *out_ok = true;
+  return glecma_object_ok(failure);
+}
+
+GLECMA_Result glecma_object_add_data(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
+    uint32_t attributes, GLECMA_Handle value, bool * out_ok, GLECMA_Failure * failure) {
+  if (!failure_ok(failure)) {
+    return GLECMA_ERR_INVALID;
+  }
+  GLECMA_Value word = GLECMA_UNDEFINED;
+  if (agent == NULL || out_ok == NULL || (attributes & ~GLECMA_ATTR_ALL) != 0 ||
+      glecma_handle_get(agent, value, &word) != GLECMA_OK) {
+    return glecma_object_invalid(failure, "A NULL agent or output, attributes or a value not accepted");
+  }
+  GLECMA_Result r = check(agent, object, key, failure);
+  return r != GLECMA_OK ? r
+      : add_new(agent, object, key, glecma_info_make(attributes, GLECMA_PROP_DATA, 0u, 0u), word,
+            GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_DEFINED, out_ok, failure);
+}
+
 /* ---- Lazy slots ------------------------------------------------------------------------------- */
 
 GLECMA_Result glecma_object_define_lazy(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
@@ -1988,28 +2033,9 @@ GLECMA_Result glecma_object_define_lazy(GLECMA_Agent * agent, GLECMA_Handle obje
     return glecma_object_invalid(failure, "A NULL agent or output, attributes, a materializer or an argument not accepted");
   }
   GLECMA_Result r = check(agent, object, key, failure);
-  if (r != GLECMA_OK) {
-    return r;
-  }
-  GLECMA_Value ow = glecma_hv(agent, object);
-  *out_ok = false;
-  if (own_find(agent, ow, glecma_hv(agent, key)).found ||
-      (glecma_shape_of_object(ow)->flags & GLECMA_SHAPE_EXTENSIBLE) == 0) {
-    return glecma_object_ok(failure);
-  }
-  GLECMA_Handle value;
-  r = glecma_handle_new(agent, argument, &value, failure);
-  if (r != GLECMA_OK) {
-    return r;
-  }
-  r = own_add(agent, object, key, glecma_info_make(attributes, GLECMA_PROP_LAZY, 0u, (uint32_t)materializer), value,
-      GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_LAZY_DEFINED, failure);
-  glecma_handle_drop_last(agent);
-  if (r != GLECMA_OK) {
-    return r;
-  }
-  *out_ok = true;
-  return glecma_object_ok(failure);
+  return r != GLECMA_OK ? r
+      : add_new(agent, object, key, glecma_info_make(attributes, GLECMA_PROP_LAZY, 0u, (uint32_t)materializer), argument,
+            GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_LAZY_DEFINED, out_ok, failure);
 }
 
 /* ---- What a test reads ------------------------------------------------------------------- */

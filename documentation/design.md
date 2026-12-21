@@ -3517,7 +3517,11 @@ captures, or any of a function that uses `arguments`, `eval` or `with`) reads as
 
 **Cost.** No call pays for the reads. A plain sloppy function's unit keeps one more slot
 (`GLECMA_UNIT_KEEPS_ARGUMENTS`), which the call fills only when it gave more arguments than there are parameters, and
-making such a function defines the two properties. A frame marks that a strict tail call put it there.
+making such a function defines the two properties. A frame marks that a strict tail call put it there. With them a
+plain sloppy function is made with five named properties, so a script function has one inline slot more than other
+objects: with four, `prototype` would need a store of its own, an allocation for every function made. The properties of
+a function just made are added by `glecma_object_add_data`, which skips the general define's descriptor and validation:
+the object cannot have them yet.
 
 ### Stack traces
 
