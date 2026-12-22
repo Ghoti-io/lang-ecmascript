@@ -416,6 +416,23 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(71), 0u);
 }
 
+// IsIdentifierRef (clause 8.4.4) of a target in parentheses is false, so it names no function (clause 13.15.2, and
+// 13.15.5.3 to .6 for the elements of a pattern); parentheses around the function change nothing (clause 8.4.2).
+TEST(Run, ATargetInParenthesesNamesNoFunction) {
+  const std::string program =
+      "var a, b, c, d, e, g, h, i, j, k, l, m; (a) = function () {}; ((b)) = class {}; (c) = () => 1; c = c.name;"
+      " (d) ?" "?= function () {}; [(e) = () => 1] = []; ({x: (g) = function () {}} = {});"
+      " h = (function () {}); i ?" "?= class {}; [j = () => 1] = []; ({x: k = function () {}} = {}); ({l = () => 1} = {});"
+      " for ([(m) = () => 1] of [[]]) {}"
+      " [a.name, b.name, c, d.name, e.name, g.name, h.name, i.name, j.name, k.name, l.name, m.name].join('|');";
+  const std::string names = "||||||h|i|j|k|l|";
+  Machine m;
+  EXPECT_EQ(Eval(m, program), names);
+  // In a function compiled at its first call.
+  const size_t last = program.rfind(" [a.name");
+  EXPECT_EQ(Eval(m, "(function () { " + program.substr(0, last) + " return" + program.substr(last) + " })();"), names);
+}
+
 // SetFunctionName (clause 10.2.9) of a symbol key: its description in brackets, after the prefix of an accessor, and
 // nothing for a symbol with none.
 TEST(Run, AFunctionNamedByASymbolKeyTakesItsDescriptionInBrackets) {

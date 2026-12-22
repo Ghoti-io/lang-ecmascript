@@ -1889,6 +1889,13 @@ static int32_t closure_value(Fn * f, const GLECMA_Node * fn, int32_t dst, const 
   return (int32_t)to;
 }
 
+/* IsIdentifierRef (clause 8.4.4) of the target of an assignment, or of an element of an assignment pattern: an
+ * identifier in parentheses is a target and is no IdentifierRef, so it names no function. The tree has no node for the
+ * parentheses; `whole` is the node that begins with the target as it was written, so the two then begin apart. */
+static bool names_a_function(const GLECMA_Node * target, const GLECMA_Node * whole) {
+  return kind_of(target) == GLECMA_NODE_IDENTIFIER && glecma_node_start(target) == glecma_node_start(whole);
+}
+
 /* An expression that is an anonymous function takes the name of what it is assigned to (clause 8.4.5). */
 static int32_t named_expr(Fn * f, const GLECMA_Node * value, int32_t dst, const uint16_t * name, size_t length) {
   if (anonymous_function(value)) {
@@ -1918,6 +1925,7 @@ static bool text_of(const GLECMA_Node * n, size_t index, const uint16_t ** units
 typedef struct PatTarget {
   const GLECMA_Node * target;
   const GLECMA_Node * dflt;
+  bool names; ///< The target names an anonymous function that is its default.
   bool nested;
   bool has_ref;
   Ref ref;
@@ -1936,6 +1944,7 @@ static void pat_begin(Fn * f, const GLECMA_Node * element, uint32_t mode, PatTar
   if (kind_of(element) == GLECMA_NODE_ASSIGNMENT_PATTERN) {
     t->target = glecma_node_child(element, 0);
     t->dflt = glecma_node_child(element, 1);
+    t->names = names_a_function(t->target, element);
   }
   t->nested = is_pattern_node(t->target);
   if (!t->nested && (mode == PAT_ASSIGN || (mode == PAT_VAR && dynamic_identifier(f, t->target)))) {
@@ -1965,7 +1974,7 @@ static void pat_value(Fn * f, PatTarget * t, uint32_t v, uint32_t mode) {
     jump_to(f, GLECMA_OP_JumpIfNotUndefined, v, skip);
     const uint16_t * units = NULL;
     size_t length = 0;
-    if (kind_of(t->target) == GLECMA_NODE_IDENTIFIER) {
+    if (t->names) {
       (void)text_of(t->target, 0, &units, &length);
       (void)named_expr(f, t->dflt, (int32_t)v, units, length);
     } else {
@@ -2255,7 +2264,8 @@ static int32_t assignment_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   }
   const uint16_t * name = NULL;
   size_t name_length = 0;
-  if (tk == GLECMA_NODE_IDENTIFIER) {
+  const bool names = names_a_function(target, n);
+  if (names) {
     (void)glecma_node_text(target, 0, &name, &name_length);
   }
   if (op == GLECMA_OP_NONE) {
@@ -2269,7 +2279,7 @@ static int32_t assignment_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
       resolved_slot = true;
       emit2(f, GLECMA_OP_CheckGlobalBinding, resolved, name_index_node(f, target));
     }
-    int32_t v = tk == GLECMA_NODE_IDENTIFIER ? named_expr(f, value, -1, name, name_length) : expr(f, value, -1);
+    int32_t v = names ? named_expr(f, value, -1, name, name_length) : expr(f, value, -1);
     if (resolved_slot) {
       uint32_t found = new_label(f);
       jump_to(f, GLECMA_OP_JumpIfTrue, resolved, found);
@@ -2289,7 +2299,7 @@ static int32_t assignment_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
     (void)ref_get(f, &ref, target, (int32_t)to);
     uint32_t jump = op == GLECMA_OP_AND ? GLECMA_OP_JumpIfFalse : op == GLECMA_OP_OR ? GLECMA_OP_JumpIfTrue : GLECMA_OP_JumpIfNotNullish;
     jump_to(f, jump, to, end);
-    int32_t v = tk == GLECMA_NODE_IDENTIFIER ? named_expr(f, value, (int32_t)to, name, name_length) : expr(f, value, (int32_t)to);
+    int32_t v = names ? named_expr(f, value, (int32_t)to, name, name_length) : expr(f, value, (int32_t)to);
     (void)v;
     ref_put(f, &ref, target, to);
     bind_label(f, end);

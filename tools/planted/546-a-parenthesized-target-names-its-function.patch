@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -1893,7 +1893,7 @@
+  * identifier in parentheses is a target and is no IdentifierRef, so it names no function. The tree has no node for the
+  * parentheses; `whole` is the node that begins with the target as it was written, so the two then begin apart. */
+ static bool names_a_function(const GLECMA_Node * target, const GLECMA_Node * whole) {
+-  return kind_of(target) == GLECMA_NODE_IDENTIFIER && glecma_node_start(target) == glecma_node_start(whole);
++  return kind_of(target) == GLECMA_NODE_IDENTIFIER && whole != NULL;
+ }
+ 
+ /* An expression that is an anonymous function takes the name of what it is assigned to (clause 8.4.5). */
