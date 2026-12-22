@@ -1969,7 +1969,11 @@ occupies, with a tag in bits 48 to 63 and a payload in bits 0 to 47:
 - A Number is an IEEE 754 double, and the bits the interpreter computes must
   equal the bits compiled code computes. The library and its tests build with
   `-ffp-contract=off` and never `-ffast-math`, and a gate checks every flag
-  set.
+  set. On 32-bit x86 they build with `-msse2 -mfpmath=sse`, because the x87
+  stack computes in 80 bits and rounds a result twice; the Makefile takes the
+  flags from the compiler's target, `make check-arch-flags` holds every flag
+  set to that, and a build whose `FLT_EVAL_METHOD` says a `double` is computed
+  wider does not compile. A 32-bit x86 processor without SSE2 is not supported.
 - Host-defined objects (a DOM node, a file handle) are values of the same
   representation with a host-described type, so that a host binding is not a
   second object model.

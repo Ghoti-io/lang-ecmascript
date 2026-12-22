@@ -28,6 +28,12 @@
 
 #include "value/value.h"
 
+#include <float.h>
+
+// A Number's arithmetic is binary64 arithmetic: a target that computes a `double` in a wider format (the x87 stack of
+// 32-bit x86 without -mfpmath=sse) rounds twice and gives other bits. 1 widens only a `float`.
+_Static_assert(FLT_EVAL_METHOD == 0 || FLT_EVAL_METHOD == 1, "a double is computed as a double");
+
 // The spare tag is reserved and nothing builds on it: it lies outside the
 // reference tag test (so a word with it would never be traced) and outside
 // the Number range, and no constructor here makes it.

@@ -256,7 +256,7 @@ torture gates (`test-torture`, `test-mark-torture`, `test-weak-poison`), several
 the version namespace (`check-symbols`), every public header carries a
 stability label (`check-labels`), the library includes and links nothing but
 its declared dependencies (`check-edges`), every compile flag set disables
-floating-point contraction (`check-fp-contract`), strict-aliasing warnings are
+floating-point contraction (`check-fp-contract`) and computes a `double` in SSE on 32-bit x86 (`check-arch-flags`), strict-aliasing warnings are
 armed (`check-aliasing`) and every compile rule records its flags
 (`check-stamps`), the limit names are an append-only registry
 (`check-limit-names`), the benchmark harness exists and runs (`check-bench`),

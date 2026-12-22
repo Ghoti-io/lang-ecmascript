@@ -132,10 +132,19 @@ PKG_CONFIG_LOOKUP_PATH := $(if $(PKG_CONFIG_PATH_ENV),$(PKG_CONFIG_PATH_ENV):)$(
 # -ffp-contract=off everywhere: a Number is an IEEE double whose bits the
 # interpreter and compiled code must agree on, and a fused multiply-add rounds
 # once where the C the interpreter is written in rounds twice.
+#
+# On 32-bit x86 a double is computed in SSE, not in the x87 stack, whose 80-bit
+# registers round a result twice. The compiler is asked what it builds for, not
+# the machine it runs on: a cross compiler and `CC="gcc -m32"` on a 64-bit host
+# need the flags too (tools/check-arch-flags.sh). $1 is a compiler and the
+# caller's flags for it.
+arch-fp-flags = $(if $(shell $1 -dM -E -x c /dev/null 2>/dev/null | grep -w __i386__),-msse2 -mfpmath=sse)
 CXX := g++
-CXXFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wno-error=unused-function -Wfatal-errors -std=c++20 -O1 -g -ffp-contract=off $(EXTRA_CXXFLAGS)
 CC := cc
-CFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wfloat-conversion -fstrict-aliasing -Wstrict-aliasing=1 -Wno-error=unused-function -Wfatal-errors -std=c17 $(OPT_CFLAGS) -g -ffp-contract=off $(EXTRA_CFLAGS)
+ARCH_FP_CFLAGS := $(call arch-fp-flags,$(CC) $(EXTRA_CFLAGS))
+ARCH_FP_CXXFLAGS := $(call arch-fp-flags,$(CXX) $(EXTRA_CXXFLAGS))
+CXXFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wno-error=unused-function -Wfatal-errors -std=c++20 -O1 -g -ffp-contract=off $(ARCH_FP_CXXFLAGS) $(EXTRA_CXXFLAGS)
+CFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wfloat-conversion -fstrict-aliasing -Wstrict-aliasing=1 -Wno-error=unused-function -Wfatal-errors -std=c17 $(OPT_CFLAGS) -g -ffp-contract=off $(ARCH_FP_CFLAGS) $(EXTRA_CFLAGS)
 ifeq ($(OS_NAME), Windows)
 CFLAGS += -DGLECMA_STATIC
 CXXFLAGS += -DGLECMA_STATIC
@@ -279,11 +288,14 @@ IMAGE_MANIFEST := src/builtins/image.manifest
 IMAGE_OPTIONS ?=
 IMAGE_C := $(GEN_DIR)/builtins/image_data.c
 MKIMAGE := $(APP_DIR)/glecma-mkimage$(EXE_EXTENSION)
+# What a cross build runs the target's programs with, an emulator and its arguments (qemu-i386 -L <sysroot>, wine):
+# the image tool is one of them. Empty for a native build.
+RUN_TARGET ?=
 LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-labels check-edges check-libm check-bench check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-arch-flags check-labels check-edges check-libm check-bench check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
 # What `make test-full` runs beyond `make test`: the collector's torture gates, whose arms are most of the time.
 TORTURE_GATES := test-torture test-mark-torture test-weak-poison
 
@@ -372,7 +384,7 @@ $(MKIMAGE_O0): tools/mkimage.c $(SOURCES) $(FLAGS_STAMP) | $(LIBVER_GEN)
 
 $(IMAGE_C): $(MKIMAGE) $(IMAGE_DIALECT) $(IMAGE_MANIFEST)
 	@mkdir -p $(@D)
-	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(MKIMAGE) --dialect $(IMAGE_DIALECT) --manifest $(IMAGE_MANIFEST) --out $@.tmp $(addprefix --enable ,$(IMAGE_OPTIONS))
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(RUN_TARGET) $(MKIMAGE) --dialect $(IMAGE_DIALECT) --manifest $(IMAGE_MANIFEST) --out $@.tmp $(addprefix --enable ,$(IMAGE_OPTIONS))
 	@mv $@.tmp $@
 
 $(OBJ_DIR)/builtins/image_data.o: $(IMAGE_C) $(FLAGS_STAMP)
@@ -436,7 +448,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 	$(CC) $(CFLAGS) $(INCLUDE) -o $@ $< $(LDFLAGS) $(ECMALIBRARY)
 
 .PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-elements check-storage check-calls check-stamps check-aliasing check-labels check-edges
-.PHONY: check-libm check-fp-contract check-gtest-full check-install examples bench check-bench
+.PHONY: check-libm check-fp-contract check-arch-flags check-gtest-full check-install examples bench check-bench
 .PHONY: check-edition-properties check-test262-exec check-test262-builtins check-test262-builtins-whole check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
 .PHONY: check-node-builtins check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
@@ -478,6 +490,9 @@ check-stamps: ## Fail if a compile rule names no flags stamp, a stamp omits a va
 
 check-fp-contract: ## Fail if any guest-float compile flags permit contraction
 	@tools/check-fp-contract.sh
+
+check-arch-flags: ## Fail unless every compile flag set takes the SSE flags of 32-bit x86 from its compiler's target
+	@CC='$(CC)' CXX='$(CXX)' MAKE='$(MAKE)' tools/check-arch-flags.sh
 
 check-symbols: $(APP_DIR)/$(TARGET) ## Fail if any exported symbol lacks the version namespace
 	@tools/check-symbols.sh $(APP_DIR)/$(TARGET) $(LIBVER_SYMBOL) .
@@ -1192,7 +1207,7 @@ endif
 FUZZ_CC ?= clang
 FUZZ_CXX ?= clang++
 FUZZ_CC_OK := $(shell which $(FUZZ_CC) 2>/dev/null)
-FUZZ_SAN := -fsanitize=address,$(UBSAN_CHECKS) -fno-omit-frame-pointer -g -O1 -fstrict-aliasing -ffp-contract=off
+FUZZ_SAN := -fsanitize=address,$(UBSAN_CHECKS) -fno-omit-frame-pointer -g -O1 -fstrict-aliasing -ffp-contract=off $(call arch-fp-flags,$(FUZZ_CC))
 FUZZ_LIB_FLAGS := $(FUZZ_SAN) -fsanitize=fuzzer-no-link
 FUZZ_BIN_FLAGS := $(FUZZ_SAN) -fsanitize=fuzzer
 FUZZ_DIR := $(BUILD_DIR)/fuzz

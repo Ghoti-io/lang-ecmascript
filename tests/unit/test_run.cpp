@@ -83,6 +83,18 @@ TEST(Run, ArithmeticAndLiterals) {
   EXPECT_EQ(Eval(m, "!0;"), "true");
 }
 
+// Clause 6.1.6.1: an operation rounds its exact result once, to a binary64. Each result here comes out one unit away
+// when it is rounded to the 64 bits of an x87 register first.
+TEST(Run, ArithmeticRoundsOnceToADouble) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "var a = 9007199254740992, b = 1.0000000000000002; a + b;"), "9007199254740994");
+  EXPECT_EQ(Eval(m, "var a = 9007199254740992, b = -1.0000000000000002; a - b;"), "9007199254740994");
+  EXPECT_EQ(Eval(m, "var a = 4.79, b = 9.466; `${a * b}`;"), "45.34213999999999");
+  EXPECT_EQ(Eval(m, "var a = 3.025, b = 1.313; `${a * b}`;"), "3.9718249999999995");
+  EXPECT_EQ(Eval(m, "var a = 7.535, b = 9.351; `${a / b}`;"), "0.8057961715324563");
+  EXPECT_EQ(Eval(m, "var a = 6.136, b = 9.781; `${a / b}`;"), "0.6273387179225028");
+}
+
 // Object.prototype.toString names an array "Array" (IsArray, its step 4), and the two prototypes that are wrapper objects
 // have their data (clauses 20.3.3 and 21.1.3).
 TEST(Run, BuiltinTagsAndTheWrapperPrototypesData) {
