@@ -82,7 +82,7 @@ TEST(Inspection, AnObjectWhoseGettersWouldThrowIsListedAndDescribedAndNoGetterRu
   // An environment is walked by name, binding by binding.
   GLECMA_Handle env;
   ASSERT_EQ(glecma_env_new_declarative(a, GLECMA_NO_HANDLE, &env, nullptr), GLECMA_OK);
-  GLECMA_Outcome out;
+  GLECMA_Outcome out = GLECMA_OUTCOME_INIT;
   ASSERT_EQ(glecma_env_create_mutable_binding(a, env, name_key(a, "inner"), false, &out, nullptr), GLECMA_OK);
   bool bound = false;
   uint32_t slot = 0;
@@ -95,7 +95,7 @@ TEST(Inspection, AnObjectWhoseGettersWouldThrowIsListedAndDescribedAndNoGetterRu
 
   // The control: the counting getter is a function a call reaches, so a count
   // of zero above says the paths did not call it, not that it cannot be counted.
-  GLECMA_Outcome called;
+  GLECMA_Outcome called = GLECMA_OUTCOME_INIT;
   GLECMA_Handle undefined, arguments;
   ASSERT_EQ(glecma_handle_new(a, GLECMA_UNDEFINED, &undefined, nullptr), GLECMA_OK);
   ASSERT_EQ(glecma_slots_new(a, 0, &arguments, nullptr), GLECMA_OK);

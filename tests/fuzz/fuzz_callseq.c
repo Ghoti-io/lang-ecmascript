@@ -119,8 +119,7 @@ static void define_holders(GLECMA_Agent * agent, GLECMA_Handle realm, const GLEC
     int length = snprintf(name, sizeof name, "__h%u", (unsigned)owner);
     GLECMA_Handle key = GLECMA_NO_HANDLE;
     check(glecma_key_from_latin1(agent, (const uint8_t *)name, (size_t)length, &key, NULL) == GLECMA_OK);
-    GLECMA_PropertyDescriptor d;
-    memset(&d, 0, sizeof d);
+    GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
     d.fields = GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_CONFIGURABLE;
     d.writable = d.configurable = true;
     d.value = holder;

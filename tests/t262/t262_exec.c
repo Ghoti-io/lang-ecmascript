@@ -147,8 +147,7 @@ static GLECMA_Handle key_of(GLECMA_Agent * agent, const char * name) {
 }
 
 static bool define_data(GLECMA_Agent * agent, GLECMA_Handle object, const char * name, GLECMA_Handle value) {
-  GLECMA_PropertyDescriptor d;
-  memset(&d, 0, sizeof(d));
+  GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
   d.fields = GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_ENUMERABLE | GLECMA_DESC_CONFIGURABLE;
   d.writable = true;
   d.enumerable = false;
@@ -397,9 +396,8 @@ static GLECMA_Result native_create_realm(GLECMA_Agent * agent, GLECMA_Handle cal
   if (s == GLECMA_OK) {
     key = key_of(agent, "$262");
     GLECMA_Handle value = GLECMA_NO_HANDLE;
-    GLECMA_PropertyDescriptor d;
+    GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
     bool has = false;
-    memset(&d, 0, sizeof(d));
     s = glecma_object_get_own_property(agent, global, key, &has, &d, NULL);
     if (s == GLECMA_OK && has) {
       value = d.value;

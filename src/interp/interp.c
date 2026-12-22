@@ -4765,7 +4765,7 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
       s = glecma_script_function_set_home(agent, fn, obj, GLECMA_NO_HANDLE);
     }
     if (s == GLECMA_OK) {
-      GLECMA_PropertyDescriptor d;
+      GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
       s = glecma_desc_prepare(agent, &d, NULL);
       if (s == GLECMA_OK) {
         d.enumerable = enumerable;

@@ -309,6 +309,12 @@ typedef struct {
   GLECMA_Handle set;
 } GLECMA_PropertyDescriptor;
 
+/** @brief The descriptor with no field. Every local descriptor starts as this one or as a complete one: a function that
+ *  prepares or fills a descriptor clears and reuses each handle in it that is valid, and leftover bytes of the stack can
+ *  be the handle of something else. `make check-initialized` refuses a declaration without an initializer. */
+#define GLECMA_PROPERTY_DESCRIPTOR_INIT \
+  {0u, false, false, false, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE}
+
 /* ---- The operations ------------------------------------------------------------------------- */
 
 /**

@@ -373,7 +373,7 @@ static GLECMA_Result read_field(GLECMA_Agent * agent, GLECMA_Handle object, cons
       return GLECMA_OK;
     }
     GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-    GLECMA_PropertyDescriptor d;
+    GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
     r = glecma_outcome_prepare(agent, &o, failure);
     if (r == GLECMA_OK) {
       r = glecma_desc_prepare(agent, &d, failure);

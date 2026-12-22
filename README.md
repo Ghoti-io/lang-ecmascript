@@ -259,7 +259,8 @@ its declared dependencies (`check-edges`), every compile flag set disables
 floating-point contraction (`check-fp-contract`) and computes a `double` in SSE on 32-bit x86 (`check-arch-flags`), strict-aliasing warnings are
 armed (`check-aliasing`) and every compile rule records its flags
 (`check-stamps`), the limit names are an append-only registry
-(`check-limit-names`), the benchmark harness exists and runs (`check-bench`),
+(`check-limit-names`), no local property descriptor or outcome starts as
+whatever the stack held (`check-initialized`), the benchmark harness exists and runs (`check-bench`),
 no path answers `GLECMA_ERR_UNSUPPORTED` for anything but a feature the build
 lacks or a stream operation (`check-unsupported`), the real-world corpus parses
 (`check-corpus`) and the fuzz seeds replay clean (`fuzz-replay`). The test262

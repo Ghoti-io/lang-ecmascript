@@ -177,6 +177,10 @@ so): the failure record's `result` is a `uint32_t`, the conversion from a runtim
 `make check-result-mixing` compiles a clean converter and two planted wrappers (one per direction) in C and C++ with
 GCC and with clang, each with its enum-conversion diagnostics as errors, and requires every planted wrapper to be
 refused. M5 widens the gate to the public headers when the host API publishes them.
+A property descriptor and an outcome hold handles, and preparing one keeps each handle in it that is valid and clears
+what it holds. A local one is therefore never declared without an initializer: the bytes the stack held can be the
+handle of a live value, which preparing would clear, on the calls and the targets where they happen to match. Its
+address is passed on, so no compiler warning sees it; `make check-initialized` reads the declarations.
 
 `throw` and `rethrow` are throw-point polls: the instruction charges no fuel (its catalog cost is 0), and the poll it
 takes is how a pause or a terminate request reaches a loop that does nothing but throw.

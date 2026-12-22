@@ -2368,7 +2368,7 @@ GLECMA_Result glecma_ordinary_has_property(GLECMA_Agent * agent, GLECMA_Handle o
       r = glecma_done_boolean(out, true, failure);
       break;
     }
-    GLECMA_Outcome sub;
+    GLECMA_Outcome sub = GLECMA_OUTCOME_INIT;
     GLECMA_Value parent = GLECMA_NULL;
     r = parent_of(agent, cursor, &sub, &parent, failure);
     if (r != GLECMA_OK) {
@@ -2467,7 +2467,7 @@ GLECMA_Result glecma_ordinary_get(GLECMA_Agent * agent, GLECMA_Handle object, GL
       }
       break;
     }
-    GLECMA_Outcome sub;
+    GLECMA_Outcome sub = GLECMA_OUTCOME_INIT;
     GLECMA_Value parent = GLECMA_NULL;
     r = parent_of(agent, cursor, &sub, &parent, failure);
     if (r != GLECMA_OK) {
@@ -2646,7 +2646,7 @@ GLECMA_Result glecma_ordinary_set(GLECMA_Agent * agent, GLECMA_Handle object, GL
     }
     // Step 1 of OrdinarySetWithOwnDescriptor: the parent's [[Set]], or a
     // writable data property's defaults at the chain's end.
-    GLECMA_Outcome sub;
+    GLECMA_Outcome sub = GLECMA_OUTCOME_INIT;
     GLECMA_Value parent = GLECMA_NULL;
     r = parent_of(agent, cursor, &sub, &parent, failure);
     if (r != GLECMA_OK) {

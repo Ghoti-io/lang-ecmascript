@@ -65,7 +65,7 @@ static bool key_is_length(GLECMA_Agent * agent, GLECMA_Handle key) {
 static GLECMA_Result read_length(GLECMA_Agent * agent, GLECMA_Handle array, double * length, bool * writable,
     GLECMA_Failure * failure) {
   GLECMA_Handle key;
-  GLECMA_PropertyDescriptor d;
+  GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
   GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
   GLECMA_Result r = length_key(agent, &key, failure);
   if (r == GLECMA_OK) {

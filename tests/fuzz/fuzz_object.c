@@ -277,8 +277,7 @@ static GLECMA_Result operate(Rig * r, const Step * st, GLECMA_Failure * failure)
   GLECMA_Handle other = held(r, slot(r, r->pool, (uint32_t)(st->val >> 3) % OBJECTS));
   bool flag = false;
   GLECMA_Result result = GLECMA_OK;
-  GLECMA_PropertyDescriptor d;
-  memset(&d, 0, sizeof d);
+  GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
   d.value = GLECMA_NO_HANDLE;
   d.get = GLECMA_NO_HANDLE;
   d.set = GLECMA_NO_HANDLE;

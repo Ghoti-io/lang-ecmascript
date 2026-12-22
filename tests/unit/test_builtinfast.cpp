@@ -257,6 +257,41 @@ TEST(BuiltinFast, ANonExtensibleReceiverIsDeclined) {
   EXPECT_FALSE(glecma_object_fast_append_ok(a, get(a, other))) << "slow paths only declines everything";
 }
 
+// Fills the stack below its caller with one handle. What it leaves is what a local of the next call that is not initialized
+// holds.
+[[gnu::noinline]] void paint(GLECMA_Handle handle) {
+  volatile GLECMA_Handle below[8192];
+  for (volatile GLECMA_Handle & b : below) {
+    b = handle;
+  }
+}
+
+// A local descriptor that starts with leftover bytes of the stack can hold the handle of a live value, and preparing it
+// clears that value: the array pushed onto was lost so, where the bytes happened to be its handle. Here they always are.
+TEST(BuiltinFast, LeftoverBytesOfTheStackAreNotHandles) {
+  Machine m;
+  GLECMA_Agent * a = m.w.agent;
+  GLECMA_Handle array = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE, value = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_realm_intrinsic(a, m.realm, GLECMA_INTRINSIC_ARRAY_PROTOTYPE, &proto, nullptr, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_array_create(a, 0, proto, &array, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_handle_new(a, glecma_number(7), &value, nullptr), GLECMA_OK);
+  for (GLECMA_Handle live : {array, value}) {
+    uint32_t before = 0, after = 0;
+    ASSERT_EQ(glecma_array_length(a, array, &before, nullptr), GLECMA_OK);
+    GLECMA_Outcome out = GLECMA_OUTCOME_INIT;
+    ASSERT_EQ(glecma_outcome_prepare(a, &out, nullptr), GLECMA_OK);
+    bool taken = false;
+    paint(live);
+    EXPECT_EQ(glecma_array_fast_push(a, array, value, &taken, &out, nullptr), GLECMA_OK);
+    EXPECT_TRUE(taken);
+    EXPECT_TRUE(glecma_value_is_array(a, get(a, array))) << "the receiver's handle was cleared";
+    EXPECT_TRUE(glecma_value_is_number(get(a, value))) << "the value's handle was cleared";
+    paint(live);
+    ASSERT_EQ(glecma_array_length(a, array, &after, nullptr), GLECMA_OK);
+    EXPECT_EQ(after, before + 1);
+  }
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

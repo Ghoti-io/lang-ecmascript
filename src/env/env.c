@@ -907,9 +907,8 @@ static GLECMA_Result run_op(GLECMA_Agent * agent, GLECMA_EnvOp op, GLECMA_Handle
     }
     case GLECMA_ENV_OP_GLOBAL_HAS_RESTRICTED:
     case GLECMA_ENV_OP_GLOBAL_CAN_FUNCTION: {
-      GLECMA_PropertyDescriptor d;
+      GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
       {
-        memset(&d, 0, sizeof(d));
         r = glecma_desc_prepare(agent, &d, failure);
         if (r != GLECMA_OK) {
           return r;
@@ -1040,8 +1039,7 @@ static GLECMA_Result run_op(GLECMA_Agent * agent, GLECMA_EnvOp op, GLECMA_Handle
     case GLECMA_ENV_OP_GLOBAL_CREATE_FUNCTION: {
       bool full = false;
       {
-        GLECMA_PropertyDescriptor d;
-        memset(&d, 0, sizeof(d));
+        GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
         r = glecma_desc_prepare(agent, &d, failure);
         if (r != GLECMA_OK) {
           return r;
@@ -1938,8 +1936,7 @@ GLECMA_Result glecma_global_binding_cell(GLECMA_Agent * agent, GLECMA_Handle env
     GLECMA_Handle bo;
     r = glecma_handle_new(agent, orec->w[W_A], &bo, failure);
     if (r == GLECMA_OK) {
-      GLECMA_PropertyDescriptor desc;
-      memset(&desc, 0, sizeof(desc));
+      GLECMA_PropertyDescriptor desc = GLECMA_PROPERTY_DESCRIPTOR_INIT;
       GLECMA_Outcome sub = fresh();
       r = glecma_desc_prepare(agent, &desc, failure);
       if (r == GLECMA_OK) {
