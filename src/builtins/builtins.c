@@ -406,11 +406,6 @@ static GLECMA_Value argument_word(const GLECMA_Agent * agent, GLECMA_Handle argu
   return i < n ? words[i] : GLECMA_UNDEFINED;
 }
 
-static GLECMA_Result unsupported_here(GLECMA_Agent * agent, const char * what) {
-  glecma_interp_note_unsupported(agent, what);
-  return GLECMA_ERR_UNSUPPORTED;
-}
-
 // The call form: fn.[[Call]](receiver, the words of `list`), `list` a slot array or no handle.
 static GLECMA_Result call_form(GLECMA_Agent * agent, GLECMA_Outcome * out, GLECMA_Handle fn, GLECMA_Handle receiver,
     GLECMA_Handle list) {

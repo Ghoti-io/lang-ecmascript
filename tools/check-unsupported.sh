@@ -26,7 +26,7 @@ ROOT="${1:?usage: check-unsupported.sh <root>}"
 cd "$ROOT"
 
 # file: why it may say GLECMA_ERR_UNSUPPORTED
-allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/source/stream.c src/agent/agent.c src/agent/agent.h src/engine/engine.c src/engine/engine.h src/interp/interp.c src/unit/verify.c src/unit/serial.c src/compile/compile.c src/compile/compile.h src/builtins/builtins.c src/object/wrapper.c src/interp/kernel_function.c"
+allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/source/stream.c src/agent/agent.c src/agent/agent.h src/engine/engine.c src/engine/engine.h src/interp/interp.c src/unit/verify.c src/unit/serial.c src/compile/compile.c src/compile/compile.h src/object/wrapper.c src/interp/kernel_function.c"
 # (interp.c: also a unit whose
 #  features its realm lacks, and a module that needs linking, which is not built until modules are linked.
 # core.c: the name of the result and the conversion of runtime-core's own;
