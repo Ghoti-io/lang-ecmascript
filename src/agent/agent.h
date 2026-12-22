@@ -76,7 +76,7 @@ GLECMA_INTERNAL_API const GRCORE_Key * glecma_agent_key(void);
 /* ---- The agent root slots ------------------------------------------------ */
 
 /**
- * @brief The six agent root slots, the fixed list the root source reports
+ * @brief The agent root slots, the fixed list the root source reports
  *   with the handle-scope stack. Each is a precise 64-bit slot the collector
  *   may rewrite, empty (undefined) until a caller fills it (the engine fills
  *   two; the host's run fills the rest). Every table
@@ -92,6 +92,8 @@ typedef enum {
   GLECMA_ROOT_RUN_RESULT,            ///< Filled when runs exist.
   GLECMA_ROOT_PERSISTENT_TABLE,      ///< Filled when persistent handles exist.
   GLECMA_ROOT_ENTRY_REALM,           ///< The realm current when the outermost run was prepared.
+  GLECMA_ROOT_KEPT_ALIVE,            ///< [[KeptAlive]] (clause 9.10): filled when weak references exist, emptied by the
+                                     ///< drain (interp/jobs.h).
   GLECMA_ROOT_COUNT
 } GLECMA_RootSlot;
 

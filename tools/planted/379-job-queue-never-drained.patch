@@ -1,12 +1,11 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -1790,6 +1790,9 @@
+@@ -2279,7 +2279,7 @@
    GLECMA_Agent * agent = r->agent;
    for (;;) {
-     GLECMA_Value q = glecma_agent_root(agent, GLECMA_ROOT_JOB_QUEUE);
+     glecma_clear_kept_objects(agent); // the script, or the job before this one, has ended
+-    if (glecma_job_queue_empty(agent)) {
 +    if (agent != NULL) {
-+      return F_END;
-+    }
-     if (glecma_value_is_undefined(q)) {
        r->in->draining = false;
        return F_END;
+     }

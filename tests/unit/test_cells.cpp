@@ -1141,6 +1141,151 @@ TEST(IteratorCells, WhatTheCellDoesNotNameLeavesItValid) {
   EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED) - global, 1u);
 }
 
+/* ---- The cells of the Promise group ----------------------------------------------------- */
+
+namespace {
+
+// A realm with both cells held, and the properties each names.
+struct Promises {
+  enum Which { PROTOTYPE = 0, SPECIES = 1 };
+  struct Named {
+    Which which;
+    GLECMA_Intrinsic object;
+    const char * key; // "@species" and "@tag" for the two symbols
+  };
+  static const std::vector<Named> & named() {
+    static const std::vector<Named> rows = {
+        {PROTOTYPE, GLECMA_INTRINSIC_PROMISE_PROTOTYPE, "then"},
+        {PROTOTYPE, GLECMA_INTRINSIC_PROMISE_PROTOTYPE, "catch"},
+        {PROTOTYPE, GLECMA_INTRINSIC_PROMISE_PROTOTYPE, "finally"},
+        {PROTOTYPE, GLECMA_INTRINSIC_PROMISE_PROTOTYPE, "constructor"},
+        {PROTOTYPE, GLECMA_INTRINSIC_PROMISE_PROTOTYPE, "@tag"},
+        {SPECIES, GLECMA_INTRINSIC_PROMISE_PROTOTYPE, "constructor"},
+        {SPECIES, GLECMA_INTRINSIC_PROMISE, "@species"},
+        {SPECIES, GLECMA_INTRINSIC_PROMISE, "resolve"},
+    };
+    return rows;
+  }
+  World w;
+  Scope scope;
+  GLECMA_Agent * a;
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, held[2] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  Recipient recipient;
+  Promises() : scope(w.agent), a(w.agent) {
+    EXPECT_EQ(glecma_realm_create(a, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_promise_prototype_cell(a, realm, &held[PROTOTYPE], nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_promise_species_cell(a, realm, &held[SPECIES], nullptr), GLECMA_OK);
+    EXPECT_TRUE(valid(PROTOTYPE));
+    EXPECT_TRUE(valid(SPECIES));
+    recipient.cells = {held[0], held[1]};
+    recipient.reports = {0, 0};
+    recipient.install(a);
+  }
+  bool valid(Which which) { return glecma_cell_value_valid(a, get(a, held[which])); }
+  GLECMA_Handle object(GLECMA_Intrinsic which) {
+    GLECMA_Handle o = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_realm_intrinsic(a, realm, which, &o, nullptr, nullptr), GLECMA_OK);
+    return o;
+  }
+  GLECMA_Handle key(const std::string & name) {
+    if (name[0] != '@') {
+      return name_key(a, name);
+    }
+    GLECMA_Handle symbol = GLECMA_NO_HANDLE, k = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_symbol_well_known(a, name == "@tag" ? GLECMA_WELL_KNOWN_TO_STRING_TAG : GLECMA_WELL_KNOWN_SPECIES,
+                  &symbol, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_key_from_symbol(a, symbol, &k, nullptr), GLECMA_OK);
+    return k;
+  }
+  // Whether another row names the same property for the other cell.
+  static bool shared(const Named & n) { return std::string(n.key) == "constructor"; }
+  // The one cell was spent by the store, once, and the other only if it names the same property.
+  void check(const Named & n, const uint64_t (&before)[2], const GLECMA_CellStore (&stores)[2], const std::string & what) {
+    const Which other = n.which == PROTOTYPE ? SPECIES : PROTOTYPE;
+    EXPECT_FALSE(valid(n.which)) << what;
+    EXPECT_EQ(valid(other), !shared(n)) << what;
+    EXPECT_EQ(glecma_cell_store_count(stores[n.which]) - before[n.which], 1u) << what;
+    EXPECT_EQ(glecma_cell_store_count(stores[other]) - before[other], shared(n) ? 1u : 0u) << what;
+    EXPECT_EQ(recipient.reports[n.which], 1) << what;
+  }
+};
+
+}  // namespace
+
+TEST(PromiseCells, DefiningANamedPropertyInvalidatesTheCell) {
+  const GLECMA_CellStore stores[2] = {GLECMA_CELL_STORE_PROMISE_PROTOTYPE_INITIAL_PROPERTY_DEFINED,
+      GLECMA_CELL_STORE_PROMISE_SPECIES_PROPERTY_DEFINED};
+  for (const auto & n : Promises::named()) {
+    Promises f;
+    const uint64_t before[2] = {glecma_cell_store_count(stores[0]), glecma_cell_store_count(stores[1])};
+    ASSERT_TRUE(put(f.a, f.object(n.object), f.key(n.key), 1)) << n.key;
+    f.check(n, before, stores, n.key);
+  }
+}
+
+TEST(PromiseCells, DeletingANamedPropertyInvalidatesTheCell) {
+  const GLECMA_CellStore stores[2] = {GLECMA_CELL_STORE_PROMISE_PROTOTYPE_INITIAL_PROPERTY_DELETED,
+      GLECMA_CELL_STORE_PROMISE_SPECIES_PROPERTY_DELETED};
+  for (const auto & n : Promises::named()) {
+    Promises f;
+    const uint64_t before[2] = {glecma_cell_store_count(stores[0]), glecma_cell_store_count(stores[1])};
+    bool deleted = false;
+    ASSERT_EQ(glecma_object_delete(f.a, f.object(n.object), f.key(n.key), &deleted, nullptr), GLECMA_OK) << n.key;
+    ASSERT_TRUE(deleted) << n.key;
+    f.check(n, before, stores, n.key);
+  }
+}
+
+TEST(PromiseCells, WritingANamedPropertyInvalidatesTheCell) {
+  const GLECMA_CellStore stores[2] = {GLECMA_CELL_STORE_PROMISE_PROTOTYPE_INITIAL_PROPERTY_SET,
+      GLECMA_CELL_STORE_PROMISE_SPECIES_PROPERTY_SET};
+  for (const auto & n : Promises::named()) {
+    if (n.key[0] == '@') {
+      continue; // @@toStringTag is not writable and @@species has no setter: a write of either is refused
+    }
+    for (bool general : {false, true}) {
+      Promises f;
+      const uint64_t before[2] = {glecma_cell_store_count(stores[0]), glecma_cell_store_count(stores[1])};
+      glecma_agent_set_slow_paths_only(f.a, general);
+      ASSERT_TRUE(set_value(f.a, f.object(n.object), f.key(n.key), num(f.a, 2))) << n.key;
+      glecma_agent_set_slow_paths_only(f.a, false);
+      f.check(n, before, stores, std::string(n.key) + (general ? " general" : " fast"));
+    }
+  }
+}
+
+TEST(PromiseCells, ChangingThePrototypeOfPromisePrototypeInvalidatesItsCellOnly) {
+  Promises f;
+  const uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_PROMISE_PROTOTYPE_INITIAL_PROTOTYPE_CHANGED);
+  bool ok = false;
+  // The constructor's prototype is named by neither.
+  ASSERT_EQ(glecma_object_set_prototype(f.a, f.object(GLECMA_INTRINSIC_PROMISE), new_object(f.a), &ok, nullptr), GLECMA_OK);
+  EXPECT_TRUE(f.valid(Promises::PROTOTYPE));
+  EXPECT_TRUE(f.valid(Promises::SPECIES));
+  ASSERT_EQ(glecma_object_set_prototype(f.a, f.object(GLECMA_INTRINSIC_PROMISE_PROTOTYPE), new_object(f.a), &ok, nullptr),
+      GLECMA_OK);
+  EXPECT_FALSE(f.valid(Promises::PROTOTYPE));
+  EXPECT_TRUE(f.valid(Promises::SPECIES));
+  EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_PROMISE_PROTOTYPE_INITIAL_PROTOTYPE_CHANGED) - before, 1u);
+}
+
+// A property of another name, an instance's own `then` and `constructor`, a collection and another realm leave both.
+TEST(PromiseCells, WhatTheCellsDoNotNameLeavesThemValid) {
+  Promises f;
+  GLECMA_Handle proto = f.object(GLECMA_INTRINSIC_PROMISE_PROTOTYPE), ctor = f.object(GLECMA_INTRINSIC_PROMISE);
+  GLECMA_Handle instance = new_object(f.a, proto), second = GLECMA_NO_HANDLE, o = GLECMA_NO_HANDLE;
+  ASSERT_TRUE(put(f.a, proto, name_key(f.a, "extra"), 1));
+  ASSERT_TRUE(put(f.a, ctor, name_key(f.a, "all"), 1));
+  ASSERT_TRUE(put(f.a, instance, name_key(f.a, "then"), 1));
+  ASSERT_TRUE(put(f.a, instance, name_key(f.a, "constructor"), 1));
+  ASSERT_EQ(glecma_realm_create(f.a, GLECMA_REALM_HOST_HELD, nullptr, &second, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_realm_intrinsic(f.a, second, GLECMA_INTRINSIC_PROMISE_PROTOTYPE, &o, nullptr, nullptr), GLECMA_OK);
+  ASSERT_TRUE(put(f.a, o, name_key(f.a, "constructor"), 1));
+  collect(f.w);
+  EXPECT_TRUE(f.valid(Promises::PROTOTYPE));
+  EXPECT_TRUE(f.valid(Promises::SPECIES));
+}
+
 /* ---- cells.def -------------------------------------------------------------------------- */
 
 namespace {

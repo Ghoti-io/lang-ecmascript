@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1316,7 +1316,7 @@
+         pop_top(r);
+         return F_THROWN;
+       }
+-      if (r->in->draining) {
++      if (false) {
+         // An exception that escapes a job ends that job alone (clause 9.5): the run's result is the script's, and the
+         // drain goes on.
+         (void)glecma_agent_set_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);

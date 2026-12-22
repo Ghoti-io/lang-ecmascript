@@ -1,0 +1,12 @@
+--- a/src/interp/kernel_function.c
++++ b/src/interp/kernel_function.c
+@@ -538,8 +538,7 @@
+     r = glecma_builtin_function_new(agent, name, proto, &fn, NULL);
+   }
+   if (r == GLECMA_OK) {
+-    glecma_native_function_set_realm(agent, fn, realm);
+-  }
++    (void)realm;  }
+   if (r == GLECMA_ERR_INVALID) {
+     call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
+     return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;

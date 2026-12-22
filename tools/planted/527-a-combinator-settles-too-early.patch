@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2613,7 +2613,7 @@
+     iterator = %Ordinary("ListGet", record, 0);
+     const next = %Ordinary("ListGet", record, 1);
+     const values = [];
+-    const shared = [values, capability, 1];
++    const shared = [values, capability, 0];
+     for (let index = 0; ; index++) {
+       done = true;
+       const step = %Call(next, iterator);

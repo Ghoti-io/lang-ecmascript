@@ -108,3 +108,29 @@ GLECMA_CELL_STORE(ITERATOR_PROTOTYPE_INITIAL, PROPERTY_SET, "property_set",
     "IteratorCells.WritingAnIterationMethodInvalidatesTheCell")
 GLECMA_CELL_STORE(ITERATOR_PROTOTYPE_INITIAL, PROTOTYPE_CHANGED, "prototype_changed",
     "IteratorCells.ChangingAPrototypesPrototypeInvalidatesTheCell")
+
+/* The initial state of Promise.prototype: `then`, `catch`, `finally`, `constructor` and @@toStringTag are the ones its
+ * realm was made with, and so is its prototype. What a call of `then` on a promise with no property of its own runs is
+ * then known. A property of another name says nothing of these and leaves the cell. */
+GLECMA_CELL(PROMISE_PROTOTYPE_INITIAL, "promise_prototype_initial",
+    "Promise.prototype has the own properties, and the prototype, that realm creation gave it")
+GLECMA_CELL_STORE(PROMISE_PROTOTYPE_INITIAL, PROPERTY_DEFINED, "property_defined",
+    "PromiseCells.DefiningANamedPropertyInvalidatesTheCell")
+GLECMA_CELL_STORE(PROMISE_PROTOTYPE_INITIAL, PROPERTY_DELETED, "property_deleted",
+    "PromiseCells.DeletingANamedPropertyInvalidatesTheCell")
+GLECMA_CELL_STORE(PROMISE_PROTOTYPE_INITIAL, PROPERTY_SET, "property_set",
+    "PromiseCells.WritingANamedPropertyInvalidatesTheCell")
+GLECMA_CELL_STORE(PROMISE_PROTOTYPE_INITIAL, PROTOTYPE_CHANGED, "prototype_changed",
+    "PromiseCells.ChangingThePrototypeOfPromisePrototypeInvalidatesItsCellOnly")
+
+/* The species of promises: Promise[@@species], Promise.resolve and Promise.prototype.constructor are the ones the realm
+ * was made with, so the promise `then` derives from one with no `constructor` of its own is an intrinsic one, and
+ * PromiseResolve and the combinators find the intrinsic `resolve`. */
+GLECMA_CELL(PROMISE_SPECIES, "promise_species",
+    "Promise[Symbol.species], Promise.resolve and Promise.prototype.constructor are the ones realm creation gave them")
+GLECMA_CELL_STORE(PROMISE_SPECIES, PROPERTY_DEFINED, "property_defined",
+    "PromiseCells.DefiningANamedPropertyInvalidatesTheCell")
+GLECMA_CELL_STORE(PROMISE_SPECIES, PROPERTY_DELETED, "property_deleted",
+    "PromiseCells.DeletingANamedPropertyInvalidatesTheCell")
+GLECMA_CELL_STORE(PROMISE_SPECIES, PROPERTY_SET, "property_set",
+    "PromiseCells.WritingANamedPropertyInvalidatesTheCell")

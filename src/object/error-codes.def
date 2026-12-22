@@ -146,3 +146,6 @@ GLECMA_ECODE(ITERATOR_REQUIRES_NEW, 0x4E0, TYPE, "Constructor Iterator requires 
 GLECMA_ECODE(ITERATOR_ABSTRACT, 0x4E1, TYPE, "Abstract class Iterator not directly constructable")
 GLECMA_ECODE(ITERATOR_LIMIT, 0x4E2, RANGE, "the limit of an iterator helper must be a number that is not negative")
 GLECMA_ECODE(REDUCE_OF_NOTHING, 0x4E3, TYPE, "Reduce of a done iterator with no initial value")
+GLECMA_ECODE(PROMISE_REQUIRES_NEW, 0x4E4, TYPE, "Promise constructor cannot be invoked without 'new'")
+GLECMA_ECODE(PROMISE_CAPABILITY_FUNCTIONS, 0x4E5, TYPE, "Promise resolve or reject function is not callable")
+GLECMA_ECODE(PROMISE_EXECUTOR_TWICE, 0x4E6, TYPE, "Promise executor has already been invoked with non-undefined arguments")

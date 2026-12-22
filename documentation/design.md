@@ -1572,7 +1572,10 @@ of what comes back, and orders jobs, in the pinned Node and in the test host. No
 program first deletes from Node's intrinsics every property the tables lack: a conversion that falls back on a method then takes
 the same path in both. Fixed programs follow the random ones; among them, every run of three requests (`next`, `return` and
 `throw`, of a value and of a promise) made at once of each of four async generators, with a tick logged beside each answer,
-so the order of the queue is compared job by job.
+so the order of the queue is compared job by job. The last 300 programs are generated interleavings of promises: chains,
+subclasses, thenables of six kinds, the combinators over arrays and over iterators that fail, `finally`, async functions,
+`for await`, async generators and `Array.fromAsync`, joined at random and some settled later by a job. A chain of jobs writes
+a bar at each of its jobs all the while, so the trace says between which two jobs each handler ran.
 A program that reaches unbuilt work is counted apart and never counts as agreement. A difference is
 `edition` or `v8-defect` with its reason in `tests/data-node-builtins-differences.tsv`, or it fails. It needs a container
 engine, so it is not in `make test`; its generator and wrapper are checked offline by `check-node-selftest`.
@@ -1728,8 +1731,7 @@ of three answers:
 - PASS: the script finished, or (a runtime negative) ended `GRCORE_ERR_GUEST` with a thrown value whose constructor is the named
   one; a parse negative passes when the parse refuses with a syntax error.
 - PENDING `<cause>`: the pair needs what is not built: the compiler or the interpreter ended with the unsupported reason (the
-  cause names the construct), the pair uses a `$262` member the host does not provide, an async test (until Promise and the
-  job queue), or a module or `import()` pair. A pending pair is never a pass.
+  cause names the construct), the pair uses a `$262` member the host does not provide, or a module or `import()` pair. A pending pair is never a pass.
 - FAIL: anything else.
 
 Every pair that is not a pass must be named, with its cause, by the execution ledger `tests/data-test262-exec-pending.tsv`
@@ -2092,7 +2094,7 @@ when the allocator returned NULL, and in either case nothing is left behind
 (a test fails each of attach's allocations in turn).
 
 **The root source.** The agent registers one root source with the context,
-naming the engine's codec, and it reports a bounded set: the six agent root
+naming the engine's codec, and it reports a bounded set: the eight agent root
 slots, then every slot of the handle stack. The slots are precise 64-bit slots
 the collector may rewrite, and each agent root slot is empty (undefined) until
 the part of the engine that fills it exists:
@@ -2105,10 +2107,12 @@ the part of the engine that fills it exists:
 | `pending_exception` | a thrown value |
 | `run_result` | a run's result |
 | `persistent_table` | the host's persistent handles |
+| `entry_realm` | the realm the run was entered in |
+| `kept_alive` | the objects the current job must keep (clause 9.10) |
 
 Every table that grows with the program or with host objects is a heap object
 reached from one of these, never a list of root slots, so the set reported
-does not grow with what the heap holds: a test finds the same six with one
+does not grow with what the heap holds: a test finds the same eight with one
 object and with a thousand. Nothing registers a second source and nothing
 adds a slot.
 
@@ -3933,7 +3937,7 @@ re-entry rule, all of which a frame has. A helper that is running refuses `next`
 the edition's rule; V8 13.6 instead answers a finished result to a `return` made while an earlier `return` is closing the
 iterator.
 
-**The constructors** `GeneratorFunction` and `AsyncGeneratorFunction` are the `Function` constructor's routine with another
+**The constructors** `GeneratorFunction`, `AsyncGeneratorFunction` and `AsyncFunction` are the `Function` constructor's routine with another
 data word (see "The text `eval` and `Function` compile").
 
 **The brands.** Boolean and Symbol objects, generators, async generators, helpers and the wrapper of `Iterator.from` are
@@ -3946,9 +3950,77 @@ theirs was changed. Each realm makes one when its tables are in (`glecma_realm_i
 defined, because one added in front of an inherited method is found first. No fast path reads it yet: a compiled tier
 that inlines a step of a helper or a generator needs it.
 
-**Jobs** are the run's (see "The internal dialect"): each is a bottom frame the run pushes, so a pause inside one
-returns from the run and resuming goes on with the same drain, and no C frame is held under a job. An exception that
-escapes a resumption made by a job rejects a promise; nothing else changes the run's result.
+## Promises
+
+Promise (clause 27.2) is dialect code over internal slots of an ordinary object: the state, the result, the two reaction
+lists (plain arrays), the handled flag and the realm the promise was made in. That realm is written once, when the promise
+is made, by whichever route (the constructor, a capability, a combinator, an async function, an async-from-sync
+continuation, `Array.fromAsync`), and is what the host is told of a rejection; a capability made by another realm's
+constructor has that constructor's.
+
+**Functions with values.** The dialect has no closures. A resolving function, a job, an executor, an element function or
+one of `finally`'s functions is a function the engine makes, by the kernel `hidden_function`, over a built-in of
+`builtins.def` whose owner is `HIDDEN` (no object holds it), with up to three values in slots of its own
+(`CAPTURE_0` to `CAPTURE_2` of `islots.def`), in the current realm or one that is named. The slots are the capture's
+alone: a function whose values were in a bound function's slots was taken for one by `instanceof`, by a construction and
+by GetFunctionRealm. The resolving functions of one promise share an array that says one of them was called, and so do
+the pair of element functions `allSettled` makes for an element.
+
+**Capabilities.** A capability is `[promise, resolve, reject]`. Where nothing but the engine could hold the two functions
+(what `then` derives from an intrinsic promise) it is the promise alone and no function is made; a `then` in a chain so
+makes a promise, two reactions and a job. The one difference a script could see is the realm of the TypeError of a
+promise resolved with itself, and that path makes the resolving function in the promise's realm. `then` takes this form
+when SpeciesConstructor answers the running realm's own `%Promise%`; the reads of `constructor` and `@@species` are made
+either way.
+
+**The combinators** `all`, `allSettled`, `any` and `race` are one routine with a data word; their element functions share
+an array of the values, the capability and the count left. The AggregateError of `any` has the message "All promises were
+rejected", which the edition leaves out and V8 has, and a `stack` where the extension is on.
+
+**`Array.fromAsync`** is the one async function of the dialect, as the edition writes it (clause 23.1.2.2). Everything
+else that waits is a reaction, because the count of jobs is observable and an async function's awaits would add to it.
+
+**`AsyncFunction`** is the `Function` constructor's routine with another data word (see "The text `eval` and `Function`
+compile"); a function it makes has no `prototype`.
+
+**The validity cells.** `promise_prototype_initial` says that `then`, `catch`, `finally`, `constructor` and
+`@@toStringTag` of `Promise.prototype`, and its prototype, are what realm creation made them; `promise_species` that
+`Promise[@@species]`, `Promise.resolve` and `Promise.prototype.constructor` are. A property of another name spends
+neither. Each realm makes both when its tables are in. As with the iterators' cell, no fast path reads them yet.
+
+## Jobs and the host's operations
+
+**The drain is the run's.** When the bottom frame of a run returns, the oldest job of the queue is called as a new bottom
+frame, and the run ends when the queue is empty (`next_job` in `src/interp/interp.c`). So a pause inside a job returns
+from the run, resuming goes on with the same drain, and no C frame is held under a job; the statistic that counts C
+segments at every poll is zero through it. No built-in drains the queue, and a nested run (a re-entry) does not. A job's
+value is not the run's result, and an exception that escapes a job (from a capability's own function, since the engine's
+jobs catch the rest) ends that job alone: the jobs after it run and the script's result stands. A run that a script's
+exception ends leaves its jobs in the queue, and the agent's next run drains them after its script; a host that wants
+another policy sets it by the hook below.
+
+**The queue** (`src/interp/jobs.c`) is a linked list in the agent's `job_queue` root. A job is a function, its argument
+list and the realm it is for: the realm of the handler or of the thenable's `then`, the current one when that is a revoked
+proxy, none for a reaction with no handler.
+
+**The host's operations** of clause 9.5 are rows of the agent's internal hooks (`GLECMA_InternalHooks`), each NULL for the
+edition's default. They are plain C, run no script, allocate nothing in the heap, and are not yet public:
+
+| Hook | Operation | Called |
+| --- | --- | --- |
+| `enqueue_promise_job` | HostEnqueuePromiseJob | with each job and its realm; the default adds it to the queue |
+| `make_job_callback` | HostMakeJobCallback | when a handler is passed to `then` (or an `await` makes one), and for a thenable's `then`; what it answers is kept with the handler |
+| `job_callback_enter`, `job_callback_leave` | HostCallJobCallback | around the call the engine makes, with that value; `leave` also when the call throws |
+| `promise_rejection` | HostPromiseRejectionTracker | with a promise rejected with no handler, or given its first handler after that, and the promise's realm |
+
+What a host replaces is the queue and its policy, never the drain: a hook that keeps a job gives it back with
+`glecma_job_queue_push`, in whatever order and at whatever time it likes, and the next drain runs it.
+HostCallJobCallback is two notifications, because a host function that made the call itself would leave a C frame under
+the job. A run that is ended for good inside a callback (a limit, a termination) sends no `leave`. The dialect reaches
+the hooks with `%CallHook`, by the numbers of `src/interp/hooks.def`; `check-selfhost` holds each use to its row.
+
+**ClearKeptObjects** (clause 9.10) runs where the edition puts it, when the script has ended and when each job has: the
+drain empties the agent's `kept_alive` root before it takes the next job. Nothing fills that root until WeakRef is built.
 
 ## Unit records and evaluation records
 
@@ -4366,8 +4438,9 @@ script: it delegates, and the interpreter's loop performs the call as a frame.
 **Built-in mode.** The compiler has a mode in which the tokenizer's IntrinsicName token (`%Name`) is legal; the image
 tool `glecma-mkimage` is the only caller of the internal tokenizer entry, and `make check-selfhost` fails an image source
 that reaches the entry any other way and a source file of the engine that names it. The dialect has no `eval`, no
-`Function`, no class, no closure and no async function, and its only generators are the routines that compute an iterator
-helper, which is what a generator of the image answers; the same gate holds it to that. User source cannot spell an
+`Function`, no class and no closure; its only generators are the routines that compute an iterator helper, which is what a
+generator of the image answers, and its only async function is the one of Array.fromAsync, whose steps the edition states
+as an async closure; the same gate holds it to that. User source cannot spell an
 intrinsic: the token is an early error outside the mode (the test parses `%Call` as a script, a module and a function
 body). `%Name(args)` lowers to one privileged instruction through the `intrinsic_forms` table of the compiler (`W` a
 destination, `v` a value, `i` an id, `f` flags, `*` a range of registers); privileged instructions (opcodes 192 to 221)
@@ -4509,8 +4582,6 @@ with the slot instructions under the internal-slot brand. A slot holding `undefi
 
 The decisions that a reader may overrule:
 
-- The prototype that `GetPrototypeFromConstructor` falls back on is the current realm's, not the new target's function's
-  realm, until a second realm is built.
 - `Function.prototype.call` and `apply` stay native routines: each already answers a delegate, which is the tail
   call of clauses 20.2.3.1 and 20.2.3.3 (no frame stays under the callee), for any number of arguments, so a dialect
   form would only add a frame and a copy. `apply` reads an array-like itself while that runs no script; one with an
@@ -4557,20 +4628,7 @@ The decisions that a reader may overrule:
   gives the function the name without the binding. Dynamic code is always compiled lazily, whatever the mode.
 - The gate rows of `tests/data-kernels.tsv` gained two operand kinds: `bigint` (a BigInt of the row's unit count in bits)
   and `script_function` (a script function whose source has that many code units), for the kernels that read them.
-- Promise (clause 27.2) is dialect code over internal slots: the state, the result, the two reaction lists (plain
-  arrays of `[derived promise, kind, handler]`) and the handled flag. A resolving function or a job is a function the
-  engine makes over a built-in of `builtins.def` whose owner is `HIDDEN` (no object holds it), by the kernel
-  `hidden_function`, with its values in the function's own slots; the dialect has no closures. A promise names the realm it
-  was made in, in a slot written once when it is made, for the host's rejection hook. The resolving functions of
-  one promise share an array holding the already-resolved flag. The constructor, `then`, `catch`, `Promise.resolve` and
-  `Promise.reject` build the intrinsic capability only: a subclass, a species constructor or another receiver of
-  `Promise.resolve` needs a construct with an explicit new target from the dialect, which is not yet written there, and
-  ends the run with the unsupported reason.
-- The job queue is drained by the run itself. When the bottom frame of a run returns, the oldest job is called as a new
-  bottom frame, and the run ends when the queue is empty (`next_job` in `src/interp/interp.c`); a job's value is not the
-  run's result, and an exception that escapes a job is dropped (the engine's own jobs catch theirs, and reporting an
-  unhandled rejection is the host API's). A nested run (a re-entry) never drains. The queue is the one the dialect's
-  `%EnqueueJob` fills: a linked list in the agent's job-queue root, each job a callable and its argument list.
+- Promise and the job queue are described in "Promises" and "Jobs and the host's operations".
 - The test host's `$262.evalScript` runs a script as a nested run in the realm of the `$262` it belongs to, so its
   exceptions, its jobs and its limits are the run's; `$262.createRealm` makes a realm with the host installed. A function
   of a second realm runs in its own realm ("A function's realm").

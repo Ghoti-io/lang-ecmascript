@@ -1,0 +1,11 @@
+--- a/src/object/cell.c
++++ b/src/object/cell.c
+@@ -547,7 +547,7 @@
+   for (uint32_t i = 0; words != NULL && i + 1u < n && words[i] != GLECMA_UNDEFINED; i += 2u) {
+     const GLECMA_ValidityCell * c = cell_cell(agent, words[i + 1u]);
+     const NamedKind * k = c == NULL ? NULL : named_kind(c);
+-    if (k != NULL && k->prototype != GLECMA_CELL_STORE_COUNT) {
++    if (k != NULL && k->kind == GLECMA_CELL_ITERATOR_PROTOTYPE_INITIAL) {
+       invalidate(agent, words[i + 1u], k->prototype);
+       glecma_store(agent, holder, &words[i + 1u], GLECMA_UNDEFINED);
+     }

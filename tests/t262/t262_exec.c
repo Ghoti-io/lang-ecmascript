@@ -169,7 +169,8 @@ static void text_of_string(GLECMA_Value s, char * out, size_t capacity) {
 
 // print: the host's output is not the pair's answer, but an async test's verdict is a line it prints
 // (Test262:AsyncTestComplete, or Test262:AsyncTestFailure: and the reason), which is kept for the answer.
-static char async_verdict[300];
+#define VERDICT_LENGTH 4096
+static char async_verdict[VERDICT_LENGTH];
 
 static GLECMA_Result native_print(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
     GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
@@ -177,7 +178,7 @@ static GLECMA_Result native_print(GLECMA_Agent * agent, GLECMA_Handle callee, GL
   (void)this_value;
   GLECMA_Value v = GLECMA_UNDEFINED;
   if (glecma_slots_get(agent, arguments, 0, &v) == GLECMA_OK && glecma_value_is_string(v)) {
-    char line[300];
+    char line[VERDICT_LENGTH];
     text_of_string(v, line, sizeof(line));
     if (strncmp(line, "Test262:Async", 13) == 0 && async_verdict[0] == '\0') {
       memcpy(async_verdict, line, sizeof(async_verdict));
@@ -284,7 +285,7 @@ static char * utf8_of_string(GLECMA_Value s, size_t * length) {
 }
 
 // $262.evalScript(source): the host's ParseScript and ScriptEvaluation (clause 16.1.6), in the realm the function
-// belongs to (its BOUND_TARGET slot). The script runs as a nested run of the interpreter on the agent's stack, so
+// belongs to (its CAPTURE_0 slot). The script runs as a nested run of the interpreter on the agent's stack, so
 // its exceptions, its jobs (queued, drained when the whole run's script ends) and its limits are the run's.
 static GLECMA_Result native_eval_script(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
     GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
@@ -292,7 +293,7 @@ static GLECMA_Result native_eval_script(GLECMA_Agent * agent, GLECMA_Handle call
   GLECMA_Value text = GLECMA_UNDEFINED, rv = GLECMA_UNDEFINED, cv = GLECMA_UNDEFINED;
   (void)glecma_slots_get(agent, arguments, 0, &text);
   (void)glecma_handle_get(agent, callee, &cv);
-  if (!glecma_islot_get(agent, cv, GLECMA_ISLOT_BOUND_TARGET, &rv) || !glecma_value_is_string(text)) {
+  if (!glecma_islot_get(agent, cv, GLECMA_ISLOT_CAPTURE_0, &rv) || !glecma_value_is_string(text)) {
     return glecma_throw_error(agent, out, GLECMA_ERROR_TYPE, "evalScript needs a string", failure);
   }
   size_t length = 0;
@@ -430,7 +431,7 @@ static bool install_host(GLECMA_Agent * agent, GLECMA_Handle realm) {
     return false;
   }
   if (glecma_native_function_new(agent, &eval_script_entry, GLECMA_NO_HANDLE, &fn, NULL) != GLECMA_OK ||
-      glecma_islot_set(agent, fn, GLECMA_ISLOT_BOUND_TARGET, realm, NULL) != GLECMA_OK ||
+      glecma_islot_set(agent, fn, GLECMA_ISLOT_CAPTURE_0, realm, NULL) != GLECMA_OK ||
       !define_data(agent, host, "evalScript", fn)) {
     return false;
   }
@@ -598,7 +599,7 @@ static uint32_t compile_mode(void) {
 
 static void answer(const char * kind, const char * detail) {
   // One line, no tabs.
-  char line[600];
+  char line[VERDICT_LENGTH + 32];
   snprintf(line, sizeof(line), "%s%s%s", kind, detail != NULL && detail[0] != '\0' ? " " : "", detail != NULL ? detail : "");
   for (char * c = line; *c != '\0'; c++) {
     if (*c == '\n' || *c == '\r' || *c == '\t') {

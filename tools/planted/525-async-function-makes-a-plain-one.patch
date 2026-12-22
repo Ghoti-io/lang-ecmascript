@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2174,7 +2174,7 @@
+     }
+     body = `${%Ordinary("ListGet", args, n - 1)}`;
+   }
+-  const F = %Call(%compile_source(data === 0 ? 1 : data === 1 ? 2 : data === 2 ? 4 : 3, P, body), undefined);
++  const F = %Call(%compile_source(data === 0 ? 1 : data === 1 ? 2 : data === 2 ? 4 : 1, P, body), undefined);
+   if (newTarget !== undefined && newTarget !== callee) {
+     const fallback = data === 0 ? %Get("%Function.prototype%") : data === 1 ? %Get("%GeneratorFunction.prototype%")
+         : data === 2 ? %Get("%AsyncGeneratorFunction.prototype%") : %Get("%AsyncFunction.prototype%");

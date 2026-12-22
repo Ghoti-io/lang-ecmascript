@@ -298,6 +298,13 @@ GLECMA_Value glecma_function_realm_word(const GLECMA_Agent * agent, GLECMA_Value
   return GLECMA_UNDEFINED;
 }
 
+void glecma_native_function_set_realm(GLECMA_Agent * agent, GLECMA_Handle function, GLECMA_Handle realm) {
+  const GLECMA_Value fv = glecma_hv(agent, function);
+  if (glecma_value_is_native_function(agent, fv)) {
+    glecma_store(agent, glecma_cell_of(fv), &native_tail(fv)->realm, glecma_hv(agent, realm));
+  }
+}
+
 GLECMA_Value glecma_get_function_realm(const GLECMA_Agent * agent, GLECMA_Value function, bool * out_revoked) {
   *out_revoked = false;
   GLECMA_Value target = GLECMA_UNDEFINED;

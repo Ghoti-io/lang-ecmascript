@@ -88,3 +88,6 @@ GLECMA_ERROR(ITERATOR_REQUIRES_NEW, "TypeError", "Constructor Iterator requires 
 GLECMA_ERROR(ITERATOR_ABSTRACT, "TypeError", "Abstract class Iterator not directly constructable")
 GLECMA_ERROR(ITERATOR_LIMIT, "RangeError", "the limit of an iterator helper must be a number that is not negative")
 GLECMA_ERROR(REDUCE_OF_NOTHING, "TypeError", "Reduce of a done iterator with no initial value")
+GLECMA_ERROR(PROMISE_REQUIRES_NEW, "TypeError", "Promise constructor cannot be invoked without 'new'")
+GLECMA_ERROR(PROMISE_CAPABILITY_FUNCTIONS, "TypeError", "Promise resolve or reject function is not callable")
+GLECMA_ERROR(PROMISE_EXECUTOR_TWICE, "TypeError", "Promise executor has already been invoked with non-undefined arguments")

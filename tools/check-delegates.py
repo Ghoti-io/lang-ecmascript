@@ -54,7 +54,7 @@ def check(root, dialect):
     if len(set(names)) != len(names) or len(set(ids)) != len(ids):
         raise Failure("delegates.def names an id or a name twice")
     text = open(dialect).read()
-    functions = set(re.findall(r'^function\*?\s+(\w+)\s*\(', text, re.M))
+    functions = set(re.findall(r'^(?:async )?function\*?\s+(\w+)\s*\(', text, re.M))
     problems = []
     for _, name, _, _ in table:
         if "_routine_" + name not in functions:

@@ -45,6 +45,7 @@ P	%Array%	length	--c	num 1
 P	%Array%	name	--c	str Array
 P	%Array%	prototype	---	obj %Array.prototype%
 P	%Array%	isArray	w-c	fn name=isArray length=1 ctor=0
+P	%Array%	fromAsync	w-c	fn name=fromAsync length=1 ctor=0
 OBJ	%Array.prototype%	proto=%Object.prototype%	callable=0	ctor=0
 P	%Array.prototype%	length	w--	num 0
 P	%Array.prototype%	constructor	w-c	obj %Array%
@@ -61,7 +62,12 @@ OBJ	%AsyncFromSyncIteratorPrototype%	proto=%AsyncIteratorPrototype%	callable=0	c
 P	%AsyncFromSyncIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
 P	%AsyncFromSyncIteratorPrototype%	return	w-c	fn name=return length=0 ctor=0
 P	%AsyncFromSyncIteratorPrototype%	throw	w-c	fn name=throw length=0 ctor=0
+OBJ	%AsyncFunction%	proto=%Function%	callable=1	ctor=1
+P	%AsyncFunction%	length	--c	num 1
+P	%AsyncFunction%	name	--c	str AsyncFunction
+P	%AsyncFunction%	prototype	---	obj %AsyncFunction.prototype%
 OBJ	%AsyncFunction.prototype%	proto=%Function.prototype%	callable=0	ctor=0
+P	%AsyncFunction.prototype%	constructor	--c	obj %AsyncFunction%
 P	%AsyncFunction.prototype%	@@Symbol.toStringTag	--c	str AsyncFunction
 OBJ	%AsyncGeneratorFunction%	proto=%Function%	callable=1	ctor=1
 P	%AsyncGeneratorFunction%	length	--c	num 1
@@ -222,12 +228,20 @@ OBJ	%Promise%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Promise%	length	--c	num 1
 P	%Promise%	name	--c	str Promise
 P	%Promise%	prototype	---	obj %Promise.prototype%
+P	%Promise%	all	w-c	fn name=all length=1 ctor=0
+P	%Promise%	allSettled	w-c	fn name=allSettled length=1 ctor=0
+P	%Promise%	any	w-c	fn name=any length=1 ctor=0
+P	%Promise%	race	w-c	fn name=race length=1 ctor=0
 P	%Promise%	resolve	w-c	fn name=resolve length=1 ctor=0
 P	%Promise%	reject	w-c	fn name=reject length=1 ctor=0
+P	%Promise%	withResolvers	w-c	fn name=withResolvers length=0 ctor=0
+P	%Promise%	try	w-c	fn name=try length=1 ctor=0
+P	%Promise%	@@Symbol.species	--c	accessor
 OBJ	%Promise.prototype%	proto=%Object.prototype%	callable=0	ctor=0
 P	%Promise.prototype%	constructor	w-c	obj %Promise%
 P	%Promise.prototype%	then	w-c	fn name=then length=2 ctor=0
 P	%Promise.prototype%	catch	w-c	fn name=catch length=1 ctor=0
+P	%Promise.prototype%	finally	w-c	fn name=finally length=1 ctor=0
 P	%Promise.prototype%	@@Symbol.toStringTag	--c	str Promise
 OBJ	%Proxy%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Proxy%	length	--c	num 2

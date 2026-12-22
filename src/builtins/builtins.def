@@ -394,27 +394,30 @@ GLECMA_FUNCTION(EVAL, G, DATA, UNIT, GLOBAL, "eval", "eval", 1, WC, builtin_eval
 GLECMA_OBJECT(PR, PROMISE, FUNCTION, FUNCTION_PROTOTYPE)
 GLECMA_OBJECT(PR, PROMISE_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
 
-GLECMA_FUNCTION(PROMISE, PR, DATA, CTOR, GLOBAL, "Promise", "Promise", 1, WC, builtin_promise, PROMISE, 0, NONE, YES, NULL,
+GLECMA_FUNCTION(PROMISE, PR, DATA, CTOR, GLOBAL, "Promise", "Promise", 1, WC, builtin_promise, PROMISE, 0, NONE, YES,
+    NULL,
     NULL)
 GLECMA_VALUE(PR, PROMISE, "prototype", NONE, INTRINSIC(PROMISE_PROTOTYPE), NULL, NULL)
-GLECMA_FUNCTION(PROMISE_RESOLVE, PR, DATA, UNIT, PROMISE, "resolve", "resolve", 1, WC, builtin_promise_static_resolve, NONE, 0,
-    NONE, NO, NULL, NULL)
-GLECMA_FUNCTION(PROMISE_REJECT, PR, DATA, UNIT, PROMISE, "reject", "reject", 1, WC, builtin_promise_static_reject, NONE, 0,
-    NONE, NO, NULL, NULL)
 GLECMA_VALUE(PR, PROMISE_PROTOTYPE, "constructor", WC, INTRINSIC(PROMISE), NULL, NULL)
-GLECMA_FUNCTION(PROMISE_PROTOTYPE_THEN, PR, DATA, UNIT, PROMISE_PROTOTYPE, "then", "then", 2, WC, builtin_promise_then, NONE, 0,
+GLECMA_FUNCTION(PROMISE_PROTOTYPE_THEN, PR, DATA, UNIT, PROMISE_PROTOTYPE, "then", "then", 2, WC, builtin_promise_then,
+    NONE, 0,
     NONE, NO, NULL, NULL)
-GLECMA_FUNCTION(PROMISE_PROTOTYPE_CATCH, PR, DATA, UNIT, PROMISE_PROTOTYPE, "catch", "catch", 1, WC, builtin_promise_catch,
+GLECMA_FUNCTION(PROMISE_PROTOTYPE_CATCH, PR, DATA, UNIT, PROMISE_PROTOTYPE, "catch", "catch", 1, WC,
+    builtin_promise_catch,
     NONE, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(PR, PROMISE_PROTOTYPE, "@@toStringTag", C, STRING("Promise"), NULL, NULL)
 /* The functions the engine makes by name (owner HIDDEN: no object holds them). */
-GLECMA_FUNCTION(PROMISE_RESOLVE_FUNCTION, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_promise_resolve_function, NONE, 0,
+GLECMA_FUNCTION(PROMISE_RESOLVE_FUNCTION, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_promise_resolve_function,
+    NONE, 0,
     NONE, NO, NULL, NULL)
-GLECMA_FUNCTION(PROMISE_REJECT_FUNCTION, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_promise_reject_function, NONE, 0,
+GLECMA_FUNCTION(PROMISE_REJECT_FUNCTION, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_promise_reject_function,
+    NONE, 0,
     NONE, NO, NULL, NULL)
-GLECMA_FUNCTION(PROMISE_RESOLVE_THENABLE_JOB, PR, DATA, UNIT, HIDDEN, "", "", 0, NONE, builtin_promise_resolve_thenable_job,
+GLECMA_FUNCTION(PROMISE_RESOLVE_THENABLE_JOB, PR, DATA, UNIT, HIDDEN, "", "", 0, NONE,
+    builtin_promise_resolve_thenable_job,
     NONE, 0, NONE, NO, NULL, NULL)
-GLECMA_FUNCTION(PROMISE_REACTION_JOB, PR, DATA, UNIT, HIDDEN, "", "", 0, NONE, builtin_promise_reaction_job, NONE, 0, NONE, NO,
+GLECMA_FUNCTION(PROMISE_REACTION_JOB, PR, DATA, UNIT, HIDDEN, "", "", 0, NONE, builtin_promise_reaction_job, NONE, 0,
+    NONE, NO,
     NULL, NULL)
 /* The reactions that resume a frame after an `await`. */
 GLECMA_FUNCTION(AWAIT_FULFILLED, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_await_fulfilled, NONE, 0, NONE, NO, NULL,
@@ -580,3 +583,58 @@ GLECMA_FUNCTION(ASYNC_GENERATOR_FUNCTION, AG, DATA, CTOR, ASYNC_GENERATOR_FUNCTI
     "AsyncGeneratorFunction", 1, C, builtin_function, ASYNC_GENERATOR_FUNCTION, 2, NONE, NO, NULL, NULL)
 GLECMA_VALUE(AG, ASYNC_GENERATOR_FUNCTION, "prototype", NONE, INTRINSIC(ASYNC_GENERATOR_FUNCTION_PROTOTYPE), NULL, NULL)
 GLECMA_VALUE(AG, ASYNC_GENERATOR_FUNCTION_PROTOTYPE, "@@toStringTag", C, STRING("AsyncGeneratorFunction"), NULL, NULL)
+
+/* ---- The rest of Promise (clauses 27.2.4 and 27.2.5) --------------------------------------------------------- */
+GLECMA_FUNCTION(PROMISE_ALL, PR, DATA, UNIT, PROMISE, "all", "all", 1, WC, builtin_promise_combinator, NONE, 0, NONE,
+    NO,
+    NULL, NULL)
+GLECMA_FUNCTION(PROMISE_ALL_SETTLED, PR, DATA, UNIT, PROMISE, "allSettled", "allSettled", 1, WC,
+    builtin_promise_combinator, NONE, 1, NONE, NO,
+    NULL, NULL)
+GLECMA_FUNCTION(PROMISE_ANY, PR, DATA, UNIT, PROMISE, "any", "any", 1, WC, builtin_promise_combinator, NONE, 2, NONE,
+    NO,
+    NULL, NULL)
+GLECMA_FUNCTION(PROMISE_RACE, PR, DATA, UNIT, PROMISE, "race", "race", 1, WC, builtin_promise_combinator, NONE, 3,
+    NONE, NO,
+    NULL, NULL)
+GLECMA_FUNCTION(PROMISE_RESOLVE, PR, DATA, UNIT, PROMISE, "resolve", "resolve", 1, WC, builtin_promise_static_resolve,
+    NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_REJECT, PR, DATA, UNIT, PROMISE, "reject", "reject", 1, WC, builtin_promise_static_reject,
+    NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_WITH_RESOLVERS, PR, DATA, UNIT, PROMISE, "withResolvers", "withResolvers", 0, WC,
+    builtin_promise_with_resolvers, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_TRY, PR, DATA, UNIT, PROMISE, "try", "try", 1, WC, builtin_promise_static_try, NONE, 0, NONE,
+    NO, NULL,
+    NULL)
+GLECMA_FUNCTION(PROMISE_GET_SPECIES, PR, GETTER, UNIT, PROMISE, "@@species", "get [Symbol.species]", 0, C,
+    builtin_promise_get_species, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_PROTOTYPE_FINALLY, PR, DATA, UNIT, PROMISE_PROTOTYPE, "finally", "finally", 1, WC,
+    builtin_promise_finally, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_CAPABILITY_EXECUTOR, PR, DATA, UNIT, HIDDEN, "", "", 2, NONE,
+    builtin_promise_capability_executor, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_ALL_ELEMENT, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_promise_all_element, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_ALL_SETTLED_FULFILLED, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE,
+    builtin_promise_all_settled_fulfilled, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_ALL_SETTLED_REJECTED, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE,
+    builtin_promise_all_settled_rejected, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_ANY_ELEMENT, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_promise_any_element, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_THEN_FINALLY, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_promise_then_finally, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_CATCH_FINALLY, PR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_promise_catch_finally, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_VALUE_THUNK, PR, DATA, UNIT, HIDDEN, "", "", 0, NONE, builtin_promise_value_thunk, NONE, 0,
+    NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(PROMISE_THROWER, PR, DATA, UNIT, HIDDEN, "", "", 0, NONE, builtin_promise_thrower, NONE, 0, NONE, NO,
+    NULL, NULL)
+
+/* ---- The AsyncFunction constructor (clause 27.7.1) and Array.fromAsync (clause 23.1.2.2) ------------------------- */
+GLECMA_OBJECT(AF, ASYNC_FUNCTION, FUNCTION, FUNCTION)
+GLECMA_FUNCTION(ASYNC_FUNCTION, AF, DATA, CTOR, ASYNC_FUNCTION_PROTOTYPE, "constructor", "AsyncFunction", 1, C,
+    builtin_function, ASYNC_FUNCTION, 3, NONE, NO, NULL, NULL)
+GLECMA_VALUE(AF, ASYNC_FUNCTION, "prototype", NONE, INTRINSIC(ASYNC_FUNCTION_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(ARRAY_FROM_ASYNC, A, DATA, UNIT, ARRAY, "fromAsync", "fromAsync", 1, WC, builtin_array_from_async, NONE, 0,
+    NONE, NO, NULL, NULL)

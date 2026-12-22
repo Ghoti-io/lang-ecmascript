@@ -535,3 +535,18 @@
 512|a-failing-arm-passes|A failing arm of the unit suites prints its log and exits 0|512-a-failing-arm-passes.patch|check-gtest-full
 513|a-missing-shard-is-not-counted|The count of the arms accepts fewer tests than the binaries list|513-a-missing-shard-is-not-counted.patch|check-gtest-full
 514|a-symbol-keys-function-has-no-name|A function defined under a symbol key has an empty name|514-a-symbol-keys-function-has-no-name.patch|test-quiet
+515|an-exception-of-a-job-ends-the-run|An exception that escapes a job ends the run and the drain|515-an-exception-of-a-job-ends-the-run.patch|test-quiet
+516|the-job-queue-is-a-stack|A job is put at the head of the queue|516-the-job-queue-is-a-stack.patch|test-quiet
+517|kept-objects-outlive-their-job|ClearKeptObjects does not run between two jobs|517-kept-objects-outlive-their-job.patch|test-quiet
+518|the-tracker-gets-no-creation-realm|The rejection tracker is given the realm of the running code|518-the-tracker-gets-no-creation-realm.patch|test-quiet
+519|no-leave-after-a-throw|The host is not told that a job callback that threw has ended|519-no-leave-after-a-throw.patch|test-quiet
+520|a-job-has-the-current-realm|A reaction job is enqueued for the current realm and not its handler's|520-a-job-has-the-current-realm.patch|test-quiet
+521|an-element-function-counts-twice|The fulfilled element function of allSettled ignores that its pair was called|521-an-element-function-counts-twice.patch|test-quiet
+522|the-promise-species-cell-forgets-resolve|The cell of the Promise species does not name Promise.resolve|522-the-promise-species-cell-forgets-resolve.patch|test-quiet
+523|a-promise-prototype-store-is-not-seen|A change of the prototype of Promise.prototype does not invalidate its cell|523-a-promise-prototype-store-is-not-seen.patch|test-quiet
+524|from-async-closes-nothing|Array.fromAsync leaves the iterator open when a step after next fails|524-from-async-closes-nothing.patch|test-quiet
+525|async-function-makes-a-plain-one|The AsyncFunction constructor compiles an ordinary function|525-async-function-makes-a-plain-one.patch|test-quiet
+526|a-hidden-function-ignores-its-realm|A function of the Promise machinery is of the current realm whatever realm it is given|526-a-hidden-function-ignores-its-realm.patch|test-quiet
+527|a-combinator-settles-too-early|The count of a combinator's elements starts at zero|527-a-combinator-settles-too-early.patch|test-quiet
+528|a-hook-short-of-an-operand|The dialect calls the rejection tracker with one operand|528-a-hook-short-of-an-operand.patch|check-selfhost
+529|then-hears-no-handled-rejection|The tracker is not told that a rejected promise got its first handler|529-then-hears-no-handled-rejection.patch|test-quiet

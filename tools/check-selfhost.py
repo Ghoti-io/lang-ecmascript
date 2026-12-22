@@ -9,7 +9,10 @@
     set or a kernel of src/interp/kernels.def; it has no eval, no Function constructor, no import, no with, no
     class and no closure (the compiler refuses them as well; this says it before a build).
   * A generator of the dialect answers an iterator helper (interp/coroutine.h), so only the routines
-    `_routine_iterator_helper_<name>` are generators, and `yield` appears in no other function.
+    `_routine_iterator_helper_<name>` are generators, and `yield` appears in no other function. The one async function
+    is `_routine_array_from_async`, whose clause is written as one; everything else that waits is a reaction, whose
+    order against other jobs is the edition's step by step.
+  * Every `%CallHook(` names a host operation of src/interp/hooks.def by its number and gives it the operands it takes.
   * Every instruction of the privileged set that the dialect can spell (a form in the compiler's table) is the
     catalog's, and every privileged instruction has a form or is listed as one the dialect does not spell.
 
@@ -63,7 +66,15 @@ def main():
     for name in sorted(used):
         if name not in forms and name not in kernels:
             problems.append("the dialect spells %%%s, which is no instruction form and no kernel" % name)
+    hooks = {n: int(a) for n, a in re.findall(r'^GLECMA_HOOK\(\w+, (\d+), (\d+),',
+                                              open(os.path.join(root, "src/interp/hooks.def")).read(), re.M)}
+    for number, operands in re.findall(r'%CallHook\(([^,)]*)((?:, [^,()\[\]]*(?:\[\d+\])?)*)\)', code):
+        if hooks.get(number.strip()) != operands.count(","):
+            problems.append("%%CallHook(%s%s) is no host operation of hooks.def" % (number, operands))
+    if not hooks or len(re.findall(r'%CallHook\(', code)) != len(re.findall(r'%CallHook\(\d+(?:, [^,()\[\]]*(?:\[\d+\])?)+\)', code)):
+        problems.append("a %CallHook( is not read by this check, or hooks.def has no row")
     code = re.sub(r'^function\* _routine_iterator_helper_\w+\(.*?^}\n', '', code, flags=re.M | re.S)
+    code = re.sub(r'^async function _routine_array_from_async\(.*?^}\n', '', code, flags=re.M | re.S)
     for word in ("eval", "Function", "import", "with", "class", "yield", "async", "await", "function*", "=>"):
         if re.search(r'(?<![\w$])%s(?![\w$])' % re.escape(word), code) and word not in ("=>",):
             problems.append("the dialect uses `%s`" % word)

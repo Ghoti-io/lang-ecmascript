@@ -136,6 +136,10 @@ GLECMA_INTERNAL_API bool glecma_value_is_script_function(const GLECMA_Agent * ag
  *  also looks through bound functions and proxies, is glecma_get_function_realm (builtins/builtins.h). */
 GLECMA_INTERNAL_API GLECMA_Value glecma_function_realm_word(const GLECMA_Agent * agent, GLECMA_Value function);
 
+/** @brief Gives a native function just made, which no script has seen, another [[Realm]] than the one current when it was
+ *  made (CreateBuiltinFunction's `realm` argument, clause 10.3.4). Plain C. */
+GLECMA_INTERNAL_API void glecma_native_function_set_realm(GLECMA_Agent * agent, GLECMA_Handle function, GLECMA_Handle realm);
+
 /** @brief GetFunctionRealm (clause 7.3.24) of a callable: through bound functions and proxies to the function's own
  *  [[Realm]], else the current realm. `out_revoked` is set for a revoked proxy on the way, where the caller throws a
  *  TypeError. Plain C. */

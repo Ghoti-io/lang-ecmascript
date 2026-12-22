@@ -951,6 +951,13 @@ general path (the dialect's steps), a built-in that is a kernel bound directly (
 and without its fast path, and a callback-heavy built-in (`join` over eight objects whose `toString` is script). The
 fast-path column counts the calls a fast path completed, so a case that was meant to use one is seen to have done so.
 
+**What the empty-loop figure contains.** The scripts of every table below but the promise jobs' keep their counters in
+global variables, and a global access takes the general path of the object model. The empty loop's 4,000 to 6,000 ns an
+iteration are almost all that: `callgrind` counts about 57,000 machine instructions an iteration of it, and about 2,800
+for the same loop inside a function, where the counters are registers. The bodies of the cases read and write globals too, so a figure "over the empty loop" still holds the global accesses the body makes beyond
+the loop's own; compare such cases with each other and do not read one as the cost of the feature alone. New cases put
+their loop in a function and have an empty loop in a function to be judged against.
+
 One full run in the pinned build image, release build, on a shared host (the calibration case reads 1.17 ns a step;
 the spread of each case was 2 to 14 percent):
 
@@ -1014,6 +1021,21 @@ A chain of three helpers costs about twice the loop written by hand: each value 
 two calls of a callback, and each crossing makes a result object. This is what a compiled tier that inlines a helper's
 step is judged against.
 
+Promise jobs, each case with its loop inside a function, from one full run of the same program in the same image on a
+loaded shared host (calibration 1.88 ns a step; the spread of the cases 3 to 19 percent, so the figures show ratios
+only). The run drains the jobs, so a figure holds the making of the promises and the running of their jobs:
+
+| Case | ns an iteration | instructions an iteration |
+| --- | --- | --- |
+| empty loop, inside a function | 168 | 10 |
+| a chain of 20,000 `then` calls, a script handler each | 46,467 | 355 |
+| `Promise.all` over 20,000 resolved promises | 81,224 | 654 |
+| an `await` of a number in a loop of 20,000 | 47,128 | 300 |
+
+The cost of one is the same for 100 promises as for 20,000. All of it is routines of the image, with no fast path;
+the cells `promise_prototype_initial` and `promise_species` are there for one, and these figures are what it is judged
+against.
+
 The iterator and generator properties, and the validity cell over their prototypes, make a realm larger
 (`bench/realms.c`, 1,000 realms, one run before and one after on the same loaded host):
 
@@ -1021,6 +1043,9 @@ The iterator and generator properties, and the validity cell over their prototyp
 | --- | --- | --- | --- |
 | before | 503,536 | 85,595 | 899 |
 | with them | 543,999 | 103,174 | 1,089 |
+
+The Promise properties, `AsyncFunction`, `Array.fromAsync` and the two cells of the Promise objects take a realm to 109,270
+bytes and 1,153 objects (the same program; the host was too loaded for a time beside the two above).
 
 ### `caller` and `arguments` of sloppy functions (before and after)
 

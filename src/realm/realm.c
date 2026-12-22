@@ -85,10 +85,12 @@ typedef struct {
   GLECMA_Value units;
   GLECMA_Value no_indexed_cell;
   GLECMA_Value iterator_cell;
+  GLECMA_Value promise_prototype_cell;
+  GLECMA_Value promise_species_cell;
   GLECMA_Value host_defined;
 } RealmCell;
 
-#define REALM_WORDS 7u
+#define REALM_WORDS 9u
 
 static void realm_trace(GRHEAP_Tracer * tracer, void * payload) {
   RealmCell * c = payload;
@@ -484,37 +486,83 @@ static GLECMA_Result get_intrinsic(GLECMA_Agent * agent, GLECMA_Handle array, GL
   return glecma_handle_new(agent, v, out, failure);
 }
 
-/* The iterator-prototypes cell (object/cells.def, ITERATOR_PROTOTYPE_INITIAL), once the tables have filled the objects. */
-static GLECMA_Result bind_iterator_cell(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
-  static const GLECMA_Intrinsic named[] = {GLECMA_INTRINSIC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ASYNC_ITERATOR_PROTOTYPE,
-    GLECMA_INTRINSIC_ITERATOR_HELPER_PROTOTYPE, GLECMA_INTRINSIC_WRAP_FOR_VALID_ITERATOR_PROTOTYPE,
-    GLECMA_INTRINSIC_GENERATOR_PROTOTYPE, GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE};
-  static const char * const names[] = {"next", "return", "throw"};
-  static const GLECMA_WellKnown symbols[] = {GLECMA_WELL_KNOWN_ITERATOR, GLECMA_WELL_KNOWN_ASYNC_ITERATOR};
-  enum { OBJECTS = sizeof(named) / sizeof(named[0]), NAMES = 3, SYMBOLS = 2 };
-  GLECMA_Handle objects[OBJECTS], keys[NAMES + SYMBOLS], cell = GLECMA_NO_HANDLE;
-  GLECMA_Result r = GLECMA_OK;
-  for (size_t i = 0; r == GLECMA_OK && i < OBJECTS; i++) {
-    r = glecma_realm_intrinsic(agent, realm, named[i], &objects[i], NULL, failure);
-  }
-  for (size_t i = 0; r == GLECMA_OK && i < NAMES; i++) {
-    r = glecma_key_from_latin1(agent, (const uint8_t *)names[i], strlen(names[i]), &keys[i], failure);
-  }
-  for (size_t i = 0; r == GLECMA_OK && i < SYMBOLS; i++) {
-    GLECMA_Handle symbol = GLECMA_NO_HANDLE;
-    r = glecma_symbol_well_known(agent, symbols[i], &symbol, failure);
-    if (r == GLECMA_OK) {
-      r = glecma_key_from_symbol(agent, symbol, &keys[NAMES + i], failure);
+/* The cells that name properties of the realm's own objects (object/cells.def), made once the tables have filled the
+ * objects: each row is one object with the property names and the well-known symbols its cell names on it. */
+typedef struct {
+  GLECMA_CellKind kind;
+  GLECMA_Intrinsic object;
+  const char * names[4];        // NULL past the last
+  GLECMA_WellKnown symbols[2];  // GLECMA_WELL_KNOWN_COUNT past the last
+} NamedRow;
+
+#define ITERATION(object)                                                                                              \
+  {GLECMA_CELL_ITERATOR_PROTOTYPE_INITIAL, GLECMA_INTRINSIC_##object, {"next", "return", "throw", NULL},               \
+    {GLECMA_WELL_KNOWN_ITERATOR, GLECMA_WELL_KNOWN_ASYNC_ITERATOR}}
+
+static const NamedRow named_rows[] = {
+  ITERATION(ITERATOR_PROTOTYPE),
+  ITERATION(ASYNC_ITERATOR_PROTOTYPE),
+  ITERATION(ITERATOR_HELPER_PROTOTYPE),
+  ITERATION(WRAP_FOR_VALID_ITERATOR_PROTOTYPE),
+  ITERATION(GENERATOR_PROTOTYPE),
+  ITERATION(ASYNC_GENERATOR_PROTOTYPE),
+  {GLECMA_CELL_PROMISE_PROTOTYPE_INITIAL, GLECMA_INTRINSIC_PROMISE_PROTOTYPE, {"then", "catch", "finally", "constructor"},
+    {GLECMA_WELL_KNOWN_TO_STRING_TAG, GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_PROMISE_SPECIES, GLECMA_INTRINSIC_PROMISE, {"resolve", NULL}, {GLECMA_WELL_KNOWN_SPECIES, GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_PROMISE_SPECIES, GLECMA_INTRINSIC_PROMISE_PROTOTYPE, {"constructor", NULL},
+    {GLECMA_WELL_KNOWN_COUNT, GLECMA_WELL_KNOWN_COUNT}},
+};
+#undef ITERATION
+
+static GLECMA_Result bind_named_cell(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_CellKind kind, size_t word_offset,
+    GLECMA_Failure * failure) {
+  GLECMA_Handle cell = GLECMA_NO_HANDLE;
+  GLECMA_Result r = glecma_cell_new(agent, kind, &cell, failure);
+  for (size_t i = 0; r == GLECMA_OK && i < sizeof(named_rows) / sizeof(named_rows[0]); i++) {
+    const NamedRow * row = &named_rows[i];
+    if (row->kind != kind) {
+      continue;
     }
-  }
-  if (r == GLECMA_OK) {
-    r = glecma_object_iterator_cell(agent, objects, OBJECTS, keys, NAMES + SYMBOLS, &cell, failure);
+    r = glecma_scope_open(agent, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+    GLECMA_Handle object = GLECMA_NO_HANDLE, symbol = GLECMA_NO_HANDLE, key = GLECMA_NO_HANDLE;
+    r = glecma_realm_intrinsic(agent, realm, row->object, &object, NULL, failure);
+    for (size_t k = 0; r == GLECMA_OK && k < 4 && row->names[k] != NULL; k++) {
+      r = glecma_key_from_latin1(agent, (const uint8_t *)row->names[k], strlen(row->names[k]), &key, failure);
+      if (r == GLECMA_OK) {
+        r = glecma_object_name_cell(agent, object, key, cell, failure);
+      }
+    }
+    for (size_t k = 0; r == GLECMA_OK && k < 2 && row->symbols[k] != GLECMA_WELL_KNOWN_COUNT; k++) {
+      r = glecma_symbol_well_known(agent, row->symbols[k], &symbol, failure);
+      if (r == GLECMA_OK) {
+        r = glecma_key_from_symbol(agent, symbol, &key, failure);
+      }
+      if (r == GLECMA_OK) {
+        r = glecma_object_name_cell(agent, object, key, cell, failure);
+      }
+    }
+    (void)glecma_scope_close(agent);
   }
   if (r == GLECMA_OK) {
     RealmCell * rc = realm_h(agent, realm);
-    glecma_store(agent, rc, &rc->iterator_cell, glecma_hv(agent, cell));
+    glecma_store(agent, rc, (GLECMA_Value *)(void *)((char *)rc + word_offset), glecma_hv(agent, cell));
   }
   return r;
+}
+
+static GLECMA_Result bind_named_cells(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
+  GLECMA_Result r = bind_named_cell(agent, realm, GLECMA_CELL_ITERATOR_PROTOTYPE_INITIAL, offsetof(RealmCell, iterator_cell),
+      failure);
+  if (r == GLECMA_OK) {
+    r = bind_named_cell(agent, realm, GLECMA_CELL_PROMISE_PROTOTYPE_INITIAL, offsetof(RealmCell, promise_prototype_cell),
+        failure);
+  }
+  return r == GLECMA_OK ? bind_named_cell(agent, realm, GLECMA_CELL_PROMISE_SPECIES, offsetof(RealmCell, promise_species_cell),
+                              failure)
+                        : r;
 }
 
 static GLECMA_Result build(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
@@ -611,7 +659,7 @@ static GLECMA_Result build(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Fai
     rc = realm_h(agent, realm);
     glecma_store(agent, rc, &rc->no_indexed_cell, glecma_hv(agent, cell));
   }
-  return bind_iterator_cell(agent, realm, failure);
+  return bind_named_cells(agent, realm, failure);
 }
 
 GLECMA_Result glecma_realm_create(GLECMA_Agent * agent, GLECMA_RealmKind kind, const GLECMA_FeatureSet * features,
@@ -809,6 +857,8 @@ REALM_WORD_ACCESSOR(global_env, global_env)
 REALM_WORD_ACCESSOR(units, units)
 REALM_WORD_ACCESSOR(no_indexed_cell, no_indexed_cell)
 REALM_WORD_ACCESSOR(iterator_cell, iterator_cell)
+REALM_WORD_ACCESSOR(promise_prototype_cell, promise_prototype_cell)
+REALM_WORD_ACCESSOR(promise_species_cell, promise_species_cell)
 REALM_WORD_ACCESSOR(host_defined, host_defined)
 
 GLECMA_Result glecma_realm_set_host_defined(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle value,

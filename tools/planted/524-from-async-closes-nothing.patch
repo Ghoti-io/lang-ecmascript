@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2780,7 +2780,7 @@
+         try {
+           const closer = %GetMethod(iterator, "return");
+           if (closer !== undefined) {
+-            await %Call(closer, iterator);
++            await undefined;
+           }
+         } catch {
+         }

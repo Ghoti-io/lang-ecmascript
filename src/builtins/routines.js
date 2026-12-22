@@ -2159,8 +2159,8 @@ function builtin_function_bind(thisv, newTarget, callee, data, args, thisArg) {
 
 // ---- Function and eval (clauses 20.2.1.1 and 19.2.1) ----------------------------------------------------------
 
-// The Function constructor, and with it GeneratorFunction and AsyncGeneratorFunction (clauses 27.3.1.1 and 27.4.1.1):
-// CreateDynamicFunction, for the kind `data` says (0, 1 and 2 in that order). The parameters are joined with commas after
+// The Function constructor, and with it GeneratorFunction, AsyncGeneratorFunction and AsyncFunction (clauses 27.3.1.1,
+// 27.4.1.1 and 27.7.1.1): CreateDynamicFunction, for the kind `data` says (0 to 3 in that order). The parameters are joined with commas after
 // each argument's ToString, then the body's; the kernel reads each piece alone, assembles the function, and answers
 // the function that evaluates it.
 function builtin_function(thisv, newTarget, callee, data, args, a0) {
@@ -2174,10 +2174,10 @@ function builtin_function(thisv, newTarget, callee, data, args, a0) {
     }
     body = `${%Ordinary("ListGet", args, n - 1)}`;
   }
-  const F = %Call(%compile_source(data === 0 ? 1 : data === 1 ? 2 : 4, P, body), undefined);
+  const F = %Call(%compile_source(data === 0 ? 1 : data === 1 ? 2 : data === 2 ? 4 : 3, P, body), undefined);
   if (newTarget !== undefined && newTarget !== callee) {
     const fallback = data === 0 ? %Get("%Function.prototype%") : data === 1 ? %Get("%GeneratorFunction.prototype%")
-        : %Get("%AsyncGeneratorFunction.prototype%");
+        : data === 2 ? %Get("%AsyncGeneratorFunction.prototype%") : %Get("%AsyncFunction.prototype%");
     %InternalMethod("SetPrototypeOf", F, %Routine("proto_from_ctor", newTarget, fallback));
   }
   return F;
@@ -2195,11 +2195,15 @@ function builtin_eval(thisv, newTarget, callee, data, args, x) {
 // ---- Promise (clause 27.2) --------------------------------------------------------------------------------------
 //
 // A promise is an ordinary object holding its state in internal slots (5 state: 0 pending, 1 fulfilled, 2 rejected; 6
-// result; 7 and 8 the fulfill and reject reaction lists; 9 handled). A reaction is [derived promise, kind, handler]
-// (kind 0 fulfills, 1 rejects). The resolving functions and the jobs are functions the engine makes over the routines
-// below (the kernel hidden_function), their values in the function's own slots, because the dialect has no closures.
-// A promise capability is only the intrinsic's: a Promise subclass, which needs [[Construct]] of an arbitrary constructor
-// from the dialect, ends the run as not built.
+// result; 7 and 8 the fulfill and reject reaction lists; 9 handled; 24 the realm it was made in). The resolving
+// functions, the jobs and the element functions of the combinators are functions the engine makes over the routines
+// below (the kernel hidden_function), their values in the function's own slots 33 to 35, because the dialect has no
+// closures.
+//
+// A promise capability is an array [promise, resolve, reject]; or, where nothing but the engine holds it and it is the
+// intrinsic constructor's, the promise alone, whose resolving functions nobody could see (a promise is no array, which
+// tells the two apart). A reaction is [capability, kind, handler, host-defined value]: kind 0 fulfills and 1 rejects,
+// and the last is what HostMakeJobCallback answered for the handler.
 
 function _routine_promise_create(proto) {
   const p = {};
@@ -2212,19 +2216,31 @@ function _routine_promise_create(proto) {
   return p;
 }
 
-// [resolve, reject] for a promise, sharing the record that says one of them has been called.
+// CreateResolvingFunctions (27.2.1.3): [resolve, reject] for a promise, sharing the record that says one of them has
+// been called.
 function _routine_promise_resolving_functions(promise) {
   const box = [false];
-  return [%hidden_function("builtin_promise_resolve_function", promise, box, undefined),
-      %hidden_function("builtin_promise_reject_function", promise, box, undefined)];
+  return [%hidden_function("builtin_promise_resolve_function", promise, box, undefined, undefined),
+      %hidden_function("builtin_promise_reject_function", promise, box, undefined, undefined)];
 }
 
-// A job that runs one reaction with its argument.
+// NewPromiseReactionJob (27.2.2.1) and HostEnqueuePromiseJob: a job that runs one reaction with its argument, for the
+// realm of its handler, or the current one when that has none (a revoked proxy); for no realm when no handler is.
 function _routine_promise_enqueue_reaction(reaction, argument) {
-  %EnqueueJob(%hidden_function("builtin_promise_reaction_job", reaction, argument, undefined));
+  const handler = reaction[2];
+  let realm;
+  if (handler !== undefined) {
+    try {
+      realm = %FunctionRealm(handler);
+    } catch {
+      realm = %CurrentRealm();
+    }
+  }
+  %EnqueueJob(%hidden_function("builtin_promise_reaction_job", reaction, argument, undefined, realm), realm);
 }
 
-// FulfillPromise and RejectPromise (27.2.1.4 and 27.2.1.7): the state is settled, and the reactions of that kind run.
+// FulfillPromise and RejectPromise (27.2.1.4 and 27.2.1.7): the state is settled, the host hears of a rejection with no
+// handler, and the reactions of that kind run.
 function _routine_promise_settle(promise, state, value) {
   let reactions;
   if (state === 1) {
@@ -2236,6 +2252,9 @@ function _routine_promise_settle(promise, state, value) {
   %SetSlot(promise, 7, 7, undefined);
   %SetSlot(promise, 7, 8, undefined);
   %SetSlot(promise, 7, 5, state);
+  if (state === 2 && %GetSlot(promise, 7, 9) === undefined) {
+    %CallHook(3, promise, 0);
+  }
   const n = %InternalMethod("Get", reactions, "length", reactions);
   for (let i = 0; i < n; i++) {
     %Routine("promise_enqueue_reaction", %InternalMethod("Get", reactions, %ToPropertyKey(i), reactions), value);
@@ -2267,71 +2286,122 @@ function _routine_promise_resolve(promise, resolution) {
     %Routine("promise_settle", promise, 1, resolution);
     return;
   }
-  %EnqueueJob(%hidden_function("builtin_promise_resolve_thenable_job", promise, resolution, then));
+  // NewPromiseResolveThenableJob (27.2.2.2): the job runs in the realm of `then`.
+  const callback = [then, %CallHook(0, then)];
+  let realm;
+  try {
+    realm = %FunctionRealm(then);
+  } catch {
+    realm = %CurrentRealm();
+  }
+  %EnqueueJob(%hidden_function("builtin_promise_resolve_thenable_job", promise, resolution, callback, realm), realm);
 }
 
 // Promise resolve functions (27.2.1.3.2) and reject functions (27.2.1.3.1).
 function builtin_promise_resolve_function(thisv, newTarget, callee, data, args, resolution) {
-  const box = %GetSlot(callee, 7, 11);
+  const box = %GetSlot(callee, 7, 34);
   if (box[0]) {
     return undefined;
   }
   box[0] = true;
-  %Routine("promise_resolve", %GetSlot(callee, 7, 10), resolution);
+  %Routine("promise_resolve", %GetSlot(callee, 7, 33), resolution);
   return undefined;
 }
 
 function builtin_promise_reject_function(thisv, newTarget, callee, data, args, reason) {
-  const box = %GetSlot(callee, 7, 11);
+  const box = %GetSlot(callee, 7, 34);
   if (box[0]) {
     return undefined;
   }
   box[0] = true;
-  %Routine("promise_settle", %GetSlot(callee, 7, 10), 2, reason);
+  %Routine("promise_settle", %GetSlot(callee, 7, 33), 2, reason);
   return undefined;
 }
 
-// NewPromiseResolveThenableJob (27.2.2.2).
+// The job of NewPromiseResolveThenableJob (27.2.2.2).
 function builtin_promise_resolve_thenable_job(thisv, newTarget, callee, data, args) {
-  const thenable = %GetSlot(callee, 7, 11);
-  const then = %GetSlot(callee, 7, 12);
-  const fns = %Routine("promise_resolving_functions", %GetSlot(callee, 7, 10));
+  const callback = %GetSlot(callee, 7, 35);
+  const fns = %Routine("promise_resolving_functions", %GetSlot(callee, 7, 33));
+  %CallHook(1, callback[1]);
   try {
-    %Call(then, thenable, fns[0], fns[1]);
+    %Call(callback[0], %GetSlot(callee, 7, 34), fns[0], fns[1]);
   } catch (e) {
+    %CallHook(2, callback[1]);
     %Call(fns[1], undefined, e);
+    return undefined;
   }
+  %CallHook(2, callback[1]);
   return undefined;
 }
 
-// NewPromiseReactionJob (27.2.2.1): the handler's result resolves the derived promise, its exception rejects it, and
-// with no handler the argument passes through.
+// NewPromiseCapability (27.2.1.5) of any constructor, as [promise, resolve, reject].
+function _routine_promise_capability(C) {
+  if (C === %Get("%Promise%")) {
+    const p = %Routine("promise_create", %Get("%Promise.prototype%"));
+    const fns = %Routine("promise_resolving_functions", p);
+    return [p, fns[0], fns[1]];
+  }
+  if (!%Ordinary("IsConstructor", C)) {
+    %Throw("NOT_CONSTRUCTOR");
+  }
+  const capability = [undefined, undefined, undefined];
+  const promise = %Construct(C, [%hidden_function("builtin_promise_capability_executor", capability, undefined, undefined,
+      undefined)], C);
+  if (typeof capability[1] !== "function" || typeof capability[2] !== "function") {
+    %Throw("PROMISE_CAPABILITY_FUNCTIONS");
+  }
+  capability[0] = promise;
+  return capability;
+}
+
+function builtin_promise_capability_executor(thisv, newTarget, callee, data, args, resolve, reject) {
+  const capability = %GetSlot(callee, 7, 33);
+  if (capability[1] !== undefined || capability[2] !== undefined) {
+    %Throw("PROMISE_EXECUTOR_TWICE");
+  }
+  capability[1] = resolve;
+  capability[2] = reject;
+  return undefined;
+}
+
+// A capability is resolved (kind 0) or rejected (kind 1). One that is a promise alone is settled once by the one
+// reaction or function that has it, so its already-resolved record is not needed; the TypeError of a promise resolved
+// with itself is of the realm its resolving functions would be of, the promise's own.
+function _routine_promise_capability_settle(capability, kind, value) {
+  if (%IsArray(capability)) {
+    %Call(capability[kind + 1], undefined, value);
+  } else if (kind === 1) {
+    %Routine("promise_settle", capability, 2, value);
+  } else if (value === capability) {
+    %Call(%hidden_function("builtin_promise_resolve_function", capability, [false], undefined, %GetSlot(capability, 7, 24)),
+        undefined, value);
+  } else {
+    %Routine("promise_resolve", capability, value);
+  }
+}
+
+// The job of NewPromiseReactionJob (27.2.2.1): the handler's result resolves the capability, its exception rejects it,
+// and with no handler the argument passes through. The call is HostCallJobCallback's, between its two notifications.
 function builtin_promise_reaction_job(thisv, newTarget, callee, data, args) {
-  const reaction = %GetSlot(callee, 7, 10);
-  const argument = %GetSlot(callee, 7, 11);
-  const derived = reaction[0];
+  const reaction = %GetSlot(callee, 7, 33);
+  const argument = %GetSlot(callee, 7, 34);
+  const capability = reaction[0];
   const handler = reaction[2];
-  if (handler === undefined) {
-    if (derived !== undefined) {
-      if (reaction[1] === 0) {
-        %Routine("promise_resolve", derived, argument);
-      } else {
-        %Routine("promise_settle", derived, 2, argument);
-      }
+  let kind = reaction[1];
+  let result = argument;
+  if (handler !== undefined) {
+    %CallHook(1, reaction[3]);
+    try {
+      result = %Call(handler, undefined, argument);
+      kind = 0;
+    } catch (e) {
+      result = e;
+      kind = 1;
     }
-    return undefined;
+    %CallHook(2, reaction[3]);
   }
-  let result;
-  try {
-    result = %Call(handler, undefined, argument);
-  } catch (e) {
-    if (derived !== undefined) {
-      %Routine("promise_settle", derived, 2, e);
-    }
-    return undefined;
-  }
-  if (derived !== undefined) {
-    %Routine("promise_resolve", derived, result);
+  if (capability !== undefined) {
+    %Routine("promise_capability_settle", capability, kind, result);
   }
   return undefined;
 }
@@ -2339,7 +2409,7 @@ function builtin_promise_reaction_job(thisv, newTarget, callee, data, args) {
 // The Promise constructor (27.2.3.1).
 function builtin_promise(thisv, newTarget, callee, data, args, executor) {
   if (newTarget === undefined) {
-    %Throw("NOT_CONSTRUCTOR");
+    %Throw("PROMISE_REQUIRES_NEW");
   }
   if (typeof executor !== "function") {
     %Throw("NOT_CALLABLE");
@@ -2354,10 +2424,18 @@ function builtin_promise(thisv, newTarget, callee, data, args, executor) {
   return promise;
 }
 
-// PerformPromiseThen (27.2.5.4.1) with the derived promise of the intrinsic's capability.
-function _routine_promise_perform_then(promise, onFulfilled, onRejected, derived) {
-  const fulfill = [derived, 0, typeof onFulfilled === "function" ? onFulfilled : undefined];
-  const reject = [derived, 1, typeof onRejected === "function" ? onRejected : undefined];
+// PerformPromiseThen (27.2.5.4.1). HostMakeJobCallback is asked now, when the handlers are passed.
+function _routine_promise_perform_then(promise, onFulfilled, onRejected, capability) {
+  const fulfill = [capability, 0, undefined, undefined];
+  const reject = [capability, 1, undefined, undefined];
+  if (typeof onFulfilled === "function") {
+    fulfill[2] = onFulfilled;
+    fulfill[3] = %CallHook(0, onFulfilled);
+  }
+  if (typeof onRejected === "function") {
+    reject[2] = onRejected;
+    reject[3] = %CallHook(0, onRejected);
+  }
   const state = %GetSlot(promise, 7, 5);
   if (state === 0) {
     const fl = %GetSlot(promise, 7, 7);
@@ -2367,9 +2445,31 @@ function _routine_promise_perform_then(promise, onFulfilled, onRejected, derived
   } else if (state === 1) {
     %Routine("promise_enqueue_reaction", fulfill, %GetSlot(promise, 7, 6));
   } else {
+    if (%GetSlot(promise, 7, 9) === undefined) {
+      %CallHook(3, promise, 1);
+    }
     %Routine("promise_enqueue_reaction", reject, %GetSlot(promise, 7, 6));
   }
   %SetSlot(promise, 7, 9, true);
+}
+
+// SpeciesConstructor (7.3.22).
+function _routine_species_constructor(O, fallback) {
+  const C = O.constructor;
+  if (C === undefined) {
+    return fallback;
+  }
+  if (C === null || (typeof C !== "object" && typeof C !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const S = C[%WellKnown("Symbol.species")];
+  if (S === undefined || S === null) {
+    return fallback;
+  }
+  if (!%Ordinary("IsConstructor", S)) {
+    %Throw("NOT_CONSTRUCTOR");
+  }
+  return S;
 }
 
 // Promise.prototype.then (27.2.5.4).
@@ -2377,49 +2477,338 @@ function builtin_promise_then(thisv, newTarget, callee, data, args, onFulfilled,
   if (thisv === null || typeof thisv !== "object" || %GetSlot(thisv, 7, 5) === undefined) {
     %Throw("INCOMPATIBLE_RECEIVER");
   }
-  const C = thisv.constructor;
-  if (C !== undefined && C !== %Get("%Promise%")) {
-    %Unsupported();
+  const intrinsic = %Get("%Promise%");
+  const C = %Routine("species_constructor", thisv, intrinsic);
+  if (C === intrinsic) {
+    const derived = %Routine("promise_create", %Get("%Promise.prototype%"));
+    %Routine("promise_perform_then", thisv, onFulfilled, onRejected, derived);
+    return derived;
   }
-  const derived = %Routine("promise_create", %Get("%Promise.prototype%"));
-  %Routine("promise_perform_then", thisv, onFulfilled, onRejected, derived);
-  return derived;
+  const capability = %Routine("promise_capability", C);
+  %Routine("promise_perform_then", thisv, onFulfilled, onRejected, capability);
+  return capability[0];
 }
 
 // Promise.prototype.catch (27.2.5.1): Invoke(this, "then", undefined, onRejected).
 function builtin_promise_catch(thisv, newTarget, callee, data, args, onRejected) {
-  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
-    %Throw("NOT_AN_OBJECT");
-  }
   return %Call(thisv.then, thisv, undefined, onRejected);
 }
 
-// Promise.resolve (27.2.4.7) and Promise.reject (27.2.4.5), for the intrinsic constructor.
+// Promise.prototype.finally (27.2.5.3).
+function builtin_promise_finally(thisv, newTarget, callee, data, args, onFinally) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const C = %Routine("species_constructor", thisv, %Get("%Promise%"));
+  let thenFinally = onFinally;
+  let catchFinally = onFinally;
+  if (typeof onFinally === "function") {
+    thenFinally = %hidden_function("builtin_promise_then_finally", onFinally, C, undefined, undefined);
+    catchFinally = %hidden_function("builtin_promise_catch_finally", onFinally, C, undefined, undefined);
+  }
+  return %Call(thisv.then, thisv, thenFinally, catchFinally);
+}
+
+// The functions finally passes to `then` (27.2.5.3.1 and 27.2.5.3.2): onFinally is called with nothing, what it answers
+// is waited for, and the settlement goes on as it was.
+function builtin_promise_then_finally(thisv, newTarget, callee, data, args, value) {
+  const result = %Call(%GetSlot(callee, 7, 33), undefined);
+  const p = %Routine("promise_resolve_with", %GetSlot(callee, 7, 34), result);
+  return %Call(p.then, p, %hidden_function("builtin_promise_value_thunk", value, undefined, undefined, undefined));
+}
+
+function builtin_promise_catch_finally(thisv, newTarget, callee, data, args, reason) {
+  const result = %Call(%GetSlot(callee, 7, 33), undefined);
+  const p = %Routine("promise_resolve_with", %GetSlot(callee, 7, 34), result);
+  return %Call(p.then, p, %hidden_function("builtin_promise_thrower", reason, undefined, undefined, undefined));
+}
+
+function builtin_promise_value_thunk(thisv, newTarget, callee, data, args) {
+  return %GetSlot(callee, 7, 33);
+}
+
+function builtin_promise_thrower(thisv, newTarget, callee, data, args) {
+  throw %GetSlot(callee, 7, 33);
+}
+
+// PromiseResolve (27.2.4.7.1) of any constructor.
+function _routine_promise_resolve_with(C, x) {
+  if (x !== null && typeof x === "object" && %GetSlot(x, 7, 5) !== undefined && x.constructor === C) {
+    return x;
+  }
+  if (C === %Get("%Promise%")) {
+    const p = %Routine("promise_create", %Get("%Promise.prototype%"));
+    %Routine("promise_resolve", p, x);
+    return p;
+  }
+  const capability = %Routine("promise_capability", C);
+  %Call(capability[1], undefined, x);
+  return capability[0];
+}
+
+// Promise.resolve (27.2.4.7), Promise.reject (27.2.4.6), Promise.try (27.2.4.8) and Promise.withResolvers (27.2.4.9).
 function builtin_promise_static_resolve(thisv, newTarget, callee, data, args, x) {
   if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
     %Throw("NOT_AN_OBJECT");
   }
-  if (thisv !== %Get("%Promise%")) {
-    %Unsupported();
-  }
-  if (x !== null && typeof x === "object" && %GetSlot(x, 7, 5) !== undefined && x.constructor === thisv) {
-    return x;
-  }
-  const p = %Routine("promise_create", %Get("%Promise.prototype%"));
-  %Routine("promise_resolve", p, x);
-  return p;
+  return %Routine("promise_resolve_with", thisv, x);
 }
 
 function builtin_promise_static_reject(thisv, newTarget, callee, data, args, r) {
+  if (thisv === %Get("%Promise%")) {
+    const p = %Routine("promise_create", %Get("%Promise.prototype%"));
+    %Routine("promise_settle", p, 2, r);
+    return p;
+  }
+  const capability = %Routine("promise_capability", thisv);
+  %Call(capability[2], undefined, r);
+  return capability[0];
+}
+
+function builtin_promise_static_try(thisv, newTarget, callee, data, args, callback) {
   if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
     %Throw("NOT_AN_OBJECT");
   }
-  if (thisv !== %Get("%Promise%")) {
-    %Unsupported();
+  const capability = %Routine("promise_capability", thisv);
+  const list = [];
+  const n = %Ordinary("ListLength", args);
+  for (let i = 1; i < n; i++) {
+    %CreateDataPropertyOrThrow(list, i - 1, %Ordinary("ListGet", args, i));
   }
-  const p = %Routine("promise_create", %Get("%Promise.prototype%"));
-  %Routine("promise_settle", p, 2, r);
-  return p;
+  let kind = 0;
+  let value;
+  try {
+    value = %CallList(callback, undefined, list);
+  } catch (e) {
+    kind = 1;
+    value = e;
+  }
+  %Call(capability[kind + 1], undefined, value);
+  return capability[0];
+}
+
+function builtin_promise_with_resolvers(thisv, newTarget, callee, data, args) {
+  const capability = %Routine("promise_capability", thisv);
+  return {promise: capability[0], resolve: capability[1], reject: capability[2]};
+}
+
+function builtin_promise_get_species(thisv, newTarget, callee, data, args) {
+  return thisv;
+}
+
+// Promise.all, allSettled, any and race (27.2.4.1 to 27.2.4.3 and 27.2.4.5): `data` is 0, 1, 2 and 3 in that order. The
+// element functions share [the values, the capability, the count of elements left], the count starting at one so that a
+// `then` that calls back at once settles nothing before the iterator is done. An error rejects the capability, once the
+// iterator is closed unless it is the iterator that failed or had finished.
+function builtin_promise_combinator(thisv, newTarget, callee, data, args, iterable) {
+  const capability = %Routine("promise_capability", thisv);
+  let iterator;
+  let done = true;
+  try {
+    const promiseResolve = thisv.resolve;
+    if (typeof promiseResolve !== "function") {
+      %Throw("NOT_CALLABLE");
+    }
+    const record = %Routine("get_iterator", iterable);
+    iterator = %Ordinary("ListGet", record, 0);
+    const next = %Ordinary("ListGet", record, 1);
+    const values = [];
+    const shared = [values, capability, 1];
+    for (let index = 0; ; index++) {
+      done = true;
+      const step = %Call(next, iterator);
+      if ((typeof step !== "object" || step === null) && typeof step !== "function") {
+        %Throw("ITERATOR_RESULT_NOT_OBJECT");
+      }
+      if (step.done) {
+        break;
+      }
+      const item = step.value;
+      done = false;
+      let onFulfilled = capability[1];
+      let onRejected = capability[2];
+      if (data !== 3) {
+        %CreateDataPropertyOrThrow(values, index, undefined);
+      }
+      const p = %Call(promiseResolve, thisv, item);
+      if (data === 0) {
+        onFulfilled = %hidden_function("builtin_promise_all_element", shared, index, undefined, undefined);
+      } else if (data === 1) {
+        const called = [false];
+        onFulfilled = %hidden_function("builtin_promise_all_settled_fulfilled", shared, index, called, undefined);
+        onRejected = %hidden_function("builtin_promise_all_settled_rejected", shared, index, called, undefined);
+      } else if (data === 2) {
+        onRejected = %hidden_function("builtin_promise_any_element", shared, index, undefined, undefined);
+      }
+      shared[2] = shared[2] + 1;
+      %Call(p.then, p, onFulfilled, onRejected);
+    }
+    if (data !== 3) {
+      %Routine("promise_combinator_step", shared, data);
+    }
+  } catch (e) {
+    if (!done) {
+      %Routine("iterator_close", iterator, 1);
+    }
+    %Call(capability[2], undefined, e);
+  }
+  return capability[0];
+}
+
+// One element is settled, or the iterator is done: the last of them settles the capability, with the array of the values
+// or, for any, with an AggregateError of the reasons.
+function _routine_promise_combinator_step(shared, data) {
+  shared[2] = shared[2] - 1;
+  if (shared[2] !== 0) {
+    return undefined;
+  }
+  const capability = shared[1];
+  if (data !== 2) {
+    return %Call(capability[1], undefined, shared[0]);
+  }
+  const O = %error_create(%Get("%AggregateError.prototype%"), 7);
+  const trace = %error_capture(undefined);
+  if (trace !== undefined) {
+    %DefinePropertyOrThrow(O, "stack", undefined, 61);
+  }
+  %DefinePropertyOrThrow(O, "message", "All promises were rejected", 61);
+  %DefinePropertyOrThrow(O, "errors", shared[0], 61);
+  if (trace !== undefined) {
+    %DefinePropertyOrThrow(O, "stack", %error_stack(O, trace), 61);
+  }
+  return %Call(capability[2], undefined, O);
+}
+
+// Promise.all resolve element functions (27.2.4.1.3) and Promise.any reject element functions (27.2.4.3.2): slot 35 is
+// [[AlreadyCalled]].
+function builtin_promise_all_element(thisv, newTarget, callee, data, args, x) {
+  if (%GetSlot(callee, 7, 35) !== undefined) {
+    return undefined;
+  }
+  %SetSlot(callee, 7, 35, true);
+  const shared = %GetSlot(callee, 7, 33);
+  shared[0][%GetSlot(callee, 7, 34)] = x;
+  return %Routine("promise_combinator_step", shared, 0);
+}
+
+function builtin_promise_any_element(thisv, newTarget, callee, data, args, x) {
+  if (%GetSlot(callee, 7, 35) !== undefined) {
+    return undefined;
+  }
+  %SetSlot(callee, 7, 35, true);
+  const shared = %GetSlot(callee, 7, 33);
+  shared[0][%GetSlot(callee, 7, 34)] = x;
+  return %Routine("promise_combinator_step", shared, 2);
+}
+
+// Promise.allSettled element functions (27.2.4.2.2 and 27.2.4.2.3), a pair of which shares [[AlreadyCalled]].
+function builtin_promise_all_settled_fulfilled(thisv, newTarget, callee, data, args, x) {
+  const called = %GetSlot(callee, 7, 35);
+  if (called[0]) {
+    return undefined;
+  }
+  called[0] = true;
+  const shared = %GetSlot(callee, 7, 33);
+  shared[0][%GetSlot(callee, 7, 34)] = {status: "fulfilled", value: x};
+  return %Routine("promise_combinator_step", shared, 1);
+}
+
+function builtin_promise_all_settled_rejected(thisv, newTarget, callee, data, args, x) {
+  const called = %GetSlot(callee, 7, 35);
+  if (called[0]) {
+    return undefined;
+  }
+  called[0] = true;
+  const shared = %GetSlot(callee, 7, 33);
+  shared[0][%GetSlot(callee, 7, 34)] = {status: "rejected", reason: x};
+  return %Routine("promise_combinator_step", shared, 1);
+}
+
+// ---- Array.fromAsync (clause 23.1.2.2) ----------------------------------------------------------------------------
+
+function builtin_array_from_async(thisv, newTarget, callee, data, args, items, mapper, thisArg) {
+  return %Routine("array_from_async", thisv, items, mapper, thisArg);
+}
+
+// AsyncIteratorClose (7.4.13) with a throw completion in hand is the `return` of the iterator called and waited for,
+// whatever comes of it.
+async function _routine_array_from_async(C, items, mapper, thisArg) {
+  const mapping = mapper !== undefined;
+  if (mapping && typeof mapper !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  let iterator;
+  let next;
+  const usingAsync = %GetMethod(items, %WellKnown("Symbol.asyncIterator"));
+  const using = usingAsync !== undefined ? usingAsync : %GetMethod(items, %WellKnown("Symbol.iterator"));
+  if (using !== undefined) {
+    iterator = %Call(using, items);
+    if ((typeof iterator !== "object" || iterator === null) && typeof iterator !== "function") {
+      %Throw("NOT_AN_OBJECT");
+    }
+    next = %InternalMethod("Get", iterator, "next", iterator);
+    if (usingAsync === undefined) {
+      const record = %Routine("async_from_sync_iterator", iterator, next);
+      iterator = %Ordinary("ListGet", record, 0);
+      next = %Ordinary("ListGet", record, 1);
+    }
+    let A;
+    if (%Ordinary("IsConstructor", C)) {
+      A = %Construct(C, [], C);
+    } else {
+      A = [];
+    }
+    for (let k = 0; ; k++) {
+      const step = await %Call(next, iterator);
+      if ((typeof step !== "object" || step === null) && typeof step !== "function") {
+        %Throw("ITERATOR_RESULT_NOT_OBJECT");
+      }
+      if (step.done) {
+        A.length = k;
+        return A;
+      }
+      let value = step.value;
+      try {
+        if (mapping) {
+          value = await %Call(mapper, thisArg, value, k);
+        }
+        %CreateDataPropertyOrThrow(A, %ToPropertyKey(k), value);
+        if (k >= 9007199254740990) {
+          %Throw("LENGTH_OVERFLOW"); // the check the edition makes at the top of the next step
+        }
+      } catch (e) {
+        try {
+          const closer = %GetMethod(iterator, "return");
+          if (closer !== undefined) {
+            await %Call(closer, iterator);
+          }
+        } catch {
+        }
+        throw e;
+      }
+    }
+  }
+  const arrayLike = %ToObject(items);
+  const length = %ToLength(arrayLike.length);
+  let A;
+  if (%Ordinary("IsConstructor", C)) {
+    A = %Construct(C, [length], C);
+  } else {
+    if (length > 4294967295) {
+      %Throw("INVALID_ARRAY_LENGTH");
+    }
+    A = [];
+    A.length = length;
+  }
+  for (let k = 0; k < length; k++) {
+    let value = await arrayLike[k];
+    if (mapping) {
+      value = await %Call(mapper, thisArg, value, k);
+    }
+    %CreateDataPropertyOrThrow(A, %ToPropertyKey(k), value);
+  }
+  A.length = length;
+  return A;
 }
 
 // InitializeInstanceElements (clause 7.3.34): the private methods and accessors of the class are added to the object,
@@ -2510,24 +2899,14 @@ function builtin_generator_throw(thisv, newTarget, callee, data, args, exception
 
 // ---- Await and async functions (clause 27.7) ----------------------------------------------------------------------
 
-// PromiseResolve(%Promise%, x) (clause 27.2.4.7.1).
-function _routine_promise_resolve_value(x) {
-  if (x !== null && typeof x === "object" && %GetSlot(x, 7, 5) !== undefined && x.constructor === %Get("%Promise%")) {
-    return x;
-  }
-  const p = %Routine("promise_create", %Get("%Promise.prototype%"));
-  %Routine("promise_resolve", p, x);
-  return p;
-}
-
 // What Await needs of script: the value becomes a promise, whose settling resumes the frame. An async generator's
 // frame is resumed by its driver; an async function's by the resumption alone, and the function's promise is what the
 // frame leaves behind.
 function _routine_async_await(co, value) {
-  const awaited = %Routine("promise_resolve_value", value);
+  const awaited = %Routine("promise_resolve_with", %Get("%Promise%"), value);
   if (%GetSlot(co, 7, 22) !== undefined) {
-    %Routine("promise_perform_then", awaited, %hidden_function("builtin_async_generator_await_fulfilled", co, undefined, undefined),
-        %hidden_function("builtin_async_generator_await_rejected", co, undefined, undefined), undefined);
+    %Routine("promise_perform_then", awaited, %hidden_function("builtin_async_generator_await_fulfilled", co, undefined, undefined, undefined),
+        %hidden_function("builtin_async_generator_await_rejected", co, undefined, undefined, undefined), undefined);
     return undefined;
   }
   let promise = %GetSlot(co, 7, 20);
@@ -2535,18 +2914,18 @@ function _routine_async_await(co, value) {
     promise = %Routine("promise_create", %Get("%Promise.prototype%"));
     %SetSlot(co, 7, 20, promise);
   }
-  %Routine("promise_perform_then", awaited, %hidden_function("builtin_await_fulfilled", co, undefined, undefined),
-      %hidden_function("builtin_await_rejected", co, undefined, undefined), undefined);
+  %Routine("promise_perform_then", awaited, %hidden_function("builtin_await_fulfilled", co, undefined, undefined, undefined),
+      %hidden_function("builtin_await_rejected", co, undefined, undefined, undefined), undefined);
   return promise;
 }
 
 function builtin_await_fulfilled(thisv, newTarget, callee, data, args, value) {
-  %ResumeGenerator(%GetSlot(callee, 7, 10), 0, value);
+  %ResumeGenerator(%GetSlot(callee, 7, 33), 0, value);
   return undefined;
 }
 
 function builtin_await_rejected(thisv, newTarget, callee, data, args, reason) {
-  %ResumeGenerator(%GetSlot(callee, 7, 10), 2, reason);
+  %ResumeGenerator(%GetSlot(callee, 7, 33), 2, reason);
   return undefined;
 }
 
@@ -2662,36 +3041,36 @@ function _routine_async_generator_await_return(gen) {
   const head = queue[0];
   let awaited;
   try {
-    awaited = %Routine("promise_resolve_value", head[1]);
+    awaited = %Routine("promise_resolve_with", %Get("%Promise%"), head[1]);
   } catch (e) {
     %Routine("async_generator_complete_step", gen, true, e, true);
     %Routine("async_generator_drain", gen);
     return undefined;
   }
-  %Routine("promise_perform_then", awaited, %hidden_function("builtin_async_generator_return_fulfilled", gen, undefined, undefined),
-      %hidden_function("builtin_async_generator_return_rejected", gen, undefined, undefined), undefined);
+  %Routine("promise_perform_then", awaited, %hidden_function("builtin_async_generator_return_fulfilled", gen, undefined, undefined, undefined),
+      %hidden_function("builtin_async_generator_return_rejected", gen, undefined, undefined, undefined), undefined);
   return undefined;
 }
 
 function builtin_async_generator_await_fulfilled(thisv, newTarget, callee, data, args, value) {
-  %Routine("async_generator_step", %GetSlot(callee, 7, 10), 0, value);
+  %Routine("async_generator_step", %GetSlot(callee, 7, 33), 0, value);
   return undefined;
 }
 
 function builtin_async_generator_await_rejected(thisv, newTarget, callee, data, args, reason) {
-  %Routine("async_generator_step", %GetSlot(callee, 7, 10), 2, reason);
+  %Routine("async_generator_step", %GetSlot(callee, 7, 33), 2, reason);
   return undefined;
 }
 
 function builtin_async_generator_return_fulfilled(thisv, newTarget, callee, data, args, value) {
-  const gen = %GetSlot(callee, 7, 10);
+  const gen = %GetSlot(callee, 7, 33);
   %Routine("async_generator_complete_step", gen, false, value, true);
   %Routine("async_generator_drain", gen);
   return undefined;
 }
 
 function builtin_async_generator_return_rejected(thisv, newTarget, callee, data, args, reason) {
-  const gen = %GetSlot(callee, 7, 10);
+  const gen = %GetSlot(callee, 7, 33);
   %Routine("async_generator_complete_step", gen, true, reason, true);
   %Routine("async_generator_drain", gen);
   return undefined;
@@ -2785,6 +3164,14 @@ function builtin_async_iterator_self(thisv) {
 // Slot 23 holds [the sync iterator, its next method]. Only the delegation and for-await loops the compiler writes hold
 // one.
 
+// CreateAsyncFromSyncIterator (clause 27.1.5.1): the iterator and its next method, as a list of two.
+function _routine_async_from_sync_iterator(sync, next) {
+  const adapter = {};
+  %InternalMethod("SetPrototypeOf", adapter, %Get("%AsyncFromSyncIteratorPrototype%"));
+  %SetSlot(adapter, 7, 23, [sync, next]);
+  return %Ordinary("ListPair", adapter, %InternalMethod("Get", adapter, "next", adapter));
+}
+
 // GetIterator(obj, async) (clause 7.4.4).
 function _routine_get_async_iterator(iterable) {
   const method = %GetMethod(iterable, %WellKnown("Symbol.asyncIterator"));
@@ -2797,11 +3184,7 @@ function _routine_get_async_iterator(iterable) {
     if ((typeof sync !== "object" || sync === null) && typeof sync !== "function") {
       %Throw("NOT_AN_OBJECT");
     }
-    const record = [sync, %InternalMethod("Get", sync, "next", sync)];
-    const adapter = {};
-    %InternalMethod("SetPrototypeOf", adapter, %Get("%AsyncFromSyncIteratorPrototype%"));
-    %SetSlot(adapter, 7, 23, record);
-    return %Ordinary("ListPair", adapter, %InternalMethod("Get", adapter, "next", adapter));
+    return %Routine("async_from_sync_iterator", sync, %InternalMethod("Get", sync, "next", sync));
   }
   const iterator = %Call(method, iterable);
   if ((typeof iterator !== "object" || iterator === null) && typeof iterator !== "function") {
@@ -2835,7 +3218,7 @@ function _routine_async_from_sync_continuation(result, promise, iterator, closeO
     return promise;
   }
   try {
-    wrapper = %Routine("promise_resolve_value", value);
+    wrapper = %Routine("promise_resolve_with", %Get("%Promise%"), value);
   } catch (e) {
     if (!done && closeOnRejection) {
       %Routine("iterator_close", iterator, 1);
@@ -2845,19 +3228,19 @@ function _routine_async_from_sync_continuation(result, promise, iterator, closeO
   }
   let onRejected;
   if (!done && closeOnRejection) {
-    onRejected = %hidden_function("builtin_async_from_sync_close", iterator, undefined, undefined);
+    onRejected = %hidden_function("builtin_async_from_sync_close", iterator, undefined, undefined, undefined);
   }
-  %Routine("promise_perform_then", wrapper, %hidden_function("builtin_async_from_sync_unwrap", done, undefined, undefined),
+  %Routine("promise_perform_then", wrapper, %hidden_function("builtin_async_from_sync_unwrap", done, undefined, undefined, undefined),
       onRejected, promise);
   return promise;
 }
 
 function builtin_async_from_sync_unwrap(thisv, newTarget, callee, data, args, value) {
-  return {value: value, done: %GetSlot(callee, 7, 10)};
+  return {value: value, done: %GetSlot(callee, 7, 33)};
 }
 
 function builtin_async_from_sync_close(thisv, newTarget, callee, data, args, error) {
-  %Routine("iterator_close", %GetSlot(callee, 7, 10), 1);
+  %Routine("iterator_close", %GetSlot(callee, 7, 33), 1);
   throw error;
 }
 

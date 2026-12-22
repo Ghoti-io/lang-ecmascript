@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2231,7 +2231,7 @@
+   let realm;
+   if (handler !== undefined) {
+     try {
+-      realm = %FunctionRealm(handler);
++      realm = %CurrentRealm();
+     } catch {
+       realm = %CurrentRealm();
+     }

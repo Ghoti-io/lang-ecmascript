@@ -395,7 +395,8 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(63), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_REQUIRES_NEW));
   EXPECT_EQ(glecma_error_code_of_name(64), static_cast<uint32_t>(GLECMA_ERROR_CODE_ITERATOR_REQUIRES_NEW));
   EXPECT_EQ(glecma_error_code_of_name(67), static_cast<uint32_t>(GLECMA_ERROR_CODE_REDUCE_OF_NOTHING));
-  EXPECT_EQ(glecma_error_code_of_name(68), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(70), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROMISE_EXECUTOR_TWICE));
+  EXPECT_EQ(glecma_error_code_of_name(71), 0u);
 }
 
 // SetFunctionName (clause 10.2.9) of a symbol key: its description in brackets, after the prefix of an accessor, and
@@ -944,6 +945,10 @@ const struct {
      "async function f() { var it = g(); for (;;) { var r = await it.next(); out += r.value; if (r.done) break; } "
      "for await (var v of ['a', Promise.resolve('b')]) { out += v; } } f();",
         "kk2rab"},
+    {"var out = ''; class P extends Promise {} P.all([1, {then(f) { f(2); }}]).then((v) => { out += v.join(''); });"
+     "Promise.any([Promise.reject(3)]).catch((e) => { out += e.errors[0]; }); Promise.resolve(4).finally(() => 0)"
+     ".then((v) => { out += v; }); Array.fromAsync([5], async (x) => x + 1).then((v) => { out += v[0]; });",
+        "31246"},
     {"var out = ''; async function f() { return 1; } f(); function* g() { yield 1; yield 2; } var kept = g(); "
      "kept.next(); out = '' + kept.next().value;",
         "2"},

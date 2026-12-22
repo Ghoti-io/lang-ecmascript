@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2253,7 +2253,7 @@
+   %SetSlot(promise, 7, 8, undefined);
+   %SetSlot(promise, 7, 5, state);
+   if (state === 2 && %GetSlot(promise, 7, 9) === undefined) {
+-    %CallHook(3, promise, 0);
++    %CallHook(3, promise);
+   }
+   const n = %InternalMethod("Get", reactions, "length", reactions);
+   for (let i = 0; i < n; i++) {

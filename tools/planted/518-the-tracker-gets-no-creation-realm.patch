@@ -1,0 +1,13 @@
+--- a/src/interp/intrinsic.inc
++++ b/src/interp/intrinsic.inc
+@@ -100,7 +100,9 @@
+   case GLECMA_HOOK_PROMISE_REJECTION_TRACKER:
+     if (h->promise_rejection != NULL) {
+       GLECMA_Value realm = GLECMA_UNDEFINED;
+-      (void)glecma_islot_get(agent, v[0], GLECMA_ISLOT_PROMISE_REALM, &realm);
++      GLECMA_Handle now = GLECMA_NO_HANDLE;
++      (void)glecma_realm_current(agent, &now, NULL);
++      (void)glecma_handle_get(agent, now, &realm);
+       h->promise_rejection(h->promise_rejection_user, agent, v[0], glecma_number_value(v[1]) != 0.0, realm);
+     }
+     break;

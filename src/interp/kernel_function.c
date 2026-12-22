@@ -506,14 +506,16 @@ done:
   return status;
 }
 
-/* hidden_function(name, a, b, c): a function over the built-in routine `name` (builtins.def, a row no object holds), its
- * three values in the function's own slots: a job or a resolving function of the Promise machinery, which the dialect
- * cannot write as closures. Total over operands: a name that is no routine of the image answers `undefined`. */
+/* hidden_function(name, a, b, c, realm): a function over the built-in routine `name` (builtins.def, a row no object
+ * holds), its three values in slots of its own (CAPTURE_0 to CAPTURE_2): a job, a resolving function or another
+ * function of the Promise machinery, which the dialect cannot write as closures. It is a function of the realm given,
+ * and of the current one when that is no realm. Total over operands: a name that is no routine of the image answers
+ * `undefined`. */
 GLECMA_KernelStatus glecma_kernel_hidden_function(GLECMA_KernelCall * call) {
   GLECMA_Agent * agent = call->agent;
   GLECMA_Value nv = GLECMA_UNDEFINED;
   char name[64];
-  if (call->argc != 4 || glecma_handle_get(agent, call->args[0], &nv) != GLECMA_OK) {
+  if (call->argc != 5 || glecma_handle_get(agent, call->args[0], &nv) != GLECMA_OK) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
   uint32_t n = glecma_value_is_string(nv) ? glecma_string_value_length(nv) : 64u;
@@ -525,19 +527,24 @@ GLECMA_KernelStatus glecma_kernel_hidden_function(GLECMA_KernelCall * call) {
     name[i] = (char)glecma_string_value_unit_at(nv, i);
   }
   name[n] = '\0';
-  GLECMA_Handle realm = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE;
-  GLECMA_Result r = glecma_realm_current(agent, &realm, NULL);
+  GLECMA_Handle realm = call->args[4], proto = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE;
+  GLECMA_Value rv = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, realm, &rv);
+  GLECMA_Result r = glecma_value_is_realm(agent, rv) ? GLECMA_OK : glecma_realm_current(agent, &realm, NULL);
   if (r == GLECMA_OK) {
     r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &proto, NULL, NULL);
   }
   if (r == GLECMA_OK) {
     r = glecma_builtin_function_new(agent, name, proto, &fn, NULL);
   }
+  if (r == GLECMA_OK) {
+    glecma_native_function_set_realm(agent, fn, realm);
+  }
   if (r == GLECMA_ERR_INVALID) {
     call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
     return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
   }
-  static const uint32_t slots[3] = {GLECMA_ISLOT_BOUND_TARGET, GLECMA_ISLOT_BOUND_THIS, GLECMA_ISLOT_BOUND_ARGUMENTS};
+  static const uint32_t slots[3] = {GLECMA_ISLOT_CAPTURE_0, GLECMA_ISLOT_CAPTURE_1, GLECMA_ISLOT_CAPTURE_2};
   for (uint32_t i = 0; r == GLECMA_OK && i < 3; i++) {
     GLECMA_Value v = GLECMA_UNDEFINED;
     (void)glecma_handle_get(agent, call->args[1 + i], &v);

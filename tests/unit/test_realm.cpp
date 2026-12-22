@@ -80,13 +80,14 @@ TEST(Intrinsics, TheEnumIsTheListAndEveryRowIsNamed) {
     }
   }
   EXPECT_EQ(names.size(), static_cast<size_t>(GLECMA_INTRINSIC_COUNT));
-  EXPECT_EQ(populated, 55) << "what realm creation populates: M2's, M3's and the fundamental objects'";
+  EXPECT_EQ(populated, 56) << "what realm creation populates: M2's, M3's and the fundamental objects'";
   EXPECT_EQ(glecma_intrinsic_name(GLECMA_INTRINSIC_COUNT), nullptr);
   EXPECT_STREQ(glecma_intrinsic_name(GLECMA_INTRINSIC_OBJECT_PROTOTYPE), "%Object.prototype%");
   EXPECT_STREQ(glecma_intrinsic_feature(GLECMA_INTRINSIC_INTRINSICS_TEST_ONLY), "intrinsics-test-only");
   EXPECT_EQ(glecma_intrinsic_feature(GLECMA_INTRINSIC_OBJECT_PROTOTYPE), nullptr);
   EXPECT_EQ(glecma_intrinsic_filled_by(GLECMA_INTRINSIC_ASYNC_FUNCTION_PROTOTYPE), nullptr);
-  EXPECT_NE(glecma_intrinsic_filled_by(GLECMA_INTRINSIC_ASYNC_FUNCTION), nullptr) << "the constructor is M4's";
+  EXPECT_EQ(glecma_intrinsic_filled_by(GLECMA_INTRINSIC_ASYNC_FUNCTION), nullptr);
+  EXPECT_NE(glecma_intrinsic_filled_by(GLECMA_INTRINSIC_WEAK_REF), nullptr) << "the constructor is of a later story";
 }
 
 /* ---- Creation ---------------------------------------------------------------------------------- */
@@ -521,9 +522,9 @@ TEST(Realms, TheReportedRootSetIsTheSameWithOneRealmAndWithAThousand) {
     glecma_agent_root_counts(w.agent, &slots_many, &handles);
     EXPECT_EQ(handles, 0u);
   }
-  EXPECT_EQ(slots_one, 7u);
+  EXPECT_EQ(slots_one, 8u);
   EXPECT_EQ(slots_many, slots_one) << "no root slot is added by realms";
-  EXPECT_EQ(static_cast<int>(GLECMA_ROOT_COUNT), 7);
+  EXPECT_EQ(static_cast<int>(GLECMA_ROOT_COUNT), 8);
 }
 
 TEST(Realms, ACollectableRealmItsIntrinsicsAndItsUnitTableAreCollected) {

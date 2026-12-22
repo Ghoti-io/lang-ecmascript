@@ -1,0 +1,13 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2398,7 +2398,9 @@
+       result = e;
+       kind = 1;
+     }
+-    %CallHook(2, reaction[3]);
++    if (kind === 0) {
++      %CallHook(2, reaction[3]);
++    }
+   }
+   if (capability !== undefined) {
+     %Routine("promise_capability_settle", capability, kind, result);

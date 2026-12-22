@@ -40,6 +40,7 @@
 #include "interp/convert.h"
 #include "interp/coroutine.h"
 #include "builtins/image.h"
+#include "interp/jobs.h"
 #include "interp/kernel.h"
 #include "interp/seam.h"
 #include "unit/records.h"
@@ -1273,6 +1274,8 @@ static Flow begin_throw(Run * r, uint32_t pc) {
   return throw_current(r);
 }
 
+static Flow next_job(Run * r);
+
 /* Finds the handler for the pending exception, popping frames that have none. A continuation
  * record the exception reaches is delivered the exception (as an error status, once). Entered
  * with the frame whose instruction threw on top. */
@@ -1312,6 +1315,15 @@ static Flow throw_current(Run * r) {
       if (r->nested) {
         pop_top(r);
         return F_THROWN;
+      }
+      if (r->in->draining) {
+        // An exception that escapes a job ends that job alone (clause 9.5): the run's result is the script's, and the
+        // drain goes on.
+        (void)glecma_agent_set_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
+        r->in->site_set = false;
+        flush_fuel(r);
+        pop_top(r);
+        return next_job(r);
       }
       return end_guest(r);
     }
@@ -1790,7 +1802,6 @@ static Performed perform_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_
 
 static Flow do_return(Run * r, GLECMA_Value value);
 static Flow leave_frame(Run * r, GLECMA_Value value);
-static Flow next_job(Run * r);
 static Flow await_suspend(Run * r, uint32_t pc, GLECMA_Value answer);
 static Performed resume_coroutine(Run * r, uint32_t pc, GLECMA_Value object, uint32_t kind, GLECMA_Value value,
     GLECMA_Result * result);
@@ -2267,8 +2278,8 @@ static Flow conclude(Run * r, uint32_t pc, Performed p, GLECMA_Handle value, GLE
 static Flow next_job(Run * r) {
   GLECMA_Agent * agent = r->agent;
   for (;;) {
-    GLECMA_Value q = glecma_agent_root(agent, GLECMA_ROOT_JOB_QUEUE);
-    if (glecma_value_is_undefined(q)) {
+    glecma_clear_kept_objects(agent); // the script, or the job before this one, has ended
+    if (glecma_job_queue_empty(agent)) {
       r->in->draining = false;
       return F_END;
     }
@@ -2276,37 +2287,22 @@ static Flow next_job(Run * r) {
     if (s != GLECMA_OK) {
       return end_out_of_memory(r);
     }
-    GLECMA_Handle hq = GLECMA_NO_HANDLE, hjob = GLECMA_NO_HANDLE, hcb = GLECMA_NO_HANDLE, hargs = GLECMA_NO_HANDLE,
-                  hthis = GLECMA_NO_HANDLE;
-    GLECMA_Value head = GLECMA_UNDEFINED, cb = GLECMA_UNDEFINED, args = GLECMA_UNDEFINED, next = GLECMA_UNDEFINED;
-    s = glecma_handle_new(agent, q, &hq, NULL);
-    if (s == GLECMA_OK) {
-      (void)glecma_slots_get(agent, hq, 0, &head);
-      s = glecma_handle_new(agent, head, &hjob, NULL);
-    }
-    if (s == GLECMA_OK) {
-      (void)glecma_slots_get(agent, hjob, 0, &cb);
-      (void)glecma_slots_get(agent, hjob, 1, &args);
-      (void)glecma_slots_get(agent, hjob, 2, &next);
-      s = glecma_handle_new(agent, cb, &hcb, NULL);
-    }
-    if (s == GLECMA_OK) {
-      s = glecma_handle_new(agent, args, &hargs, NULL);
-    }
-    if (s == GLECMA_OK) {
-      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &hthis, NULL);
-    }
-    if (s == GLECMA_OK) {
-      if (glecma_value_is_undefined(next)) {
-        s = glecma_agent_set_root(agent, GLECMA_ROOT_JOB_QUEUE, GLECMA_UNDEFINED);
-      } else {
-        s = glecma_slots_set(agent, hq, 0, next);
-      }
+    // The job is taken once its handles exist, so a refusal loses none.
+    GLECMA_Handle hjob = GLECMA_NO_HANDLE, hcb = GLECMA_NO_HANDLE, hargs = GLECMA_NO_HANDLE, hthis = GLECMA_NO_HANDLE;
+    GLECMA_Handle * const all[] = {&hjob, &hcb, &hargs, &hthis};
+    for (size_t i = 0; s == GLECMA_OK && i < sizeof(all) / sizeof(all[0]); i++) {
+      s = glecma_handle_new(agent, GLECMA_UNDEFINED, all[i], NULL);
     }
     if (s != GLECMA_OK) {
       (void)glecma_scope_close(agent);
       return end_out_of_memory(r);
     }
+    GLECMA_Value cb = GLECMA_UNDEFINED, args = GLECMA_UNDEFINED;
+    (void)glecma_handle_set(agent, hjob, glecma_job_queue_take(agent));
+    (void)glecma_slots_get(agent, hjob, GLECMA_JOB_CALLBACK, &cb);
+    (void)glecma_slots_get(agent, hjob, GLECMA_JOB_ARGUMENTS, &args);
+    (void)glecma_handle_set(agent, hcb, cb);
+    (void)glecma_handle_set(agent, hargs, args);
     r->in->draining = true;
     GLECMA_Handle value = GLECMA_NO_HANDLE;
     GLECMA_Result result = GLECMA_OK;
@@ -2459,6 +2455,20 @@ general:
 static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result);
 static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
 static Flow decline(Run * r);
+
+/* The host operations of hooks.def by number, and how many operands each takes. */
+#define GLECMA_HOOK(id, number, arity, operation) GLECMA_HOOK_##id = (number),
+enum {
+#include "interp/hooks.def"
+  GLECMA_HOOK_COUNT
+};
+#undef GLECMA_HOOK
+#define GLECMA_HOOK(id, number, arity, operation) [number] = (arity),
+static const uint32_t hook_arity[] = {
+#include "interp/hooks.def"
+};
+#undef GLECMA_HOOK
+_Static_assert(sizeof(hook_arity) / sizeof(hook_arity[0]) == GLECMA_HOOK_COUNT, "the hooks are numbered in order");
 
 /* The number of each kernel of kernels.def, for the instructions that run one directly. */
 enum {

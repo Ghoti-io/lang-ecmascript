@@ -259,6 +259,8 @@ TEST(IteratorBrands, EachObjectCarriesItsRowOfBrandsDef) {
       {"[1][Symbol.iterator]().map(x => x)", "ITERATOR_HELPER"},
       {"Iterator.concat([1])", "ITERATOR_HELPER"},
       {"Iterator.from({next() {}})", "WRAP_FOR_VALID_ITERATOR"},
+      {"Promise.reject(1)", "PROMISE"},
+      {"Object.create(Promise.prototype)", ""},
       {"Object.setPrototypeOf((function* () {})(), Object.getPrototypeOf(Iterator.concat()))", "GENERATOR"},
       {"Object.create(Object.getPrototypeOf(Iterator.concat()))", ""},
   };

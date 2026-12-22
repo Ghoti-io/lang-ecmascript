@@ -219,6 +219,35 @@ typedef struct {
    *  the access. NULL drops it; the watches stay set. */
   void (*watch)(void * user, GLECMA_Agent * agent, const GLECMA_WatchAccess * access);
   void * watch_user;
+  /** HostEnqueuePromiseJob (clause 9.5.5): given each promise job, once, with
+   *  the realm it is to run for (undefined where the clause gives it none).
+   *  The hook replaces the queue and its policy, never the drain: the run's
+   *  drain runs what the engine's queue holds, and a hook that wants a job run
+   *  there, now or later, gives it back with ::glecma_job_queue_push
+   *  (interp/jobs.h). A job it holds is its own to keep alive. NULL is the
+   *  engine's queue, first in, first out. */
+  void (*enqueue_promise_job)(void * user, GLECMA_Agent * agent, GLECMA_Value job, GLECMA_Value realm);
+  void * enqueue_promise_job_user;
+  /** HostMakeJobCallback (clause 9.5.2): given a function when it is passed
+   *  to what will schedule it (at `then`, not when the reaction is enqueued),
+   *  answers the [[HostDefined]] value kept with it, a number or a value the
+   *  host keeps alive. NULL answers undefined, the edition's empty. */
+  GLECMA_Value (*make_job_callback)(void * user, GLECMA_Agent * agent, GLECMA_Value callback);
+  void * make_job_callback_user;
+  /** HostCallJobCallback (clause 9.5.3) as two notifications around the call
+   *  the engine makes, each given the [[HostDefined]] value: before it, and
+   *  after it has returned or thrown. No C frame of the host stays under the
+   *  job. The pair stays open across a pause inside the call; a run that ends
+   *  inside it for good (a limit, a termination) sends no second one. */
+  void (*job_callback_enter)(void * user, GLECMA_Agent * agent, GLECMA_Value host_defined);
+  void * job_callback_enter_user;
+  void (*job_callback_leave)(void * user, GLECMA_Agent * agent, GLECMA_Value host_defined);
+  void * job_callback_leave_user;
+  /** HostPromiseRejectionTracker (clause 27.2.1.9): given a promise rejected
+   *  with no handler (`handled` false), or one so rejected that is given its
+   *  first handler (`handled` true), and the realm the promise was made in. */
+  void (*promise_rejection)(void * user, GLECMA_Agent * agent, GLECMA_Value promise, bool handled, GLECMA_Value realm);
+  void * promise_rejection_user;
 } GLECMA_InternalHooks;
 
 /** @brief Replaces the agent's internal hooks (copied). ::GLECMA_ERR_INVALID
@@ -544,15 +573,17 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_object_no_indexed_cell(GLECMA_Agent * a
     uint32_t n, GLECMA_Handle * out_cell, GLECMA_Failure * failure);
 
 /**
- * @brief A cell of kind ITERATOR_PROTOTYPE_INITIAL, valid now and while none
- *   of the `n` objects has an own property of any of the `key_count` keys
- *   defined, set or deleted (one that is absent stays absent) and none has its
- *   prototype changed. A handle in the top scope; a GC point.
- * @return ::GLECMA_OK; ::GLECMA_ERR_LIMIT naming `handles` or `memory`;
- *   ::GLECMA_ERR_OOM.
+ * @brief Registers a cell of a realm's own objects (::glecma_cell_new of a
+ *   kind that names properties: the iterator prototypes' and the Promise
+ *   group's) under one property key of one object, whether the object has the
+ *   property or not. A change of that property by any route invalidates the
+ *   cell, and so does, for the kinds that say so, a change of the object's
+ *   prototype.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_LIMIT; ::GLECMA_ERR_OOM (a cell nobody
+ *   holds may stay registered, which is harmless).
  */
-GLECMA_INTERNAL_API GLECMA_Result glecma_object_iterator_cell(GLECMA_Agent * agent, const GLECMA_Handle * objects,
-    uint32_t n, const GLECMA_Handle * keys, uint32_t key_count, GLECMA_Handle * out_cell, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_name_cell(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle key, GLECMA_Handle cell, GLECMA_Failure * failure);
 
 /* ---- The watch bits -------------------------------------------------------------------------- */
 

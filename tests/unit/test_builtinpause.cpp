@@ -136,6 +136,18 @@ const char * const programs[] = {
     "var AFTER = [], log = AFTER; async function* g() { try { yield 1; yield 2; } finally { await null; log.push('fin'); } } var i = g();"
     " function see(p) { p.then(function (r) { log.push(r.value + ':' + r.done); }); } see(i.next()); see(i.next()); see(i.return(9)); see(i.next());"
     " log.push('sync'); log.join();",
+    // reaction jobs, a thenable's job, element functions of each combinator, finally's functions and an await's
+    // continuation, each of them running script that is itself paused; the log has each once, in order
+    "var AFTER = []; function s(x) { var t = ''; for (var i = 0; i < 3; i++) t += x; return t; } function log(x) { AFTER.push(s(x)); }"
+    " var th = {then(f) { log('t'); f({toString() { return s('v'); }}); }}; Promise.all([1, th, Promise.resolve(2)]).then(v => log(v.join('')));"
+    " Promise.allSettled([Promise.reject(3), th]).then(v => log(v[0].reason)); Promise.any([Promise.reject(4), th]).then(log);"
+    " Promise.any([Promise.reject(5)]).catch(e => log(e.errors[0])); Promise.race([th]).finally(() => log('f')).then(log);"
+    " (async () => { for (let i = 0; i < 3; i++) { await null; log('w' + i); } })(); log('sync'); 1;",
+    // a subclass, whose capabilities, `then` and species are script, and Array.fromAsync with a mapper that waits
+    "var AFTER = [], log = AFTER; class P extends Promise { constructor(e) { super(e); log.push('c'); } then(a, b) { log.push('t'); return super.then(a, b); }"
+    " static resolve(x) { log.push('r'); return super.resolve(x); } } P.all([1, 2]).then(v => { log.push(v.join('')); });"
+    " P.try(() => 5).finally(() => 6).then(v => { log.push(v); }); Array.fromAsync([1, P.resolve(2)], async x => { await 0; return x * 2; })"
+    ".then(v => { log.push(v.join('')); }); 1;",
 };
 
 // One program for each of the thirteen traps: the trap counts itself, logs what it was handed and forwards, so the

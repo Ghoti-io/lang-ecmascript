@@ -58,3 +58,6 @@ GLECMA_ISLOT(NAMESPACE_RESOLVER, 29, "the number of the binding resolver of the 
 GLECMA_ISLOT(IMMUTABLE_PROTOTYPE, 30, "true on %Object.prototype%, an immutable prototype exotic object (clause 10.4.7)")
 GLECMA_ISLOT(UNDERLYING_ITERATORS, 31, "[[UnderlyingIterators]] of an iterator helper: the iterator, or null for an empty list")
 GLECMA_ISLOT(ITERATED, 32, "[[Iterated]] of a wrapper Iterator.from makes: [iterator, next]")
+GLECMA_ISLOT(CAPTURE_0, 33, "the first value a function the engine makes by name was made with (the kernel hidden_function)")
+GLECMA_ISLOT(CAPTURE_1, 34, "the second such value")
+GLECMA_ISLOT(CAPTURE_2, 35, "the third such value")

@@ -1,0 +1,18 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ */
+
+/*
+ * The host operations the internal dialect asks for with %CallHook(number, ...): GLECMA_HOOK(id, number, arity,
+ * operation). Each is a row of the agent's internal hooks (GLECMA_InternalHooks, object/object.h): plain C that runs no
+ * script, allocates nothing in the heap and is no GC point, whose absence is the edition's default. The numbers are
+ * those the dialect writes; a row is only appended.
+ */
+GLECMA_HOOK(MAKE_JOB_CALLBACK, 0, 1, "HostMakeJobCallback(callback): answers [[HostDefined]]")
+GLECMA_HOOK(JOB_CALLBACK_ENTER, 1, 1, "HostCallJobCallback, before the call the engine makes: [[HostDefined]]")
+GLECMA_HOOK(JOB_CALLBACK_LEAVE, 2, 1, "HostCallJobCallback, after the call has returned or thrown: [[HostDefined]]")
+GLECMA_HOOK(PROMISE_REJECTION_TRACKER, 3, 2, "HostPromiseRejectionTracker(promise, operation): 0 reject, 1 handle")

@@ -33,7 +33,7 @@
 %ArrayBuffer%	ARRAY_BUFFER	table	-	M4 s11
 %ArrayIteratorPrototype%	ARRAY_ITERATOR_PROTOTYPE	table	-	M2
 %AsyncFromSyncIteratorPrototype%	ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE	table	-	M3
-%AsyncFunction%	ASYNC_FUNCTION	table	-	M4 s8
+%AsyncFunction%	ASYNC_FUNCTION	table	-	M4 s8 done
 %AsyncGeneratorFunction%	ASYNC_GENERATOR_FUNCTION	table	-	M4 s7 done
 %AsyncGeneratorPrototype%	ASYNC_GENERATOR_PROTOTYPE	table	-	M3
 %AsyncIteratorPrototype%	ASYNC_ITERATOR_PROTOTYPE	table	-	M2

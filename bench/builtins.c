@@ -25,10 +25,12 @@
  * scalar built-in with its layer-1 fast path, the same call with the agent forced to the general path (the dialect's
  * steps), the same call to a built-in that is a kernel bound directly, and a callback-heavy built-in (a join over
  * objects whose toString is script). A second group reads and writes a property through a proxy, with and without a
- * trap, beside the same on the object, and a third walks a generator through a chain of iterator helpers and through the
- * same work written by hand. Each case is a script of one loop compiled and run in a realm with the built-ins,
+ * trap, beside the same on the object, a third walks a generator through a chain of iterator helpers and through the
+ * same work written by hand, and a fourth runs promise jobs. Each case is a script of one loop compiled and run in a realm with the built-ins,
  * timed from the run's start to its end, and reported as nanoseconds an iteration; the empty loop is measured first, and
- * the call's own cost is the case's figure less the empty loop's.
+ * the call's own cost is the case's figure less the empty loop's. The first three groups keep their counters in global
+ * variables, so their empty loop is mostly the general path of global access; the fourth has its loop in a function and an
+ * empty loop of its own. New cases take the second form.
  *
  *   builtins          the cases, nine repeats each
  *   builtins --smoke  1,000 iterations, once
@@ -143,6 +145,16 @@ static void report(const char * label, const char * body, int64_t n, bool genera
   }
 }
 
+/* A case whose loop is inside a function, against the empty loop inside a function (the first call). */
+static void report_in(const char * label, const char * body, int64_t n) {
+  static double function_loop_ns = 0.0;
+  const double global_loop_ns = empty_loop_ns;
+  empty_loop_ns = function_loop_ns;
+  report(label, body, n, false, 1);
+  function_loop_ns = empty_loop_ns;
+  empty_loop_ns = global_loop_ns;
+}
+
 int main(int argc, char ** argv) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--smoke") == 0) {
@@ -212,6 +224,13 @@ int main(int argc, char ** argv) {
   snprintf(body, sizeof(body), "%sfor (var y of g(N ).map(function (x) { return x * 2; }).filter(function (y) { return y %% 3 !== 0; })"
            ".take(N )) { s += y; } s = N ;", gen);
   report("map, filter and take of a generator's helpers", body, n, false, 1);
+  /* Promise jobs: the run drains them, so a case's figure holds the making of its promises and the running of its jobs. */
+  report_in("empty loop, inside a function", "function f() { var s = 0; for (var i = 0; i < N; i++) { s += i; } return i; } f();", n);
+  report_in("a chain of then calls", "function g(x) { return x + 1; } function f() { var p = Promise.resolve(0);"
+            " for (var i = 0; i < N; i++) { p = p.then(g); } return i; } f();", m);
+  report_in("Promise.all over that many promises", "function f() { var a = []; for (var i = 0; i < N; i++) { a[i] = Promise.resolve(i); }"
+            " Promise.all(a); return i; } f();", m);
+  report_in("an await loop", "async function g() { for (var i = 0; i < N; i++) { await i; } } function f() { g(); return N ; } f();", m);
   printf("(sink %llx)\n", (unsigned long long)sink);
   return 0;
 }

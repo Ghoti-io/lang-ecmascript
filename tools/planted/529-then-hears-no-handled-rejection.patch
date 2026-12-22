@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2446,7 +2446,7 @@
+     %Routine("promise_enqueue_reaction", fulfill, %GetSlot(promise, 7, 6));
+   } else {
+     if (%GetSlot(promise, 7, 9) === undefined) {
+-      %CallHook(3, promise, 1);
++      ;
+     }
+     %Routine("promise_enqueue_reaction", reject, %GetSlot(promise, 7, 6));
+   }

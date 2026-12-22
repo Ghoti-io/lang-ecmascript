@@ -80,51 +80,34 @@ static bool has_brand(const GLECMA_Agent * agent, GLECMA_Value v, uint32_t brand
   }
 }
 
-/* The slots of a job: [callback, arguments, next]; the queue root is [head, tail]. */
-static GLECMA_Result enqueue_job(Run * r, GLECMA_Handle callback, GLECMA_Handle args) {
-  GLECMA_Agent * agent = r->agent;
-  GLECMA_Handle job = GLECMA_NO_HANDLE, queue = GLECMA_NO_HANDLE;
-  GLECMA_Result s = glecma_slots_new(agent, 3, &job, NULL);
-  GLECMA_Value v = GLECMA_UNDEFINED;
-  if (s == GLECMA_OK) {
-    (void)glecma_handle_get(agent, callback, &v);
-    s = glecma_slots_set(agent, job, 0, v);
-  }
-  if (s == GLECMA_OK) {
-    (void)glecma_handle_get(agent, args, &v);
-    s = glecma_slots_set(agent, job, 1, v);
-  }
-  GLECMA_Value q = glecma_agent_root(agent, GLECMA_ROOT_JOB_QUEUE);
-  if (s == GLECMA_OK && glecma_value_is_undefined(q)) {
-    s = glecma_slots_new(agent, 2, &queue, NULL);
-    if (s == GLECMA_OK) {
-      (void)glecma_handle_get(agent, job, &v);
-      s = glecma_slots_set(agent, queue, 0, v);
-      if (s == GLECMA_OK) {
-        s = glecma_slots_set(agent, queue, 1, v);
-      }
+/* %CallHook(number, ...): a host operation of interp/hooks.def, or the edition's default when the agent has no hook for
+ * it. The hook is plain C that allocates nothing, so the words it is given hold for the call. */
+static GLECMA_Value call_hook(GLECMA_Agent * agent, uint32_t hook, const GLECMA_Value * v) {
+  const GLECMA_InternalHooks * h = &agent->hooks;
+  switch (hook) {
+  case GLECMA_HOOK_MAKE_JOB_CALLBACK:
+    return h->make_job_callback != NULL ? h->make_job_callback(h->make_job_callback_user, agent, v[0]) : GLECMA_UNDEFINED;
+  case GLECMA_HOOK_JOB_CALLBACK_ENTER:
+    if (h->job_callback_enter != NULL) {
+      h->job_callback_enter(h->job_callback_enter_user, agent, v[0]);
     }
-    if (s == GLECMA_OK) {
-      (void)glecma_handle_get(agent, queue, &v);
-      s = glecma_agent_set_root(agent, GLECMA_ROOT_JOB_QUEUE, v);
+    break;
+  case GLECMA_HOOK_JOB_CALLBACK_LEAVE:
+    if (h->job_callback_leave != NULL) {
+      h->job_callback_leave(h->job_callback_leave_user, agent, v[0]);
     }
-  } else if (s == GLECMA_OK) {
-    s = glecma_handle_new(agent, q, &queue, NULL);
-    GLECMA_Value tail = GLECMA_UNDEFINED, jv = GLECMA_UNDEFINED;
-    if (s == GLECMA_OK) {
-      (void)glecma_slots_get(agent, queue, 1, &tail);
-      (void)glecma_handle_get(agent, job, &jv);
-      GLECMA_Handle t = GLECMA_NO_HANDLE;
-      s = glecma_handle_new(agent, tail, &t, NULL);
-      if (s == GLECMA_OK) {
-        s = glecma_slots_set(agent, t, 2, jv);
-      }
-      if (s == GLECMA_OK) {
-        s = glecma_slots_set(agent, queue, 1, jv);
-      }
+    break;
+  case GLECMA_HOOK_PROMISE_REJECTION_TRACKER:
+    if (h->promise_rejection != NULL) {
+      GLECMA_Value realm = GLECMA_UNDEFINED;
+      (void)glecma_islot_get(agent, v[0], GLECMA_ISLOT_PROMISE_REALM, &realm);
+      h->promise_rejection(h->promise_rejection_user, agent, v[0], glecma_number_value(v[1]) != 0.0, realm);
     }
+    break;
+  default:
+    break;
   }
-  return s;
+  return GLECMA_UNDEFINED;
 }
 
 static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
@@ -501,17 +484,21 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   }
   case GLECMA_OP_IntrinsicEnqueueJob: {
     dst = UINT32_MAX;
-    // (callee, args RANGE, COUNT): the job's function, then its arguments.
+    // (callee, args RANGE, COUNT): the job's function, then the realm the job is for (undefined for none), then the
+    // function's arguments.
     uint32_t first = (uint32_t)in->operands[1], count = (uint32_t)in->operands[2];
     s = glecma_handle_new(agent, SLOT(r, in->operands[0]), &h1, NULL);
     if (s == GLECMA_OK) {
-      s = glecma_slots_new(agent, count, &args, NULL);
-    }
-    for (uint32_t i = 0; s == GLECMA_OK && i < count; i++) {
-      s = glecma_slots_set(agent, args, i, SLOT(r, first + i));
+      s = glecma_handle_new(agent, count == 0 ? GLECMA_UNDEFINED : SLOT(r, first), &h2, NULL);
     }
     if (s == GLECMA_OK) {
-      s = enqueue_job(r, h1, args);
+      s = glecma_slots_new(agent, count == 0 ? 0 : count - 1, &args, NULL);
+    }
+    for (uint32_t i = 1; s == GLECMA_OK && i < count; i++) {
+      s = glecma_slots_set(agent, args, i - 1, SLOT(r, first + i));
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_job_enqueue(agent, h1, args, h2);
     }
     if (s == GLECMA_OK) {
       s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
@@ -522,9 +509,12 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     break;
   }
   case GLECMA_OP_IntrinsicCallHook: {
-    // A host hook the host registered by id; none is registered until the host API's registration exists, and
-    // an absent hook answers undefined.
+    // The handle is made first, so that a refusal of it runs the instruction again with the hook not yet called.
+    uint32_t hook = (uint32_t)in->operands[1], count = (uint32_t)in->operands[3];
     s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
+    if (s == GLECMA_OK && hook < GLECMA_HOOK_COUNT && count == hook_arity[hook]) {
+      (void)glecma_handle_set(agent, value, call_hook(agent, hook, &SLOT(r, in->operands[2])));
+    }
     break;
   }
   case GLECMA_OP_IntrinsicRoutine: {

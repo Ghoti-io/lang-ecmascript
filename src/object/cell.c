@@ -462,7 +462,7 @@ GLECMA_Result glecma_object_no_indexed_cell(GLECMA_Agent * agent, const GLECMA_H
   return glecma_object_ok(failure);
 }
 
-/* ---- Cells of named properties: a global binding, the iterator prototypes ---------------- */
+/* ---- Cells of named properties: a global binding, a realm's own objects ---------------- */
 
 bool glecma_object_has_global_cells(GLECMA_Value object) {
   const GLECMA_Object * o = glecma_cell_of(object);
@@ -470,16 +470,42 @@ bool glecma_object_has_global_cells(GLECMA_Value object) {
          glecma_value_is_object(((const GLECMA_ProtoInfo *)glecma_cell_of(o->info))->globals);
 }
 
+/* The kinds of cell that name properties of a realm's own objects, and the rows of their stores: a change of a named
+ * property (deleted, set, defined), and of the prototype of an object the cell names, or the count for a kind whose fact
+ * says nothing of a prototype. */
+typedef struct {
+  GLECMA_CellKind kind;
+  GLECMA_CellStore deleted, set, defined, prototype;
+} NamedKind;
+
+static const NamedKind named_kinds[] = {
+  {GLECMA_CELL_ITERATOR_PROTOTYPE_INITIAL, GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DELETED,
+    GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_SET, GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DEFINED,
+    GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROTOTYPE_CHANGED},
+  {GLECMA_CELL_PROMISE_PROTOTYPE_INITIAL, GLECMA_CELL_STORE_PROMISE_PROTOTYPE_INITIAL_PROPERTY_DELETED,
+    GLECMA_CELL_STORE_PROMISE_PROTOTYPE_INITIAL_PROPERTY_SET, GLECMA_CELL_STORE_PROMISE_PROTOTYPE_INITIAL_PROPERTY_DEFINED,
+    GLECMA_CELL_STORE_PROMISE_PROTOTYPE_INITIAL_PROTOTYPE_CHANGED},
+  {GLECMA_CELL_PROMISE_SPECIES, GLECMA_CELL_STORE_PROMISE_SPECIES_PROPERTY_DELETED,
+    GLECMA_CELL_STORE_PROMISE_SPECIES_PROPERTY_SET, GLECMA_CELL_STORE_PROMISE_SPECIES_PROPERTY_DEFINED,
+    GLECMA_CELL_STORE_COUNT},
+};
+
+static const NamedKind * named_kind(const GLECMA_ValidityCell * cell) {
+  for (size_t i = 0; i < sizeof(named_kinds) / sizeof(named_kinds[0]); i++) {
+    if (cell->kind == (uint32_t)named_kinds[i].kind) {
+      return &named_kinds[i];
+    }
+  }
+  return NULL;
+}
+
 /* The store row of the cell's own kind that a change of a named property, given as the global binding's row, is. */
 static GLECMA_CellStore store_of_kind(const GLECMA_ValidityCell * cell, GLECMA_CellStore store) {
-  if (cell->kind != GLECMA_CELL_ITERATOR_PROTOTYPE_INITIAL) {
-    return store;
-  }
-  return store == GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DELETED
-      ? GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DELETED
-      : store == GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_SET
-          ? GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_SET
-          : GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DEFINED;
+  const NamedKind * k = named_kind(cell);
+  return k == NULL                                              ? store
+      : store == GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DELETED ? k->deleted
+      : store == GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_SET     ? k->set
+                                                                   : k->defined;
 }
 
 /* The (key, cell) pairs registered with the object, or NULL. */
@@ -520,8 +546,9 @@ void glecma_named_prototype_changed(GLECMA_Agent * agent, GLECMA_Value object) {
   GLECMA_Value * words = key_cells(object, &holder, &n);
   for (uint32_t i = 0; words != NULL && i + 1u < n && words[i] != GLECMA_UNDEFINED; i += 2u) {
     const GLECMA_ValidityCell * c = cell_cell(agent, words[i + 1u]);
-    if (c != NULL && c->kind == GLECMA_CELL_ITERATOR_PROTOTYPE_INITIAL) {
-      invalidate(agent, words[i + 1u], GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROTOTYPE_CHANGED);
+    const NamedKind * k = c == NULL ? NULL : named_kind(c);
+    if (k != NULL && k->prototype != GLECMA_CELL_STORE_COUNT) {
+      invalidate(agent, words[i + 1u], k->prototype);
       glecma_store(agent, holder, &words[i + 1u], GLECMA_UNDEFINED);
     }
   }
@@ -595,29 +622,10 @@ GLECMA_Result glecma_global_property_cell(GLECMA_Agent * agent, GLECMA_Handle ob
   return r;
 }
 
-/* ---- The iterator prototypes' cell -------------------------------------------------- */
+/* ---- The cells of a realm's own objects ------------------------------------------------ */
 
-GLECMA_Result glecma_object_iterator_cell(GLECMA_Agent * agent, const GLECMA_Handle * objects, uint32_t n,
-    const GLECMA_Handle * keys, uint32_t key_count, GLECMA_Handle * out_cell, GLECMA_Failure * failure) {
-  GLECMA_Handle cell;
-  GLECMA_Result r = glecma_cell_new(agent, GLECMA_CELL_ITERATOR_PROTOTYPE_INITIAL, &cell, failure);
-  if (r != GLECMA_OK) {
-    return r;
-  }
-  r = glecma_scope_open(agent, failure);
-  if (r != GLECMA_OK) {
-    return r;
-  }
-  // A refusal part way leaves it registered with some: harmless, since nothing holds it.
-  for (uint32_t i = 0; r == GLECMA_OK && i < n; i++) {
-    r = glecma_proto_info_ensure(agent, objects[i], failure);
-    for (uint32_t k = 0; r == GLECMA_OK && k < key_count; k++) {
-      r = register_key_cell(agent, objects[i], keys[k], cell, failure);
-    }
-  }
-  (void)glecma_scope_close(agent);
-  if (r == GLECMA_OK) {
-    *out_cell = cell;
-  }
-  return r;
+GLECMA_Result glecma_object_name_cell(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key, GLECMA_Handle cell,
+    GLECMA_Failure * failure) {
+  GLECMA_Result r = glecma_proto_info_ensure(agent, object, failure);
+  return r == GLECMA_OK ? register_key_cell(agent, object, key, cell, failure) : r;
 }

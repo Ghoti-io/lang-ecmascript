@@ -1,6 +1,6 @@
 --- a/src/realm/realm.c
 +++ b/src/realm/realm.c
-@@ -607,10 +607,7 @@
+@@ -655,10 +655,7 @@
    if (r != GLECMA_OK) {
      return r;
    }
@@ -9,6 +9,6 @@
 -    glecma_store(agent, rc, &rc->no_indexed_cell, glecma_hv(agent, cell));
 -  }
 +  (void)cell;
-   return bind_iterator_cell(agent, realm, failure);
+   return bind_named_cells(agent, realm, failure);
  }
  

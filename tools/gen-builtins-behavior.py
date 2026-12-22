@@ -28,7 +28,8 @@ something it has not built.
 
 Some programs hand a built a proxy whose every trap records that it ran, and with what, before it forwards: the trace
 then holds which internal methods the built used and in what order. The fixed programs include one over every internal
-method, and one whose traps lie in each way an invariant of the edition refuses.
+method, and one whose traps lie in each way an invariant of the edition refuses. The last programs are generated
+interleavings of promise jobs.
 
 Usage: gen-builtins-behavior.py --out DIR --count N --seed S [--root DIR]
 """
@@ -212,10 +213,11 @@ def read_built(root):
                "%GeneratorPrototype%": "Object.getPrototypeOf(function* () {}).prototype",
                "AsyncGeneratorFunction": "Object.getPrototypeOf(async function* () {}).constructor",
                "AsyncGeneratorFunction.prototype": "Object.getPrototypeOf(async function* () {})",
+               "AsyncFunction": "Object.getPrototypeOf(async function () {}).constructor",
+               "AsyncFunction.prototype": "Object.getPrototypeOf(async function () {})",
                "%AsyncGeneratorPrototype%": "Object.getPrototypeOf(async function* () {}).prototype",
                "%AsyncIteratorPrototype%": "Object.getPrototypeOf(Object.getPrototypeOf(async function* () {}).prototype)"}
-    # No program can reach the first; the second waits for its constructor.
-    skip_owner = ("%AsyncFromSyncIteratorPrototype%", "AsyncFunction.prototype")
+    skip_owner = ("%AsyncFromSyncIteratorPrototype%",)  # no program can reach it
     functions, data = [], []
     with open(os.path.join(root, "tests", "data-edition-properties.tsv"), encoding="utf-8") as handle:
         next(handle)
@@ -226,9 +228,9 @@ def read_built(root):
             holder = holders.get(owner, owner)
             prop = "Symbol." + key[2:] if key.startswith("@@") else '"%s"' % key
             data.append((holder, prop))
-            # An async generator's methods answer a rejected promise for a bad receiver, which nobody would handle:
-            # ITERATOR_PROGRAMS calls them.
-            if role == "DATA" and length != "-" and owner != "%AsyncGeneratorPrototype%" and \
+            # An async generator's methods answer a rejected promise for a bad receiver, and Array.fromAsync for a bad
+            # argument, which nobody would handle: the iterator programs and the promise programs call them.
+            if role == "DATA" and length != "-" and owner != "%AsyncGeneratorPrototype%" and key != "fromAsync" and \
                     not (owner == "Global" and key in ("eval", "Function")):
                 functions.append(("%s[%s]" % (holder, prop), owner, key))
     return functions, data
@@ -553,6 +555,160 @@ def legacy_programs(pruned):
             for body in (shapes, calls, args)]
 
 
+# ---- Promises. A program makes promises of every kind, some settled later by a job, joins them, and writes what each
+# handler is given, while one chain of jobs writes a bar as each of its jobs runs: the trace places every handler between
+# two bars, so the two engines agree only when they run the same jobs in the same order.
+
+PROMISE_PRELUDE = r'''
+var __later = [], __bars = 0;
+function __bar() { __log("|"); if (++__bars < 60) Promise.resolve().then(__bar); }
+function __see(name, p) {
+  try { p.then(function (v) { __log(name + "=" + __show(v)); }, function (e) { __log(name + "!" + __show(e)); }); }
+  catch (e) { __log(name + " threw " + __show(e)); }
+}
+function __show(v) {
+  if (v instanceof AggregateError) return v.message + __fmt(v.errors, 0);
+  if (v instanceof Error) return v.constructor.name;
+  if (v !== null && typeof v === "object" && "status" in v) return v.status + ":" + __show("value" in v ? v.value : v.reason);
+  if (Array.isArray(v)) { var s = "["; for (var i = 0; i < v.length; i++) s = s + (i in v ? __show(v[i]) : "hole") + ";"; return s + "]"; }
+  return __fmt(v, 0);
+}
+function __thenable(name, how, v) {
+  return {then: function (f, r) {
+    __log(name + ".then" + arguments.length);
+    if (how === 0) f(v);
+    else if (how === 1) r(v);
+    else if (how === 2) throw v;
+    else if (how === 3) { f(v); throw 0; }
+    else if (how === 4) Promise.resolve().then(function () { f(v); });
+    else { f(v); f(1); r(2); }
+  }};
+}
+class Sub extends Promise {
+  constructor(e) { super(e); __log("new Sub"); }
+  then(a, b) { __log("Sub.then"); return super.then(a, b); }
+}
+class Plain extends Promise { static get [Symbol.species]() { __log("species"); return Promise; } }
+class Own extends Promise { static resolve(v) { __log("Own.resolve"); return super.resolve(v); } }
+function __iter(values, wrong) {
+  var i = 0;
+  return {[Symbol.iterator]: function () { return {
+    next: function () { __log("next"); if (wrong === 1 && i === 1) throw "next"; return {done: i >= values.length, value: values[i++]}; },
+    "return": function () { __log("return"); if (wrong === 2) throw "return"; return {}; }}; }};
+}
+'''
+
+
+# `next` of a synchronous iterator throws under `for await`: the iterator failed, so nothing closes it.
+FOR_AWAIT_NEXT_THROWS = r'''
+(async function () { try { for await (var x of __iter([1, 2], 1)) __log("x " + x); } catch (e) { __log("c " + e); } })();
+var __jobs = Promise.resolve(); for (var __i = 0; __i < 40; __i++) __jobs = __jobs.then(function () {});
+__jobs.then(function () { return __t; });
+'''
+
+
+# A step of Array.fromAsync fails, the call of `next` or the value it answers: the function is rejected at once. In the
+# second the value's rejection closes the iterator, by the async-from-sync iterator, once.
+FROM_ASYNC_STEP_FAILS = r'''
+Promise.resolve().then(__bar);
+__see("a", Array.fromAsync(__iter([1, 2], 1)));
+__see("b", Array.fromAsync(__iter([1, Promise.reject(2)], 0)));
+__see("c", Array.fromAsync([Promise.reject(3)]));
+var __jobs = Promise.resolve(); for (var __i = 0; __i < 40; __i++) __jobs = __jobs.then(function () {});
+__jobs.then(function () { return __t; });
+'''
+
+
+def promise_program(rng, pruned):
+    count = [0]
+    made = []
+
+    def value():
+        choice = rng.randrange(8)
+        if choice < 3 and made:
+            return rng.choice(made)
+        if choice == 3:
+            count[0] += 1
+            return "__thenable('t%d', %d, %s)" % (count[0], rng.randrange(6), rng.choice(made + ["'v'", "8"]))
+        return rng.choice(("1", "'s'", "undefined", "null", "new Error('m')", "[1]"))
+
+    def handler():
+        count[0] += 1
+        name = "h%d" % count[0]
+        kind = rng.randrange(6)
+        if kind == 0:
+            return rng.choice(("undefined", "5", "null"))
+        body = "__log('%s ' + __show(v)); " % name
+        if kind == 1:
+            body += "throw %s;" % value()
+        elif kind == 2:
+            body += "return %s;" % value()
+        elif kind == 3:
+            body += "return Promise.%s(%s);" % (rng.choice(("resolve", "reject")), value())
+        elif kind == 4 and rng.random() < 0.7:
+            body += "for (var i = 0; i < __later.length; i++) __later[i]('late');"
+        elif kind == 5:
+            return "async function (v) { %sreturn await %s; }" % (body, value())
+        return "function (v) { %s}" % body
+
+    def items():
+        return "[%s]" % ", ".join(value() for _ in range(rng.randrange(4)))
+
+    def iterable(wrongs=(0, 1, 2)):
+        return items() if rng.random() < 0.7 else "__iter(%s, %d)" % (items(), rng.choice(wrongs))
+
+    def constructor():
+        return rng.choice(("Promise", "Promise", "Promise", "Sub", "Plain", "Own"))
+
+    def expression():
+        kind = rng.randrange(17)
+        if kind < 2:
+            return "%s.%s(%s)" % (constructor(), rng.choice(("resolve", "resolve", "reject")), value())
+        if kind == 2:
+            return "new %s(function (f, r) { %s(%s); %s })" % (
+                constructor(), rng.choice("fr"), value(), rng.choice(("", "throw 9;", "f(3);")))
+        if kind == 3:
+            return "new %s(function (f, r) { __later[__later.length] = %s; })" % (constructor(), rng.choice("fr"))
+        if kind < 7 and made:
+            return "%s.then(%s, %s)" % (rng.choice(made), handler(), handler())
+        if kind == 7 and made:
+            return "%s.catch(%s)" % (rng.choice(made), handler())
+        if kind < 10 and made:
+            return "%s.finally(%s)" % (rng.choice(made), handler())
+        if kind < 13:
+            return "%s.%s(%s)" % (constructor(), rng.choice(("all", "allSettled", "any", "race")), iterable())
+        if kind == 13:
+            return "%s.try(%s, %s)" % (constructor(), handler(), value())
+        if kind == 14:
+            return ("(async function () { try { var a = await %s; __log('a ' + __show(a)); for await (var x of %s) __log('x ' + __show(x));"
+                    " return %s; } catch (e) { __log('c ' + __show(e)); return await %s; } })()"
+                    # A `next` that throws under `for await` is in one fixed program: the other engine then closes the iterator.
+                    % (value(), iterable((0, 2)), value(), value()))
+        if kind == 15:
+            # Over values that fulfill and an iterator that does not fail. When a step fails the other engine closes the
+            # iterator (one fixed program has that), and when the closing throws it never ends.
+            values = ", ".join(rng.choice(("1", "'s'", "Promise.resolve(2)", "new Sub(function (f) { f(3); })",
+                                           "__thenable('q', %d, 4)" % rng.choice((0, 3, 4, 5)))) for _ in range(rng.randrange(4)))
+            return "Array.fromAsync(%s%s)" % (rng.choice(("[%s]", "__iter([%s], 0)")) % values, rng.choice(("", ", " + handler())))
+        # A return of a promise that rejects is in one fixed program, for the other engine's sake as well.
+        how = rng.choice(("next", "return", "throw"))
+        return ("(function () { var g = (async function* () { yield %s; yield* %s; return %s; })(); __see('g1', g.next());"
+                " __see('g2', g.next()); return g.%s(%s); })()"
+                % (value(), items(), value(), how, "'back'" if how == "return" else value()))
+
+    lines = ["Promise.resolve().then(__bar);"]
+    for _ in range(rng.randrange(4, 12)):
+        count[0] += 1
+        name = "p%d" % count[0]
+        lines.append("var %s = Promise.resolve(); try { %s = %s; } catch (e) { __log('E ' + __show(e)); }" % (name, name, expression()))
+        lines.append("__see('%s', %s);" % (name, name))
+        made.append(name)
+    lines.append("Promise.resolve().then(function () { for (var i = 0; i < __later.length; i++) __later[i]('end'); });")
+    return (pruned + PRELUDE + PROMISE_PRELUDE + "\n".join(lines) +
+            "\nvar __jobs = Promise.resolve();\nfor (var __i = 0; __i < 80; __i++) __jobs = __jobs.then(function () {});\n"
+            "__jobs.then(function () { return __t; });\n")
+
+
 def fixed_programs(data, pruned, absent):
     holders = {}
     for holder, prop in data:
@@ -602,6 +758,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True)
     ap.add_argument("--count", type=int, default=400)
+    ap.add_argument("--promises", type=int, default=300, help="how many programs of generated interleavings of jobs")
     ap.add_argument("--seed", type=int, default=262)
     ap.add_argument("--root", default=os.path.dirname(HERE))
     args = ap.parse_args()
@@ -615,7 +772,10 @@ def main():
         with open(os.path.join(args.out, "%06d.js" % i), "w", encoding="utf-8") as handle:
             handle.write(program(rng, functions, data, pruned))
     for i, text in enumerate(fixed_programs(data, pruned, read_absent(args.root)) + legacy_programs(pruned) +
-                             iterator_programs(pruned), args.count):
+                             iterator_programs(pruned) + [pruned + PRELUDE + PROMISE_PRELUDE + body
+                                                         for body in (FOR_AWAIT_NEXT_THROWS, FROM_ASYNC_STEP_FAILS)] +
+                             [promise_program(random.Random("%d:promise:%d" % (args.seed, i)), pruned)
+                              for i in range(args.promises)], args.count):
         with open(os.path.join(args.out, "%06d.js" % i), "w", encoding="utf-8") as handle:
             handle.write(text)
 

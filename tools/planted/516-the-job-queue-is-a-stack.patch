@@ -1,0 +1,13 @@
+--- a/src/interp/jobs.c
++++ b/src/interp/jobs.c
+@@ -53,7 +53,9 @@
+   if (glecma_value_is_undefined(tail)) {
+     put(agent, queue, QUEUE_HEAD, job);
+   } else {
+-    put(agent, tail, GLECMA_JOB_NEXT, job);
++    put(agent, job, GLECMA_JOB_NEXT, at(queue, QUEUE_HEAD));
++    put(agent, queue, QUEUE_HEAD, job);
++    return;
+   }
+   put(agent, queue, QUEUE_TAIL, job);
+ }
