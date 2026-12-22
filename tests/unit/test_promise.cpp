@@ -22,7 +22,7 @@
 // engine asks of its host for them (clause 9.5): what programs observe, in what order; what each host operation is
 // given; and the realm a promise, a job and an error belong to.
 
-#include "../script_machine.h"
+#include "../machine_copies.h"
 
 #include "heap/heap.h"
 #include "interp/interp.h"
@@ -577,35 +577,43 @@ TEST(PromiseJobs, ATerminationStartsNoJobAndLosesNone) {
   ASSERT_GT(polls, 20u);
   const uint64_t step = tortured() ? polls / 4 : 1;
   // The last poll is the one the exception ends the run with: a termination asked for there comes too late.
-  for (uint64_t at = 1; at < polls; at += step) {
-    Machine m;
-    Scope scope(m.w.agent);
-    m.keep_pending = true;
-    AtPoll p;
-    p.terminate = true;
-    p.at = at;
-    install(m, p);
-    const Ran r = m.Run(jobs_line + throwing_lines);
-    EXPECT_EQ(r.result, GRCORE_ERR_LIMIT) << at;
-    EXPECT_LE(p.seen, at + 2u) << at << ": the drain went on";
-    leaves_its_jobs(m, "terminated at poll " + std::to_string(at));
+  Copies<Machine> machines = machine_copies();
+  for (uint64_t at = 1; at < polls && !HasFailure(); at += step) {
+    machines.step([&](Machine & m, StepResult &) {
+      Scope scope(m.w.agent);
+      m.keep_pending = true;
+      AtPoll p;
+      p.terminate = true;
+      p.at = at;
+      install(m, p);
+      const Ran r = m.Run(jobs_line + throwing_lines);
+      EXPECT_EQ(r.result, GRCORE_ERR_LIMIT) << at;
+      EXPECT_LE(p.seen, at + 2u) << at << ": the drain went on";
+      leaves_its_jobs(m, "terminated at poll " + std::to_string(at));
+    });
   }
 }
 
 // The same for memory that is refused for good at each allocation of the run.
 TEST(PromiseJobs, OutOfMemoryStartsNoJobAndLosesNone) {
   size_t limited = 0;
-  for (uint64_t at = 1, step = tortured() ? 60 : 1;; at += step) {
-    Machine m;
-    Scope scope(m.w.agent);
-    m.keep_pending = true;
-    const Ran r = m.Run(jobs_line + throwing_lines, false, GLECMA_FAULT_OOM, at);
-    if (r.result != GRCORE_ERR_LIMIT) {
-      ASSERT_EQ(r.result, GRCORE_ERR_GUEST) << at;
+  Copies<Machine> machines = machine_copies();
+  for (uint64_t at = 1, step = tortured() ? 60 : 1; !HasFailure(); at += step) {
+    const StepResult out = machines.step([&](Machine & m, StepResult & result) {
+      Scope scope(m.w.agent);
+      m.keep_pending = true;
+      const Ran r = m.Run(jobs_line + throwing_lines, false, GLECMA_FAULT_OOM, at);
+      if (r.result != GRCORE_ERR_LIMIT) {
+        ASSERT_EQ(r.result, GRCORE_ERR_GUEST) << at;
+        return;
+      }
+      result.n[0] = 1;
+      leaves_its_jobs(m, "allocation " + std::to_string(at));
+    });
+    if (out.n[0] == 0) {
       break; // past the run's last allocation
     }
     limited++;
-    leaves_its_jobs(m, "allocation " + std::to_string(at));
   }
   EXPECT_GT(limited, tortured() ? 1u : 40u);
 }
@@ -618,17 +626,23 @@ TEST(PromiseJobs, OutOfMemoryInsideAnAwaitLeavesAnAgentThatRuns) {
       "(async function () { for await (const x of (async function* () { yield await 1; yield 2; })()) await x; })();",
   };
   size_t limited = 0;
+  Copies<Machine> machines = machine_copies();
   for (const char * program : programs) {
-    for (uint64_t at = 1, step = tortured() ? 60 : 1;; at += step) {
-      Machine m;
-      Scope scope(m.w.agent);
-      if (m.Run(program, false, GLECMA_FAULT_OOM, at).result == GRCORE_OK) {
-        break; // past the run's last allocation
+    for (uint64_t at = 1, step = tortured() ? 60 : 1; !HasFailure(); at += step) {
+      const StepResult out = machines.step([&](Machine & m, StepResult & result) {
+        Scope scope(m.w.agent);
+        if (m.Run(program, false, GLECMA_FAULT_OOM, at).result == GRCORE_OK) {
+          return; // past the run's last allocation
+        }
+        result.n[0] = 1;
+        const Ran again = m.Run("'again';");
+        EXPECT_EQ(again.result, GRCORE_OK) << at << ": " << program;
+        EXPECT_EQ(again.text, "again") << at << ": " << program;
+      });
+      if (out.n[0] == 0) {
+        break;
       }
       limited++;
-      const Ran again = m.Run("'again';");
-      EXPECT_EQ(again.result, GRCORE_OK) << at << ": " << program;
-      EXPECT_EQ(again.text, "again") << at << ": " << program;
     }
   }
   EXPECT_GT(limited, tortured() ? 2u : 100u);

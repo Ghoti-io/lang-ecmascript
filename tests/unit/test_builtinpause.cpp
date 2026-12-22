@@ -25,7 +25,7 @@
 // pause voted in a kernel's runtime poll is owed to the next guest poll and is taken there. A built-in that calls a
 // callback at and past the call-depth cap ends in the program's RangeError, not in a crash.
 
-#include "../script_machine.h"
+#include "../machine_copies.h"
 
 #include "builtins/builtins.h"
 #include "interp/kernel.h"
@@ -72,31 +72,33 @@ struct Outcome {
   uint64_t pauses = 0;
   uint64_t polls = 0;
   uint64_t fuel = 0;
-  GLECMA_InterpStats stats{};
+  uint64_t runtime_polls = 0;
+  uint64_t deferred_pauses = 0;
 };
 
-// Runs `source` with a pause at every `every`th poll (0: no pauser) and, when `general`, with the fast paths off.
-Outcome run(const std::string & source, uint64_t every, bool general, const WorldConfig & config = WorldConfig()) {
-  Machine m(config);
-  glecma_agent_set_slow_paths_only(m.w.agent, general);
-  Pauser p;
-  p.every = every == 0 ? 1 : every;
-  if (every != 0) {
-    install_pauser(m, p);
-  }
-  const uint64_t fuel_before = grcore_context_fuel_used(m.w.ctx);
-  Ran r = m.Run(source);
-  Outcome out;
-  out.text = r.result == GRCORE_OK ? "value " + r.text : "threw " + m.ThrownText(r.thrown);
-  out.pauses = m.pauses;
-  out.polls = p.seen;
-  out.fuel = grcore_context_fuel_used(m.w.ctx) - fuel_before;
-  out.stats = glecma_interp_stats(m.w.agent);
-  // What the jobs the run drained left in AFTER is part of the answer.
-  if (r.result == GRCORE_OK && source.find("AFTER") != std::string::npos) {
-    out.text += " after " + m.Run("AFTER.join();").text;
-  }
-  return out;
+// Runs `source`, on a copy of one of `machines`, with a pause at every `every`th poll (0: no pauser) and, when `general`,
+// with the fast paths off.
+Outcome run(Copies<Machine> & machines, const std::string & source, uint64_t every, bool general) {
+  const StepResult got = machines.step([&](Machine & m, StepResult & out) {
+    glecma_agent_set_slow_paths_only(m.w.agent, general);
+    Pauser p;
+    p.every = every == 0 ? 1 : every;
+    if (every != 0) {
+      install_pauser(m, p);
+    }
+    const uint64_t fuel_before = grcore_context_fuel_used(m.w.ctx);
+    Ran r = m.Run(source);
+    out.text = r.result == GRCORE_OK ? "value " + r.text : "threw " + m.ThrownText(r.thrown);
+    const GLECMA_InterpStats stats = glecma_interp_stats(m.w.agent);
+    const uint64_t numbers[] = {m.pauses, p.seen, grcore_context_fuel_used(m.w.ctx) - fuel_before, stats.runtime_polls,
+        stats.deferred_pauses};
+    std::copy(std::begin(numbers), std::end(numbers), out.n);
+    // What the jobs the run drained left in AFTER is part of the answer.
+    if (r.result == GRCORE_OK && source.find("AFTER") != std::string::npos) {
+      out.text += " after " + m.Run("AFTER.join();").text;
+    }
+  });
+  return Outcome{got.text, got.n[0], got.n[1], got.n[2], got.n[3], got.n[4]};
 }
 
 // Programs that run built-ins, each ending in a string that includes what the program observed of its own getters.
@@ -192,13 +194,14 @@ class BuiltinPauseDepth : public ::testing::TestWithParam<uint64_t> {};
 
 // A pause at every poll of a proxy's operations: no trap runs twice and none is lost.
 TEST_P(BuiltinPauseTrap, RunsOnceWhereverThePauseFalls) {
+  Copies<Machine> machines = machine_copies();
   const auto [source, general] = GetParam();
-  const Outcome base = run(source, 0, general);
+  const Outcome base = run(machines, source, 0, general);
   ASSERT_EQ(base.text.compare(0, 6, "value "), 0) << source << " -> " << base.text;
-  const Outcome counting = run(source, 1u << 30, general);
+  const Outcome counting = run(machines, source, 1u << 30, general);
   ASSERT_GT(counting.polls, 3u) << source;
   for (uint64_t n = 1; n <= counting.polls; n++) {
-    const Outcome paused = run(source, n, general);
+    const Outcome paused = run(machines, source, n, general);
     ASSERT_EQ(paused.text, base.text) << source << " paused at every " << n << "th poll";
     if (n == 1) {
       // A vote in a kernel's runtime poll is owed to the next guest poll, so not every poll is a pause.
@@ -210,10 +213,11 @@ TEST_P(BuiltinPauseTrap, RunsOnceWhereverThePauseFalls) {
 // Every N from 1 up to the program's own number of polls: the paused run's answer is the unpaused answer, with the
 // fast paths on and off, and the pauses it took are the polls it saw divided by N (a poll that votes pauses once).
 TEST_P(BuiltinPauseProgram, EveryNthPollLeavesTheAnswerAlone) {
+  Copies<Machine> machines = machine_copies();
   const auto [source, general] = GetParam();
-  const Outcome base = run(source, 0, general);
+  const Outcome base = run(machines, source, 0, general);
   ASSERT_EQ(base.text.compare(0, 6, "value "), 0) << source << " -> " << base.text;
-  const Outcome counting = run(source, 1u << 30, general); // a pauser that never fires: counts the polls
+  const Outcome counting = run(machines, source, 1u << 30, general); // a pauser that never fires: counts the polls
   ASSERT_GT(counting.polls, 3u) << source;
   std::vector<uint64_t> ns;
   for (uint64_t n = 1; n <= std::min<uint64_t>(counting.polls, 24); n++) {
@@ -223,7 +227,7 @@ TEST_P(BuiltinPauseProgram, EveryNthPollLeavesTheAnswerAlone) {
     ns.push_back(n);
   }
   for (uint64_t n : ns) {
-    const Outcome paused = run(source, n, general);
+    const Outcome paused = run(machines, source, n, general);
     EXPECT_EQ(paused.text, base.text) << source << " every " << n << (general ? " general" : " fast");
     if (n * 2 <= counting.polls) {
       EXPECT_GT(paused.pauses, 0u) << source << " every " << n << ": no pause was taken";
@@ -234,35 +238,38 @@ TEST_P(BuiltinPauseProgram, EveryNthPollLeavesTheAnswerAlone) {
 // The fast path and the general path poll differently (a fast path completes in one step); both must agree on the
 // answer, which the loop above checks, and the pause count of the general path is not less.
 TEST(BuiltinPause, TheGeneralPathPollsAtLeastAsOftenAsTheFastPath) {
+  Copies<Machine> machines = machine_copies();
   const char * source = programs[2];
-  EXPECT_GE(run(source, 1u << 30, true).polls, run(source, 1u << 30, false).polls);
+  EXPECT_GE(run(machines, source, 1u << 30, true).polls, run(machines, source, 1u << 30, false).polls);
 }
 
 // A pause voted in a kernel's runtime poll (Function.prototype.toString copies the source text of a function through a
 // kernel that reports its work to the poll every interval) is owed to the next guest poll, and the answer is the same.
 // The function's source is long enough that the copy reports more than once.
 TEST(BuiltinPause, APauseVotedInAKernelsRuntimePollIsTakenAtTheNextGuestPoll) {
+  Copies<Machine> machines = machine_copies();
   const std::string source = "function f() { /*" + std::string(200000, 'x') + "*/ return 1; }\n"
                              "var t = f.toString(); t.length;";
-  const Outcome base = run(source, 0, false);
-  const Outcome paused = run(source, 1, false);
+  const Outcome base = run(machines, source, 0, false);
+  const Outcome paused = run(machines, source, 1, false);
   EXPECT_EQ(base.text.compare(0, 6, "value "), 0) << base.text;
   EXPECT_EQ(paused.text, base.text);
-  EXPECT_GT(paused.stats.runtime_polls, 0u);
-  EXPECT_GT(paused.stats.deferred_pauses, 0u) << "a kernel's poll voted to pause and the pause was deferred";
+  EXPECT_GT(paused.runtime_polls, 0u);
+  EXPECT_GT(paused.deferred_pauses, 0u) << "a kernel's poll voted to pause and the pause was deferred";
   EXPECT_GT(paused.pauses, 0u);
 }
 
 // A long loop over a built-in is charged by its work, and pausing and resuming it at every poll neither adds to nor
 // drops from the charge: the same program is charged the same fuel, paused or not.
 TEST_P(BuiltinPauseEvery, ALongBuiltInLoopIsChargedAndResumesToTheSameResult) {
+  Copies<Machine> machines = machine_copies();
   const std::string source =
       "var a = []; for (var i = 0; i < 3000; i++) { a.push(i); } var n = 0; var o = {toString() { n++; return 'x'; }};"
       " var parts = []; for (var j = 0; j < 400; j++) { parts.push(o); } parts.join('').length + '/' + n + '/' + a.length;";
-  const Outcome base = run(source, 0, false);
+  const Outcome base = run(machines, source, 0, false);
   EXPECT_EQ(base.text, "value 400/400/3000");
   EXPECT_GT(base.fuel, 100u) << "a long loop is charged";
-  const Outcome paused = run(source, GetParam(), false);
+  const Outcome paused = run(machines, source, GetParam(), false);
   EXPECT_EQ(paused.text, base.text);
   EXPECT_GT(paused.pauses, 0u);
   EXPECT_EQ(paused.fuel, base.fuel) << "the fuel charged does not depend on where the run paused";
@@ -280,20 +287,21 @@ static WorldConfig with_depth(uint64_t depth) {
 // built-in (join calls toString, which calls join) ends in the program's catchable RangeError at the cap, the same
 // depth on both paths, and the cap is the cap whatever the built-in's own frames are.
 TEST_P(BuiltinPauseDepth, ABuiltInCallingACallbackStopsAtTheDepthCap) {
+  Copies<Machine> machines = machine_copies(with_depth(GetParam()));
   const std::string source =
       "var depth = 0; var o = {toString() { depth++; return [o].join(); }}; var kind = 'none';"
       " try { [o].join(); } catch (e) { kind = e instanceof RangeError ? 'RangeError' : 'other'; } kind + '/' + depth;";
   const uint64_t cap = GetParam();
-  const Outcome fast = run(source, 0, false, with_depth(cap));
-  const Outcome general = run(source, 0, true, with_depth(cap));
+  const Outcome fast = run(machines, source, 0, false);
+  const Outcome general = run(machines, source, 0, true);
   EXPECT_EQ(fast.text.compare(0, 17, "value RangeError/"), 0) << cap << ": " << fast.text;
   EXPECT_EQ(fast.text, general.text) << cap;
   // Just under the cap the same call completes: the cap is a count of frames, not a refusal of built-ins.
   const std::string shallow =
       "var depth = 0; var o = {toString() { depth++; return depth < 3 ? [o].join() : 'z'; }}; [o].join() + '/' + depth;";
-  EXPECT_EQ(run(shallow, 0, false, with_depth(cap)).text, "value z/3") << cap;
+  EXPECT_EQ(run(machines, shallow, 0, false).text, "value z/3") << cap;
   // And paused at every poll on the way down.
-  EXPECT_EQ(run(source, 3, false, with_depth(cap)).text, fast.text) << cap;
+  EXPECT_EQ(run(machines, source, 3, false).text, fast.text) << cap;
 }
 
 INSTANTIATE_TEST_SUITE_P(Traps, BuiltinPauseTrap, ::testing::Combine(::testing::ValuesIn(trapped), ::testing::Bool()), case_name);

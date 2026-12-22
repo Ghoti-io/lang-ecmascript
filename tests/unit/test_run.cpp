@@ -53,13 +53,69 @@
 #include <string>
 #include <tuple>
 
-#include "../script_machine.h"
+#include "../machine_copies.h"
+
+#include <csignal>
 
 using namespace glecma_test;
 
 // Whether the heap collects, or marks, at every allocation: a run then costs a hundred times as much.
 static bool under_torture() {
   return std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+}
+
+// The machines of a refusal sweep: nothing stands behind the budget, so its refusal is a refusal.
+static Copies<Machine> refusal_machines() {
+  WorldConfig c;
+  c.reserve = 0;
+  return machine_copies(c);
+}
+
+enum class Refusal { CLEAN, PAUSED, UNWOUND };
+
+// Runs `program` with its n-th allocation refused. The run gives the answer `want` (of `answer` when that is not empty,
+// a script run after it), perhaps after a pause for memory, or it ends with the memory unwind, with nothing left on the
+// stack and nothing a script could catch.
+static Refusal refuse(Copies<Machine> & machines, const std::string & program, GLECMA_FaultKind kind, uint64_t n,
+    const std::string & want, const std::string & answer = "") {
+  const StepResult out = machines.step([&](Machine & m, StepResult & result) {
+    const Ran r = m.Run(program, false, kind, n);
+    result.n[1] = m.pauses;
+    if (r.result == GRCORE_OK) {
+      EXPECT_EQ(answer.empty() ? r.text : Eval(m, answer), want) << "kind " << kind << " n " << n << ": " << program;
+      result.n[0] = 1;
+      return;
+    }
+    EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY)
+        << "kind " << kind << " n " << n << " result " << r.result << " reason " << static_cast<int>(r.reason) << ": " << program;
+    EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "kind " << kind << " n " << n;
+    EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u) << "kind " << kind << " n " << n;
+  });
+  return out.n[0] == 0 ? Refusal::UNWOUND : out.n[1] > 0 ? Refusal::PAUSED : Refusal::CLEAN;
+}
+
+// Refuses the allocations of `program` in turn until the refusals fall past its last one. Under the heap's collection
+// torture every allocation collects, so a sweep of every one of them runs past the binary's time limit: that arm refuses
+// the first ones and then every thirteenth. The plain arm refuses them all. With `share` 0 or 1, every other refusal.
+static void refuse_every_allocation(const std::string & program, GLECMA_FaultKind kind, const std::string & want,
+    const std::string & answer = "", int share = -1) {
+  const bool tortured = under_torture();
+  Copies<Machine> machines = refusal_machines();
+  uint64_t unwound = 0, finished = 0, past = 0;
+  int turn = 0;
+  for (uint64_t n = 1; n <= 4000 && past <= (tortured ? 4u : 40u); n += n < 40 ? 1 : tortured ? 13 : 1) {
+    if (share >= 0 && turn++ % 2 != share) {
+      continue;
+    }
+    const Refusal end = refuse(machines, program, kind, n, want, answer);
+    if (::testing::Test::HasFailure()) {
+      return;
+    }
+    (end == Refusal::UNWOUND ? unwound : finished)++;
+    past = end == Refusal::CLEAN ? past + 1 : 0;
+  }
+  EXPECT_GT(unwound, 0u) << program;
+  EXPECT_GT(finished, 0u) << program;
 }
 
 TEST(Run, ArithmeticAndLiterals) {
@@ -592,33 +648,33 @@ TEST_P(RefusalSweep, MemoryExhaustionIsNeverCatchableNorFinalized) {
       "  ended = 1;\n"
       "} catch (e) { caught = 1; } finally { fin = 1; }\n";
   uint64_t unwound_inside = 0;
+  Copies<Machine> machines = refusal_machines();
   for (uint64_t n = 1 + part; n <= 400; n += PARTS) {
-    WorldConfig c;
-    c.reserve = 0;
-    Machine m(c);
-    Ran r = m.Run(program, false, kind, n);
-    if (r.result == GRCORE_OK) {
-      continue;
-    }
-    EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
-    GLECMA_Handle global = GLECMA_NO_HANDLE;
-    ASSERT_EQ(glecma_realm_global_object(m.w.agent, m.realm, &global, nullptr), GLECMA_OK);
-    auto read = [&](const char * name) {
-      bool found = false;
-      GLECMA_PropertyDescriptor d{};
-      GLECMA_Handle key = name_key(m.w.agent, name);
-      if (glecma_object_get_own_property(m.w.agent, global, key, &found, &d, nullptr) != GLECMA_OK || !found ||
-          d.value == GLECMA_NO_HANDLE) {
-        return 0.0;
+    unwound_inside += machines.step([&, kind = kind](Machine & m, StepResult & result) {
+      Ran r = m.Run(program, false, kind, n);
+      if (r.result == GRCORE_OK) {
+        return;
       }
-      GLECMA_Value v = get(m.w.agent, d.value);
-      return glecma_value_is_number(v) ? glecma_number_value(v) : 0.0;
-    };
-    if (read("ended") == 0.0) {
-      unwound_inside++;
-      EXPECT_EQ(read("caught"), 0.0) << "kind " << kind << " n " << n;
-      EXPECT_EQ(read("fin"), 0.0) << "kind " << kind << " n " << n;
-    }
+      EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
+      GLECMA_Handle global = GLECMA_NO_HANDLE;
+      ASSERT_EQ(glecma_realm_global_object(m.w.agent, m.realm, &global, nullptr), GLECMA_OK);
+      auto read = [&](const char * name) {
+        bool found = false;
+        GLECMA_PropertyDescriptor d{};
+        GLECMA_Handle key = name_key(m.w.agent, name);
+        if (glecma_object_get_own_property(m.w.agent, global, key, &found, &d, nullptr) != GLECMA_OK || !found ||
+            d.value == GLECMA_NO_HANDLE) {
+          return 0.0;
+        }
+        GLECMA_Value v = get(m.w.agent, d.value);
+        return glecma_value_is_number(v) ? glecma_number_value(v) : 0.0;
+      };
+      if (read("ended") == 0.0) {
+        result.n[0] = 1;
+        EXPECT_EQ(read("caught"), 0.0) << "kind " << kind << " n " << n;
+        EXPECT_EQ(read("fin"), 0.0) << "kind " << kind << " n " << n;
+      }
+    }).n[0];
   }
   EXPECT_GT(unwound_inside, 0u);
 }
@@ -634,26 +690,13 @@ TEST_P(RefusalSweep, EveryAllocationOfTheStoryInstructionsRefusedInTurn) {
       "return arguments.length; } let c = mk(2)(); const k = {m() { return 1; }, n: 2}; "
       "c + g(1) + (s === 'a13' ? 3 : 0) + u(1, 2) + k.m() + k.n;";
   // 3 + 4 + 3 + 2 + 1 + 2
-  uint64_t unwound = 0, clean = 0, paused = 0;
+  uint64_t ends[3] = {};
+  Copies<Machine> machines = refusal_machines();
   for (uint64_t n = 1 + part; n <= 700; n += PARTS) {
-    WorldConfig c;
-    c.reserve = 0;
-    Machine m(c);
-    Ran r = m.Run(program, false, kind, n);
-    if (r.result == GRCORE_OK) {
-      EXPECT_EQ(r.text, "15") << "kind " << kind << " n " << n;
-      (m.pauses > 0 ? paused : clean)++;
-    } else {
-      EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n
-                                                                                    << " result " << r.result;
-      EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
-      EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
-      unwound++;
-    }
+    ends[static_cast<int>(refuse(machines, program, kind, n, "15"))]++;
   }
-  EXPECT_GT(unwound, 0u);
-  EXPECT_GT(clean, 0u);
-  (void)paused;
+  EXPECT_GT(ends[static_cast<int>(Refusal::UNWOUND)], 0u);
+  EXPECT_GT(ends[static_cast<int>(Refusal::CLEAN)], 0u);
 }
 
 TEST(Run, TheConversionFastPaths) {
@@ -1077,48 +1120,16 @@ TEST(Coroutines, APromiseNamesTheRealmItWasMadeIn) {
 // answer, or ends with the memory unwind with nothing left on the stack and nothing a script could catch. Each refusal
 // makes a realm of its own, so this is one test a program and kind of refusal: the torture arms run them in shards.
 // The refusals of one are shared out between two tests, every other one each.
-class SuspendingRefusals : public ::testing::TestWithParam<std::tuple<size_t, GLECMA_FaultKind, uint64_t>> {};
+class SuspendingRefusals : public ::testing::TestWithParam<std::tuple<size_t, GLECMA_FaultKind, int>> {};
 
 TEST_P(SuspendingRefusals, EveryAllocationRefusedInTurn) {
-  // Under the heap's collection torture every allocation collects, so a sweep of every one of them runs past the
-  // binary's time limit: that arm refuses the first ones and then every thirteenth. The plain arm refuses them all.
-  const bool tortured = under_torture();
-  const uint64_t stride = tortured ? 13 : 1;
   const auto & program = suspending[std::get<0>(GetParam())];
-  const GLECMA_FaultKind kind = std::get<1>(GetParam());
-  const uint64_t share = std::get<2>(GetParam());
-  uint64_t unwound = 0, clean = 0, past = 0, turn = 0;
-  for (uint64_t n = 1; n <= 4000; n += n < 40 ? 1 : stride) {
-    if (turn++ % 2 != share) {
-      continue;
-    }
-    WorldConfig c;
-    c.reserve = 0;
-    Machine m(c);
-    Ran r = m.Run(program.source, false, kind, n);
-    if (r.result == GRCORE_OK) {
-      ASSERT_EQ(Eval(m, "out;"), program.expect) << "n " << n << ": " << program.source;
-      clean++;
-      past = m.pauses == 0 ? past + 1 : 0;
-      if (past > (tortured ? 4u : 40u)) {
-        break; // past the run's last allocation
-      }
-    } else {
-      past = 0;
-      ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY)
-          << "n " << n << " result " << r.result << " reason " << static_cast<int>(r.reason) << ": " << program.source;
-      EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
-      ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
-      unwound++;
-    }
-  }
-  EXPECT_GT(unwound, 0u) << program.source;
-  EXPECT_GT(clean, 0u) << program.source;
+  refuse_every_allocation(program.source, std::get<1>(GetParam()), program.expect, "out;", std::get<2>(GetParam()));
 }
 
 INSTANTIATE_TEST_SUITE_P(Programs, SuspendingRefusals,
     ::testing::Combine(::testing::Range(size_t{0}, sizeof(suspending) / sizeof(suspending[0])),
-        ::testing::Values(GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM), ::testing::Values(uint64_t{0}, uint64_t{1})));
+        ::testing::Values(GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM), ::testing::Values(0, 1)));
 
 // A sweep over the two kinds of refusal, a test each, so that neither fills a torture arm by itself.
 class RunRefusals : public ::testing::TestWithParam<GLECMA_FaultKind> {};
@@ -1134,10 +1145,11 @@ int main(int argc, char ** argv) {
 namespace {
 
 // The bytes the guest stack had to hold at most (its buffer only grows) after running `source`.
-size_t high_water(const std::string & source, const std::string & want) {
-  Machine m;
-  EXPECT_EQ(Eval(m, source), want) << source;
-  return grcore_stack_bytes_capacity(grcore_context_stack(m.w.ctx));
+size_t high_water(Copies<Machine> & machines, const std::string & source, const std::string & want) {
+  return machines.step([&](Machine & m, StepResult & result) {
+    EXPECT_EQ(Eval(m, source), want) << source;
+    result.n[0] = grcore_stack_bytes_capacity(grcore_context_stack(m.w.ctx));
+  }).n[0];
 }
 
 // `body` is a strict function f(n) that recurses from a tail position until n is 0 and then yields 'end'.
@@ -1176,32 +1188,7 @@ TEST_P(RunRefusals, EveryAllocationOfTailCallsRefusedInTurn) {
       "'use strict'; function f(n, ...rest) { return n === 0 ? rest.length : f(...[n - 1, 'a', 'b']); } "
       "function g(n) { return n === 0 ? '' + f(3) : h.call({}, n - 1); } const h = g.bind(null); "
       "function t(s, n) { return n === undefined ? g(3) : t`${undefined}`; } t(0, 1) + [f(2)].length;";
-  const bool tortured = under_torture();
-  uint64_t unwound = 0, clean = 0;
-  const GLECMA_FaultKind kind = GetParam();
-  uint64_t past = 0;
-  for (uint64_t n = 1; n <= 3000; n += n < 40 ? 1 : tortured ? 13 : 1) {
-    WorldConfig c;
-    c.reserve = 0;
-    Machine m(c);
-    Ran r = m.Run(program, false, kind, n);
-    if (r.result == GRCORE_OK) {
-      ASSERT_EQ(r.text, "21") << "kind " << kind << " n " << n;
-      clean++;
-      past = m.pauses == 0 ? past + 1 : 0;
-      if (past > (tortured ? 4u : 40u)) {
-        break;
-      }
-    } else {
-      past = 0;
-      ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
-      EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
-      ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
-      unwound++;
-    }
-  }
-  EXPECT_GT(unwound, 0u);
-  EXPECT_GT(clean, 0u);
+  refuse_every_allocation(program, GetParam(), "21");
 }
 
 // A `with` over an object whose every step is script: unscopables, a getter and a setter, and a call that takes the
@@ -1223,32 +1210,7 @@ TEST(Run, AWithRunsItsObjectsOwnSteps) {
 }
 
 TEST_P(RunRefusals, EveryAllocationOfAWithRefusedInTurn) {
-  const bool tortured = under_torture();
-  uint64_t unwound = 0, clean = 0;
-  const GLECMA_FaultKind kind = GetParam();
-  uint64_t past = 0;
-  for (uint64_t n = 1; n <= 3000; n += n < 40 ? 1 : tortured ? 13 : 1) {
-    WorldConfig c;
-    c.reserve = 0;
-    Machine m(c);
-    Ran r = m.Run(kWith, false, kind, n);
-    if (r.result == GRCORE_OK) {
-      ASSERT_EQ(r.text, "3gundefined434true") << "kind " << kind << " n " << n;
-      clean++;
-      past = m.pauses == 0 ? past + 1 : 0;
-      if (past > (tortured ? 4u : 40u)) {
-        break;
-      }
-    } else {
-      past = 0;
-      ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
-      EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
-      ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
-      unwound++;
-    }
-  }
-  EXPECT_GT(unwound, 0u);
-  EXPECT_GT(clean, 0u);
+  refuse_every_allocation(kWith, GetParam(), "3gundefined434true");
 }
 
 // ---- The text `eval` and a dynamic function compile --------------------------------------------
@@ -1499,36 +1461,10 @@ TEST(Run, EachEvalAndDynamicFunctionCallMakesItsOwnEvaluation) {
       "false true");
 }
 
-TEST(Run, EveryAllocationOfRunTimeCompilesRefusedInTurn) {
-  const std::string program = "var f = Function('a', 'return function () { return a + 1; }'); f(1)() + (0, eval)('var q = 3; q') + "
-      "(function () { var z = 1; return eval('var w = z; { function h() {} } w'); })() - 1;";
-  const bool tortured = under_torture();
-  uint64_t unwound = 0, clean = 0;
-  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
-    uint64_t past = 0;
-    for (uint64_t n = 1; n <= 3000; n += n < 40 ? 1 : tortured ? 13 : 1) {
-      WorldConfig c;
-      c.reserve = 0;
-      Machine m(c);
-      Ran r = m.Run(program, false, kind, n);
-      if (r.result == GRCORE_OK) {
-        ASSERT_EQ(r.text, "5") << "kind " << kind << " n " << n;
-        clean++;
-        past = m.pauses == 0 ? past + 1 : 0;
-        if (past > (tortured ? 4u : 40u)) {
-          break;
-        }
-      } else {
-        past = 0;
-        ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY)
-            << "kind " << kind << " n " << n << " reason " << static_cast<int>(r.reason);
-        EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
-        unwound++;
-      }
-    }
-  }
-  EXPECT_GT(unwound, 0u);
-  EXPECT_GT(clean, 0u);
+TEST_P(RunRefusals, EveryAllocationOfRunTimeCompilesRefusedInTurn) {
+  refuse_every_allocation("var f = Function('a', 'return function () { return a + 1; }'); f(1)() + (0, eval)('var q = 3; q') + "
+                          "(function () { var z = 1; return eval('var w = z; { function h() {} } w'); })() - 1;",
+      GetParam(), "5");
 }
 
 // Under the heap's collection torture every allocation collects and every collection walks the stack, so the deep
@@ -1538,9 +1474,10 @@ int depth(int plain, int tortured) {
 }
 
 TEST(Run, ATailCallTakesTheCallersPlaceOnTheGuestStack) {
+  Copies<Machine> machines = machine_copies();
   for (const char * form : kTailForms) {
-    const size_t shallow = high_water(recursion(form, 40), "end");
-    const size_t deep = high_water(recursion(form, depth(100000, 600)), "end");
+    const size_t shallow = high_water(machines, recursion(form, 40), "end");
+    const size_t deep = high_water(machines, recursion(form, depth(100000, 600)), "end");
     EXPECT_EQ(shallow, deep) << form;
   }
 }
@@ -1563,12 +1500,13 @@ TEST(Run, ACallOutsideATailPositionKeepsItsCaller) {
       "function f(n) { try { throw 0; } catch (e) { return n === 0 ? 'end' : f(n - 1); } finally { } }",
       "function f(n) { for (const x of [1]) { return n === 0 ? 'end' : f(n - 1); } }",
   };
+  Copies<Machine> machines = machine_copies();
   for (const char * form : kept) {
-    EXPECT_LT(high_water(recursion(form, 10), "end"), high_water(recursion(form, depth(2000, 600)), "end")) << form;
+    EXPECT_LT(high_water(machines, recursion(form, 10), "end"), high_water(machines, recursion(form, depth(2000, 600)), "end")) << form;
   }
   // Sloppy code has no tail position.
   const std::string sloppy = "function f(n) { return n === 0 ? 'end' : f(n - 1); }";
-  EXPECT_LT(high_water(sloppy + " f(10);", "end"), high_water(sloppy + " f(" + std::to_string(depth(2000, 600)) + ");", "end"));
+  EXPECT_LT(high_water(machines, sloppy + " f(10);", "end"), high_water(machines, sloppy + " f(" + std::to_string(depth(2000, 600)) + ");", "end"));
 }
 
 TEST(Run, ATailCallOutOfAConstructorKeepsTheObjectItMade) {
@@ -1590,3 +1528,44 @@ TEST(Run, ATailCallToANativeReturnsItsValue) {
                     "{ e.constructor.name; }"),
       "TypeError");
 }
+
+/* ---- The copies the sweeps run on (tests/machine_copies.h) ------------------------------------------------ */
+
+TEST(MachineCopies, AStepLeavesNothingToTheNext) {
+  Copies<Machine> machines = machine_copies();
+  uint64_t live[2] = {};
+  for (uint64_t & bytes : live) {
+    const StepResult r = machines.step([](Machine & m, StepResult & out) {
+      out.n[0] = m.w.allocator.live();
+      out.text = m.Run("globalThis.seen = typeof seen + 'x'; seen").text;
+    });
+    EXPECT_EQ(r.text, "undefinedx");
+    bytes = r.n[0];
+  }
+  EXPECT_EQ(live[0], live[1]);
+}
+
+#if !defined(_WIN32)
+TEST(MachineCopies, AStepThatFailsOrCrashesFailsItsTest) {
+  Copies<Machine> machines = machine_copies();
+  // Each arm is a process that runs one such step and exits with whether its test then failed.
+  EXPECT_EXIT(
+      {
+        (void)machines.step([](Machine &, StepResult &) { ADD_FAILURE() << "planted"; });
+        std::_Exit(::testing::Test::HasFailure() ? 21 : 0);
+      },
+      ::testing::ExitedWithCode(21), "");
+  EXPECT_EXIT(
+      {
+        (void)machines.step([](Machine &, StepResult &) { std::_Exit(3); });
+        std::_Exit(::testing::Test::HasFailure() ? 21 : 0);
+      },
+      ::testing::ExitedWithCode(21), "");
+  EXPECT_EXIT(
+      {
+        (void)machines.step([](Machine &, StepResult &) { raise(SIGKILL); });
+        std::_Exit(::testing::Test::HasFailure() ? 21 : 0);
+      },
+      ::testing::ExitedWithCode(21), "");
+}
+#endif

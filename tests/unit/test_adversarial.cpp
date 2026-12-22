@@ -37,7 +37,7 @@
 // The suite makes a heap, so `make test-torture` and `make test-mark-torture` run it in both torture modes.
 
 #include "../adversarial_operands.h"
-#include "../script_machine.h"
+#include "../machine_copies.h"
 
 #include "builtins/builtins.h"
 #include "object/methods.h"
@@ -398,6 +398,15 @@ std::vector<const GLECMA_PropertyRow *> block_rows(size_t block) {
   return out;
 }
 
+Copies<RowMachine> row_machines(const GLECMA_PropertyRow * row, const WorldConfig & config = WorldConfig()) {
+  return Copies<RowMachine>([row, config] { return std::make_unique<RowMachine>(row, config); });
+}
+
+// The unrefused answer.
+std::string answer(Copies<RowMachine> & machines, const std::string & program) {
+  return machines.step([&](RowMachine & r, StepResult & out) { out.text = answer_of(r.m.Run(program)); }).text;
+}
+
 class AdversarialSweep : public ::testing::TestWithParam<size_t> {};
 
 }  // namespace
@@ -410,40 +419,37 @@ TEST_P(AdversarialSweep, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAns
   WorldConfig config;
   config.reserve = 0;  // nothing behind the budget, so its refusal is a refusal
   for (const GLECMA_PropertyRow * row : block_rows(GetParam())) {
+    Copies<RowMachine> machines = row_machines(row, config);
     for (const std::string & program : sweep_programs(row)) {
       if (under_torture() && program != sweep_programs(row)[0]) {
         break;
       }
-      std::string expected;
-      {
-        RowMachine r(row, config);
-        if (!r.reachable) {
-          break;
-        }
-        expected = answer_of(r.m.Run(program));
+      if (!machines.original().reachable) {
+        break;
       }
+      const std::string expected = answer(machines, program);
       swept++;
-      for (uint64_t room = 0;; room += (room < 4096 ? 64 : room / 8) * (under_torture() ? 11 : 1)) {
+      for (uint64_t room = 0; !HasFailure(); room += (room < 4096 ? 64 : room / 8) * (under_torture() ? 11 : 1)) {
         ASSERT_LT(room, 64u * 1024u * 1024u) << label(row) << ": " << program;
-        RowMachine r(row, config);
-        r.m.room = room;
-        Ran ran = r.m.Run(program);
-        retried += glecma_interp_stats(r.m.w.agent).allocation_retries;
-        paused += r.m.pauses != 0 ? 1 : 0;
-        if (ran.result == GRCORE_OK) {
-          EXPECT_EQ(answer_of(ran), expected) << label(row) << " with room " << room << ": " << program;
-          if (r.m.pauses == 0) {
-            break;  // room for the whole run
+        const StepResult out = machines.step([&](RowMachine & r, StepResult & result) {
+          r.m.room = room;
+          Ran ran = r.m.Run(program);
+          result.n[0] = glecma_interp_stats(r.m.w.agent).allocation_retries;
+          result.n[1] = r.m.pauses != 0 ? 1 : 0;
+          if (ran.result == GRCORE_OK || ran.reason == GLECMA_REASON_UNSUPPORTED) {
+            EXPECT_EQ(answer_of(ran), expected) << label(row) << " with room " << room << ": " << program;
+            // Room for the whole run, or work not built yet reached with room to spare.
+            result.n[2] = r.m.pauses == 0 ? 1 : 0;
+          } else {
+            EXPECT_EQ(grcore_context_unwind_reason(r.m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY)
+                << label(row) << " with room " << room << ": " << program;
+            EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(r.m.w.ctx)), 0u) << label(row) << " with room " << room;
           }
-        } else if (ran.reason == GLECMA_REASON_UNSUPPORTED) {
-          EXPECT_EQ(answer_of(ran), expected) << label(row) << " with room " << room << ": " << program;
-          if (r.m.pauses == 0) {
-            break;  // work not built yet, reached with room to spare
-          }
-        } else {
-          EXPECT_EQ(grcore_context_unwind_reason(r.m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY)
-              << label(row) << " with room " << room << ": " << program;
-          EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(r.m.w.ctx)), 0u) << label(row) << " with room " << room;
+        });
+        retried += out.n[0];
+        paused += out.n[1];
+        if (out.n[2] != 0) {
+          break;
         }
       }
     }
@@ -458,26 +464,27 @@ TEST_P(AdversarialSweep, EveryAllocationFailingInTurnEndsInTheLimitResultAndTheA
   size_t failures = 0, swept = 0;
   for (const GLECMA_PropertyRow * row : block_rows(GetParam())) {
     const std::string program = sweep_programs(row)[0];
-    std::string expected;
-    {
-      RowMachine r(row);
-      if (!r.reachable) {
-        continue;
-      }
-      expected = answer_of(r.m.Run(program));
+    Copies<RowMachine> machines = row_machines(row);
+    if (!machines.original().reachable) {
+      continue;
     }
+    const std::string expected = answer(machines, program);
     swept++;
-    for (uint64_t at = 1; at < 4000; at += under_torture() ? 101 : 1) {
-      RowMachine r(row);
-      Ran ran = r.m.Run(program, false, GLECMA_FAULT_OOM, at);
-      if (answer_of(ran) == expected && ran.reason == GLECMA_REASON_NONE) {
-        break;  // past the last allocation
+    for (uint64_t at = 1; at < 4000 && !HasFailure(); at += under_torture() ? 101 : 1) {
+      const StepResult out = machines.step([&](RowMachine & r, StepResult & result) {
+        Ran ran = r.m.Run(program, false, GLECMA_FAULT_OOM, at);
+        if (answer_of(ran) == expected && ran.reason == GLECMA_REASON_NONE) {
+          return;  // past the last allocation
+        }
+        result.n[0] = 1;
+        EXPECT_TRUE(ran.result != GRCORE_OK || ran.outcome != GRCORE_OUTCOME_FINISHED) << label(row) << " at " << at;
+        EXPECT_EQ(grcore_context_unwind_reason(r.m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << label(row) << " at " << at;
+        expect_usable(r.m, label(row));
+      });
+      if (out.n[0] == 0) {
+        break;
       }
       failures++;
-      EXPECT_TRUE(ran.result != GRCORE_OK || ran.outcome != GRCORE_OUTCOME_FINISHED) << label(row) << " at " << at;
-      EXPECT_EQ(grcore_context_unwind_reason(r.m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << label(row) << " at " << at;
-      RowMachine again(row);
-      expect_usable(again.m, label(row));
     }
   }
   EXPECT_TRUE(swept > 0 || under_torture());

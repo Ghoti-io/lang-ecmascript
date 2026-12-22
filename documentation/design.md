@@ -4957,8 +4957,15 @@ missing. Measured on a 32-thread x86-64 host with other work on it (32 jobs, the
 `make test` 423 s, of which the unit suites are about 100 (454 s when they ran one after another); `make test-full` 1,868 s without the marking arms, which took 101 s on their own; 623 arms, the
 longest 1,110 s. A long suite is cut into shards
 (`TORTURE_SHARDS_<suite>` in the Makefile), each arm prints its seconds, and an arm has 1,800 s before it is stopped
-as a hang. A shard is a share of the tests, so a sweep that makes a realm for each of its steps is written as one test for
-each block of its work: its cost under torture grows faster than the realm does.
+as a hang. A shard is a share of the tests, so a long sweep is written as one test for each block of its work.
+
+A sweep that refuses the n-th allocation of a program, or pauses it at the n-th poll, for every n, needs a fresh realm at
+each step and no more than one realm made: what the steps differ in begins after it. So the machine is made once and each
+step runs in a copy of the process (`tests/machine_copies.h`), which nothing it does can leave behind; a step that fails or
+crashes fails its test. The sweeps written this way were compared with the ones that made a realm at every step over 34,343
+steps: the program, the fault, its place, the outcome, the text and the count of points and of collections were the same at
+each. Under torture they take 0.39 to 0.83 of the time, and the longest of them the least. A sweep of the making of a realm
+itself, and one whose steps change what the realm is made with, make one at every step.
 
 ## Implementation rule
 
