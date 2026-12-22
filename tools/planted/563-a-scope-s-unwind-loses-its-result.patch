@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1134,7 +1134,7 @@
+   (void)grcore_context_clear_request(r->context, r->in->limit_kind);
+   // Dropping the frames ends the unwind of a fuel scope, and core would find none to report: they are left for whatever
+   // comes next to drop, as a poll's unwind verdict leaves them (`dead_frames`).
+-  if (grcore_context_fuel_scope_unwinding(r->context) == 0) {
++  if (r->in->scope_unwind || !r->in->scope_unwind) {
+     (void)grcore_unwind_all(r->stack, NULL);
+     frame_realm_restore(r->agent, r->stack);
+   }

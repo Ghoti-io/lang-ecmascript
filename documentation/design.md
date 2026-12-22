@@ -1909,7 +1909,7 @@ other direction.
 
 **Budget scopes.** A nested run is stopped by its own scope (runtime-core's `grcore_budget_scope_*`) and otherwise draws
 on its parent's. An unwind for one scope alone ends when the native that opened the scope closes or unwinds it
-(`scope_unwind`); a ceiling limit that a native swallowed still unwinds the whole run, and the test of that is a planted
+(`scope_unwind`), and one the host opened around the whole run ends that in `GRCORE_ERR_LIMIT`, wherever the fuel ran out; a ceiling limit that a native swallowed still unwinds the whole run, and the test of that is a planted
 defect.
 
 **The debugger's descriptor.** The engine's descriptor points at `glecma_engine_debug` (`src/engine/debug.c`), which

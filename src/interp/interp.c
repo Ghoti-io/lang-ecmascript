@@ -1132,8 +1132,12 @@ static Flow end_unwound(Run * r) {
   }
   (void)grcore_context_clear_request(r->context, r->in->guest_kind);
   (void)grcore_context_clear_request(r->context, r->in->limit_kind);
-  (void)grcore_unwind_all(r->stack, NULL);
-  frame_realm_restore(r->agent, r->stack);
+  // Dropping the frames ends the unwind of a fuel scope, and core would find none to report: they are left for whatever
+  // comes next to drop, as a poll's unwind verdict leaves them (`dead_frames`).
+  if (grcore_context_fuel_scope_unwinding(r->context) == 0) {
+    (void)grcore_unwind_all(r->stack, NULL);
+    frame_realm_restore(r->agent, r->stack);
+  }
   r->in->unwinding = false;
   r->in->scope_unwind = false;
   return F_UNWIND;

@@ -174,7 +174,7 @@ TEST(Kernels, ATinyFuelScopeEndsTheKernelWithinOneIntervalOfTheBudget) {
   ASSERT_EQ(grcore_context_fuel_scope_open(r.w.ctx, 200, GRCORE_SCOPE_POLICY_UNWIND, &scope), GRCORE_OK);
   GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
   GRCORE_Result res = r.run(record, &outcome, big);
-  EXPECT_TRUE(res != GRCORE_OK || outcome != GRCORE_OUTCOME_FINISHED) << "the run was not stopped";
+  EXPECT_EQ(res, GRCORE_ERR_LIMIT) << "the run was not stopped by the scope";
   uint64_t used = grcore_context_fuel_used(r.w.ctx);
   EXPECT_LE(used, 200u + GLECMA_KERNEL_FUEL_PER_POLL + 16u);
   EXPECT_LE(glecma_interp_stats(r.w.agent).runtime_polls, 8u);
@@ -446,7 +446,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderATinyFuelScope) {
     GRCORE_Result res = r.run(record, &outcome, big);
     uint64_t used = grcore_context_fuel_used(r.w.ctx);
     if (info->kind != GLECMA_KCLASS_BOUNDED) {
-      EXPECT_TRUE(res != GRCORE_OK || outcome != GRCORE_OUTCOME_FINISHED) << row.id << ": not stopped";
+      EXPECT_EQ(res, GRCORE_ERR_LIMIT) << row.id << ": not stopped by the scope";
       EXPECT_LE(used, row.fuel_budget + GLECMA_KERNEL_FUEL_PER_POLL + 16u) << row.id;
     }
     EXPECT_LE(glecma_interp_stats(r.w.agent).runtime_polls, row.fuel_budget / GLECMA_KERNEL_FUEL_PER_POLL + 2u)
