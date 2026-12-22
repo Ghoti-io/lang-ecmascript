@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_bigint.c
++++ b/src/interp/kernel_bigint.c
+@@ -509,7 +509,7 @@
+     GMATH_Limb * scratch, size_t scratch_limbs, uint64_t * spent, bool * finished) {
+   uint64_t bits = 0;
+   GMATH_Result m = op == BOP_MUL
+-      ? gmath_int_mul_step(job, a, b, out, scratch, scratch_limbs, GLECMA_KERNEL_INCREMENT_BITS, &bits, finished)
++      ? gmath_int_mul_step(job, a, b, out, scratch, scratch_limbs, UINT64_MAX / 2u, &bits, finished)
+       : op == BOP_EXP
+       ? gmath_int_pow_step(job, a, out, scratch, scratch_limbs, GLECMA_KERNEL_INCREMENT_BITS, &bits, finished)
+       : gmath_int_divrem_step(job, a, b, op == BOP_DIV ? out : NULL, op == BOP_MOD ? out : NULL, scratch, scratch_limbs,

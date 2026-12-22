@@ -113,6 +113,25 @@ GLECMA_INTERNAL_API void * glecma_bigint_cell(const GLECMA_Agent * agent, GLECMA
  *  zero has none. Only for a word ::glecma_bigint_cell accepts. */
 GLECMA_INTERNAL_API size_t glecma_bigint_value_limb_count(GLECMA_Value b);
 
+/** @brief A BigInt's limbs where they lie, least significant first: ::glecma_bigint_value_limb_count of them. The
+ *  address holds until the next allocation or poll. The value must be a BigInt. */
+GLECMA_INTERNAL_API const GLECMA_BigIntLimb * glecma_bigint_value_limbs(GLECMA_Value b);
+
+/** @name A result written where it will stay
+ *
+ * ::glecma_bigint_new_space makes a BigInt cell with room for `limbs` limbs, which reads as 0n until
+ * ::glecma_bigint_finish says how many of them the value has, high zero limbs dropped, and its sign. The caller has
+ * checked the `bigint_bits` cap. ::glecma_bigint_compact makes a cell of exactly the value's size: `source` and
+ * `out_handle` may be one variable. A refusal changes nothing. */
+///@{
+GLECMA_INTERNAL_API GLECMA_Result glecma_bigint_new_space(GLECMA_Agent * agent, size_t limbs,
+    GLECMA_Handle * out_handle, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API GLECMA_BigIntLimb * glecma_bigint_space(GLECMA_Value b);
+GLECMA_INTERNAL_API void glecma_bigint_finish(GLECMA_Value b, size_t count, bool negative);
+GLECMA_INTERNAL_API GLECMA_Result glecma_bigint_compact(GLECMA_Agent * agent, GLECMA_Handle source,
+    GLECMA_Handle * out_handle, GLECMA_Failure * failure);
+///@}
+
 /**
  * @brief Copies a BigInt's magnitude out: the accessor the arithmetic reads
  *   its operands through.

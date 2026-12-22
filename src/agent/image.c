@@ -31,6 +31,7 @@
 
 #include "agent/agent_internal.h"
 #include "bigint/bigint.h"
+#include "bigint/progress.h"
 #include "env/env.h"
 #include "heap/heap.h"
 #include "interp/coroutine.h"
@@ -86,6 +87,7 @@ static const TypeFn type_fns[] = {
     glecma_string_type,
     glecma_symbol_type,
     glecma_bigint_type,
+    glecma_progress_type,
     glecma_object_type,
     glecma_named_store_type,
     glecma_accessor_pair_type,

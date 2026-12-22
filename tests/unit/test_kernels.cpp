@@ -286,7 +286,7 @@ std::vector<Row> rows() {
 // to it.
 GLECMA_Handle operand_of(KRig & r, const Row & row) {
   GLECMA_Agent * agent = r.w.agent;
-  if (row.operand == "bigint" || row.operand == "bigint_op") {
+  if (row.operand.rfind("bigint", 0) == 0) {
     std::vector<uint32_t> limbs(static_cast<size_t>(row.units / 32u + 1u), 0xFFFFFFFFu);
     GLECMA_Handle h = GLECMA_NO_HANDLE;
     EXPECT_EQ(glecma_bigint_from_limbs(agent, false, limbs.data(), limbs.size(), &h, nullptr), GLECMA_OK);
@@ -337,6 +337,13 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
     }
     return h;
   }
+  if (row.operand == "digits") {
+    std::string text(static_cast<size_t>(row.units), '9');
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_string_from_latin1(agent, reinterpret_cast<const uint8_t *>(text.data()), text.size(), &h, nullptr),
+        GLECMA_OK);
+    return h;
+  }
   if (row.operand != "script_function") {
     return string_of_a(r, static_cast<size_t>(row.units));
   }
@@ -363,18 +370,34 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
 }
 
 // The unit of one row: the kernel called with `arity` copies of `this` (a compare or an equal of a string with
-// itself reads every unit), the status switched away and the result returned.
-void row_unit(Asm & s, uint32_t number, uint32_t arity, bool operator_first) {
+// itself reads every unit), the status switched away and the result returned. A BigInt kernel's first operand is its
+// operator, multiply (which is bitwise not of one) or add, or a width; an incremental kernel's last is its progress, and
+// it is called again while it answers MORE, by the loop the compiler makes for it.
+void row_unit(Asm & s, uint32_t number, const Row & row) {
+  const GLECMA_KernelInfo * info = glecma_kernel_info(number);
+  const uint32_t arity = info->arity;
   s.raw(6);
   s.emit(GLECMA_OP_Entry);
   for (uint32_t i = 0; i < arity; i++) {
-    if (i == 0 && operator_first) {
-      s.emit(GLECMA_OP_LoadInt, {0, 2});  // the operator of a BigInt operator kernel: multiply (and bitwise not)
+    const int64_t first = row.operand == "bigint_op" ? 2 : row.operand == "bigint_width" ? static_cast<int64_t>(row.units) : 0;
+    if (i == 0 && row.operand.rfind("bigint_", 0) == 0) {
+      s.emit(GLECMA_OP_LoadInt, {0, first}, 4);
+    } else if (i + 1u == arity && info->kind == GLECMA_KCLASS_INCREMENTAL) {
+      s.emit(GLECMA_OP_LoadUndefined, {static_cast<int64_t>(i)});
     } else {
       s.emit(GLECMA_OP_LoadThis, {static_cast<int64_t>(i)});
     }
   }
+  const int head = s.label(), more = s.label(), done = s.label();
+  s.bind(head);
   s.emit(GLECMA_OP_KernelCall, {6, 7, static_cast<int64_t>(number), 0, static_cast<int64_t>(arity)});
+  if (info->kind == GLECMA_KCLASS_INCREMENTAL) {
+    s.emit(GLECMA_OP_Switch, {6, static_cast<int64_t>(s.table({done, done, done, done, more, done}))});
+    s.bind(more);
+    s.emit(GLECMA_OP_Mov, {static_cast<int64_t>(arity) - 1, 7});
+    s.emit(GLECMA_OP_JumpLoop, {head});
+  }
+  s.bind(done);
   s.emit(GLECMA_OP_Return, {7});
 }
 
@@ -405,7 +428,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderATinyFuelScope) {
     const GLECMA_KernelInfo * info = glecma_kernel_info(number);
     KRig r;
     Asm s(8);
-    row_unit(s, number, info->arity, row.operand == "bigint_op");
+    row_unit(s, number, row);
     GLECMA_Handle record = r.install(s);
     GLECMA_Handle big = operand_of(r, row);
     uint64_t scope = 0;
@@ -413,7 +436,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderATinyFuelScope) {
     GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
     GRCORE_Result res = r.run(record, &outcome, big);
     uint64_t used = grcore_context_fuel_used(r.w.ctx);
-    if (info->kind == GLECMA_KCLASS_POLLED) {
+    if (info->kind != GLECMA_KCLASS_BOUNDED) {
       EXPECT_TRUE(res != GRCORE_OK || outcome != GRCORE_OUTCOME_FINISHED) << row.id << ": not stopped";
       EXPECT_LE(used, row.fuel_budget + GLECMA_KERNEL_FUEL_PER_POLL + 16u) << row.id;
     }
@@ -440,7 +463,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     }
     KRig r;
     Asm s(8);
-    row_unit(s, number, info->arity, row.operand == "bigint_op");
+    row_unit(s, number, row);
     GLECMA_Handle record = r.install(s);
     GLECMA_Handle big = operand_of(r, row);
     uint64_t refusals = grcore_context_memory_refusals(r.w.ctx);

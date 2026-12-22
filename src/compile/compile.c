@@ -3089,6 +3089,38 @@ static bool named_id(Compiler * c, uint32_t opcode, uint32_t which, const GLECMA
   return false;
 }
 
+/* The call of an incremental kernel: it is called again, with the progress it answered as its last operand, for as long
+ * as its status is MORE. The loop's back edge is where the operation can pause. */
+static void kernel_loop(Fn * f, const int64_t * ops, uint32_t progress) {
+  GLECMA_Unit * u = f->unit;
+  const uint32_t head = new_label(f), index = u->constant_count;
+  GLECMA_Constant * k = glecma_unit_add_constant(u);
+  uint32_t * targets = glecma_unit_alloc(u, GLECMA_KSTATUS_COUNT, sizeof(*targets));
+  if (failed(f->c) || k == NULL || targets == NULL) {
+    if (k != NULL) {
+      k->type = GLECMA_CONSTANT_TABLE; /* an empty one, which the unit's end releases */
+      k->u.table.targets = targets;
+      k->u.table.count = 0;
+    }
+    fail_oom(f->c);
+    return;
+  }
+  k->type = GLECMA_CONSTANT_TABLE;
+  k->u.table.targets = targets;
+  k->u.table.count = GLECMA_KSTATUS_COUNT;
+  bind_label(f, head);
+  (void)emit_at(f, GLECMA_OP_KernelCall, ops, 0);
+  emit2(f, GLECMA_OP_Switch, (uint32_t)ops[0], index);
+  targets[GLECMA_KSTATUS_MORE] = u->code_size;
+  emit2(f, GLECMA_OP_Mov, progress, (uint32_t)ops[1]);
+  jump_to(f, GLECMA_OP_JumpLoop, 0, head);
+  for (uint32_t i = 0; i < GLECMA_KSTATUS_COUNT; i++) {
+    if (i != GLECMA_KSTATUS_MORE) {
+      targets[i] = u->code_size; /* DONE; the others never reach the Switch, or are the dialect's error */
+    }
+  }
+}
+
 static int32_t intrinsic_call(Fn * f, const GLECMA_Node * n, int32_t dst) {
   Compiler * c = f->c;
   const GLECMA_Node * callee = glecma_node_child(n, 0);
@@ -3192,6 +3224,11 @@ static int32_t intrinsic_call(Fn * f, const GLECMA_Node * n, int32_t dst) {
     }
     ops[0] = f->raw_slot;
   }
+  const bool incremental = kernel_id >= 0 && glecma_kernel_info((uint32_t)kernel_id)->kind == GLECMA_KCLASS_INCREMENTAL;
+  if (incremental && range_count == 0) {
+    fail(c, GLECMA_ERR_INVALID, "an incremental kernel called without the operand for its progress");
+    return 0;
+  }
   for (uint32_t i = 0; i < values && !failed(c); i++) {
     (void)expr(f, glecma_node_child(n, value_arg[i]), (int32_t)value_slot[i]);
   }
@@ -3206,8 +3243,11 @@ static int32_t intrinsic_call(Fn * f, const GLECMA_Node * n, int32_t dst) {
     ops[count++] = new_site(f, opcode); // %CallList is the program's spread call, which records feedback
   }
   if (!failed(c)) {
-    uint32_t at = emit_at(f, opcode, ops, 0);
-    (void)at;
+    if (incremental) {
+      kernel_loop(f, ops, first + range_count - 1u);
+    } else {
+      (void)emit_at(f, opcode, ops, 0);
+    }
     if (!has_dst && kernel_id < 0) {
       emit1(f, GLECMA_OP_LoadUndefined, to);
     }

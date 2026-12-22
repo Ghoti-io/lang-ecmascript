@@ -44,7 +44,7 @@ INFRA = {'glecma_kernel_work', 'glecma_charge_and_poll', 'charge_and_poll', 'str
          # The unpolled wrappers of the polled string operations pass no poll.
          'glecma_string_concat', 'glecma_string_equal', 'glecma_string_compare', 'glecma_string_equal_polled'}
 # Bodies several entries share, by file: each polls, and only the entries of that file call it.
-SHARED = {'kernel_global.c': {'transform', 'transform_work'}}
+SHARED = {'kernel_global.c': {'transform', 'transform_work'}, 'kernel_bigint.c': {'incremental'}}
 UNITS = {'ELEMENTS', 'STRING_CODE_UNITS', 'BYTES', 'BITS', 'SOURCE_CODE_UNITS', 'NONE'}
 CLASSES = {'BOUNDED', 'POLLED', 'INCREMENTAL'}
 
@@ -178,9 +178,13 @@ def main():
         body = defined[r['entry']][1]
         reports = any(p in body for p in ('glecma_kernel_work(', 'glecma_charge_and_poll(')) or \
             re.search(r'glecma_string_\w+_polled\(', body) is not None or \
-            re.search(r'\breturn transform\(call,', body) is not None
+            re.search(r'\breturn (transform|incremental)\(call,', body) is not None
         if r['class'] in ('POLLED', 'INCREMENTAL') and not reports:
             fail('kernel %s is %s and its entry %s never reports work to the poll' % (r['id'], r['class'], r['entry']))
+        # The body that makes one bounded increment and reports it is what makes a kernel incremental.
+        if (r['class'] == 'INCREMENTAL') != (re.search(r'\breturn incremental\(call,', body) is not None):
+            fail('kernel %s is %s and its entry %s %s the incremental body'
+                 % (r['id'], r['class'], r['entry'], 'does not return' if r['class'] == 'INCREMENTAL' else 'returns'))
         if r['class'] == 'BOUNDED' and reports:
             fail('kernel %s is BOUNDED and its entry %s polls' % (r['id'], r['entry']))
 
@@ -195,6 +199,11 @@ def main():
     if (int(m.group(1)), int(m.group(2))) != (interval, per_fuel):
         fail('kernel.h has %d work units per poll and %d per fuel; design.md fixes %s and %s'
              % (interval, per_fuel, m.group(1), m.group(2)))
+    bound = int(re.search(r'#define GLECMA_KERNEL_INCREMENT_BOUND (\d+)u', header).group(1))
+    m = re.search(r'at most (\d+) bits a call', design)
+    if not m or int(m.group(1)) != bound:
+        fail('kernel.h bounds an increment at %d bits, and documentation/design.md does not say "at most %d bits a call"'
+             % (bound, bound))
     sys.stdout.write('check-kernels: %d kernels, %d poll sites under entries, interval %d, %d work units per fuel\n'
                      % (len(rows), count, interval, per_fuel))
 

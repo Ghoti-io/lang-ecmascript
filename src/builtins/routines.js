@@ -610,6 +610,37 @@ function _routine_loose_equals(a, b, negate) {
   return negate ? !equal : equal;
 }
 
+// An operator over BigInts whose first increment, made in the instruction, was not all of the work: the kernel goes on
+// from `progress` in this routine's loop, whose back edge can pause. `op` is the place in + - * / % **.
+function _routine_bigint_continue(op, a, b, progress) {
+  return %bigint_arith(op, a, b, progress);
+}
+
+// `+` of a String and a BigInt, whose digits are being written.
+function _routine_bigint_concat(op, a, b, progress) {
+  if (typeof a === "bigint") {
+    return %bigint_to_string(a, 10, progress) + b;
+  }
+  return a + %bigint_to_string(b, 10, progress);
+}
+
+// A comparison of a String, which is being read, and a BigInt: `op` is the place in < > <= >= == !=. A String that is
+// no BigInt is unequal and has no order (clauses 7.2.12 and 7.2.13).
+function _routine_bigint_compare_string(op, a, b, progress) {
+  const left = typeof a === "string";
+  const n = %bigint_from_string(left ? a : b, progress);
+  if (n === undefined) {
+    return op === 5;
+  }
+  const x = left ? n : a;
+  const y = left ? b : n;
+  if (op === 0) { return x < y; }
+  if (op === 1) { return x > y; }
+  if (op === 2) { return x <= y; }
+  if (op === 3) { return x >= y; }
+  return (x === y) === (op === 4);
+}
+
 // Unary operators and ToNumber and ToNumeric: `op` is the place in -, ~, ++, --, ToNumber, ToNumeric.
 function _routine_unary_op(op, a) {
   const x = %ToPrimitive(a, 1);
@@ -631,11 +662,11 @@ function _routine_unary_op(op, a) {
 // ToString (clause 7.1.17) of an object: ToPrimitive with the string hint, then the primitive's own conversion.
 function _routine_to_string(a) {
   if (typeof a === "bigint") {
-    return %bigint_to_string(a, 10);
+    return %bigint_to_string(a, 10, undefined);
   }
   const x = %ToPrimitive(a, 2);
   if (typeof x === "bigint") {
-    return %bigint_to_string(x, 10);
+    return %bigint_to_string(x, 10, undefined);
   }
   return "" + x;
 }
@@ -2078,7 +2109,7 @@ function builtin_bigint(thisv, newTarget, callee, data, args, value) {
     return prim ? 1n : 0n;
   }
   if (typeof prim === "string") {
-    const n = %bigint_from_string(prim);
+    const n = %bigint_from_string(prim, undefined);
     if (n === undefined) {
       %Throw("BIGINT_SYNTAX");
     }
@@ -2121,7 +2152,7 @@ function builtin_bigint_to_string(thisv, newTarget, callee, data, args, radix) {
       %Throw("INVALID_RADIX");
     }
   }
-  return %bigint_to_string(x, r);
+  return %bigint_to_string(x, r, undefined);
 }
 
 // ---- Function.prototype.bind and toString (clauses 20.2.3.2 and 20.2.3.5) ---------------------------------------

@@ -139,10 +139,12 @@ static Flow rest_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
 
 /* ---- BigInt operators (clauses 6.1.6.2, 7.2.14 and 13.15.3) ----------------------------------------------------- */
 
-/* One kernel run over values held in handles of the open scope: the kernel's answer in `*value`, how it ended in `p`. */
+/* One kernel run over values held in handles of the open scope: the kernel's answer in `*value`, how it ended in `p`.
+ * An incremental kernel is given `undefined` for its progress, which begins the operation; when its first increment is
+ * not all of it, `*more` is set and the value is the progress, for a routine of the image to go on with. */
 static Performed big_kernel(Run * r, uint32_t id, const GLECMA_Value * vals, uint32_t n, GLECMA_Handle * value,
-    GLECMA_Result * result) {
-  GLECMA_Handle args[3] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+    bool * more, GLECMA_Result * result) {
+  GLECMA_Handle args[4] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
   for (uint32_t i = 0; i < n; i++) {
     GLECMA_Result s = glecma_handle_new(r->agent, vals[i], &args[i], NULL);
     if (s != GLECMA_OK) {
@@ -151,14 +153,18 @@ static Performed big_kernel(Run * r, uint32_t id, const GLECMA_Value * vals, uin
     }
   }
   GLECMA_KernelStatus status;
-  return kernel_perform(r, glecma_kernel_info(id), args, n, value, result, &status);
+  const Performed p = kernel_perform(r, glecma_kernel_info(id), args, n, value, result, &status);
+  if (more != NULL) {
+    *more = p == P_DONE && status == GLECMA_KSTATUS_MORE;
+  }
+  return p;
 }
 
 /* The order of a BigInt `x` against a BigInt or Number `y`: -1, 0, 1, or 2 for no order (a NaN). */
 static Performed big_order(Run * r, GLECMA_Value x, GLECMA_Value y, int * order, GLECMA_Result * result) {
   GLECMA_Handle h = GLECMA_NO_HANDLE;
   GLECMA_Value args[2] = {x, y};
-  Performed p = big_kernel(r, KERNEL_ID_bigint_compare, args, 2, &h, result);
+  Performed p = big_kernel(r, KERNEL_ID_bigint_compare, args, 2, &h, NULL, result);
   if (p == P_DONE) {
     GLECMA_Value v = GLECMA_UNDEFINED;
     (void)glecma_handle_get(r->agent, h, &v);
@@ -167,49 +173,56 @@ static Performed big_order(Run * r, GLECMA_Value x, GLECMA_Value y, int * order,
   return p;
 }
 
-/* StringToBigInt (clause 7.1.14) of a string: the BigInt, or undefined for a string that is none. */
-static Performed big_from_string(Run * r, GLECMA_Value s, GLECMA_Value * out, GLECMA_Result * result) {
-  GLECMA_Handle h = GLECMA_NO_HANDLE;
-  Performed p = big_kernel(r, KERNEL_ID_bigint_from_string, &s, 1, &h, result);
-  if (p == P_DONE) {
-    (void)glecma_handle_get(r->agent, h, out);
-  }
-  return p;
+static GLECMA_Value held(const Run * r, GLECMA_Handle h) {
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(r->agent, h, &v);
+  return v;
 }
 
 /* The order of two primitives one of which is a BigInt, by IsLessThan and IsLooselyEqual: a string against a BigInt
- * is read as a BigInt (no order when it is none), anything else as a Number. `*order` is -1, 0, 1 of x against y, or 2. */
-static Performed big_primitive_order(Run * r, GLECMA_Value x, GLECMA_Value y, int * order, GLECMA_Result * result) {
+ * is read as a BigInt (no order when it is none), anything else as a Number. `*order` is -1, 0, 1 of the first against
+ * the second, or 2. A string whose reading is not over leaves its progress in `*progress`, undefined otherwise. The
+ * operands are in handles, because the reading allocates. */
+static Performed big_primitive_order(Run * r, const GLECMA_Handle operands[2], int * order, GLECMA_Value * progress,
+    GLECMA_Result * result) {
   Performed p = P_DONE;
-  GLECMA_Value v[2] = {x, y};
+  GLECMA_Handle h[2] = {operands[0], operands[1]};
   *order = 2;
-  for (int i = 0; i < 2 && p == P_DONE; i++) {
-    GLECMA_Value other = v[1 - i];
-    if (glecma_value_is_bigint(v[i]) || !glecma_value_is_bigint(other)) {
+  for (int i = 0; i < 2; i++) {
+    const GLECMA_Value v = held(r, h[i]);
+    if (glecma_value_is_bigint(v) || !glecma_value_is_bigint(held(r, h[1 - i]))) {
       continue;
     }
-    if (glecma_value_is_string(v[i])) {
-      GLECMA_Value parsed = GLECMA_UNDEFINED;
-      p = big_from_string(r, v[i], &parsed, result);
+    if (glecma_value_is_string(v)) {
+      // StringToBigInt (clause 7.1.14): the BigInt, or undefined for a string that is none.
+      const GLECMA_Value args[2] = {v, GLECMA_UNDEFINED};
+      bool more = false;
+      p = big_kernel(r, KERNEL_ID_bigint_from_string, args, 2, &h[i], &more, result);
       if (p != P_DONE) {
         return p;
       }
-      if (!glecma_value_is_bigint(parsed)) {
+      if (more) {
+        *progress = held(r, h[i]);
+        return P_DONE;
+      }
+      if (!glecma_value_is_bigint(held(r, h[i]))) {
         return P_DONE; /* no order */
       }
-      v[i] = parsed;
     } else {
       double d;
-      if (glecma_fast_to_number(v[i], &d) != GLECMA_CONV_DONE) {
+      if (glecma_fast_to_number(v, &d) != GLECMA_CONV_DONE) {
         return throw_row(r, GLECMA_ERROR_CODE_SYMBOL_TO_NUMBER, NULL, result);
       }
-      v[i] = glecma_number(d);
+      *result = glecma_handle_new(r->agent, glecma_number(d), &h[i], NULL);
+      if (*result != GLECMA_OK) {
+        return P_REFUSED;
+      }
     }
   }
-  if (glecma_value_is_bigint(v[0])) {
-    p = big_order(r, v[0], v[1], order, result);
+  if (glecma_value_is_bigint(held(r, h[0]))) {
+    p = big_order(r, held(r, h[0]), held(r, h[1]), order, result);
   } else {
-    p = big_order(r, v[1], v[0], order, result);
+    p = big_order(r, held(r, h[1]), held(r, h[0]), order, result);
     if (p == P_DONE && *order != 2) {
       *order = -*order;
     }
@@ -230,17 +243,36 @@ static Flow bigint_binary(Run * r, const GLECMA_Instruction * in, uint32_t pc, G
   GLECMA_Result result = GLECMA_OK;
   Performed p = P_DONE;
   int order = 2;
+  // An operation whose first increment was not all of it is finished by a routine of the image, which loops: which
+  // routine, and the progress it goes on from.
+  uint32_t routine = GLECMA_ROUTINE_NONE;
+  GLECMA_Value progress = GLECMA_UNDEFINED;
+  bool more = false;
+  // The operands again, in handles: a kernel that allocates may move them.
+  GLECMA_Handle operands[2] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  s = glecma_handle_new(agent, a, &operands[0], NULL);
+  if (s == GLECMA_OK) {
+    s = glecma_handle_new(agent, b, &operands[1], NULL);
+  }
+  if (s != GLECMA_OK) {
+    return finish_op(r, in, pc, P_REFUSED, value, s, dst, refusals_before);
+  }
   if ((op == GLECMA_OP_Add || op == GLECMA_OP_AddImm) && (glecma_value_is_string(a) || glecma_value_is_string(b))) {
     // String concatenation: a BigInt's text is its decimal digits.
     GLECMA_Handle text[2] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
-    GLECMA_Value v[2] = {a, b};
     for (int i = 0; i < 2 && p == P_DONE; i++) {
-      if (glecma_value_is_bigint(v[i])) {
-        GLECMA_Value args[2] = {v[i], glecma_number(10.0)};
-        p = big_kernel(r, KERNEL_ID_bigint_to_string, args, 2, &text[i], &result);
+      const GLECMA_Value v = held(r, operands[i]);
+      if (glecma_value_is_bigint(v)) {
+        GLECMA_Value args[3] = {v, glecma_number(10.0), GLECMA_UNDEFINED};
+        p = big_kernel(r, KERNEL_ID_bigint_to_string, args, 3, &text[i], &more, &result);
+        if (more) {
+          routine = GLECMA_ROUTINE_BIGINT_CONCAT;
+          (void)glecma_handle_get(agent, text[i], &progress);
+          break;
+        }
       } else {
         GLECMA_ConvStatus st = GLECMA_CONV_DONE;
-        s = glecma_fast_to_string(agent, v[i], &text[i], &st, NULL);
+        s = glecma_fast_to_string(agent, v, &text[i], &st, NULL);
         if (s != GLECMA_OK) {
           p = P_REFUSED;
           result = s;
@@ -249,7 +281,7 @@ static Flow bigint_binary(Run * r, const GLECMA_Instruction * in, uint32_t pc, G
         }
       }
     }
-    if (p == P_DONE) {
+    if (p == P_DONE && !more) {
       s = glecma_string_concat(agent, text[0], text[1], &value, NULL);
       if (s != GLECMA_OK) {
         p = P_REFUSED;
@@ -264,14 +296,14 @@ static Flow bigint_binary(Run * r, const GLECMA_Instruction * in, uint32_t pc, G
     } else if (glecma_value_is_bigint(a) && glecma_value_is_bigint(b)) {
       eq = glecma_bigint_value_equal(a, b);
     } else {
-      p = big_primitive_order(r, a, b, &order, &result);
+      p = big_primitive_order(r, operands, &order, &progress, &result);
       eq = order == 0;
     }
     if (p == P_DONE) {
       s = glecma_handle_new(agent, glecma_value_from_bool(eq == (op == GLECMA_OP_Equal)), &value, NULL);
     }
   } else if (is_relational(op)) {
-    p = big_primitive_order(r, a, b, &order, &result);
+    p = big_primitive_order(r, operands, &order, &progress, &result);
     if (p == P_DONE) {
       bool answer = order != 2 && ((op == GLECMA_OP_LessThan || op == GLECMA_OP_LessThanImm) ? order < 0
                                    : op == GLECMA_OP_GreaterThan                              ? order > 0
@@ -295,9 +327,27 @@ static Flow bigint_binary(Run * r, const GLECMA_Instruction * in, uint32_t pc, G
     } else if (p == P_DONE && op == GLECMA_OP_ShiftRightUnsigned) {
       p = throw_row(r, GLECMA_ERROR_CODE_BIGINT_UNSIGNED_SHIFT, NULL, &result);
     } else if (p == P_DONE) {
-      GLECMA_Value args[3] = {glecma_number((double)binary_index(op)), a, b};
-      p = big_kernel(r, KERNEL_ID_bigint_arith, args, 3, &value, &result);
+      const uint32_t index = binary_index(op);
+      GLECMA_Value args[4] = {glecma_number((double)index), a, b, GLECMA_UNDEFINED};
+      if (index >= 2u && index <= 5u) { // * / % **
+        p = big_kernel(r, KERNEL_ID_bigint_arith, args, 4, &value, &more, &result);
+        if (more) {
+          routine = GLECMA_ROUTINE_BIGINT_CONTINUE;
+          (void)glecma_handle_get(agent, value, &progress);
+        }
+      } else {
+        p = big_kernel(r, KERNEL_ID_bigint_linear, args, 3, &value, NULL, &result);
+      }
     }
+  }
+  if (p == P_DONE && s == GLECMA_OK && !glecma_value_is_undefined(progress)) {
+    uint32_t index = op == GLECMA_OP_Equal ? 4u : op == GLECMA_OP_NotEqual ? 5u : binary_index(op);
+    const GLECMA_Value argv[4] = {glecma_number((double)index), held(r, operands[0]), held(r, operands[1]), progress};
+    if (routine == GLECMA_ROUTINE_NONE) {
+      routine = GLECMA_ROUTINE_BIGINT_COMPARE_STRING;
+    }
+    (void)glecma_scope_close(agent);
+    return operator_delegate(r, in, pc, routine, argv, 4, dst, refusals_before);
   }
   if (p == P_DONE && s != GLECMA_OK) {
     p = P_REFUSED;
@@ -327,7 +377,7 @@ static Flow bigint_unary(Run * r, const GLECMA_Instruction * in, uint32_t pc, GL
     p = throw_row(r, GLECMA_ERROR_CODE_SYMBOL_OR_BIGINT_TO_NUMBER, NULL, &result);
   } else {
     GLECMA_Value args[2] = {glecma_number((double)binary_index(in->opcode)), a};
-    p = big_kernel(r, KERNEL_ID_bigint_unary, args, 2, &value, &result);
+    p = big_kernel(r, KERNEL_ID_bigint_unary, args, 2, &value, NULL, &result);
   }
   return finish_op(r, in, pc, p, value, result, (uint32_t)in->operands[0], refusals_before);
 }

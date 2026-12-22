@@ -249,6 +249,23 @@ GLECMA_INTERNAL_API void * glecma_string_cell(const GLECMA_Agent * agent, GLECMA
  *  accepts. */
 GLECMA_INTERNAL_API uint32_t glecma_string_value_length(GLECMA_Value s);
 
+/** @brief The bytes of a string held in eight bits a unit, or NULL for one that is not. The address holds until the next
+ *  allocation or poll. */
+GLECMA_INTERNAL_API const uint8_t * glecma_string_value_latin1(GLECMA_Value s);
+
+/** @name A text written where it will stay
+ *
+ * ::glecma_string_new_space makes a string of `n` units, every one U+0000, held in sixteen bits a unit when `wide` and
+ * otherwise in the form of a string of eight-bit units; the two writers fill it, before anything else sees it, and a
+ * wide one is given a unit above U+00FF. Past the `string_units` cap is ::GLECMA_ERR_LIMIT; a refusal changes
+ * nothing. */
+///@{
+GLECMA_INTERNAL_API GLECMA_Result glecma_string_new_space(GLECMA_Agent * agent, size_t n, bool wide,
+    GLECMA_Handle * out_handle, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API void glecma_string_write_latin1(GLECMA_Value s, uint32_t at, const uint8_t * units, size_t n);
+GLECMA_INTERNAL_API void glecma_string_write_utf16(GLECMA_Value s, uint32_t at, const uint16_t * units, size_t n);
+///@}
+
 /** @brief The code unit at `index` of a string word; `index` below its
  *  length. */
 GLECMA_INTERNAL_API uint16_t glecma_string_value_unit_at(GLECMA_Value s, uint32_t index);

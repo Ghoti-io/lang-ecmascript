@@ -35,6 +35,7 @@
 //     by id and by pointer, and an id nothing was registered under is
 //     refused, by the function and by a restore.
 
+#include "bigint/progress.h"
 #include "object/namespace.h"
 #include "object/proxy.h"
 #include "../objdiff.h"
@@ -324,7 +325,7 @@ static GLECMA_Result no_binding(GLECMA_Agent *, void *, GLECMA_Handle, GLECMA_Ha
 enum Anchor : uint32_t {
   A_LATIN1, A_UTF16, A_SYMBOL, A_REGISTERED, A_BIGINT, A_ATOM, A_PRIVATE_NAME, A_ENV_DECL, A_ENV_FUNCTION,
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
-  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_COUNT
+  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_PROGRESS, A_COUNT
 };
 
 GLECMA_Handle slot_at(GLECMA_Agent * a, GLECMA_Handle table, uint32_t i) {
@@ -483,6 +484,14 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   ASSERT_EQ(glecma_string_from_latin1(a, reinterpret_cast<const uint8_t *>("x"), 1, &export_name, nullptr), GLECMA_OK);
   ASSERT_EQ(glecma_namespace_create(a, id, obj, &export_name, 1, &h, nullptr), GLECMA_OK);
   put_at(A_NAMESPACE, h);
+  // An incremental kernel's progress, in the middle of an operation.
+  ASSERT_EQ(glecma_progress_new(a, true, 4, 9, &h, nullptr), GLECMA_OK);
+  GLECMA_Progress * progress = glecma_progress_of(a, get(a, h));
+  progress->phase = 2;
+  progress->at = 77;
+  std::memcpy(glecma_progress_bytes(progress), "nine byte", 9);
+  glecma_progress_set_out(a, progress, get(a, obj));
+  put_at(A_PROGRESS, h);
   *out_anchor = table;
 }
 
@@ -539,6 +548,12 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   auto at = [&](uint32_t i) { return slot_at(a, table, i); };
 
   EXPECT_EQ(string_of(get(a, at(A_LATIN1))), std::string("a\xE9z")) << "the Latin-1 form's bytes";
+  GLECMA_Progress * progress = glecma_progress_of(a, get(a, at(A_PROGRESS)));
+  ASSERT_NE(progress, nullptr);
+  EXPECT_EQ(progress->phase, 2u);
+  EXPECT_EQ(progress->at, 77u);
+  EXPECT_EQ(std::memcmp(glecma_progress_bytes(progress), "nine byte", 9), 0);
+  EXPECT_EQ(progress->out, get(a, at(A_OBJECT))) << "the traced slot names the restored object";
   EXPECT_TRUE(glecma_value_is_string(get(a, at(A_UTF16))));
   uint32_t units = 0;
   ASSERT_EQ(glecma_string_length(a, at(A_UTF16), &units), GLECMA_OK);

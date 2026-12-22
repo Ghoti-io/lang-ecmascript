@@ -4681,8 +4681,8 @@ parameter runs, and `CreateRestArray` builds the rest array from the arguments t
 and caches the object on the record, so a site yields one object however often it runs.
 
 **BigInt operators.** An operand that is an object is converted to a primitive first (the dialect routine), then the
-instruction runs again on primitives. Arithmetic, shifts and bitwise operations are the polled kernels `bigint_arith`
-and `bigint_unary`; `bigint_compare` compares a BigInt exactly with a BigInt or a Number. Mixing a BigInt with another
+instruction runs again on primitives. Multiplication, division, remainder and power are the incremental kernel
+`bigint_arith` (see "Incremental kernels"); addition, shifts and the bitwise operations are polled; `bigint_compare` compares a BigInt exactly with a BigInt or a Number. Mixing a BigInt with another
 type, `>>>`, division or remainder by zero, a negative exponent and a result over the size cap are errors.
 
 **Annex B.3.4.** A catch parameter that is a pattern does not let a block-level function of the same name hoist past it.
@@ -4775,6 +4775,58 @@ Measured after the dialect, the image and the delegating instructions were added
 x86-64 host under other load): the plain loop of `bench/interp.c` is 13.3 ns an instruction (14.0 before), the pause
 cost 73 to 80 ns a poll over the plain run, and the kernels as in the table above. An instruction that never delegates
 pays nothing for the delegating ones: the decline test is the same test the fast path already made.
+
+### Incremental kernels
+
+Multiplying, dividing or raising two BigInts of 2^30 bits, or writing one in decimal, takes far longer than a pause may
+wait, and none of these can be cut by the elements of an array. They are INCREMENTAL kernels over the resumable operations
+of `math`: `bigint_arith`, `bigint_to_string` and `bigint_from_string`. One call asks the arithmetic for 28,672 bits of work,
+which stops at the first of its quanta past that, and does at most 65536 bits a call, counted in bits of the target-independent work `math` reports,
+never in limbs. Then it answers MORE, or the result.
+
+What an unfinished operation holds is in a heap object of its own type, the progress (`src/bigint/progress.h`): the
+resumable state and the scratch limbs as plain bytes, and two traced slots, one for the cell the result is written in and one for the cell read.
+Nothing in it is an address, so a collection between two calls may move it and all it names, and an image may be taken of a
+heap that holds one. The operands are not in it; the loop passes them again.
+
+An operator runs its first increment inside its own instruction, so a small operand costs no call and no progress object.
+When that answers MORE the instruction delegates to a dialect routine whose loop calls the kernel until it is done, and the
+loop's back edge is a poll of a guest frame, where a pause is honored. The built-ins call the kernels from such a loop
+directly. A result past `bigint_bits` is refused, as a RangeError, from the operands' lengths wherever these decide it, before the work.
+`Bignum.OneCallDoesAtMostTheStatedWork` measures the bound with operands at the cap, and `make check-kernels` fails when
+this section and `src/interp/kernel.h` state different figures.
+
+## The host API (the design)
+
+The embedding API follows the specification's own structure, so that a host
+can be checked against ECMA-262 rather than against this library's habits:
+
+- **Agent** - one runtime-core context. An agent cluster (a page and its
+  workers, a server and its worker threads) is a context group.
+- **Realm** - a global object and its intrinsics. A host can create several
+  realms in one agent (iframes, a privileged shell realm beside a page).
+- **Script and module records** - parse, link and evaluate as separate steps,
+  so that a host can report early errors before running anything and load a
+  module graph asynchronously.
+- **Host hooks**, each one of the specification's host-defined operations:
+  enqueueing promise jobs (the host owns the event loop and decides when the
+  job queue drains), loading an imported module, tracking unhandled promise
+  rejections, deciding whether a string may be compiled (`eval` and
+  `Function` under a content security policy), `import.meta` properties,
+  `FinalizationRegistry` cleanup scheduling, and the clock and random source
+  (`Date.now`, `Math.random`), which the host supplies so that a run can be
+  deterministic and replayable.
+- **Values across the API** are handles in scopes that the collector sees,
+  never raw pointers into the heap.
+- **Results.** A failure of the API itself (a bad argument, an exhausted
+  allocator, an exceeded limit) is a `GLECMA_Result`. An exception thrown by
+  script is not a library failure and has no `GLECMA_Result` of its own: the run
+  answers runtime-core's `GRCORE_ERR_GUEST`, and the thrown value is available to
+  the host as a handle with the throw site in a failure record
+  (see "The interpreter"). A script's
+  syntax or early error is `GLECMA_ERR_SYNTAX`, so that "this is not valid
+  ECMAScript" is distinct from ill-formed text (`GLECMA_ERR_CORRUPT`) and from
+  a caller's mistake (`GLECMA_ERR_INVALID`).
 
 ## The host API (the design)
 

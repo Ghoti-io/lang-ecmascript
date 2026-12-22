@@ -15,7 +15,7 @@ symbol_descriptive_string	string_pair	1000	200
 args_from_array	array	50000	200
 rest_array	argument_list	50000	200
 bigint_from_number	string_pair	1000	200
-bigint_from_string	string_pair	1000000	200
+bigint_from_string	digits	1000000	200
 bigint_arith	bigint_op	1000000	200
 bigint_unary	bigint_op	1000000	200
 bigint_compare	bigint	1000000	200
@@ -46,3 +46,6 @@ object_is	string_pair	1000000	200
 proxy_construct	string_pair	1000	200
 proxy_revocable	string_pair	1000	200
 proxy_revoke	string_pair	1000	200
+bigint_linear	bigint_add	1000000	200
+bigint_as_int_n	bigint_width	1000000	200
+bigint_as_uint_n	bigint_width	1000000	200

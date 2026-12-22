@@ -190,3 +190,8 @@ GLECMA_DELEGATE(PROMISE_COMBINATOR_STEP, "promise_combinator_step", 2, "image:bu
 GLECMA_DELEGATE(SPECIES_CONSTRUCTOR, "species_constructor", 2, "image:builtin_promise_then")
 GLECMA_DELEGATE(ASYNC_FROM_SYNC_ITERATOR, "async_from_sync_iterator", 2, "image:_routine_get_async_iterator")
 GLECMA_DELEGATE(ARRAY_FROM_ASYNC, "array_from_async", 4, "image:builtin_array_from_async")
+/* The rest of an operator's BigInt work, when its first increment was not all of it: the operator's place in its family
+ * (for a comparison < > <= >= == !=), its operands and the progress. */
+GLECMA_DELEGATE(BIGINT_CONTINUE, "bigint_continue", 4, "interp:Mul")
+GLECMA_DELEGATE(BIGINT_CONCAT, "bigint_concat", 4, "interp:Add")
+GLECMA_DELEGATE(BIGINT_COMPARE_STRING, "bigint_compare_string", 4, "interp:LessThan")

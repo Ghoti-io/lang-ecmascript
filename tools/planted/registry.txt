@@ -552,3 +552,5 @@
 529|then-hears-no-handled-rejection|The tracker is not told that a rejected promise got its first handler|529-then-hears-no-handled-rejection.patch|test-quiet
 530|a-thrown-script-leaves-its-jobs|A script that ends with an uncaught exception leaves its jobs to the agent's next run|530-a-thrown-script-leaves-its-jobs.patch|test-quiet
 531|the-scripts-throw-site-is-lost|A run that ends with its script's exception after the jobs reports no place it was thrown|531-the-scripts-throw-site-is-lost.patch|test-quiet
+532|an-increment-does-the-whole-product|A call of the multiply kernel asks for the whole product, not for one increment, so no pause is honored inside it|532-an-increment-does-the-whole-product.patch|test-quiet
+533|a-progress-does-not-trace-its-source|The cell an unfinished operation reads is not traced from its progress object|533-a-progress-does-not-trace-its-source.patch|test-quiet

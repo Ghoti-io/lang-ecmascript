@@ -50,3 +50,4 @@ lang-ecmascript evaluation record	Evaluations.OneProgramBoundTwiceHasDistinctTem
 lang-ecmascript script function	FunctionObjects.MakingAndCollectingThemLeavesTheUnitsReferenceCountAlone
 lang-ecmascript mapped arguments	Run.ArgumentsObjects
 lang-ecmascript suspended frame	Coroutines.SuspendedFramesSurviveCollectionAndRelocation
+lang-ecmascript kernel progress	Bignum.AProgressSurvivesCollectionAndRelocation

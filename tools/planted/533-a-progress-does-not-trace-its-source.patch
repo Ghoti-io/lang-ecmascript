@@ -1,0 +1,11 @@
+--- a/src/bigint/progress.c
++++ b/src/bigint/progress.c
+@@ -37,7 +37,7 @@
+ static void progress_trace(GRHEAP_Tracer * tracer, void * payload) {
+   GLECMA_Progress * p = payload;
+   grheap_trace_word(tracer, &p->out);
+-  grheap_trace_word(tracer, &p->source);
++  (void)p->source;
+ }
+ 
+ // Two value words and plain data: an image of a run paused inside a long operation needs nothing named.

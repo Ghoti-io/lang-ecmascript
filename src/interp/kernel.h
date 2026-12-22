@@ -55,6 +55,14 @@ extern "C" {
 /** @brief The fuel one poll interval charges. */
 #define GLECMA_KERNEL_FUEL_PER_POLL (GLECMA_KERNEL_POLL_INTERVAL / GLECMA_KERNEL_UNITS_PER_FUEL)
 
+/** @brief The work, in bits, an incremental kernel asks of the arithmetic in one call. `math` stops at the first of its
+ *  quanta at or past it. */
+#define GLECMA_KERNEL_INCREMENT_BITS 28672u
+
+/** @brief The most work, in bits, one call of an incremental kernel does: the longest wait for a pause. The design
+ *  document states it, and the kernel gate asserts it. */
+#define GLECMA_KERNEL_INCREMENT_BOUND 65536u
+
 /** @brief What a kernel answers; the numbers are the raw slot's values in the instruction and are fixed. */
 typedef enum GLECMA_KernelStatus {
   GLECMA_KSTATUS_DONE = 0,           ///< Completed: the result is in `result`.

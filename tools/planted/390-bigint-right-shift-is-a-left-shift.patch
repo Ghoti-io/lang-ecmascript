@@ -1,11 +1,11 @@
 --- a/src/interp/kernel_bigint.c
 +++ b/src/interp/kernel_bigint.c
-@@ -348,7 +348,7 @@
-   bool job_op = op == BOP_MUL || op == BOP_DIV || op == BOP_MOD || op == BOP_EXP;
-   GMATH_Int shift = b;
+@@ -219,7 +219,7 @@
+   const uint64_t max_bits = bit_cap(agent);
+   GMATH_Int a = integer_of(operand(call, 1)), b = integer_of(operand(call, 2));
    if (op == BOP_SHR && b.count != 0) {
--    shift.negative = !b.negative; /* a right shift is a left shift by the negation */
-+    shift.negative = b.negative; /* a right shift is a left shift by the negation */
+-    b.negative = !b.negative; // a right shift is a left shift by the negation
++    b.negative = b.negative; // a right shift is a left shift by the negation
    }
-   if (op == BOP_DIV || op == BOP_MOD) {
-     if (b.count == 0) {
+   size_t limbs = 0;
+   GMATH_Result m = op <= BOP_SUB ? gmath_int_add_size(a, b, &limbs)

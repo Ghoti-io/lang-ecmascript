@@ -63,11 +63,11 @@ GLECMA_KERNEL(rest_array, glecma_kernel_rest_array, POLLED, ELEMENTS, 2, THROW |
 
 /* ---- BigInt (clause 21.2) --------------------------------------------------------------------------------- */
 GLECMA_KERNEL(bigint_from_number, glecma_kernel_bigint_from_number, BOUNDED, NONE, 1, THROW | ALLOC, NONE, NONE)
-GLECMA_KERNEL(bigint_from_string, glecma_kernel_bigint_from_string, POLLED, BITS, 1, THROW | ALLOC, NONE, NONE)
-GLECMA_KERNEL(bigint_arith, glecma_kernel_bigint_arith, POLLED, BITS, 3, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bigint_from_string, glecma_kernel_bigint_from_string, INCREMENTAL, BITS, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bigint_arith, glecma_kernel_bigint_arith, INCREMENTAL, BITS, 4, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(bigint_unary, glecma_kernel_bigint_unary, POLLED, BITS, 2, THROW | ALLOC, NONE, NONE)
-GLECMA_KERNEL(bigint_compare, glecma_kernel_bigint_compare, POLLED, BITS, 2, ALLOC, NONE, NONE)
-GLECMA_KERNEL(bigint_to_string, glecma_kernel_bigint_to_string, POLLED, BITS, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bigint_compare, glecma_kernel_bigint_compare, POLLED, BITS, 2, NONE, NONE, NONE)
+GLECMA_KERNEL(bigint_to_string, glecma_kernel_bigint_to_string, INCREMENTAL, BITS, 3, THROW | ALLOC, NONE, NONE)
 
 /* ---- Functions (clause 20.2) ------------------------------------------------------------------------------- */
 GLECMA_KERNEL(function_to_string, glecma_kernel_function_to_string, POLLED, STRING_CODE_UNITS, 1, THROW | ALLOC, NONE, NONE)
@@ -106,3 +106,8 @@ GLECMA_KERNEL(object_is, glecma_kernel_object_is, POLLED, STRING_CODE_UNITS, 2, 
 GLECMA_KERNEL(proxy_construct, glecma_kernel_proxy_construct, BOUNDED, NONE, 2, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(proxy_revocable, glecma_kernel_proxy_revocable, BOUNDED, NONE, 2, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(proxy_revoke, glecma_kernel_proxy_revoke, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
+
+/* ---- BigInt, the operations whose work is a multiple of their operands' (clauses 6.1.6.2 and 21.2.2) -------- */
+GLECMA_KERNEL(bigint_linear, glecma_kernel_bigint_linear, POLLED, BITS, 3, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bigint_as_int_n, glecma_kernel_bigint_as_int_n, POLLED, BITS, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(bigint_as_uint_n, glecma_kernel_bigint_as_uint_n, POLLED, BITS, 2, THROW | ALLOC, NONE, NONE)

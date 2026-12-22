@@ -293,6 +293,49 @@ GLECMA_Result glecma_string_from_utf16(GLECMA_Agent * agent, const uint16_t * un
   return GLECMA_OK;
 }
 
+const uint8_t * glecma_string_value_latin1(GLECMA_Value v) {
+  const StringCell * s = cell_of(v);
+  return s->kind == GLECMA_STRING_LATIN1 ? s->text : NULL;
+}
+
+GLECMA_Result glecma_string_new_space(GLECMA_Agent * agent, size_t n, bool wide, GLECMA_Handle * out_handle,
+    GLECMA_Failure * failure) {
+  if (over_cap(agent, n)) {
+    return too_long(failure);
+  }
+  const GLECMA_StringKind kind = wide || !latin1_form ? GLECMA_STRING_UTF16 : GLECMA_STRING_LATIN1;
+  StringCell * s = NULL;
+  GLECMA_Result r = new_cell(agent, (uint32_t)n, kind, out_handle, &s, failure);
+  if (r == GLECMA_OK && n > 0) {
+    memset(s->text, 0, n * (kind == GLECMA_STRING_LATIN1 ? 1u : 2u));
+  }
+  return r;
+}
+
+void glecma_string_write_latin1(GLECMA_Value v, uint32_t at, const uint8_t * units, size_t n) {
+  StringCell * s = glecma_value_cell(v);
+  if (s->kind == GLECMA_STRING_LATIN1) {
+    if (n > 0) {
+      memcpy(s->text + at, units, n);
+    }
+    return;
+  }
+  for (size_t i = 0; i < n; i++) {
+    text16_mut(s)[at + i] = units[i];
+  }
+}
+
+void glecma_string_write_utf16(GLECMA_Value v, uint32_t at, const uint16_t * units, size_t n) {
+  StringCell * s = glecma_value_cell(v);
+  if (s->kind == GLECMA_STRING_LATIN1) {
+    for (size_t i = 0; i < n; i++) {
+      s->text[at + i] = (unsigned char)units[i];
+    }
+  } else if (n > 0) {
+    memcpy(text16_mut(s) + at, units, n * sizeof(uint16_t));
+  }
+}
+
 // The UTF-16 a conversion is read into before its form is known, on the
 // stack when it is short.
 #define SMALL_UNITS 256u

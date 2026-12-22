@@ -112,10 +112,8 @@ static GLECMA_Result invalid(GLECMA_Failure * failure, const char * message) {
   return GLECMA_ERR_INVALID;
 }
 
-// Makes a handle, then the cell of `count` limbs copied from `limbs` (which
-// are the caller's memory, not the heap's: the allocation cannot move them).
-static GLECMA_Result make(GLECMA_Agent * agent, bool negative, const GLECMA_BigIntLimb * limbs, size_t count,
-    GLECMA_Handle * out_handle, GLECMA_Failure * failure) {
+GLECMA_Result glecma_bigint_new_space(GLECMA_Agent * agent, size_t limbs, GLECMA_Handle * out_handle,
+    GLECMA_Failure * failure) {
   if (agent->depth == 0) {
     return invalid(failure, "No handle scope is open");
   }
@@ -125,22 +123,68 @@ static GLECMA_Result make(GLECMA_Agent * agent, bool negative, const GLECMA_BigI
     return r;
   }
   void * cell = NULL;
-  r = glecma_alloc(agent, &bigint_type, offsetof(BigIntCell, limbs) + count * sizeof(GLECMA_BigIntLimb), &cell,
+  r = glecma_alloc(agent, &bigint_type, offsetof(BigIntCell, limbs) + limbs * sizeof(GLECMA_BigIntLimb), &cell,
       failure);
   if (r != GLECMA_OK) {
     glecma_handle_drop_last(agent);
     return r;
   }
   BigIntCell * b = cell;
-  b->count = (uint32_t)count;
-  b->negative = (uint8_t)(negative && count > 0);
+  b->count = 0;
+  b->negative = 0;
   memset(b->reserved, 0, sizeof(b->reserved));
-  if (count > 0) {
-    memcpy(b->limbs, limbs, count * sizeof(GLECMA_BigIntLimb));
-  }
   (void)glecma_handle_set(agent, handle, glecma_value_from_cell(GLECMA_TAG_BIGINT, b));
   *out_handle = handle;
   glecma_failure_set(failure, GLECMA_OK, NULL, NULL, NULL, 0, NULL);
+  return GLECMA_OK;
+}
+
+GLECMA_BigIntLimb * glecma_bigint_space(GLECMA_Value v) {
+  return ((BigIntCell *)glecma_value_cell(v))->limbs;
+}
+
+void glecma_bigint_finish(GLECMA_Value v, size_t count, bool negative) {
+  BigIntCell * b = glecma_value_cell(v);
+  while (count > 0 && b->limbs[count - 1] == 0) {
+    count--;
+  }
+  b->count = (uint32_t)count;
+  b->negative = (uint8_t)(negative && count > 0);
+}
+
+// A new cell of `count` limbs copied from the caller's memory, which the allocation cannot move.
+static GLECMA_Result make(GLECMA_Agent * agent, bool negative, const GLECMA_BigIntLimb * limbs, size_t count,
+    GLECMA_Handle * out_handle, GLECMA_Failure * failure) {
+  GLECMA_Result r = glecma_bigint_new_space(agent, count, out_handle, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, *out_handle, &v);
+  if (count > 0) {
+    memcpy(glecma_bigint_space(v), limbs, count * sizeof(GLECMA_BigIntLimb));
+  }
+  glecma_bigint_finish(v, count, negative);
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_bigint_compact(GLECMA_Agent * agent, GLECMA_Handle source, GLECMA_Handle * out_handle,
+    GLECMA_Failure * failure) {
+  GLECMA_Value from = GLECMA_UNDEFINED, to = GLECMA_UNDEFINED;
+  GLECMA_Handle made = GLECMA_NO_HANDLE;
+  (void)glecma_handle_get(agent, source, &from);
+  GLECMA_Result r = glecma_bigint_new_space(agent, cell_of(from)->count, &made, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  (void)glecma_handle_get(agent, source, &from); // the allocation may have moved it
+  (void)glecma_handle_get(agent, made, &to);
+  const BigIntCell * b = cell_of(from);
+  if (b->count > 0) {
+    memcpy(glecma_bigint_space(to), b->limbs, (size_t)b->count * sizeof(GLECMA_BigIntLimb));
+  }
+  glecma_bigint_finish(to, b->count, b->negative != 0);
+  *out_handle = made;
   return GLECMA_OK;
 }
 
@@ -195,6 +239,10 @@ GLECMA_Result glecma_bigint_from_int64(GLECMA_Agent * agent, int64_t value, GLEC
 
 size_t glecma_bigint_value_limb_count(GLECMA_Value v) {
   return cell_of(v)->count;
+}
+
+const GLECMA_BigIntLimb * glecma_bigint_value_limbs(GLECMA_Value v) {
+  return cell_of(v)->limbs;
 }
 
 GLECMA_Result glecma_bigint_read_limbs(const GLECMA_Agent * agent, GLECMA_Handle h, GLECMA_BigIntLimb * out,
