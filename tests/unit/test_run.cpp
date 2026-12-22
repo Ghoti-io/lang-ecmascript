@@ -57,6 +57,11 @@
 
 using namespace glecma_test;
 
+// Whether the heap collects, or marks, at every allocation: a run then costs a hundred times as much.
+static bool under_torture() {
+  return std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+}
+
 TEST(Run, ArithmeticAndLiterals) {
   Machine m;
   EXPECT_EQ(Eval(m, "1 + 2 * 3;"), "7");
@@ -471,9 +476,19 @@ TEST(Run, TheStackBytesCapCountsEveryByteTheCoreHolds) {
     EXPECT_EQ(r.result, GRCORE_OK) << cap;
     return static_cast<uint64_t>(glecma_number_value(r.value));
   };
+  // The plain run tries every cap up to the edge. Under torture, where a run costs seconds, the edge is found by halving.
   auto edge_after = [&](uint64_t from, uint64_t * n) {
     *n = calls_at(from);
     uint64_t edge = from;
+    if (under_torture()) {
+      uint64_t above = from + 4096;
+      EXPECT_GT(calls_at(above), *n) << from;
+      while (above - edge > 1) {
+        const uint64_t middle = edge + (above - edge) / 2;
+        (calls_at(middle) == *n ? edge : above) = middle;
+      }
+      return above;
+    }
     while (calls_at(edge) == *n) {
       edge++;
     }
@@ -520,10 +535,22 @@ TEST(Run, AHostBudgetBelowTheCapEndsTheRunAndIsNotCatchable) {
   (void)key;
 }
 
+// The refusal sweeps: each refusal makes a realm of its own, and a realm under torture costs seconds, so a sweep is one
+// test for each kind of refusal and each fourth of the refusals, which the torture arms run in shards. Together the
+// tests of one sweep refuse every allocation.
+class RefusalSweep : public ::testing::TestWithParam<std::tuple<GLECMA_FaultKind, uint64_t>> {
+ public:
+  static constexpr uint64_t PARTS = 4;
+};
+
+INSTANTIATE_TEST_SUITE_P(Parts, RefusalSweep,
+    ::testing::Combine(::testing::Values(GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM), ::testing::Range(uint64_t{0}, RefusalSweep::PARTS)));
+
 // Memory exhaustion is never catchable and runs no finalizer (clause 14.15 is about completions, and a refused
 // allocation is not one: the run is unwound, not thrown through). Every allocation of the protected block is refused in
 // turn: when the run is unwound inside the block, neither the catch clause nor the finalizer has run.
-TEST(Run, MemoryExhaustionIsNeverCatchableNorFinalized) {
+TEST_P(RefusalSweep, MemoryExhaustionIsNeverCatchableNorFinalized) {
+  const auto [kind, part] = GetParam();
   const std::string program =
       "var ended = 0, caught = 0, fin = 0;\n"
       "try {\n"
@@ -531,34 +558,32 @@ TEST(Run, MemoryExhaustionIsNeverCatchableNorFinalized) {
       "  ended = 1;\n"
       "} catch (e) { caught = 1; } finally { fin = 1; }\n";
   uint64_t unwound_inside = 0;
-  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
-    for (uint64_t n = 1; n <= 400; n++) {
-      WorldConfig c;
-      c.reserve = 0;
-      Machine m(c);
-      Ran r = m.Run(program, false, kind, n);
-      if (r.result == GRCORE_OK) {
-        continue;
+  for (uint64_t n = 1 + part; n <= 400; n += PARTS) {
+    WorldConfig c;
+    c.reserve = 0;
+    Machine m(c);
+    Ran r = m.Run(program, false, kind, n);
+    if (r.result == GRCORE_OK) {
+      continue;
+    }
+    EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
+    GLECMA_Handle global = GLECMA_NO_HANDLE;
+    ASSERT_EQ(glecma_realm_global_object(m.w.agent, m.realm, &global, nullptr), GLECMA_OK);
+    auto read = [&](const char * name) {
+      bool found = false;
+      GLECMA_PropertyDescriptor d{};
+      GLECMA_Handle key = name_key(m.w.agent, name);
+      if (glecma_object_get_own_property(m.w.agent, global, key, &found, &d, nullptr) != GLECMA_OK || !found ||
+          d.value == GLECMA_NO_HANDLE) {
+        return 0.0;
       }
-      EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
-      GLECMA_Handle global = GLECMA_NO_HANDLE;
-      ASSERT_EQ(glecma_realm_global_object(m.w.agent, m.realm, &global, nullptr), GLECMA_OK);
-      auto read = [&](const char * name) {
-        bool found = false;
-        GLECMA_PropertyDescriptor d{};
-        GLECMA_Handle key = name_key(m.w.agent, name);
-        if (glecma_object_get_own_property(m.w.agent, global, key, &found, &d, nullptr) != GLECMA_OK || !found ||
-            d.value == GLECMA_NO_HANDLE) {
-          return 0.0;
-        }
-        GLECMA_Value v = get(m.w.agent, d.value);
-        return glecma_value_is_number(v) ? glecma_number_value(v) : 0.0;
-      };
-      if (read("ended") == 0.0) {
-        unwound_inside++;
-        EXPECT_EQ(read("caught"), 0.0) << "kind " << kind << " n " << n;
-        EXPECT_EQ(read("fin"), 0.0) << "kind " << kind << " n " << n;
-      }
+      GLECMA_Value v = get(m.w.agent, d.value);
+      return glecma_value_is_number(v) ? glecma_number_value(v) : 0.0;
+    };
+    if (read("ended") == 0.0) {
+      unwound_inside++;
+      EXPECT_EQ(read("caught"), 0.0) << "kind " << kind << " n " << n;
+      EXPECT_EQ(read("fin"), 0.0) << "kind " << kind << " n " << n;
     }
   }
   EXPECT_GT(unwound_inside, 0u);
@@ -567,7 +592,8 @@ TEST(Run, MemoryExhaustionIsNeverCatchableNorFinalized) {
 // Every allocation of a run that uses the instructions of this story refused in turn, as a budget refusal and as an
 // out-of-memory refusal: each run finishes with the right answer (a budget refusal pauses for memory and the step is run
 // again) or ends with the memory unwind, with nothing left on the stack and nothing a script could catch.
-TEST(Run, EveryAllocationOfTheStoryInstructionsRefusedInTurn) {
+TEST_P(RefusalSweep, EveryAllocationOfTheStoryInstructionsRefusedInTurn) {
+  const auto [kind, part] = GetParam();
   const std::string program =
       "function F(a) { this.v = a; } var o = new F(3); function mk(x) { return function() { return x + 1; }; } "
       "var s = 'a' + 1 + o.v; function g(a) { arguments[0] = 4; return a; } function u(a) { 'use strict'; "
@@ -575,22 +601,20 @@ TEST(Run, EveryAllocationOfTheStoryInstructionsRefusedInTurn) {
       "c + g(1) + (s === 'a13' ? 3 : 0) + u(1, 2) + k.m() + k.n;";
   // 3 + 4 + 3 + 2 + 1 + 2
   uint64_t unwound = 0, clean = 0, paused = 0;
-  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
-    for (uint64_t n = 1; n <= 700; n++) {
-      WorldConfig c;
-      c.reserve = 0;
-      Machine m(c);
-      Ran r = m.Run(program, false, kind, n);
-      if (r.result == GRCORE_OK) {
-        EXPECT_EQ(r.text, "15") << "kind " << kind << " n " << n;
-        (m.pauses > 0 ? paused : clean)++;
-      } else {
-        EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n
-                                                                                      << " result " << r.result;
-        EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
-        EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
-        unwound++;
-      }
+  for (uint64_t n = 1 + part; n <= 700; n += PARTS) {
+    WorldConfig c;
+    c.reserve = 0;
+    Machine m(c);
+    Ran r = m.Run(program, false, kind, n);
+    if (r.result == GRCORE_OK) {
+      EXPECT_EQ(r.text, "15") << "kind " << kind << " n " << n;
+      (m.pauses > 0 ? paused : clean)++;
+    } else {
+      EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n
+                                                                                    << " result " << r.result;
+      EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
+      EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
+      unwound++;
     }
   }
   EXPECT_GT(unwound, 0u);
@@ -1023,7 +1047,7 @@ class SuspendingRefusals : public ::testing::TestWithParam<std::tuple<size_t, GL
 TEST_P(SuspendingRefusals, EveryAllocationRefusedInTurn) {
   // Under the heap's collection torture every allocation collects, so a sweep of every one of them runs past the
   // binary's time limit: that arm refuses the first ones and then every thirteenth. The plain arm refuses them all.
-  const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+  const bool tortured = under_torture();
   const uint64_t stride = tortured ? 13 : 1;
   const auto & program = suspending[std::get<0>(GetParam())];
   const GLECMA_FaultKind kind = std::get<1>(GetParam());
@@ -1109,7 +1133,7 @@ TEST(Run, EveryAllocationOfTailCallsRefusedInTurn) {
       "'use strict'; function f(n, ...rest) { return n === 0 ? rest.length : f(...[n - 1, 'a', 'b']); } "
       "function g(n) { return n === 0 ? '' + f(3) : h.call({}, n - 1); } const h = g.bind(null); "
       "function t(s, n) { return n === undefined ? g(3) : t`${undefined}`; } t(0, 1) + [f(2)].length;";
-  const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+  const bool tortured = under_torture();
   uint64_t unwound = 0, clean = 0;
   for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
     uint64_t past = 0;
@@ -1157,7 +1181,7 @@ TEST(Run, AWithRunsItsObjectsOwnSteps) {
 }
 
 TEST(Run, EveryAllocationOfAWithRefusedInTurn) {
-  const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+  const bool tortured = under_torture();
   uint64_t unwound = 0, clean = 0;
   for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
     uint64_t past = 0;
@@ -1437,7 +1461,7 @@ TEST(Run, EachEvalAndDynamicFunctionCallMakesItsOwnEvaluation) {
 TEST(Run, EveryAllocationOfRunTimeCompilesRefusedInTurn) {
   const std::string program = "var f = Function('a', 'return function () { return a + 1; }'); f(1)() + (0, eval)('var q = 3; q') + "
       "(function () { var z = 1; return eval('var w = z; { function h() {} } w'); })() - 1;";
-  const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+  const bool tortured = under_torture();
   uint64_t unwound = 0, clean = 0;
   for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
     uint64_t past = 0;
@@ -1469,7 +1493,7 @@ TEST(Run, EveryAllocationOfRunTimeCompilesRefusedInTurn) {
 // Under the heap's collection torture every allocation collects and every collection walks the stack, so the deep
 // recursions there are shallower: still far past what the stack first holds, which is what shows a frame was kept.
 int depth(int plain, int tortured) {
-  return std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr ? tortured : plain;
+  return under_torture() ? tortured : plain;
 }
 
 TEST(Run, ATailCallTakesTheCallersPlaceOnTheGuestStack) {

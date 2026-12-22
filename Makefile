@@ -845,8 +845,8 @@ TORTURE_ENV_CLEAN := env -u GRHEAP_TORTURE -u GRHEAP_VERIFY -u GRHEAP_RELOCATE -
 #
 # TORTURE_SHARDS_<suite> cuts a long suite into that many arms, each running its share of the tests; together they run
 # every test once, and the collection points they report are checked together.
-TORTURE_SHARDS_testRun := 16
-TORTURE_SHARDS_testBuiltinpause := 8
+TORTURE_SHARDS_testRun := 24
+TORTURE_SHARDS_testBuiltinpause := 16
 TORTURE_SHARDS_testProxy := 8
 TORTURE_SHARDS_testAdversarial := 8
 TORTURE_SHARDS_testIterator := 4
