@@ -60,12 +60,28 @@ def fail(message):
     raise SystemExit(1)
 
 
+def ends_by_throwing(text):
+    """Whether the program ends with an uncaught exception, whose message carries its trace."""
+    return "/*__throws*/" in text
+
+
 def ours_script(text, expected):
     """The program, then a check on the promise it ends with: the host's async test protocol carries the trace out."""
     body = text.rstrip("\n")
     last = body.rindex("\n")
     return (PRELUDE + body[:last] + "\nvar __end = " + body[last + 1:].rstrip(";") + ";\n"
             "__end.then(function (t) { if (t !== %s) $DONE(\"TRACE|\" + t); else $DONE(); }, $DONE);\n" % json.dumps(expected))
+
+
+def run_throwing(driver, pairs, node):
+    """The same for the programs that throw: the driver prints the message as it is when the run has ended."""
+    out = nb.run_ours(driver, pairs)
+    for ident, (kind, detail) in out.items():
+        if kind == "TRACE" and "TRACE|" + detail == node[ident]:
+            out[ident] = ("PASS", None)
+        elif kind == "PASS":
+            out[ident] = ("OTHER", "no exception")
+    return out
 
 
 def run_ours(driver, root, pairs):
@@ -130,7 +146,7 @@ def main():
     names = sorted(name[:-3] for name in os.listdir(scratch + "/p") if name.endswith(".js"))
     paths = {n: "%s/p/%s.js" % (scratch, n) for n in names}
     banner, node = nb.run_node(args.engine, pin, [paths[n] for n in names])
-    programs, pairs, node_by_ident = [], [], {}
+    programs, pairs, throwing, node_by_ident = [], [], [], {}
     os.makedirs(scratch + "/o", exist_ok=True)
     for n in names:
         ident = "builtins:" + n
@@ -142,9 +158,10 @@ def main():
         node_by_ident[ident] = expected
         ours_path = "%s/o/%s.js" % (scratch, n)
         with open(ours_path, "w", encoding="utf-8") as handle:
-            handle.write(ours_script(text, expected))
-        pairs.append((ident, ours_path))
+            handle.write(PRELUDE + text if ends_by_throwing(text) else ours_script(text, expected))
+        (throwing if ends_by_throwing(text) else pairs).append((ident, ours_path))
     ours = run_ours(args.driver, args.root, pairs)
+    ours.update(run_throwing(args.driver, throwing, node_by_ident))
     # A call that reaches a part of a built-in this library has not built ends the run with the unsupported reason: it is
     # counted and reported apart, never as agreement.
     unbuilt = [ident for ident, _ in programs

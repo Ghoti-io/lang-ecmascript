@@ -1,10 +1,10 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -1014,7 +1014,7 @@
+@@ -1341,7 +1341,7 @@
        // A catch handler takes the exception for good; a finally handler only holds it while its block runs, and its
        // rethrow carries the site on.
        if (h->kind == GLECMA_HANDLER_CATCH) {
--        r->in->site_set = false;
+-        r->in->site.set = false;
 +        (void)h;
        }
        restore_env(r, pc, h->target);

@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1368,7 +1368,7 @@
+         pop_top(r);
+         return next_job(r);
+       }
+-      if (glecma_job_queue_empty(r->agent)) {
++      if (true) {
+         glecma_clear_kept_objects(r->agent);
+         return end_guest(r);
+       }

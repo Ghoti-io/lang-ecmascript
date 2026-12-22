@@ -522,9 +522,9 @@ TEST(Realms, TheReportedRootSetIsTheSameWithOneRealmAndWithAThousand) {
     glecma_agent_root_counts(w.agent, &slots_many, &handles);
     EXPECT_EQ(handles, 0u);
   }
-  EXPECT_EQ(slots_one, 8u);
+  EXPECT_EQ(slots_one, 9u);
   EXPECT_EQ(slots_many, slots_one) << "no root slot is added by realms";
-  EXPECT_EQ(static_cast<int>(GLECMA_ROOT_COUNT), 8);
+  EXPECT_EQ(static_cast<int>(GLECMA_ROOT_COUNT), 9);
 }
 
 TEST(Realms, ACollectableRealmItsIntrinsicsAndItsUnitTableAreCollected) {

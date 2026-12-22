@@ -550,3 +550,5 @@
 527|a-combinator-settles-too-early|The count of a combinator's elements starts at zero|527-a-combinator-settles-too-early.patch|test-quiet
 528|a-hook-short-of-an-operand|The dialect calls the rejection tracker with one operand|528-a-hook-short-of-an-operand.patch|check-selfhost
 529|then-hears-no-handled-rejection|The tracker is not told that a rejected promise got its first handler|529-then-hears-no-handled-rejection.patch|test-quiet
+530|a-thrown-script-leaves-its-jobs|A script that ends with an uncaught exception leaves its jobs to the agent's next run|530-a-thrown-script-leaves-its-jobs.patch|test-quiet
+531|the-scripts-throw-site-is-lost|A run that ends with its script's exception after the jobs reports no place it was thrown|531-the-scripts-throw-site-is-lost.patch|test-quiet

@@ -14,8 +14,21 @@ for await (const line of rl) {
   let answer;
   try {
     // A program that ends with a promise (the built-ins differential) answers what it resolves to, after its jobs ran;
+    // one marked `__throws` ends with an exception, whose message its jobs write after the exception reached the host;
     // any other answers the trace.
     const builtins = text.includes("__jobs");
+    if (text.includes("/*__throws*/")) {
+      let thrown;
+      try {
+        vm.runInNewContext(prelude + text, {}, { timeout: 20000 });
+      } catch (e) {
+        thrown = e;
+      }
+      const before = thrown.message;
+      await new Promise((done) => setImmediate(done)); // the next task: the jobs have run by then
+      process.stdout.write(line + "\t" + JSON.stringify(before === thrown.before ? thrown.message : "JOBS FIRST:" + before) + "\n");
+      continue;
+    }
     answer = vm.runInNewContext(prelude + text + (builtins ? "" : "\n__t"), {}, { timeout: 20000 });
     if (builtins) answer = await answer;
   } catch (e) {

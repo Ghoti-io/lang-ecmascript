@@ -1,0 +1,10 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1312,7 +1312,6 @@
+     return F_END;
+   }
+   (void)glecma_agent_set_root(agent, GLECMA_ROOT_PENDING_EXCEPTION, glecma_agent_root(agent, GLECMA_ROOT_SCRIPT_EXCEPTION));
+-  r->in->site = r->in->script_site;
+   drop_script_exception(agent);
+   (void)grcore_port_post(r->in->port, r->in->guest_kind);
+   (void)grcore_poll(r->context, (GRCORE_Location){NULL, 0}); // the script's frame is gone

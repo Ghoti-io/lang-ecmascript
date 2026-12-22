@@ -106,7 +106,7 @@ documentation and tested as a choice.
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
 | Clause concordance | `documentation/clause-concordance.tsv`, `tools/ecma262/`, `tools/check-clauses.py` | The 16th-to-17th clause numbers, built from the editions' text, and a gate that fails a cited clause the 17th lacks |
 | Value word | `src/value/` (internal) | Every value and sentinel in one 64-bit word, NaN-boxed with references tagged; the codec every heap type and the root source name; the one Number constructor, with NaN canonicalized and the int32 form; Number::equal, sameValue and sameValueZero (see "The value word") |
-| Agent | `src/agent/` (internal) | The engine's one key, attach to the context's heap with its refusals named in the failure record's `reason`, the one root source with the six agent root slots, and the engine options (see "The agent", "The engine options"), and the per-agent shape thresholds and internal hooks (see "Objects and shapes") |
+| Agent | `src/agent/` (internal) | The engine's one key, attach to the context's heap with its refusals named in the failure record's `reason`, the one root source with the nine agent root slots, and the engine options (see "The agent", "The engine options"), and the per-agent shape thresholds and internal hooks (see "Objects and shapes") |
 | Handle scopes | `src/agent/handles.c` (internal) | One 64-bit handle of a scope serial and an index, checked on every use; the per-agent scope stack, escaped handles (see "Handle scopes") |
 | Slot array | `src/heap/` (internal) | The first heap type, the out-of-line store tables are built from; the engine's allocation and store entries (see "The heap, and the rules the engine's code keeps") |
 | Torture gates | `make test-torture`, `make test-mark-torture` (in `make test-full`), `tests/agent_fixture.h`, `tools/check-gc-points.py` | Every heap-making suite under collection and relocation at every GC point with barrier verify, and under an interleaved mark, each under 4, 16 and 64 KiB page granules, with the GC points acted on reported by kind |
@@ -2098,7 +2098,7 @@ when the allocator returned NULL, and in either case nothing is left behind
 (a test fails each of attach's allocations in turn).
 
 **The root source.** The agent registers one root source with the context,
-naming the engine's codec, and it reports a bounded set: the eight agent root
+naming the engine's codec, and it reports a bounded set: the nine agent root
 slots, then every slot of the handle stack. The slots are precise 64-bit slots
 the collector may rewrite, and each agent root slot is empty (undefined) until
 the part of the engine that fills it exists:
@@ -2113,10 +2113,11 @@ the part of the engine that fills it exists:
 | `persistent_table` | the host's persistent handles |
 | `entry_realm` | the realm the run was entered in |
 | `kept_alive` | the objects the current job must keep (clause 9.10) |
+| `script_exception` | the uncaught exception of the run's script, while the run drains the jobs it left |
 
 Every table that grows with the program or with host objects is a heap object
 reached from one of these, never a list of root slots, so the set reported
-does not grow with what the heap holds: a test finds the same eight with one
+does not grow with what the heap holds: a test finds the same nine with one
 object and with a thousand. Nothing registers a second source and nothing
 adds a slot.
 
@@ -3999,9 +4000,21 @@ frame, and the run ends when the queue is empty (`next_job` in `src/interp/inter
 from the run, resuming goes on with the same drain, and no C frame is held under a job; the statistic that counts C
 segments at every poll is zero through it. No built-in drains the queue, and a nested run (a re-entry) does not. A job's
 value is not the run's result, and an exception that escapes a job (from a capability's own function, since the engine's
-jobs catch the rest) ends that job alone: the jobs after it run and the script's result stands. A run that a script's
-exception ends leaves its jobs in the queue, and the agent's next run drains them after its script; a host that wants
-another policy sets it by the hook below.
+jobs catch the rest) ends that job alone: the jobs after it run and the script's result stands.
+
+**A script that throws has its jobs run too**, by the same run: clause 9.5 discards no job for an abrupt completion, and
+V8, SpiderMonkey and JavaScriptCore run them after the exception is known and before any later task. The exception waits in the
+agent's `script_exception` root, with its throw site beside it, while the drain goes on (the pending slot is the jobs'
+own meanwhile); when the queue is empty it is pending again and the run ends with it, the same value with the same site
+and stack, however often the drain paused and whatever the jobs threw. The host hears of it once, at the end of the
+run.
+
+**A run that is ended for good starts no job.** A termination, a refused fuel budget, out of memory and a limit of the
+engine's own that is no catchable exception all end the run where it is, with the limit as its result, even when the
+script had thrown and the drain was under way: the exception is then nobody's result and is dropped. The jobs that had
+not begun stay in the queue, since the queue is the agent's and not the run's, and the agent's next run drains them after
+its script. The job that was running is over: it had left the queue when it began, and is not run again. So no job runs
+twice, and none that had not begun is lost while the agent lives.
 
 **The queue** (`src/interp/jobs.c`) is a linked list in the agent's `job_queue` root. A job is a function, its argument
 list and the realm it is for: the realm of the handler or of the thenable's `then`, the current one when that is a revoked

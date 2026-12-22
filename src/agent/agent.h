@@ -94,6 +94,7 @@ typedef enum {
   GLECMA_ROOT_ENTRY_REALM,           ///< The realm current when the outermost run was prepared.
   GLECMA_ROOT_KEPT_ALIVE,            ///< [[KeptAlive]] (clause 9.10): filled when weak references exist, emptied by the
                                      ///< drain (interp/jobs.h).
+  GLECMA_ROOT_SCRIPT_EXCEPTION,      ///< The uncaught exception of a run's script while the run drains the jobs.
   GLECMA_ROOT_COUNT
 } GLECMA_RootSlot;
 

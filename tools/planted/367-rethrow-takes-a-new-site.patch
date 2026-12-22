@@ -1,13 +1,13 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -3806,9 +3806,7 @@
+@@ -5943,9 +5943,7 @@
    case GLECMA_OP_Rethrow:
      // A throw point, not work: the poll in begin_throw is the instruction's whole cost, so no fuel is charged. A
      // throw statement starts a new site; a rethrow carries the exception's own.
 -    if (in.opcode == GLECMA_OP_Throw) {
--      r->in->site_set = false;
+-      r->in->site.set = false;
 -    }
-+    r->in->site_set = false;
++    r->in->site.set = false;
      (void)glecma_agent_set_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION, SLOT(r, in.operands[0]));
      r->instr++;
      return begin_throw(r, pc);

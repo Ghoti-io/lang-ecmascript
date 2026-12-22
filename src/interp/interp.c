@@ -97,6 +97,14 @@ typedef struct {
   GLECMA_KernelInfo info;
 } TestKernelRow;
 
+/* Where a pending exception was thrown: its line, column and source offset, the unit record number of the unit that
+ * threw it and the instruction offset there. */
+typedef struct {
+  bool set;
+  GLECMA_Location at;
+  uint32_t record, offset;
+} ThrowSite;
+
 typedef struct GLECMA_Interp GLECMA_Interp;
 struct GLECMA_Interp {
   GRCORE_EngineId engine;
@@ -115,14 +123,14 @@ struct GLECMA_Interp {
   TestKernelRow * test_kernels; ///< Kernels a test registered (numbers from GLECMA_KERNEL_TEST_BASE).
   bool image_tried;             ///< The built-in image was read into this agent (or tried to be).
   bool draining;                ///< The run is past its script and runs the job queue: a job's value is no run result.
+  bool script_threw;            ///< The script of the run that is draining ended with an exception, which the root
+                                ///< `script_exception` holds: the run ends with it once the queue is empty.
   uint32_t test_kernel_count, test_kernel_capacity;
   uint32_t loop_depth; ///< Loops running now.
   bool unwinding; ///< A nested run ended unwound: the natives above it return, then the unwind goes on.
   bool scope_unwind; ///< That unwind was for one fuel scope alone: closing the scope ends it at the native that opened it.
-  bool site_set;  ///< The pending exception's throw site is recorded in `site` (cleared when a catch takes it).
-  GLECMA_Location site;      ///< Where the pending exception was thrown: its line, column and source offset.
-  uint32_t site_record;      ///< The unit record number of the unit that threw it.
-  uint32_t site_offset;      ///< The instruction offset in that unit.
+  ThrowSite site;        ///< The pending exception's, unset again when a catch takes it.
+  ThrowSite script_site; ///< The one of the exception `script_threw` tells of.
 };
 
 /* The dispatch step's top bit says the poll of the operation has been taken
@@ -517,7 +525,7 @@ static GLECMA_Result prepare_check(GLECMA_Agent * agent, GLECMA_Failure * failur
   (void)grcore_context_clear_request(agent->context, agent->interp->limit_kind);
   agent->interp->unwinding = false;
   agent->interp->scope_unwind = false;
-  agent->interp->site_set = false;
+  agent->interp->site.set = false;
   return GLECMA_OK;
 }
 
@@ -598,7 +606,7 @@ GLECMA_Result glecma_run_uncaught(GLECMA_Agent * agent, GLECMA_Handle * out_valu
     return r;
   }
   if (failure != NULL) {
-    glecma_failure_set(failure, GLECMA_OK, "An uncaught exception ended the run", &agent->interp->site, NULL, 0, NULL);
+    glecma_failure_set(failure, GLECMA_OK, "An uncaught exception ended the run", &agent->interp->site.at, NULL, 0, NULL);
     failure->result = (uint32_t)GRCORE_ERR_GUEST;
   }
   if (out_value != NULL) {
@@ -608,12 +616,12 @@ GLECMA_Result glecma_run_uncaught(GLECMA_Agent * agent, GLECMA_Handle * out_valu
 }
 
 bool glecma_run_uncaught_site(const GLECMA_Agent * agent, uint32_t * out_record, uint32_t * out_offset) {
-  if (agent->interp == NULL || !agent->interp->site_set ||
+  if (agent->interp == NULL || !agent->interp->site.set ||
       glecma_value_is_undefined(glecma_agent_root(agent, GLECMA_ROOT_PENDING_EXCEPTION))) {
     return false;
   }
-  *out_record = agent->interp->site_record;
-  *out_offset = agent->interp->site_offset;
+  *out_record = agent->interp->site.record;
+  *out_offset = agent->interp->site.offset;
   return true;
 }
 
@@ -1248,19 +1256,19 @@ static Flow run_frames(Run * r);
 /* The throw site of the exception now pending, recorded once where it is thrown: a throw that only carries it on
  * (a callee's exception delivered to its caller, a rethrow at the end of a finally) keeps the first site. */
 static void note_throw_site(Run * r, uint32_t pc) {
-  GLECMA_Interp * in = r->in;
-  if (in->site_set) {
+  ThrowSite * site = &r->in->site;
+  if (site->set) {
     return;
   }
-  in->site_set = true;
-  memset(&in->site, 0, sizeof(in->site));
-  in->site_record = (uint32_t)r->S[GLECMA_FRAME_NUMBER];
-  in->site_offset = pc;
+  memset(site, 0, sizeof(*site));
+  site->set = true;
+  site->record = (uint32_t)r->S[GLECMA_FRAME_NUMBER];
+  site->offset = pc;
   const GLECMA_Position * position = glecma_unit_position(r->unit, pc);
   if (position != NULL) {
-    in->site.offset = (size_t)position->source_offset;
-    in->site.line = position->line;
-    in->site.column = position->column;
+    site->at.offset = (size_t)position->source_offset;
+    site->at.line = position->line;
+    site->at.column = position->column;
   }
 }
 
@@ -1275,6 +1283,41 @@ static Flow begin_throw(Run * r, uint32_t pc) {
 }
 
 static Flow next_job(Run * r);
+
+/* The exception of a run's script, uncaught, is put aside while the jobs the script left run: clause 9.5 discards no job
+ * for an abrupt completion. The jobs throw and catch exceptions of their own, so neither the pending slot nor its site
+ * can hold it. */
+static void hold_script_exception(Run * r) {
+  GLECMA_Agent * agent = r->agent;
+  (void)glecma_agent_set_root(agent, GLECMA_ROOT_SCRIPT_EXCEPTION, glecma_agent_root(agent, GLECMA_ROOT_PENDING_EXCEPTION));
+  (void)glecma_agent_set_root(agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
+  r->in->script_site = r->in->site;
+  r->in->site.set = false;
+  r->in->script_threw = true;
+}
+
+/* A run ended for good, or a new one begins: the exception put aside is nobody's result. */
+static void drop_script_exception(GLECMA_Agent * agent) {
+  if (agent->interp->script_threw) {
+    agent->interp->script_threw = false;
+    (void)glecma_agent_set_root(agent, GLECMA_ROOT_SCRIPT_EXCEPTION, GLECMA_UNDEFINED);
+  }
+}
+
+/* The queue is empty: the run ends as its script did. */
+static Flow end_drain(Run * r) {
+  GLECMA_Agent * agent = r->agent;
+  r->in->draining = false;
+  if (!r->in->script_threw) {
+    return F_END;
+  }
+  (void)glecma_agent_set_root(agent, GLECMA_ROOT_PENDING_EXCEPTION, glecma_agent_root(agent, GLECMA_ROOT_SCRIPT_EXCEPTION));
+  r->in->site = r->in->script_site;
+  drop_script_exception(agent);
+  (void)grcore_port_post(r->in->port, r->in->guest_kind);
+  (void)grcore_poll(r->context, (GRCORE_Location){NULL, 0}); // the script's frame is gone
+  return end_unwound(r);
+}
 
 /* Finds the handler for the pending exception, popping frames that have none. A continuation
  * record the exception reaches is delivered the exception (as an error status, once). Entered
@@ -1298,7 +1341,7 @@ static Flow throw_current(Run * r) {
       // A catch handler takes the exception for good; a finally handler only holds it while its block runs, and its
       // rethrow carries the site on.
       if (h->kind == GLECMA_HANDLER_CATCH) {
-        r->in->site_set = false;
+        r->in->site.set = false;
       }
       restore_env(r, pc, h->target);
       SLOT(r, h->slot) = glecma_agent_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION);
@@ -1320,12 +1363,19 @@ static Flow throw_current(Run * r) {
         // An exception that escapes a job ends that job alone (clause 9.5): the run's result is the script's, and the
         // drain goes on.
         (void)glecma_agent_set_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
-        r->in->site_set = false;
+        r->in->site.set = false;
         flush_fuel(r);
         pop_top(r);
         return next_job(r);
       }
-      return end_guest(r);
+      if (glecma_job_queue_empty(r->agent)) {
+        glecma_clear_kept_objects(r->agent);
+        return end_guest(r);
+      }
+      hold_script_exception(r);
+      flush_fuel(r);
+      pop_top(r);
+      return next_job(r);
     }
     pop_top(r);
   }
@@ -2271,7 +2321,9 @@ static Flow conclude(Run * r, uint32_t pc, Performed p, GLECMA_Handle value, GLE
 /* ---- One instruction ---------------------------------------------------------------------------- */
 
 /* The job queue's drain (execution-model.md, "Suspendable frames and jobs"): when the bottom frame of a run has
- * returned, the oldest job is called as a new bottom frame, and the run ends when the queue is empty. A job is a
+ * returned or thrown, the oldest job is called as a new bottom frame, and the run ends, with the script's value or its
+ * exception, when the queue is empty. A run that is ended for good (a limit, a termination) starts no job and leaves in
+ * the queue those that have not begun; the agent's next run drains them. A job is a
  * callable and its arguments; the engine's own are native functions that delegate to a routine of the image, so a job's
  * frame is a script frame and nothing of C is held under it. A job that completes in C is done; an exception that
  * escapes a job is dropped (the engine's jobs catch their own, and the host's report of one is M5 s4's hook). */
@@ -2280,8 +2332,7 @@ static Flow next_job(Run * r) {
   for (;;) {
     glecma_clear_kept_objects(agent); // the script, or the job before this one, has ended
     if (glecma_job_queue_empty(agent)) {
-      r->in->draining = false;
-      return F_END;
+      return end_drain(r);
     }
     GLECMA_Result s = glecma_scope_open(agent, NULL);
     if (s != GLECMA_OK) {
@@ -5893,7 +5944,7 @@ again:;
     // A throw point, not work: the poll in begin_throw is the instruction's whole cost, so no fuel is charged. A
     // throw statement starts a new site; a rethrow carries the exception's own.
     if (in.opcode == GLECMA_OP_Throw) {
-      r->in->site_set = false;
+      r->in->site.set = false;
     }
     (void)glecma_agent_set_root(r->agent, GLECMA_ROOT_PENDING_EXCEPTION, SLOT(r, in.operands[0]));
     r->instr++;
@@ -6169,6 +6220,12 @@ GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state) {
     // dropped by whatever comes next, the next prepare or a run made without one. They are not dropped here, because
     // dropping them inside the run ends a fuel scope's unwind, and core then finds no unwind to report.
     r.in->dead_frames = grcore_stack_frame_count(r.stack) != 0;
+    drop_script_exception(agent); // a limit ended the drain (its own end has taken the exception)
+    if (grcore_context_unwind_result(context) != GRCORE_ERR_GUEST) {
+      // The exception a throw was carrying when the limit came is not the run's result, and would block the next run.
+      (void)glecma_agent_set_root(agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
+      r.in->site.set = false;
+    }
     return GRCORE_STEP_UNWOUND;
   }
 }

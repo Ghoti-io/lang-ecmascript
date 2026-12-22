@@ -25,8 +25,12 @@
 #include "../script_machine.h"
 
 #include "heap/heap.h"
+#include "interp/interp.h"
 #include "interp/jobs.h"
 #include "object/islots.h"
+
+#include <ghoti.io/runtime-core/b/poll.h>
+#include <ghoti.io/runtime-core/b/request.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -407,6 +411,203 @@ TEST(PromiseJobs, ALongQueueIsFirstInFirstOut) {
   Eval(m, "var N = " + std::to_string(n) + ", LOG = [], want = []; for (let i = 0; i < N; i++) { want.push(i); Promise.resolve().then(() => { LOG.push(i);"
           " Promise.resolve().then(() => { LOG.push(1000 + i); }); }); } for (let i = 0; i < N; i++) want.push(1000 + i); 0;");
   EXPECT_EQ(Eval(m, "LOG.length + '/' + (LOG.join() === want.join());"), std::to_string(2 * n) + "/true");
+}
+
+// A script that ends with an uncaught exception has left its jobs like any other: the same run drains the queue, those
+// that jobs add included, and ends with the exception, which nothing a job does replaces.
+namespace {
+
+// A key whose poll, from its `at`th on, asks for one thing: a pause every time, or once a termination.
+struct AtPoll {
+  uint64_t at = 1, seen = 0;
+  bool terminate = false;
+};
+
+void at_poll(GRCORE_Context * context, void * value, GRCORE_PollCall * call) {
+  auto * p = static_cast<AtPoll *>(value);
+  p->seen++;
+  if (p->terminate && p->seen == p->at) {
+    (void)grcore_context_terminate(context);
+  } else if (!p->terminate && p->seen >= p->at) {
+    (void)grcore_pollcall_vote(call, GRCORE_VERDICT_PAUSE);
+  }
+}
+
+const GRCORE_Key at_poll_key = GRCORE_KEY_INIT("test promise poll", GRCORE_CARDINALITY_ONE, GRCORE_PHASE_DECIDE, nullptr,
+    at_poll, nullptr, nullptr, nullptr, nullptr);
+
+void install(Machine & m, AtPoll & p) {
+  GRCORE_RequestKind kind;
+  GRCORE_Port * port = nullptr;
+  ASSERT_EQ(glecma_interp_setup(m.w.agent, nullptr), GLECMA_OK);
+  ASSERT_EQ(grcore_context_request_kind(m.w.ctx, &at_poll_key, &kind), GRCORE_OK);
+  ASSERT_EQ(grcore_context_port(m.w.ctx, &port), GRCORE_OK);
+  ASSERT_EQ(grcore_context_register(m.w.ctx, &at_poll_key, &p), GRCORE_OK);
+  ASSERT_EQ(grcore_port_post(port, kind), GRCORE_OK);
+  grcore_port_release(port);
+}
+
+// The jobs, on the first line: the first adds two, a capability's function throws out of the third, the last throws, and
+// each throws and catches an error of its own. In order they log "abtcde".
+const std::string jobs_line =
+    "var LOG = [], E; class T extends Promise { constructor(e) { super(() => {}); e(() => { LOG.push('t'); throw 1; }, () => { throw 2; }); } }"
+    " function job(n) { try { null.x; } catch (e) { LOG.push(n); } }"
+    " Promise.resolve().then(() => { job('a'); Promise.resolve().then(() => { job('d'); }).then(() => { job('e'); }); });"
+    " var p = Promise.resolve(1); p.constructor = {[Symbol.species]: T}; p.then(() => { job('b'); });"
+    " Promise.resolve().then(() => { job('c'); throw 4; });";
+const std::string throwing_lines = "\nfunction fail() {\n  E = new RangeError('boom'); throw E; }\nfail();";
+
+// The run ended with the exception of the script: its value, its site and its stack are those of a script that left no
+// job. The queue is empty after it, so nothing runs again.
+void ends_with_the_exception(Machine & m, const Ran & r, const std::string & stack, const std::string & at) {
+  ASSERT_EQ(r.result, GRCORE_ERR_GUEST) << at;
+  EXPECT_EQ(m.ThrownText(r.thrown), "error kind " + std::to_string(static_cast<int>(GLECMA_ERROR_RANGE)) + ": boom") << at;
+  EXPECT_TRUE(glecma_value_is_undefined(r.value)) << at;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  GLECMA_Handle thrown = GLECMA_NO_HANDLE;
+  uint32_t record = 0, offset = 0;
+  EXPECT_TRUE(glecma_run_uncaught_site(m.w.agent, &record, &offset)) << at;
+  ASSERT_EQ(glecma_run_uncaught(m.w.agent, &thrown, &failure), GLECMA_OK) << at;
+  EXPECT_EQ(failure.location.line, 3u) << at;
+  EXPECT_TRUE(glecma_value_is_undefined(glecma_agent_root(m.w.agent, GLECMA_ROOT_SCRIPT_EXCEPTION))) << at;
+  EXPECT_TRUE(glecma_job_queue_empty(m.w.agent)) << at;
+  ASSERT_EQ(glecma_run_clear_uncaught(m.w.agent), GLECMA_OK) << at;
+  (void)m.Run("E;");
+  EXPECT_EQ(glecma_agent_root(m.w.agent, GLECMA_ROOT_RUN_RESULT), get(m.w.agent, thrown)) << at << ": another object";
+  EXPECT_EQ(Eval(m, "E.stack;"), stack) << at;
+}
+
+// A run that was ended for good is followed by others, the first of which drains what it left. `LOG` before and after
+// that drain: the ended run began no job after its end, none ran twice, and none is lost but the one it was in and what
+// that one would have added.
+void leaves_its_jobs(Machine & m, const std::string & at) {
+  EXPECT_TRUE(glecma_value_is_undefined(glecma_agent_root(m.w.agent, GLECMA_ROOT_PENDING_EXCEPTION))) << at;
+  EXPECT_TRUE(glecma_value_is_undefined(glecma_agent_root(m.w.agent, GLECMA_ROOT_SCRIPT_EXCEPTION))) << at;
+  if (Eval(m, "typeof job === 'undefined' || !Array.isArray(LOG) ? 'early' : E === undefined ? 'script' + LOG.length : 'drain';") != "drain") {
+    return; // ended before the script threw, so before any job
+  }
+  EXPECT_TRUE(glecma_job_queue_empty(m.w.agent)) << at;
+  const std::string log = Eval(m, "LOG.join('');"), all = "abtcde";
+  std::string missing;
+  size_t from = 0;
+  for (char c : all) {
+    if (from < log.size() && log[from] == c) {
+      from++;
+    } else {
+      missing += c;
+    }
+  }
+  EXPECT_EQ(from, log.size()) << at << ": out of order, or twice: " << log;
+  const std::vector<std::string> one_job = {"", "ade", "de", "bt", "t", "c", "e"};
+  EXPECT_NE(std::find(one_job.begin(), one_job.end(), missing), one_job.end()) << at << ": lost " << missing;
+}
+
+std::string stack_with_no_job() {
+  Machine m;
+  (void)m.Run("var E;" + throwing_lines);
+  return Eval(m, "E.stack;");
+}
+
+}  // namespace
+
+TEST(PromiseJobs, AScriptThatThrowsRunsItsJobsAndThenEndsWithItsException) {
+  const std::string stack = stack_with_no_job();
+  ASSERT_NE(stack.find("fail"), std::string::npos) << stack;
+  for (bool general : {false, true}) {
+    Machine m;
+    Scope scope(m.w.agent);
+    glecma_agent_set_slow_paths_only(m.w.agent, general);
+    m.keep_pending = true;
+    ends_with_the_exception(m, m.Run(jobs_line + throwing_lines), stack, "no pause");
+    EXPECT_EQ(Eval(m, "LOG.join('');"), "abtcde");
+    // A value that is no object, and one that no job may take for "no exception".
+    Ran r = m.Run("LOG = []; Promise.resolve().then(() => { job('x'); }); throw 'text';");
+    EXPECT_EQ(r.result, GRCORE_ERR_GUEST);
+    EXPECT_EQ(Machine::Describe(r.thrown), "text");
+    ASSERT_EQ(glecma_run_clear_uncaught(m.w.agent), GLECMA_OK);
+    r = m.Run("Promise.resolve().then(() => { job('y'); }); throw undefined;");
+    EXPECT_EQ(r.result, GRCORE_ERR_GUEST);
+    EXPECT_EQ(Eval(m, "LOG.join('');"), "xy");
+  }
+}
+
+// A pause at every poll from the first on, resumed each time.
+TEST(PromiseJobs, AScriptThatThrowsKeepsItsExceptionAcrossEveryPauseOfTheDrain) {
+  const std::string stack = stack_with_no_job();
+  Machine m;
+  Scope scope(m.w.agent);
+  m.keep_pending = true;
+  AtPoll p;
+  install(m, p);
+  Ran r = m.Run(jobs_line + throwing_lines);
+  EXPECT_GT(m.pauses, 20u);
+  p.at = UINT64_MAX;
+  ends_with_the_exception(m, r, stack, "a pause at every poll");
+  EXPECT_EQ(Eval(m, "LOG.join('');"), "abtcde");
+}
+
+// ClearKeptObjects runs when the script has ended, before the first job, and with no job to run as well.
+TEST(PromiseJobs, AScriptThatThrowsKeepsNoObjectAlive) {
+  Host h;
+  GLECMA_Agent * a = h.m.w.agent;
+  for (const char * source : {"Promise.resolve().then(() => {}); throw 1;", "throw 1;"}) {
+    h.kept_at_enter.clear();
+    ASSERT_EQ(glecma_agent_set_root(a, GLECMA_ROOT_KEPT_ALIVE, get(a, h.m.realm)), GLECMA_OK);
+    EXPECT_EQ(h.m.Run(source).result, GRCORE_ERR_GUEST) << source;
+    for (bool kept : h.kept_at_enter) {
+      EXPECT_FALSE(kept) << source;
+    }
+    EXPECT_TRUE(glecma_value_is_undefined(glecma_agent_root(a, GLECMA_ROOT_KEPT_ALIVE))) << source;
+  }
+}
+
+// A termination at each poll of the run, in the script and in the drain: the run ends with the limit, not with the
+// exception, and starts no job; the jobs that had not begun stay for the agent's next run.
+TEST(PromiseJobs, ATerminationStartsNoJobAndLosesNone) {
+  uint64_t polls = 0;
+  {
+    Machine m;
+    AtPoll p;
+    p.terminate = true;
+    p.at = UINT64_MAX;
+    install(m, p);
+    EXPECT_EQ(m.Run(jobs_line + throwing_lines).result, GRCORE_ERR_GUEST);
+    polls = p.seen;
+  }
+  ASSERT_GT(polls, 20u);
+  const uint64_t step = tortured() ? polls / 4 : 1;
+  // The last poll is the one the exception ends the run with: a termination asked for there comes too late.
+  for (uint64_t at = 1; at < polls; at += step) {
+    Machine m;
+    Scope scope(m.w.agent);
+    m.keep_pending = true;
+    AtPoll p;
+    p.terminate = true;
+    p.at = at;
+    install(m, p);
+    const Ran r = m.Run(jobs_line + throwing_lines);
+    EXPECT_EQ(r.result, GRCORE_ERR_LIMIT) << at;
+    EXPECT_LE(p.seen, at + 2u) << at << ": the drain went on";
+    leaves_its_jobs(m, "terminated at poll " + std::to_string(at));
+  }
+}
+
+// The same for memory that is refused for good at each allocation of the run.
+TEST(PromiseJobs, OutOfMemoryStartsNoJobAndLosesNone) {
+  size_t limited = 0;
+  for (uint64_t at = 1, step = tortured() ? 60 : 1;; at += step) {
+    Machine m;
+    Scope scope(m.w.agent);
+    m.keep_pending = true;
+    const Ran r = m.Run(jobs_line + throwing_lines, false, GLECMA_FAULT_OOM, at);
+    if (r.result != GRCORE_ERR_LIMIT) {
+      ASSERT_EQ(r.result, GRCORE_ERR_GUEST) << at;
+      break; // past the run's last allocation
+    }
+    limited++;
+    leaves_its_jobs(m, "allocation " + std::to_string(at));
+  }
+  EXPECT_GT(limited, tortured() ? 1u : 40u);
 }
 
 int main(int argc, char ** argv) {

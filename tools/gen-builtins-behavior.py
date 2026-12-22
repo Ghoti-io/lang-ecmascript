@@ -709,6 +709,32 @@ def promise_program(rng, pruned):
             "__jobs.then(function () { return __t; });\n")
 
 
+# A program that ends with an uncaught exception, marked `__throws`: the jobs it leaves write their trace into the
+# exception's message, which `before` keeps as it was at the throw, so the host reads there, once the run has ended, which jobs ran in it
+# and in what order. The drivers keep some 150 characters of a message.
+THROWING = (
+    # one job; jobs that add jobs; a job that throws; a rejection nobody handles
+    "Promise.resolve().then(function () { __say('ran'); });",
+    "Promise.resolve().then(function () { __say(1); Promise.resolve().then(function () { __say(3); }).then(function () { __say(4); }); });"
+    " Promise.resolve().then(function () { __say(2); throw 5; }).catch(function (e) { __say('c' + e); });",
+    "var p = Promise.resolve(); p.constructor = {[Symbol.species]: function (e) { e(function () { __say('out'); }, function () {}); }};"
+    " p.then(function () { __say('in'); }); Promise.resolve().then(function () { __say('next'); });",
+    # an async function on each side of its await, a thenable, a finally and an async generator
+    "(async function () { __say('a'); await null; __say('b'); await null; __say('c'); })();"
+    " Promise.resolve({then: function (f) { __say('t'); f(6); }}).finally(function () { __say('f'); }).then(__say);",
+    "(async function () { for await (var x of (async function* () { yield 1; yield 2; })()) __say(x); __say('end'); })();",
+    "Promise.all([1, Promise.resolve(2)]).then(function (v) { __say(v.length); }); Promise.race([]).then(__say);"
+    " Promise.any([Promise.resolve(8)]).then(__say);",
+)
+
+
+def throwing_programs(pruned):
+    head = pruned + "/*__throws*/ var __e = {message: '', before: ''}; function __say(x) { __e.message = (__e.message || 'TRACE|') + x + ';'; }\n"
+    ends = ("__e.before = __e.message; throw __e;",
+            "(function f() { try { __e.before = __e.message; throw __e; } finally { Promise.resolve().then(function () { __say('late'); }); } })();")
+    return [head + body + "\n" + end + "\n" for body in THROWING for end in ends]
+
+
 def fixed_programs(data, pruned, absent):
     holders = {}
     for holder, prop in data:
@@ -775,7 +801,7 @@ def main():
                              iterator_programs(pruned) + [pruned + PRELUDE + PROMISE_PRELUDE + body
                                                          for body in (FOR_AWAIT_NEXT_THROWS, FROM_ASYNC_STEP_FAILS)] +
                              [promise_program(random.Random("%d:promise:%d" % (args.seed, i)), pruned)
-                              for i in range(args.promises)], args.count):
+                              for i in range(args.promises)] + throwing_programs(pruned), args.count):
         with open(os.path.join(args.out, "%06d.js" % i), "w", encoding="utf-8") as handle:
             handle.write(text)
 
