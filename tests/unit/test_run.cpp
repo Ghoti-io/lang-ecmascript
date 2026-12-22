@@ -398,6 +398,18 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(68), 0u);
 }
 
+// SetFunctionName (clause 10.2.9) of a symbol key: its description in brackets, after the prefix of an accessor, and
+// nothing for a symbol with none.
+TEST(Run, AFunctionNamedByASymbolKeyTakesItsDescriptionInBrackets) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "var s = Symbol('d'), n = Symbol(), e = Symbol(''), o = {[s]() {}, [n]() {}, [e]: function () {}, get [Symbol.iterator]() {},"
+                    " set [Symbol.iterator](v) {}}; var d = Object.getOwnPropertyDescriptor(o, Symbol.iterator);"
+                    " class C { static [s] = () => 1; static [Symbol.asyncIterator]() {} static #p() {} static q = C.#p.name; static get [n]() {} }"
+                    " [o[s].name, o[n].name, o[e].name, d.get.name, d.set.name, C[s].name, C[Symbol.asyncIterator].name, C.q,"
+                    " Object.getOwnPropertyDescriptor(C, n).get.name].join('|');"),
+      "[d]||[]|get [Symbol.iterator]|set [Symbol.iterator]|[d]|[Symbol.asyncIterator]|#p|get ");
+}
+
 // A machine whose engine options hold the given caps (0: the default).
 static WorldConfig WithCaps(uint64_t depth, uint64_t bytes, uint64_t host_guest_depth = 0) {
   WorldConfig c;

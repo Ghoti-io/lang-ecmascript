@@ -534,3 +534,4 @@
 511|makes-at-once-share-a-temporary-name|Two makes that write a flag stamp at once use one temporary name|511-makes-at-once-share-a-temporary-name.patch|check-stamps
 512|a-failing-arm-passes|A failing arm of the unit suites prints its log and exits 0|512-a-failing-arm-passes.patch|check-gtest-full
 513|a-missing-shard-is-not-counted|The count of the arms accepts fewer tests than the binaries list|513-a-missing-shard-is-not-counted.patch|check-gtest-full
+514|a-symbol-keys-function-has-no-name|A function defined under a symbol key has an empty name|514-a-symbol-keys-function-has-no-name.patch|test-quiet

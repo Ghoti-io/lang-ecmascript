@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -4635,7 +4635,7 @@
+   if (glecma_value_is_symbol(kv)) {
+     // The name of a Symbol is "[description]", or "" for a symbol with none.
+     const GLECMA_Value description = glecma_symbol_value_description(kv);
+-    if (glecma_value_is_undefined(description)) {
++    if (true) {
+       s = glecma_string_from_latin1(agent, (const uint8_t *)"", 0, &base, NULL);
+     } else {
+       GLECMA_Handle text = GLECMA_NO_HANDLE, open = GLECMA_NO_HANDLE, close = GLECMA_NO_HANDLE;

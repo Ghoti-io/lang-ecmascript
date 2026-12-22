@@ -4623,9 +4623,26 @@ static GLECMA_Result function_name_from_key(Run * r, GLECMA_Handle key, const ch
   GLECMA_Handle base;
   GLECMA_Result s;
   if (glecma_value_is_symbol(kv)) {
-    // The name of a Symbol is "[description]", or "" for a symbol with none: the description arrives with the
-    // Symbol built-ins, so the name of a symbol key is empty until then.
-    s = glecma_string_from_latin1(agent, (const uint8_t *)"", 0, &base, NULL);
+    // The name of a Symbol is "[description]", or "" for a symbol with none.
+    const GLECMA_Value description = glecma_symbol_value_description(kv);
+    if (glecma_value_is_undefined(description)) {
+      s = glecma_string_from_latin1(agent, (const uint8_t *)"", 0, &base, NULL);
+    } else {
+      GLECMA_Handle text = GLECMA_NO_HANDLE, open = GLECMA_NO_HANDLE, close = GLECMA_NO_HANDLE;
+      s = glecma_handle_new(agent, description, &text, NULL);
+      if (s == GLECMA_OK) {
+        s = glecma_string_from_latin1(agent, (const uint8_t *)"[", 1, &open, NULL);
+      }
+      if (s == GLECMA_OK) {
+        s = glecma_string_from_latin1(agent, (const uint8_t *)"]", 1, &close, NULL);
+      }
+      if (s == GLECMA_OK) {
+        s = glecma_string_concat(agent, open, text, &open, NULL);
+      }
+      if (s == GLECMA_OK) {
+        s = glecma_string_concat(agent, open, close, &base, NULL);
+      }
+    }
   } else {
     s = glecma_key_to_string(agent, key, &base, NULL);
   }
