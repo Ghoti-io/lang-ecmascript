@@ -170,3 +170,6 @@ GLECMA_KERNEL(math_sum_result, glecma_kernel_math_sum_result, BOUNDED, NONE, 1, 
 GLECMA_KERNEL(math_hypot_step, glecma_kernel_math_hypot_step, BOUNDED, NONE, 2, ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(math_hypot_result, glecma_kernel_math_hypot_result, BOUNDED, NONE, 1, NONE, OBJECT, NONE)
 GLECMA_KERNEL(math_random, glecma_kernel_math_random, BOUNDED, NONE, 0, NONE, REALM, REALM)
+
+/* ---- String to Number (clause 7.1.4.1.1), for the conversions of a long String ------------------------------- */
+GLECMA_KERNEL(string_to_number, glecma_kernel_string_to_number, POLLED, STRING_CODE_UNITS, 1, NONE, NONE, NONE)

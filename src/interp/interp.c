@@ -2449,6 +2449,9 @@ static Flow unsupported(Run * r) {
 
 static GLECMA_Value number_binary(uint32_t opcode, double x, double y);
 static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc);
+static bool long_text_equality(GLECMA_Value a, GLECMA_Value b);
+static Flow long_text_equal(Run * r, const GLECMA_Instruction * in, uint32_t pc, GLECMA_Value a, GLECMA_Value b,
+    uint64_t refusals_before);
 
 static Flow arith(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Value a = SLOT(r, in->operands[1]);
@@ -2496,6 +2499,9 @@ static Flow arith(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
 general:
   if (in->opcode == GLECMA_OP_StrictEqual || in->opcode == GLECMA_OP_StrictNotEqual ||
       in->opcode == GLECMA_OP_StrictEqualImm) {
+    if (glecma_value_is_string(a) && glecma_value_is_string(b) && long_text_equality(a, b)) {
+      return long_text_equal(r, in, pc, a, b, grcore_context_memory_refusals(r->context));
+    }
     bool eq = glecma_is_strictly_equal(a, b);
     SLOT(r, dst) = (eq != (in->opcode == GLECMA_OP_StrictNotEqual)) ? GLECMA_TRUE : GLECMA_FALSE;
     return F_NEXT;
@@ -2534,6 +2540,66 @@ enum {
 };
 static Performed kernel_perform(Run * r, const GLECMA_KernelInfo * info, GLECMA_Handle * args, uint32_t argc,
     GLECMA_Handle * value, GLECMA_Result * result, GLECMA_KernelStatus * status);
+
+/* One kernel run over values held in handles of the open scope: the kernel's answer in `*value`, how it ended in `p`.
+ * An incremental kernel is given `undefined` for its progress, which begins the operation; when its first increment is
+ * not all of it, `*more` is set and the value is the progress, for a routine of the image to go on with. */
+static Performed value_kernel(Run * r, uint32_t id, const GLECMA_Value * vals, uint32_t n, GLECMA_Handle * value,
+    bool * more, GLECMA_Result * result) {
+  GLECMA_Handle args[4] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  for (uint32_t i = 0; i < n; i++) {
+    GLECMA_Result s = glecma_handle_new(r->agent, vals[i], &args[i], NULL);
+    if (s != GLECMA_OK) {
+      *result = s;
+      return P_REFUSED;
+    }
+  }
+  GLECMA_KernelStatus status;
+  const Performed p = kernel_perform(r, glecma_kernel_info(id), args, n, value, result, &status);
+  if (more != NULL) {
+    *more = p == P_DONE && status == GLECMA_KSTATUS_MORE;
+  }
+  return p;
+}
+
+static GLECMA_Value held(const Run * r, GLECMA_Handle h) {
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(r->agent, h, &v);
+  return v;
+}
+
+/* ToNumber of two primitives, a long String's by its polled kernel. The words are read before the first conversion can
+ * poll, which may move what they name, so both are held in handles of the open scope. A symbol or a BigInt throws. */
+static Performed primitives_to_numbers(Run * r, const GLECMA_Value * vals, uint32_t n, double * out, GLECMA_Result * result) {
+  GLECMA_Handle h[2] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  bool any_long = false;
+  for (uint32_t i = 0; i < n; i++) {
+    out[i] = 0.0;
+    const GLECMA_ConvStatus st = glecma_fast_to_number(vals[i], &out[i]);
+    if (st == GLECMA_CONV_TYPE_ERROR) {
+      return throw_row(r, GLECMA_ERROR_CODE_SYMBOL_TO_NUMBER, NULL, result);
+    }
+    any_long = any_long || st == GLECMA_CONV_DECLINED;
+  }
+  for (uint32_t i = 0; any_long && i < n; i++) {
+    *result = glecma_handle_new(r->agent, vals[i], &h[i], NULL);
+    if (*result != GLECMA_OK) {
+      return P_REFUSED;
+    }
+  }
+  for (uint32_t i = 0; any_long && i < n; i++) {
+    if (glecma_value_is_long_text(held(r, h[i]))) {
+      GLECMA_Handle number = GLECMA_NO_HANDLE;
+      GLECMA_KernelStatus status;
+      const Performed p = kernel_perform(r, glecma_kernel_info(KERNEL_ID_string_to_number), &h[i], 1, &number, result, &status);
+      if (p != P_DONE) {
+        return p;
+      }
+      out[i] = glecma_number_value(held(r, number));
+    }
+  }
+  return P_DONE;
+}
 
 /* The end of an instruction that ran in a handle scope: what `p` came to, written or concluded, and the
  * scope closed. `dst` is the slot the value lands in (UINT32_MAX for none). */
@@ -4150,6 +4216,14 @@ static bool is_relational(uint32_t opcode) {
          opcode == GLECMA_OP_GreaterEqual || opcode == GLECMA_OP_LessThanImm;
 }
 
+/* What a relational instruction answers for operands in the order `c` (negative, zero or positive). */
+static GLECMA_Value order_answers(uint32_t opcode, int c) {
+  return glecma_value_from_bool((opcode == GLECMA_OP_LessThan || opcode == GLECMA_OP_LessThanImm) ? c < 0
+          : opcode == GLECMA_OP_GreaterThan                                                       ? c > 0
+          : opcode == GLECMA_OP_LessEqual                                                         ? c <= 0
+                                                                                                  : c >= 0);
+}
+
 /* IsLooselyEqual (clause 7.2.14) for primitives; `*known` false for an operand that needs more (an object, a
  * BigInt). */
 static bool loosely_equal(const GLECMA_Agent * agent, GLECMA_Value a, GLECMA_Value b, bool * known) {
@@ -4185,6 +4259,44 @@ static bool loosely_equal(const GLECMA_Agent * agent, GLECMA_Value a, GLECMA_Val
   return x == y;
 }
 
+/* Whether an equality of two operands reads a long String: against another of its length, or (loosely) as a Number. */
+static bool long_text_equality(GLECMA_Value a, GLECMA_Value b) {
+  if (glecma_value_is_string(a) && glecma_value_is_string(b)) {
+    return glecma_value_is_long_text(a) && glecma_string_value_length(a) == glecma_string_value_length(b) && a != b;
+  }
+  const GLECMA_Value other = glecma_value_is_string(a) ? b : a;
+  return (glecma_value_is_long_text(a) || glecma_value_is_long_text(b)) &&
+         (glecma_value_is_number(other) || glecma_value_is_boolean(other));
+}
+
+/* The equality of operands ::long_text_equality accepts, by the polled kernels. A strict one has two Strings. */
+static Flow long_text_equal(Run * r, const GLECMA_Instruction * in, uint32_t pc, GLECMA_Value a, GLECMA_Value b,
+    uint64_t refusals_before) {
+  GLECMA_Result s = glecma_scope_open(r->agent, NULL);
+  if (s != GLECMA_OK) {
+    return allocation_refused(r, s, refusals_before);
+  }
+  const GLECMA_Value vals[2] = {a, b};
+  const bool negate = in->opcode == GLECMA_OP_NotEqual || in->opcode == GLECMA_OP_StrictNotEqual;
+  GLECMA_Handle value = GLECMA_NO_HANDLE;
+  GLECMA_Result result = GLECMA_OK;
+  bool equal = false;
+  Performed p;
+  if (glecma_value_is_string(a) && glecma_value_is_string(b)) {
+    p = value_kernel(r, KERNEL_ID_string_equal, vals, 2, &value, NULL, &result);
+    equal = p == P_DONE && held(r, value) == GLECMA_TRUE;
+  } else {
+    double d[2];
+    p = primitives_to_numbers(r, vals, 2, d, &result);
+    equal = p == P_DONE && d[0] == d[1];
+  }
+  if (p == P_DONE) {
+    result = glecma_handle_new(r->agent, glecma_value_from_bool(equal != negate), &value, NULL);
+    p = result == GLECMA_OK ? P_DONE : P_REFUSED;
+  }
+  return finish_op(r, in, pc, p, value, result, (uint32_t)in->operands[0], refusals_before);
+}
+
 /* The general case of a binary instruction: the operands are not both numbers. Strings concatenate and
  * compare; the other primitives convert; an object or a BigInt declines. */
 static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
@@ -4206,6 +4318,9 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
   if ((op == GLECMA_OP_Equal || op == GLECMA_OP_NotEqual) && (glecma_value_is_bigint(a) || glecma_value_is_bigint(b)) &&
       !glecma_value_is_object(a) && !glecma_value_is_object(b)) {
     return bigint_binary(r, in, pc, a, b, refusals_before);
+  }
+  if ((op == GLECMA_OP_Equal || op == GLECMA_OP_NotEqual) && long_text_equality(a, b)) {
+    return long_text_equal(r, in, pc, a, b, refusals_before);
   }
   if (op == GLECMA_OP_Equal || op == GLECMA_OP_NotEqual) {
     bool known;
@@ -4253,6 +4368,10 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
     }
     if (s == GLECMA_OK && (st1 == GLECMA_CONV_TYPE_ERROR || st2 == GLECMA_CONV_TYPE_ERROR)) {
       p = throw_row(r, GLECMA_ERROR_CODE_SYMBOL_TO_STRING, NULL, &result);
+    } else if (s == GLECMA_OK && (glecma_value_is_long_text(held(r, sa)) || glecma_value_is_long_text(held(r, sb)))) {
+      GLECMA_Handle args[2] = {sa, sb};
+      GLECMA_KernelStatus status;
+      p = kernel_perform(r, glecma_kernel_info(KERNEL_ID_string_concat), args, 2, &value, &result, &status);
     } else if (s == GLECMA_OK) {
       s = glecma_string_concat(agent, sa, sb, &value, NULL);
     }
@@ -4260,24 +4379,26 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
       result = s;
       p = P_REFUSED;
     }
+  } else if (is_relational(op) && glecma_value_is_long_text(pa) && glecma_value_is_long_text(pb)) {
+    const GLECMA_Value vals[2] = {pa, pb};
+    p = value_kernel(r, KERNEL_ID_string_compare, vals, 2, &value, NULL, &result);
+    if (p == P_DONE) {
+      const GLECMA_Value order = held(r, value);
+      result = glecma_handle_new(agent, order_answers(op, (int)glecma_number_value(order)), &value, NULL);
+      p = result == GLECMA_OK ? P_DONE : P_REFUSED;
+    }
   } else if (is_relational(op) && glecma_value_is_string(pa) && glecma_value_is_string(pb)) {
-    int c = glecma_string_value_compare(pa, pb);
-    bool answer = (op == GLECMA_OP_LessThan || op == GLECMA_OP_LessThanImm) ? c < 0
-                  : op == GLECMA_OP_GreaterThan                              ? c > 0
-                  : op == GLECMA_OP_LessEqual                                ? c <= 0
-                                                                              : c >= 0;
-    s = glecma_handle_new(agent, glecma_value_from_bool(answer), &value, NULL);
+    s = glecma_handle_new(agent, order_answers(op, glecma_string_value_compare(pa, pb)), &value, NULL);
     if (s != GLECMA_OK) {
       result = s;
       p = P_REFUSED;
     }
   } else {
-    double x, y;
-    GLECMA_ConvStatus c1 = glecma_fast_to_number(pa, &x), c2 = glecma_fast_to_number(pb, &y);
-    if (c1 == GLECMA_CONV_TYPE_ERROR || c2 == GLECMA_CONV_TYPE_ERROR) {
-      p = throw_row(r, GLECMA_ERROR_CODE_SYMBOL_TO_NUMBER, NULL, &result);
-    } else {
-      s = glecma_handle_new(agent, number_binary(op, x, y), &value, NULL);
+    const GLECMA_Value vals[2] = {pa, pb};
+    double d[2];
+    p = primitives_to_numbers(r, vals, 2, d, &result);
+    if (p == P_DONE) {
+      s = glecma_handle_new(agent, number_binary(op, d[0], d[1]), &value, NULL);
       if (s != GLECMA_OK) {
         result = s;
         p = P_REFUSED;
@@ -4396,9 +4517,8 @@ static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       (void)glecma_scope_close(agent);
       return operator_delegate(r, in, pc, GLECMA_ROUTINE_UNARY_OP, av, 2, dst, refusals_before);
     }
-    GLECMA_ConvStatus st = glecma_fast_to_number(pa, &x);
-    if (st == GLECMA_CONV_TYPE_ERROR) {
-      p = throw_row(r, GLECMA_ERROR_CODE_SYMBOL_TO_NUMBER, NULL, &result);
+    p = primitives_to_numbers(r, &pa, 1, &x, &result);
+    if (p != P_DONE) {
       break;
     }
     double z = x;

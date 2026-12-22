@@ -1569,3 +1569,33 @@ TEST(MachineCopies, AStepThatFailsOrCrashesFailsItsTest) {
       ::testing::ExitedWithCode(21), "");
 }
 #endif
+
+// A fuel scope the host opened around a run ends it in the limit result wherever the fuel runs out: at a poll of the
+// frame, and inside a kernel, which an operator or a routine of a built-in called. The agent runs again afterwards.
+TEST(Run, AFuelScopeThatRunsOutInsideAKernelEndsTheRunInTheLimit) {
+  const char * const programs[] = {
+      "for (;;) {}",
+      "s + s;",
+      "s < t;",
+      "s === t;",
+      "+s;",
+      "parseFloat(s);",
+      "Number(s);",
+      "var o = {valueOf: function () { return s + s; }}; o + 1;",
+      "(function f(n) { return n > 0 ? f(n - 1) : s + s; })(5);",
+      "try { s + s; } catch (e) { 'caught'; } finally { for (;;) {} }",
+  };
+  for (const char * program : programs) {
+    Machine m;
+    ASSERT_EQ(Eval(m, "var s = '1', t; while (s.length < 1048576) { s = s + s; } t = '1' + s; s = s + '1'; 'made';"), "made");
+    for (uint64_t fuel : {1000u, 20000u, 60000u}) {
+      uint64_t scope = 0;
+      ASSERT_EQ(grcore_context_fuel_scope_open(m.w.ctx, fuel, GRCORE_SCOPE_POLICY_UNWIND, &scope), GRCORE_OK);
+      Ran r = m.Run(program);
+      EXPECT_EQ(r.result, GRCORE_ERR_LIMIT) << program << " with " << fuel;
+      EXPECT_NE(r.reason, GLECMA_REASON_INTERNAL) << program;
+      (void)grcore_context_fuel_scope_close(m.w.ctx, scope);
+      EXPECT_EQ(Eval(m, "'again';"), "again") << program << " with " << fuel;
+    }
+  }
+}

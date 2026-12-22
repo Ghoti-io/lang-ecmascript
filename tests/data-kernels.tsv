@@ -104,3 +104,4 @@ math_sum_result	accumulator	1000	200
 math_hypot_step	accumulator	1000	200
 math_hypot_result	accumulator	1000	200
 math_random	string_pair	1000	200
+string_to_number	digits	1000000	200

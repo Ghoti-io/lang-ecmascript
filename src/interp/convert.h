@@ -35,6 +35,7 @@
 
 #include "agent/agent_internal.h"
 #include "object/object.h"
+#include "string/str.h"
 #include "value/value.h"
 
 #ifdef __cplusplus
@@ -44,7 +45,7 @@ extern "C" {
 /** @brief What a fast path did. */
 typedef enum {
   GLECMA_CONV_DONE = 0,  ///< The conversion is complete; the output is set.
-  GLECMA_CONV_DECLINED,  ///< Nothing happened; the general routine must run (an object, a BigInt).
+  GLECMA_CONV_DECLINED,  ///< Nothing happened; the general routine must run (an object, a BigInt, a long String).
   GLECMA_CONV_TYPE_ERROR ///< The clause throws a TypeError (a Symbol, a BigInt to a Number).
 } GLECMA_ConvStatus;
 
@@ -56,8 +57,21 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_number_to_string(GLECMA_Agent * agent, 
  *  for an infinite one of a base of magnitude 1, which are NaN here and 1 in IEEE 754. */
 GLECMA_INTERNAL_API double glecma_number_exponentiate(double base, double exponent);
 
-/** @brief StringToNumber (clause 7.1.4.1.1) of a String word; NaN for a string that is no numeric literal. */
-GLECMA_INTERNAL_API double glecma_string_to_number(GLECMA_Value string);
+/** @brief Whether `v` is a String of a poll interval's code units or more: work on all of its units is then a polled
+ *  kernel's, never a fast path's. */
+GLECMA_INTERNAL_API bool glecma_value_is_long_text(GLECMA_Value v);
+
+/** @brief StringToNumber (clause 7.1.4.1.1) of a String, reporting the units it reads; NaN for a string that is no
+ *  numeric literal. False, with `poll->aborted` set, when the poll ended the run. */
+GLECMA_INTERNAL_API bool glecma_string_to_number_polled(GLECMA_Agent * agent, GLECMA_Handle string, double * out,
+    GLECMA_StringPoll * poll);
+
+/** @brief parseFloat (clause 19.2.4) of a String, and parseInt (clause 19.2.5) of a String and a radix, 0 for none
+ *  given; as ::glecma_string_to_number_polled. */
+GLECMA_INTERNAL_API bool glecma_string_parse_float_polled(GLECMA_Agent * agent, GLECMA_Handle string, double * out,
+    GLECMA_StringPoll * poll);
+GLECMA_INTERNAL_API bool glecma_string_parse_int_polled(GLECMA_Agent * agent, GLECMA_Handle string, int32_t radix,
+    double * out, GLECMA_StringPoll * poll);
 
 /** @brief Whether a code unit is white space or a line terminator (clauses 12.2 and 12.3), as the string-to-number and
  *  string-to-BigInt conversions trim them. */
@@ -66,7 +80,8 @@ GLECMA_INTERNAL_API bool glecma_unit_is_space(uint16_t unit);
 /** @brief ToPrimitive of `v`: DONE with `*out` the value for a primitive, DECLINED for an object. */
 GLECMA_INTERNAL_API GLECMA_ConvStatus glecma_fast_to_primitive(GLECMA_Value v, GLECMA_Value * out);
 
-/** @brief ToNumber of `v`. DECLINED for an object and a BigInt operand is a TYPE_ERROR (clause 7.1.4). */
+/** @brief ToNumber of `v`. DECLINED for an object and for a String ::glecma_value_is_long_text says is long; a BigInt
+ *  operand is a TYPE_ERROR (clause 7.1.4). */
 GLECMA_INTERNAL_API GLECMA_ConvStatus glecma_fast_to_number(GLECMA_Value v, double * out);
 
 /** @brief ToString of `v` as a handle to a String. A GC point. */

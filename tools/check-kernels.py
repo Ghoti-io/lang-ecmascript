@@ -43,8 +43,10 @@ POLLS = ('glecma_kernel_work(', 'glecma_charge_and_poll(', '_polled(')
 INFRA = {'glecma_kernel_work', 'glecma_charge_and_poll', 'charge_and_poll', 'string_work',
          # The unpolled wrappers of the polled string operations pass no poll.
          'glecma_string_concat', 'glecma_string_equal', 'glecma_string_compare', 'glecma_string_equal_polled'}
-# Bodies several entries share, by file: each polls, and only the entries of that file call it.
-SHARED = {'kernel_global.c': {'transform', 'transform_work'}, 'kernel_bigint.c': {'incremental'}}
+# Bodies several entries share, by file: each polls, and only the entries of that file call it. An entry that calls one
+# reports its work through it.
+SHARED = {'kernel_global.c': {'transform', 'transform_work'}, 'kernel_bigint.c': {'incremental'},
+          'kernel_number.c': {'report_units'}}
 UNITS = {'ELEMENTS', 'STRING_CODE_UNITS', 'BYTES', 'BITS', 'SOURCE_CODE_UNITS', 'NONE'}
 CLASSES = {'BOUNDED', 'POLLED', 'INCREMENTAL'}
 
@@ -178,7 +180,7 @@ def main():
         body = defined[r['entry']][1]
         reports = any(p in body for p in ('glecma_kernel_work(', 'glecma_charge_and_poll(')) or \
             re.search(r'glecma_string_\w+_polled\(', body) is not None or \
-            re.search(r'\breturn (transform|incremental)\(call,', body) is not None
+            any(re.search(r'\b%s\b' % f, body) for f in SHARED.get(defined[r['entry']][0], ()))
         if r['class'] in ('POLLED', 'INCREMENTAL') and not reports:
             fail('kernel %s is %s and its entry %s never reports work to the poll' % (r['id'], r['class'], r['entry']))
         # The body that makes one bounded increment and reports it is what makes a kernel incremental.

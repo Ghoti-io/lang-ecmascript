@@ -569,4 +569,6 @@
 546|a-parenthesized-target-names-its-function|An assignment to a name in parentheses gives an anonymous function that name|546-a-parenthesized-target-names-its-function.patch|test-quiet
 547|a-lost-computation-is-resumed|The job of an await resumes a computation whose frame was lost when a limit ended its run, and the next run of the agent fails|547-a-lost-computation-is-resumed.patch|test-quiet
 548|a-failed-step-is-not-told|A step of a sweep that fails or crashes on its copy of the machine leaves the calling test passing|548-a-failed-step-is-not-told.patch|test-quiet
+549|a-long-numeral-is-read-without-a-poll|An operator converts a string of any length to a Number in one step, so no pause or terminate request is seen inside it|549-a-long-numeral-is-read-without-a-poll.patch|test-quiet
+550|a-long-equality-is-not-polled|An equality of two long strings compares them in one step, without a poll|550-a-long-equality-is-not-polled.patch|test-quiet
 563|a-scope-s-unwind-loses-its-result|A fuel scope that runs out inside a kernel ends the run in GRCORE_ERR_INTERNAL, because the frames are dropped before core reads the unwind|563-a-scope-s-unwind-loses-its-result.patch|test-quiet

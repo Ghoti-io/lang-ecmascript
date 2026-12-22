@@ -73,8 +73,6 @@ static bool is_finite(double x) {
   return x - x == 0.0;
 }
 
-static const double NOT_A_NUMBER = (double)NAN;
-
 /* ---- Predicates and thisNumberValue, bound directly as built-ins ----------------------------------------------- */
 
 /* Number.isFinite (clause 21.1.2.2). */
@@ -130,228 +128,51 @@ GLECMA_KernelStatus glecma_kernel_bigint_value_of(GLECMA_KernelCall * call) {
 
 /* ---- Reading a number (clauses 19.2.4 and 19.2.5) -------------------------------------------------------------- */
 
-/* A stretch of a string as the bytes `math` reads: the string's own when it is held in eight bits, a copy otherwise. */
-typedef struct Text {
-  const char * bytes;
-  char * copy; // of the agent's allocator, or NULL
-  char small[64];
-} Text;
-
-/* The code units from `from` to `to`, every one of them ASCII. The bytes hold until the next allocation or poll, or
- * until the text is closed when `keep` asks for a copy. */
-static bool text_open(GLECMA_Agent * agent, Text * t, GLECMA_Value string, uint32_t from, uint32_t to, bool keep) {
-  const uint8_t * latin1 = keep ? NULL : glecma_string_value_latin1(string);
-  t->copy = NULL;
-  if (latin1 != NULL) {
-    t->bytes = (const char *)latin1 + from;
-    return true;
-  }
-  char * p = t->small;
-  if (to - from > sizeof(t->small)) {
-    p = t->copy = gcu_allocator_malloc(agent->allocator, to - from);
-    if (p == NULL) {
-      return false;
-    }
-  }
-  for (uint32_t i = from; i < to; i++) {
-    p[i - from] = (char)glecma_string_value_unit_at(string, i);
-  }
-  t->bytes = p;
-  return true;
+/* The reading of `src/interp/convert.c`, reported to the poll of the call. */
+static bool report_units(void * context, uint64_t units) {
+  return glecma_kernel_work(context, units);
 }
 
-static void text_close(GLECMA_Agent * agent, Text * t) {
-  if (t->copy != NULL) {
-    gcu_allocator_free(agent->allocator, t->copy);
-  }
+/* What a reading came to. */
+static GLECMA_KernelStatus number_read(GLECMA_KernelCall * call, bool ok, double value) {
+  return ok ? done(call, glecma_number(value)) : GLECMA_KSTATUS_UNWIND;
 }
 
-static uint16_t unit(GLECMA_Value string, uint32_t i, uint32_t length) {
-  return i < length ? glecma_string_value_unit_at(string, i) : 0;
-}
-
-static bool is_digit(uint16_t c) {
-  return c >= '0' && c <= '9';
-}
-
-/* The end of the run of units of a class that starts at `i`, read in stretches of a poll interval by the caller. */
-static uint32_t space_end(GLECMA_Value string, uint32_t i, uint32_t stop) {
-  while (i < stop && glecma_unit_is_space(glecma_string_value_unit_at(string, i))) {
-    i++;
-  }
-  return i;
-}
-
-static uint32_t digit_value(uint16_t c) {
-  return is_digit(c) ? (uint32_t)(c - '0')
-      : c >= 'a' && c <= 'z' ? (uint32_t)(c - 'a') + 10u
-      : c >= 'A' && c <= 'Z' ? (uint32_t)(c - 'A') + 10u
-                             : 99u;
-}
-
-static uint32_t digits_end(GLECMA_Value string, uint32_t i, uint32_t stop, uint32_t radix) {
-  while (i < stop && digit_value(glecma_string_value_unit_at(string, i)) < radix) {
-    i++;
-  }
-  return i;
-}
-
-/* The next stop of a scan at `i`: at most one poll interval on. */
-static uint32_t stop_after(uint32_t i, uint32_t length) {
-  return length - i > GLECMA_KERNEL_POLL_INTERVAL ? i + GLECMA_KERNEL_POLL_INTERVAL : length;
-}
-
-/* number_parse_float(string): parseFloat (clause 19.2.4) of a String: white space off the front, then the longest
- * prefix that is a StrDecimalLiteral, or NaN. */
-GLECMA_KernelStatus glecma_kernel_number_parse_float(GLECMA_KernelCall * call) {
-  GLECMA_Agent * agent = call->agent;
-  GLECMA_Value s = operand(call, 0);
-  if (call->argc != 1 || !glecma_value_is_string(s)) {
+/* string_to_number(string): StringToNumber (clause 7.1.4.1.1), which ToNumber of a long String is. */
+GLECMA_KernelStatus glecma_kernel_string_to_number(GLECMA_KernelCall * call) {
+  if (call->argc != 1 || !glecma_value_is_string(operand(call, 0))) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
-  const uint32_t length = glecma_string_value_length(s);
-  uint32_t start = 0;
-  for (uint32_t next = 0;; start = next) {
-    next = space_end(s, start, stop_after(start, length));
-    if (!glecma_kernel_work(call, next - start)) {
-      return GLECMA_KSTATUS_UNWIND;
-    }
-    s = operand(call, 0);
-    if (next == start) {
-      break;
-    }
+  GLECMA_StringPoll poll = {report_units, call, false};
+  double value;
+  const bool ok = glecma_string_to_number_polled(call->agent, call->args[0], &value, &poll);
+  return number_read(call, ok, value);
+}
+
+/* number_parse_float(string): parseFloat (clause 19.2.4) of a String. */
+GLECMA_KernelStatus glecma_kernel_number_parse_float(GLECMA_KernelCall * call) {
+  if (call->argc != 1 || !glecma_value_is_string(operand(call, 0))) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
-  uint32_t i = start;
-  const bool negative = unit(s, i, length) == '-';
-  if (negative || unit(s, i, length) == '+') {
-    i++;
-  }
-  static const char infinity[8] = {'I', 'n', 'f', 'i', 'n', 'i', 't', 'y'};
-  uint32_t same = 0;
-  while (same < 8u && unit(s, i + same, length) == (uint16_t)infinity[same]) {
-    same++;
-  }
-  if (same == 8u) {
-    return done(call, glecma_number(negative ? -(double)INFINITY : (double)INFINITY));
-  }
-  // The extent of the literal: digits, a point and digits, an exponent when it is whole. `math` reads the same grammar;
-  // the extent is found here, in stretches that poll, so that only the literal is handed over.
-  uint32_t digits = 0;
-  for (int part = 0; part < 3; part++) {
-    uint32_t from = i;
-    if (part == 1) {
-      if (unit(s, i, length) != '.') {
-        continue;
-      }
-      from = i + 1u;
-    } else if (part == 2) {
-      const uint16_t e = unit(s, i, length);
-      if (digits == 0 || (e != 'e' && e != 'E')) {
-        break;
-      }
-      from = i + 1u;
-      if (unit(s, from, length) == '+' || unit(s, from, length) == '-') {
-        from++;
-      }
-    }
-    uint32_t end = from;
-    for (uint32_t next = from;; end = next) {
-      next = digits_end(s, end, stop_after(end, length), 10);
-      if (!glecma_kernel_work(call, next - end)) {
-        return GLECMA_KSTATUS_UNWIND;
-      }
-      s = operand(call, 0);
-      if (next == end) {
-        break;
-      }
-    }
-    if (part == 2 && end == from) {
-      break;
-    }
-    digits += part == 2 ? 0u : end - from;
-    if (part != 1 || digits != 0) {
-      i = end;
-    }
-  }
-  if (digits == 0) {
-    return done(call, glecma_number(NOT_A_NUMBER));
-  }
-  Text t;
-  if (!text_open(agent, &t, s, start, i, false)) {
-    call->failure = GLECMA_ERR_OOM;
-    return GLECMA_KSTATUS_RETRY_MEMORY;
-  }
-  double value = NOT_A_NUMBER;
-  const GMATH_Result m = gmath_decimal_parse(t.bytes, i - start, &value, NULL, NULL);
-  text_close(agent, &t);
-  if (m != GMATH_OK) {
-    call->failure = GLECMA_ERR_INTERNAL;
-    return GLECMA_KSTATUS_RETRY_MEMORY;
-  }
-  return done(call, glecma_number(value));
+  GLECMA_StringPoll poll = {report_units, call, false};
+  double value;
+  const bool ok = glecma_string_parse_float_polled(call->agent, call->args[0], &value, &poll);
+  return number_read(call, ok, value);
 }
 
 /* number_parse_int(string, radix): parseInt (clause 19.2.5) of a String and an int32. */
 GLECMA_KernelStatus glecma_kernel_number_parse_int(GLECMA_KernelCall * call) {
-  GLECMA_Agent * agent = call->agent;
-  GLECMA_Value s = operand(call, 0);
-  const GLECMA_Value rv = operand(call, 1);
-  if (call->argc != 2 || !glecma_value_is_string(s) || !glecma_value_is_number(rv)) {
+  const GLECMA_Value radix = operand(call, 1);
+  if (call->argc != 2 || !glecma_value_is_string(operand(call, 0)) || !glecma_value_is_number(radix)) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
-  const uint32_t length = glecma_string_value_length(s);
-  uint32_t i = 0;
-  for (uint32_t next = 0;; i = next) {
-    next = space_end(s, i, stop_after(i, length));
-    if (!glecma_kernel_work(call, next - i)) {
-      return GLECMA_KSTATUS_UNWIND;
-    }
-    s = operand(call, 0);
-    if (next == i) {
-      break;
-    }
-  }
-  const bool negative = unit(s, i, length) == '-';
-  if (negative || unit(s, i, length) == '+') {
-    i++;
-  }
-  double r = glecma_number_value(rv);
-  if (r != 0.0 && !(r >= 2.0 && r <= 36.0)) {
-    return done(call, glecma_number(NOT_A_NUMBER));
-  }
-  if ((r == 0.0 || r == 16.0) && unit(s, i, length) == '0' &&
-      (unit(s, i + 1u, length) == 'x' || unit(s, i + 1u, length) == 'X')) {
-    i += 2u;
-    r = 16.0;
-  }
-  const uint32_t radix = r == 0.0 ? 10u : (uint32_t)r;
-  uint32_t end = i;
-  for (uint32_t next = i;; end = next) {
-    next = digits_end(s, end, stop_after(end, length), radix);
-    if (!glecma_kernel_work(call, next - end)) {
-      return GLECMA_KSTATUS_UNWIND;
-    }
-    s = operand(call, 0);
-    if (next == end) {
-      break;
-    }
-  }
-  if (end == i) {
-    return done(call, glecma_number(NOT_A_NUMBER));
-  }
-  Text t;
-  if (!text_open(agent, &t, s, i, end, false)) {
-    call->failure = GLECMA_ERR_OOM;
-    return GLECMA_KSTATUS_RETRY_MEMORY;
-  }
-  double value = NOT_A_NUMBER;
-  const GMATH_Result m = gmath_radix_to_double(t.bytes, end - i, radix, &value, NULL);
-  text_close(agent, &t);
-  if (m != GMATH_OK) {
-    call->failure = GLECMA_ERR_INTERNAL;
-    return GLECMA_KSTATUS_RETRY_MEMORY;
-  }
-  return done(call, glecma_number(negative ? -value : value));
+  // Any number that is no radix answers NaN, as 1 does.
+  const double r = glecma_number_value(radix);
+  GLECMA_StringPoll poll = {report_units, call, false};
+  double value;
+  const bool ok = glecma_string_parse_int_polled(call->agent, call->args[0], r >= 0.0 && r <= 36.0 ? (int32_t)r : 1,
+      &value, &poll);
+  return number_read(call, ok, value);
 }
 
 /* ---- Writing a number (clauses 6.1.6.1.20 and 21.1.3) ---------------------------------------------------------- */
@@ -667,12 +488,24 @@ GLECMA_KernelStatus glecma_kernel_bigint_format_pattern(GLECMA_KernelCall * call
   if (sign == n) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
-  Text t;
-  if (!text_open(agent, &t, s, sign, n, true)) {
+  // `math` reads the digits at one address, and a poll may move the string, so they are copied, in stretches that poll.
+  char * digits = gcu_allocator_malloc(agent->allocator, n - sign);
+  if (digits == NULL) {
     call->failure = GLECMA_ERR_OOM;
     return GLECMA_KSTATUS_RETRY_MEMORY;
   }
-  const GMATH_NumberValue value = {GMATH_NUMBER_FINITE, sign != 0, t.bytes, n - sign, 0, 1, 0};
+  for (uint32_t i = sign, stop; i < n; i = stop) {
+    stop = n - i > GLECMA_KERNEL_POLL_INTERVAL ? i + GLECMA_KERNEL_POLL_INTERVAL : n;
+    const GLECMA_Value text = operand(call, 0);
+    for (uint32_t at = i; at < stop; at++) {
+      digits[at - sign] = (char)glecma_string_value_unit_at(text, at);
+    }
+    if (!glecma_kernel_work(call, stop - i)) {
+      gcu_allocator_free(agent->allocator, digits);
+      return GLECMA_KSTATUS_UNWIND;
+    }
+  }
+  const GMATH_NumberValue value = {GMATH_NUMBER_FINITE, sign != 0, digits, n - sign, 0, 1, 0};
   GLECMA_KernelStatus status = GLECMA_KSTATUS_DONE;
   uint64_t total = 0;
   bool wide = false;
@@ -717,6 +550,6 @@ GLECMA_KernelStatus glecma_kernel_bigint_format_pattern(GLECMA_KernelCall * call
       }
     } while (piece.length != 0);
   }
-  text_close(agent, &t);
+  gcu_allocator_free(agent->allocator, digits);
   return status;
 }

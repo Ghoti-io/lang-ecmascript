@@ -282,9 +282,12 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       }
       break;
     }
-    GLECMA_ConvStatus st = glecma_fast_to_number(v, &d);
-    if (st != GLECMA_CONV_DONE) {
+    if (glecma_value_is_symbol(v) || glecma_value_is_bigint(v)) {
       p = throw_row(r, GLECMA_ERROR_CODE_SYMBOL_OR_BIGINT_TO_NUMBER, NULL, &result);
+      break;
+    }
+    p = primitives_to_numbers(r, &v, 1, &d, &result);
+    if (p != P_DONE) {
       break;
     }
     s = glecma_handle_new(agent, glecma_number(to_length_of(d)), &value, NULL);

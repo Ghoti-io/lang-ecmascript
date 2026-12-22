@@ -4794,6 +4794,16 @@ x86-64 host under other load): the plain loop of `bench/interp.c` is 13.3 ns an 
 cost 73 to 80 ns a poll over the plain run, and the kernels as in the table above. An instruction that never delegates
 pays nothing for the delegating ones: the decline test is the same test the fast path already made.
 
+**An operator over a long string.** An instruction works on a string without a poll only when the string is shorter than an
+interval. `+` of two strings, an equality or a relation of two, and every conversion of one to a Number (arithmetic, `==` against a
+Number or a Boolean, a relation, an array's `length`, `ToLength`) run the kernels `string_concat`, `string_equal`, `string_compare` and
+`string_to_number` past that length. A pause voted inside one is taken at the next instruction, and a request to terminate ends the run
+inside it. A numeral is read a unit at a time into a buffer of 800 digits and a mark for what follows them, which is all the exact
+result can depend on, so `Number`, `parseFloat` and `parseInt` need no copy of the text and have no last step that grows with it.
+Measured on an x86-64 host at the longest string the default options allow, 2^30 - 1 digits: `+s` was 4.3 s with no poll inside, and
+its longest wait is now 0.3 to 8 ms on a host under load (the time between two polls is 20 us of work); `parseFloat` polled while it
+looked for the end of the numeral and then read it in 1.5 s without one.
+
 ### Incremental kernels
 
 Multiplying, dividing or raising two BigInts of 2^30 bits, or writing one in decimal, takes far longer than a pause may

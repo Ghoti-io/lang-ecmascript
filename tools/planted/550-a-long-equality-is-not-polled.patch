@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -4258,7 +4258,7 @@
+ /* Whether an equality of two operands reads a long String: against another of its length, or (loosely) as a Number. */
+ static bool long_text_equality(GLECMA_Value a, GLECMA_Value b) {
+   if (glecma_value_is_string(a) && glecma_value_is_string(b)) {
+-    return glecma_value_is_long_text(a) && glecma_string_value_length(a) == glecma_string_value_length(b) && a != b;
++    return false;
+   }
+   const GLECMA_Value other = glecma_value_is_string(a) ? b : a;
+   return (glecma_value_is_long_text(a) || glecma_value_is_long_text(b)) &&

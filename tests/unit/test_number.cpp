@@ -273,6 +273,33 @@ TEST(Number, CommaDecimalLocaleChangesNothing) {
   std::setlocale(LC_ALL, "C");
 }
 
+// A numeral longer than the digits that are kept is read as its exact value, checked against BigInt's: at every length
+// where a digit is first dropped, first past the greatest double, or decides a tie from far away.
+TEST(Number, ANumeralOfAnyLengthIsReadExactly) {
+  Machine m;
+  const std::string sizes = tortured() ? "var lengths = [801], radixes = [10, 36];"
+                                            : "var lengths = [1, 17, 309, 310, 647, 648, 800, 801, 802, 1024, 1025], radixes = [2, 3, 10, 16, 36];";
+  EXPECT_EQ(Eval(m, sizes +
+                "var bad = [], seed = 7, digits = '0123456789abcdefghijklmnopqrstuvwxyz';"
+                " function next() { return seed = (seed * 48271) % 2147483647; }"
+                " function exact(text, radix) { var n = 0n, r = BigInt(radix); for (var i = 0; i < text.length; i++)"
+                "   n = n * r + BigInt(parseInt(text[i], 36)); return Number(n); }"
+                " for (var a = 0; a < radixes.length; a++) for (var b = 0; b < lengths.length; b++) {"
+                "   var radix = radixes[a], text = '1'; while (text.length < lengths[b]) text += digits[next() % radix];"
+                "   if (parseInt('  -' + text + '~', radix) !== -exact(text, radix)) bad.push(radix + ':' + lengths[b]);"
+                "   if (radix === 10 && (parseFloat(text + 'e') !== exact(text, 10) || Number(text) !== exact(text, 10))) bad.push('d' + lengths[b]);"
+                "   if (radix === 16 && Number('0x' + text) !== exact(text, 16)) bad.push('x' + lengths[b]);"
+                " } bad.join();"),
+      "");
+  // 2^53 + 1 is a tie, which goes to the even neighbor unless a digit after it is not zero, however far.
+  EXPECT_EQ(Eval(m,
+                "var zeros = '0'; while (zeros.length < 5000) zeros += zeros; var tie = '9007199254740993';"
+                " [parseFloat(tie + '.' + zeros), parseFloat(tie + '.' + zeros + '1'), Number(tie + '.' + zeros + '1'),"
+                "  parseInt(tie + zeros + '1') === Number(tie + zeros + '1'),"
+                "  parseFloat(zeros + '1e-' + 1 + 'e5'), parseInt(zeros + '7' + zeros.length), parseFloat('.' + zeros + '1e' + (zeros.length + 3))].join();"),
+      "9007199254740992,9007199254740994,9007199254740994,true,0.1,78192,100");
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

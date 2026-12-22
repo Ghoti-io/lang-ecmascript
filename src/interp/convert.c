@@ -169,62 +169,105 @@ static void end_digits(Digits * d) {
   }
 }
 
-/* NonDecimalIntegerLiteral's digits, from `i` to `end`, in a radix of 2^bits. */
-static double radix_text_to_number(GLECMA_Value s, uint32_t i, uint32_t end, unsigned bits) {
+/* A String read a code unit at a time, that reports the units it has read once every poll interval. A poll may move the
+ * string, so its word is found again through its handle. */
+typedef struct Reader {
+  GLECMA_Agent * agent;
+  GLECMA_Handle string;
+  GLECMA_StringPoll * poll;
+  GLECMA_Value word;
+  const uint8_t * bytes; // the units when they are held in eight bits, else NULL
+  uint32_t length;
+  uint32_t read; // units read since the last report
+} Reader;
+
+static void reader_find(Reader * r, GLECMA_Value word) {
+  r->word = word;
+  r->bytes = glecma_string_value_latin1(word);
+}
+
+/* The unit at `i`, or 0 past the end. */
+static uint16_t reader_unit(const Reader * r, uint32_t i) {
+  return i >= r->length ? 0u : r->bytes != NULL ? r->bytes[i] : glecma_string_value_unit_at(r->word, i);
+}
+
+/* Counts one unit read; false when the poll ended the run. */
+static bool reader_count(Reader * r) {
+  if (++r->read < GLECMA_STRING_WORK_CHUNK) {
+    return true;
+  }
+  r->read = 0;
+  if (!r->poll->work(r->poll->context, GLECMA_STRING_WORK_CHUNK)) {
+    r->poll->aborted = true;
+    return false;
+  }
+  GLECMA_Value word = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(r->agent, r->string, &word);
+  reader_find(r, word);
+  return true;
+}
+
+/* The integer the digits of a radix from 2 to 36 write, from `i` on: up to `end`, where any other unit makes it NaN, or
+ * (`prefix`) up to the first unit that is no digit, where no digit at all does. False when the poll ended the run. */
+static bool read_integer(Reader * r, uint32_t i, uint32_t end, uint32_t radix, bool prefix, double * out) {
   Digits d;
   d.count = 0;
   d.scale = 0;
   d.any = d.more = false;
+  *out = (double)NAN;
   for (; i < end; i++) {
-    const uint16_t c = glecma_string_value_unit_at(s, i);
-    const int v = c >= '0' && c <= '9' ? c - '0'
-        : c >= 'a' && c <= 'f'         ? c - 'a' + 10
-        : c >= 'A' && c <= 'F'         ? c - 'A' + 10
-                                       : 16;
-    if (v >= 1 << bits) {
-      return (double)NAN;
+    const uint16_t c = reader_unit(r, i);
+    const uint32_t v = c >= '0' && c <= '9' ? (uint32_t)(c - '0')
+        : c >= 'a' && c <= 'z'              ? (uint32_t)(c - 'a') + 10u
+        : c >= 'A' && c <= 'Z'              ? (uint32_t)(c - 'A') + 10u
+                                            : 99u;
+    if (v >= radix) {
+      if (!prefix) {
+        return true;
+      }
+      break;
     }
     take_digit(&d, (char)c, false);
+    if (!reader_count(r)) {
+      return false;
+    }
+  }
+  unsigned bits = 0;
+  while (1u << (bits + 1u) <= radix) {
+    bits++;
+  }
+  // In a radix of 2^bits a digit that was not kept scales the rest by a power of two, which is exact; in any other, the
+  // least value of more than DIGITS_KEPT digits is past every double already, and so it is there past 1,024 of them.
+  if (d.scale != 0 && (1u << bits != radix || d.scale >= 1024)) {
+    *out = (double)INFINITY;
+    return true;
   }
   end_digits(&d);
   double value = 0.0;
-  if (!d.any || (d.count != 0 && gmath_radix_to_double(d.kept, d.count, 1u << bits, &value, NULL) != GMATH_OK)) {
-    return (double)NAN;
+  if (!d.any || (d.count != 0 && gmath_radix_to_double(d.kept, d.count, radix, &value, NULL) != GMATH_OK)) {
+    return true;
   }
-  // What was dropped is a power of two, so the product is exact; 800 digits and one more are past 2^800 already.
-  return d.scale == 0 || d.count == 0 ? value : d.scale >= 1024 ? (double)INFINITY : gmath_scalbn(value, (int)d.scale * (int)bits);
+  *out = d.scale == 0 ? value : gmath_scalbn(value, (int)d.scale * (int)bits);
+  return true;
 }
 
-double glecma_string_to_number(GLECMA_Value s) {
-  uint32_t i = 0, end = glecma_string_value_length(s);
-  while (i < end && glecma_unit_is_space(glecma_string_value_unit_at(s, i))) {
-    i++;
-  }
-  while (end > i && glecma_unit_is_space(glecma_string_value_unit_at(s, end - 1u))) {
-    end--;
-  }
-  if (i == end) {
-    return 0.0;
-  }
-  uint16_t c = glecma_string_value_unit_at(s, i);
-  if (c == '0' && end - i > 2u) {
-    const uint16_t x = glecma_string_value_unit_at(s, i + 1u) | 0x20u;
-    if (x == 'x' || x == 'o' || x == 'b') {
-      return radix_text_to_number(s, i + 2u, end, x == 'x' ? 4u : x == 'o' ? 3u : 1u);
-    }
-  }
+/* StringNumericLiteral (clause 7.1.4.1) of units `i` to `end`, or (`prefix`, for parseFloat) the longest prefix of them
+ * that is a StrDecimalLiteral: NaN for none. False when the poll ended the run. */
+static bool read_decimal(Reader * r, uint32_t i, uint32_t end, bool prefix, double * out) {
+  uint16_t c = reader_unit(r, i);
   const bool negative = c == '-';
   if (negative || c == '+') {
     i++;
   }
   static const char infinity[8] = {'I', 'n', 'f', 'i', 'n', 'i', 't', 'y'};
-  if (end - i == 8u) {
+  if (end - i == 8u || (prefix && end - i > 8u)) {
     uint32_t same = 0;
-    while (same < 8u && glecma_string_value_unit_at(s, i + same) == (uint16_t)infinity[same]) {
+    while (same < 8u && reader_unit(r, i + same) == (uint16_t)infinity[same]) {
       same++;
     }
     if (same == 8u) {
-      return negative ? -(double)INFINITY : (double)INFINITY;
+      *out = negative ? -(double)INFINITY : (double)INFINITY;
+      return true;
     }
   }
   // StrUnsignedDecimalLiteral: digits with at most one point among or beside them, then an exponent.
@@ -232,9 +275,10 @@ double glecma_string_to_number(GLECMA_Value s) {
   d.count = 0;
   d.scale = 0;
   d.any = d.more = false;
+  *out = (double)NAN;
   bool fraction = false;
   for (; i < end; i++) {
-    c = glecma_string_value_unit_at(s, i);
+    c = reader_unit(r, i);
     if (c >= '0' && c <= '9') {
       take_digit(&d, (char)c, fraction);
     } else if (c == '.' && !fraction) {
@@ -242,43 +286,152 @@ double glecma_string_to_number(GLECMA_Value s) {
     } else {
       break;
     }
+    if (!reader_count(r)) {
+      return false;
+    }
   }
   if (!d.any) {
-    return (double)NAN;
+    return true;
   }
-  if (i < end) {
-    if (c != 'e' && c != 'E') {
-      return (double)NAN;
-    }
+  if (i < end && (c == 'e' || c == 'E')) {
     i++;
     bool below = false;
-    if (i < end && (glecma_string_value_unit_at(s, i) == '-' || glecma_string_value_unit_at(s, i) == '+')) {
-      below = glecma_string_value_unit_at(s, i) == '-';
+    if (i < end && (reader_unit(r, i) == '-' || reader_unit(r, i) == '+')) {
+      below = reader_unit(r, i) == '-';
       i++;
-    }
-    if (i == end) {
-      return (double)NAN;
     }
     // Held at a bound no scale of a string's digits can bring back into a double's range.
     int64_t exponent = 0;
+    bool any = false;
     for (; i < end; i++) {
-      c = glecma_string_value_unit_at(s, i);
+      c = reader_unit(r, i);
       if (c < '0' || c > '9') {
-        return (double)NAN;
+        break;
       }
+      any = true;
       exponent = exponent < INT64_C(1000000000000) ? exponent * 10 + (c - '0') : exponent;
+      if (!reader_count(r)) {
+        return false;
+      }
+    }
+    if (!any && !prefix) {
+      return true;
     }
     d.scale += below ? -exponent : exponent;
+  }
+  if (i < end && !prefix) {
+    return true;
   }
   end_digits(&d);
   double value = negative ? -0.0 : 0.0;
   if (d.count != 0 && gmath_decimal_to_double(negative, d.kept, d.count, d.scale, &value, NULL) != GMATH_OK) {
-    return (double)NAN;
+    return true;
   }
-  return value;
+  *out = value;
+  return true;
+}
+
+/* The first unit from `i` on that is no white space. False when the poll ended the run. */
+static bool skip_space(Reader * r, uint32_t * i) {
+  while (*i < r->length && glecma_unit_is_space(reader_unit(r, *i))) {
+    ++*i;
+    if (!reader_count(r)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/* StringToNumber (clause 7.1.4.1.1) of the reader's string. False when the poll ended the run. */
+static bool read_number(Reader * r, double * out) {
+  uint32_t i = 0, end = r->length;
+  if (!skip_space(r, &i)) {
+    return false;
+  }
+  while (end > i && glecma_unit_is_space(reader_unit(r, end - 1u))) {
+    end--;
+    if (!reader_count(r)) {
+      return false;
+    }
+  }
+  if (i == end) {
+    *out = 0.0;
+    return true;
+  }
+  if (reader_unit(r, i) == '0' && end - i > 2u) {
+    const uint16_t x = reader_unit(r, i + 1u) | 0x20u;
+    if (x == 'x' || x == 'o' || x == 'b') {
+      return read_integer(r, i + 2u, end, x == 'x' ? 16u : x == 'o' ? 8u : 2u, false, out);
+    }
+  }
+  return read_decimal(r, i, end, false, out);
+}
+
+/* A reader of the string a handle holds; false when it holds none. */
+static bool reader_open(Reader * r, GLECMA_Agent * agent, GLECMA_Handle string, GLECMA_StringPoll * poll) {
+  GLECMA_Value word = GLECMA_UNDEFINED;
+  if (glecma_handle_get(agent, string, &word) != GLECMA_OK || !glecma_value_is_string(word)) {
+    return false;
+  }
+  *r = (Reader){agent, string, poll, word, NULL, glecma_string_value_length(word), 0};
+  reader_find(r, word);
+  return true;
+}
+
+/* Reports what was read since the last whole interval; `ok` is what the reading answered. */
+static bool reader_close(Reader * r, bool ok) {
+  if (ok && r->read != 0 && !r->poll->work(r->poll->context, r->read)) {
+    r->poll->aborted = true;
+    return false;
+  }
+  return ok;
+}
+
+bool glecma_string_to_number_polled(GLECMA_Agent * agent, GLECMA_Handle string, double * out, GLECMA_StringPoll * poll) {
+  Reader r;
+  *out = (double)NAN;
+  return !reader_open(&r, agent, string, poll) || reader_close(&r, read_number(&r, out));
+}
+
+bool glecma_string_parse_float_polled(GLECMA_Agent * agent, GLECMA_Handle string, double * out,
+    GLECMA_StringPoll * poll) {
+  Reader r;
+  uint32_t i = 0;
+  *out = (double)NAN;
+  return !reader_open(&r, agent, string, poll) ||
+         reader_close(&r, skip_space(&r, &i) && read_decimal(&r, i, r.length, true, out));
+}
+
+bool glecma_string_parse_int_polled(GLECMA_Agent * agent, GLECMA_Handle string, int32_t radix, double * out,
+    GLECMA_StringPoll * poll) {
+  Reader r;
+  uint32_t i = 0;
+  *out = (double)NAN;
+  if (!reader_open(&r, agent, string, poll)) {
+    return true;
+  }
+  if (!skip_space(&r, &i)) {
+    return false;
+  }
+  const uint16_t sign = reader_unit(&r, i);
+  i += sign == '-' || sign == '+';
+  if (radix != 0 && (radix < 2 || radix > 36)) {
+    return reader_close(&r, true);
+  }
+  if ((radix == 0 || radix == 16) && reader_unit(&r, i) == '0' && (reader_unit(&r, i + 1u) | 0x20u) == 'x') {
+    i += 2u;
+    radix = 16;
+  }
+  const bool ok = read_integer(&r, i, r.length, radix == 0 ? 10u : (uint32_t)radix, true, out);
+  *out = sign == '-' ? -*out : *out;
+  return reader_close(&r, ok);
 }
 
 /* ---- The fast paths ------------------------------------------------------------------------ */
+
+bool glecma_value_is_long_text(GLECMA_Value v) {
+  return glecma_value_is_string(v) && glecma_string_value_length(v) >= GLECMA_STRING_WORK_CHUNK;
+}
 
 GLECMA_ConvStatus glecma_fast_to_primitive(GLECMA_Value v, GLECMA_Value * out) {
   if (glecma_value_is_object(v)) {
@@ -298,7 +451,13 @@ GLECMA_ConvStatus glecma_fast_to_number(GLECMA_Value v, double * out) {
   } else if (v == GLECMA_TRUE) {
     *out = 1.0;
   } else if (glecma_value_is_string(v)) {
-    *out = glecma_string_to_number(v);
+    if (glecma_value_is_long_text(v)) {
+      return GLECMA_CONV_DECLINED;
+    }
+    // Fewer units than an interval, so the reader has nothing to report.
+    Reader r = {NULL, GLECMA_NO_HANDLE, NULL, v, NULL, glecma_string_value_length(v), 0};
+    reader_find(&r, v);
+    (void)read_number(&r, out);
   } else if (glecma_value_is_symbol(v) || glecma_value_is_bigint(v)) {
     return GLECMA_CONV_TYPE_ERROR;
   } else {

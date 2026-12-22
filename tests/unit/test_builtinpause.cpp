@@ -259,6 +259,86 @@ TEST(BuiltinPause, APauseVotedInAKernelsRuntimePollIsTakenAtTheNextGuestPoll) {
   EXPECT_GT(paused.pauses, 0u);
 }
 
+// An operator that reads every unit of a long string does it in a kernel that polls: s and t are 32 poll intervals of the
+// digit 1, equal and not one string, and z as many zeros. Each row is one operation and its answer.
+struct LongText {
+  const char * operation;
+  const char * answer;
+};
+const uint64_t kLongIntervals = 32;
+const LongText long_texts[] = {
+    {"+s", "inf"}, {"-z", "0"}, {"~z", "-1"}, {"z | 0", "0"}, {"s * 2", "inf"}, {"2 - z", "2"}, {"z ** z", "1"},
+    {"z++; z", "1"}, {"z == 0", "true"}, {"false != z", "false"}, {"5 == s", "false"}, {"s == t", "true"}, {"s === t", "true"},
+    {"s !== t", "false"}, {"s != t", "false"}, {"s < t", "false"}, {"s >= t", "true"}, {"s > 5", "true"}, {"z <= 0", "true"},
+    {"(s + t).length", "262144"}, {"switch (s) { case t: 1; break; default: 2; }", "1"}, {"Number(z)", "0"}, {"Math.abs(z)", "0"},
+    {"Array.prototype.join.call({length: z})", ""}, {"var a = [1]; a.length = z; a.length", "0"},
+    {"try { [].length = s; } catch (e) { e.constructor.name; }", "RangeError"},
+};
+const std::string kLongText = "var s = '1', t = '1', z = '0'; for (var i = 0; i < 17; i++) { s += s; t += t; z += z; } ";
+
+class LongTextPolls : public ::testing::TestWithParam<int> {};
+INSTANTIATE_TEST_SUITE_P(EachPart, LongTextPolls, ::testing::Range(0, 4));
+
+TEST_P(LongTextPolls, TheWorkIsPolledAndAPauseIsKept) {
+  Copies<Machine> machines = machine_copies();
+  const Outcome before = run(machines, kLongText, 0, false);
+  for (size_t i = static_cast<size_t>(GetParam()); i < std::size(long_texts); i += 4) {
+    const LongText & row = long_texts[i];
+    const Outcome base = run(machines, kLongText + row.operation, 0, false);
+    EXPECT_EQ(base.text, std::string("value ") + row.answer) << row.operation;
+    EXPECT_GE(base.runtime_polls, before.runtime_polls + kLongIntervals) << row.operation << " reads without a poll";
+    const Outcome paused = run(machines, kLongText + row.operation, 1, false);
+    EXPECT_EQ(paused.text, base.text) << row.operation;
+    EXPECT_GE(paused.deferred_pauses, before.runtime_polls + kLongIntervals) << row.operation;
+    EXPECT_EQ(paused.fuel, base.fuel) << row.operation;
+  }
+}
+
+// Asks for the end of the run at the poll numbered `at`.
+struct Terminator {
+  uint64_t at = 0;
+  uint64_t seen = 0;
+};
+
+void terminator_poll(GRCORE_Context * context, void * value, GRCORE_PollCall *) {
+  auto * t = static_cast<Terminator *>(value);
+  if (++t->seen == t->at) {
+    (void)grcore_context_terminate(context);
+  }
+}
+
+const GRCORE_Key terminator_key = GRCORE_KEY_INIT("test terminator builtins", GRCORE_CARDINALITY_ONE, GRCORE_PHASE_DECIDE,
+    nullptr, terminator_poll, nullptr, nullptr, nullptr, nullptr);
+
+TEST_P(LongTextPolls, ATerminateRequestEndsItInside) {
+  Copies<Machine> machines = machine_copies();
+  // A Decide key is asked at every poll while its request stands, so the polls of the program are counted first.
+  const uint64_t before = run(machines, kLongText, 1u << 30, false).polls;
+  for (size_t i = static_cast<size_t>(GetParam()); i < std::size(long_texts); i += 4) {
+    const LongText & row = long_texts[i];
+    const uint64_t all = run(machines, kLongText + row.operation, 1u << 30, false).polls;
+    ASSERT_GE(all, before + kLongIntervals) << row.operation;
+    const uint64_t at = all - kLongIntervals / 2; // half of the last operand's intervals are still to be read
+    const StepResult r = machines.step([&](Machine & m, StepResult & out) {
+      Terminator t;
+      t.at = at;
+      GRCORE_RequestKind kind;
+      GRCORE_Port * port = nullptr;
+      ASSERT_EQ(glecma_interp_setup(m.w.agent, nullptr), GLECMA_OK);
+      ASSERT_EQ(grcore_context_request_kind(m.w.ctx, &terminator_key, &kind), GRCORE_OK);
+      ASSERT_EQ(grcore_context_port(m.w.ctx, &port), GRCORE_OK);
+      ASSERT_EQ(grcore_context_register(m.w.ctx, &terminator_key, &t), GRCORE_OK);
+      ASSERT_EQ(grcore_port_post(port, kind), GRCORE_OK);
+      grcore_port_release(port);
+      const Ran ran = m.Run(kLongText + row.operation);
+      out.n[0] = ran.result == GRCORE_ERR_LIMIT;
+      out.n[1] = t.seen;
+    });
+    EXPECT_EQ(r.n[0], 1u) << row.operation << " was not ended";
+    EXPECT_LE(r.n[1], at + 2) << row.operation << " went on reading";
+  }
+}
+
 // A long loop over a built-in is charged by its work, and pausing and resuming it at every poll neither adds to nor
 // drops from the charge: the same program is charged the same fuel, paused or not.
 TEST_P(BuiltinPauseEvery, ALongBuiltInLoopIsChargedAndResumesToTheSameResult) {
