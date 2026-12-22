@@ -3214,13 +3214,21 @@ function _routine_async_await(co, value) {
   return promise;
 }
 
+// A run that a limit ends between the registration of the reactions and the saving of the frame leaves jobs whose
+// computation is lost. They resume only a frame that is suspended at an await, so such a job does nothing.
 function builtin_await_fulfilled(thisv, newTarget, callee, data, args, value) {
-  %ResumeGenerator(%GetSlot(callee, 7, 33), 0, value);
+  const co = %GetSlot(callee, 7, 33);
+  if (%coroutine_state(co, 0) === 4) {
+    %ResumeGenerator(co, 0, value);
+  }
   return undefined;
 }
 
 function builtin_await_rejected(thisv, newTarget, callee, data, args, reason) {
-  %ResumeGenerator(%GetSlot(callee, 7, 33), 2, reason);
+  const co = %GetSlot(callee, 7, 33);
+  if (%coroutine_state(co, 0) === 4) {
+    %ResumeGenerator(co, 2, reason);
+  }
   return undefined;
 }
 
@@ -3348,12 +3356,18 @@ function _routine_async_generator_await_return(gen) {
 }
 
 function builtin_async_generator_await_fulfilled(thisv, newTarget, callee, data, args, value) {
-  %Routine("async_generator_step", %GetSlot(callee, 7, 33), 0, value);
+  const gen = %GetSlot(callee, 7, 33);
+  if (%coroutine_state(gen, 0) === 4) { // as builtin_await_fulfilled
+    %Routine("async_generator_step", gen, 0, value);
+  }
   return undefined;
 }
 
 function builtin_async_generator_await_rejected(thisv, newTarget, callee, data, args, reason) {
-  %Routine("async_generator_step", %GetSlot(callee, 7, 33), 2, reason);
+  const gen = %GetSlot(callee, 7, 33);
+  if (%coroutine_state(gen, 0) === 4) {
+    %Routine("async_generator_step", gen, 2, reason);
+  }
   return undefined;
 }
 

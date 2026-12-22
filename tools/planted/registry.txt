@@ -567,3 +567,4 @@
 544|a-descriptor-starts-as-leftover-bytes|The descriptor an array's length is read into has no initializer, so it holds what the stack held|544-a-descriptor-starts-as-leftover-bytes.patch|check-initialized
 545|an-array-is-lost-to-leftover-bytes|The descriptor an array's length is read into starts with the handle the stack held, and preparing it clears that live value|545-an-array-is-lost-to-leftover-bytes.patch|test-quiet
 546|a-parenthesized-target-names-its-function|An assignment to a name in parentheses gives an anonymous function that name|546-a-parenthesized-target-names-its-function.patch|test-quiet
+547|a-lost-computation-is-resumed|The job of an await resumes a computation whose frame was lost when a limit ended its run, and the next run of the agent fails|547-a-lost-computation-is-resumed.patch|test-quiet

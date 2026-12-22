@@ -666,7 +666,8 @@ GLECMA_KernelStatus glecma_kernel_bound_unwrap(GLECMA_KernelCall * call) {
 }
 
 /* coroutine_state(object, brand): the state of the generator `object` is (interp/coroutine.h), brand 1 a generator,
- * 2 an async generator and 3 an iterator helper; -1 for anything else, which is what their methods refuse. */
+ * 2 an async generator and 3 an iterator helper; -1 for anything else, which is what their methods refuse. Brand 0 is any
+ * computation, an async function's too. */
 GLECMA_KernelStatus glecma_kernel_coroutine_state(GLECMA_KernelCall * call) {
   GLECMA_Agent * agent = call->agent;
   GLECMA_Value object = GLECMA_UNDEFINED, brand = GLECMA_UNDEFINED, cv = GLECMA_UNDEFINED;
@@ -680,7 +681,7 @@ GLECMA_KernelStatus glecma_kernel_coroutine_state(GLECMA_KernelCall * call) {
       : GLECMA_UNIT_GENERATOR;
   if (glecma_value_is_object(object) && glecma_islot_get(agent, object, GLECMA_ISLOT_COROUTINE, &cv)) {
     const GLECMA_Coroutine * cell = glecma_coroutine_of(agent, cv);
-    if (cell != NULL && cell->flags == flags) {
+    if (cell != NULL && (cell->flags == flags || glecma_number_value(brand) == 0.0)) {
       state = (double)cell->state;
     }
   }

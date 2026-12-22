@@ -610,6 +610,30 @@ TEST(PromiseJobs, OutOfMemoryStartsNoJobAndLosesNone) {
   EXPECT_GT(limited, tortured() ? 1u : 40u);
 }
 
+// A run that memory ends inside an await can leave the job that would resume the computation, whose frame was not saved.
+// That job does nothing: the next run of the agent drains it and answers.
+TEST(PromiseJobs, OutOfMemoryInsideAnAwaitLeavesAnAgentThatRuns) {
+  const char * const programs[] = {
+      "(async function () { await 1; await Promise.reject(2).catch(() => 3); try { await Promise.reject(4); } catch (e) {} })();",
+      "(async function () { for await (const x of (async function* () { yield await 1; yield 2; })()) await x; })();",
+  };
+  size_t limited = 0;
+  for (const char * program : programs) {
+    for (uint64_t at = 1, step = tortured() ? 60 : 1;; at += step) {
+      Machine m;
+      Scope scope(m.w.agent);
+      if (m.Run(program, false, GLECMA_FAULT_OOM, at).result == GRCORE_OK) {
+        break; // past the run's last allocation
+      }
+      limited++;
+      const Ran again = m.Run("'again';");
+      EXPECT_EQ(again.result, GRCORE_OK) << at << ": " << program;
+      EXPECT_EQ(again.text, "again") << at << ": " << program;
+    }
+  }
+  EXPECT_GT(limited, tortured() ? 2u : 100u);
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

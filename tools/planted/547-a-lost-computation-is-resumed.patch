@@ -1,0 +1,13 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -3218,9 +3218,7 @@
+ // computation is lost. They resume only a frame that is suspended at an await, so such a job does nothing.
+ function builtin_await_fulfilled(thisv, newTarget, callee, data, args, value) {
+   const co = %GetSlot(callee, 7, 33);
+-  if (%coroutine_state(co, 0) === 4) {
+-    %ResumeGenerator(co, 0, value);
+-  }
++  %ResumeGenerator(co, 0, value);
+   return undefined;
+ }
+ 
