@@ -521,3 +521,4 @@
 498|a-restart-clears-the-argument-list|A restarted frame loses the arguments past its parameters|498-a-restart-clears-the-argument-list.patch|test-quiet
 499|a-mapped-arguments-object-has-no-iterator|A mapped arguments object is made without its @@iterator|499-a-mapped-arguments-object-has-no-iterator.patch|test-quiet
 500|a-function-of-a-parameters-name-has-its-own-binding|A function declared under a parameter's name is not stored in the parameter's binding|500-a-function-of-a-parameters-name-has-its-own-binding.patch|test-quiet
+511|makes-at-once-share-a-temporary-name|Two makes that write a flag stamp at once use one temporary name|511-makes-at-once-share-a-temporary-name.patch|check-stamps

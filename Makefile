@@ -353,8 +353,7 @@ $(LIBVER_GEN): force-libver
 		'#define GHOTIIO_LANG_ECMASCRIPT_VERSION_MINOR $(VERSION_MINOR_ONLY)' \
 		'#define GHOTIIO_LANG_ECMASCRIPT_VERSION_PATCH $(VERSION_PATCH_ONLY)' \
 		'' \
-		'#endif // GHOTI_IO_GLECMA_LIBVER_GEN_H' > $@.tmp
-	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
+		'#endif // GHOTI_IO_GLECMA_LIBVER_GEN_H' | tools/write-if-changed.sh $@
 
 $(OBJ_DIR)/%.o: src/%.c $(FLAGS_STAMP) | $(LIBVER_GEN)
 	@mkdir -p $(@D)
@@ -473,8 +472,9 @@ check-aliasing: ## Fail if -Wstrict-aliasing is not armed at level 1
 	fi; \
 	exit 1
 
-check-stamps: ## Fail if a compile rule names no flags stamp, or a stamp omits a variable
+check-stamps: ## Fail if a compile rule names no flags stamp, a stamp omits a variable, or two makes at once cannot write one
 	@python3 tools/check-stamps.py
+	@tools/write-if-changed.sh --selftest
 
 check-fp-contract: ## Fail if any guest-float compile flags permit contraction
 	@tools/check-fp-contract.sh
@@ -1359,20 +1359,16 @@ help: ## Display this help
 
 $(FLAGS_STAMP): force-flags
 	@mkdir -p $(@D)
-	@printf '%s\n' '$(CC) $(CXX) $(LIB_CFLAGS) $(CFLAGS) $(CXXFLAGS) $(LDFLAGS) $(INCLUDE) $(ECMALIBRARY) $(RCORE_LIBS) $(RCORE_CFLAGS) $(UNICODE_LIBS) $(REGEX_LIBS) $(UNICODE_CFLAGS) $(REGEX_LIBS) $(REGEX_CFLAGS) $(SECURITY_LIBS) $(MATH_LIBS) $(SECURITY_CFLAGS) $(MATH_CFLAGS) $(RHEAP_LIBS) $(RHEAP_CFLAGS) $(CUTIL_LIBS) $(CUTIL_CFLAGS) $(TESTFLAGS) $(TEST_LDFLAGS) $(OS_SPECIFIC_LIBRARY_NAME_FLAG)' > $@.new
-	@cmp -s $@.new $@ 2>/dev/null && rm -f $@.new || mv -f $@.new $@
+	@printf '%s\n' '$(CC) $(CXX) $(LIB_CFLAGS) $(CFLAGS) $(CXXFLAGS) $(LDFLAGS) $(INCLUDE) $(ECMALIBRARY) $(RCORE_LIBS) $(RCORE_CFLAGS) $(UNICODE_LIBS) $(REGEX_LIBS) $(UNICODE_CFLAGS) $(REGEX_LIBS) $(REGEX_CFLAGS) $(SECURITY_LIBS) $(MATH_LIBS) $(SECURITY_CFLAGS) $(MATH_CFLAGS) $(RHEAP_LIBS) $(RHEAP_CFLAGS) $(CUTIL_LIBS) $(CUTIL_CFLAGS) $(TESTFLAGS) $(TEST_LDFLAGS) $(OS_SPECIFIC_LIBRARY_NAME_FLAG)' | tools/write-if-changed.sh $@
 
 $(ASAN_FLAGS_STAMP): force-flags
 	@mkdir -p $(@D)
-	@printf '%s\n' '$(CC) $(CXX) $(ASAN_CFLAGS) $(ASAN_CXXFLAGS) $(ASAN_LDFLAGS) $(INCLUDE) $(ASAN_ECMALIBRARY) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) $(TESTFLAGS) $(TEST_LDFLAGS)' > $@.new
-	@cmp -s $@.new $@ 2>/dev/null && rm -f $@.new || mv -f $@.new $@
+	@printf '%s\n' '$(CC) $(CXX) $(ASAN_CFLAGS) $(ASAN_CXXFLAGS) $(ASAN_LDFLAGS) $(INCLUDE) $(ASAN_ECMALIBRARY) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) $(TESTFLAGS) $(TEST_LDFLAGS)' | tools/write-if-changed.sh $@
 
 $(TSAN_FLAGS_STAMP): force-flags
 	@mkdir -p $(@D)
-	@printf '%s\n' '$(CC) $(CXX) $(TSAN_CFLAGS) $(TSAN_CXXFLAGS) $(TSAN_LDFLAGS) $(INCLUDE) $(TSAN_ECMALIBRARY) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) $(TESTFLAGS) $(TEST_LDFLAGS)' > $@.new
-	@cmp -s $@.new $@ 2>/dev/null && rm -f $@.new || mv -f $@.new $@
+	@printf '%s\n' '$(CC) $(CXX) $(TSAN_CFLAGS) $(TSAN_CXXFLAGS) $(TSAN_LDFLAGS) $(INCLUDE) $(TSAN_ECMALIBRARY) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) $(TESTFLAGS) $(TEST_LDFLAGS)' | tools/write-if-changed.sh $@
 
 $(FUZZ_FLAGS_STAMP): force-flags
 	@mkdir -p $(@D)
-	@printf '%s\n' '$(FUZZ_CC) $(FUZZ_CXX) $(FUZZ_LIB_FLAGS) $(FUZZ_BIN_FLAGS) $(INCLUDE) $(RCORE_LIBS) $(RCORE_CFLAGS) $(UNICODE_LIBS) $(REGEX_LIBS) $(UNICODE_CFLAGS) $(REGEX_LIBS) $(REGEX_CFLAGS) $(SECURITY_LIBS) $(MATH_LIBS) $(SECURITY_CFLAGS) $(MATH_CFLAGS) $(RHEAP_LIBS) $(RHEAP_CFLAGS) $(CUTIL_LIBS) $(FUZZ_SAN)' > $@.new
-	@cmp -s $@.new $@ 2>/dev/null && rm -f $@.new || mv -f $@.new $@
+	@printf '%s\n' '$(FUZZ_CC) $(FUZZ_CXX) $(FUZZ_LIB_FLAGS) $(FUZZ_BIN_FLAGS) $(INCLUDE) $(RCORE_LIBS) $(RCORE_CFLAGS) $(UNICODE_LIBS) $(REGEX_LIBS) $(UNICODE_CFLAGS) $(REGEX_LIBS) $(REGEX_CFLAGS) $(SECURITY_LIBS) $(MATH_LIBS) $(SECURITY_CFLAGS) $(MATH_CFLAGS) $(RHEAP_LIBS) $(RHEAP_CFLAGS) $(CUTIL_LIBS) $(FUZZ_SAN)' | tools/write-if-changed.sh $@

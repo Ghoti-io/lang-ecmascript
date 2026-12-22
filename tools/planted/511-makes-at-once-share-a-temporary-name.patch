@@ -1,0 +1,11 @@
+--- a/tools/write-if-changed.sh
++++ b/tools/write-if-changed.sh
+@@ -35,7 +35,7 @@
+ fi
+ 
+ file=${1:?usage: write-if-changed.sh FILE}
+-new=$file.$$
++new=$file.new
+ trap 'rm -f "$new"' EXIT
+ cat > "$new" || exit 1
+ if ! cmp -s "$new" "$file"; then
