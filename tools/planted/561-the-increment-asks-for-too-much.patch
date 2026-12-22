@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_unicode.c
++++ b/src/interp/kernel_unicode.c
+@@ -49,7 +49,7 @@
+ #include <string.h>
+ 
+ /* The work, in code units, one call asks for. */
+-#define BUDGET GLECMA_KERNEL_INCREMENT_UNITS
++#define BUDGET (16u * GLECMA_KERNEL_INCREMENT_UNITS)
+ 
+ _Static_assert(GLECMA_KERNEL_INCREMENT_UNITS + GUNI_COLLATION_MAX_OVERRUN == GLECMA_KERNEL_INCREMENT_UNITS_BOUND &&
+         GUNI_STREAM_MAX_OVERRUN <= GUNI_COLLATION_MAX_OVERRUN,

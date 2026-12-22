@@ -3177,6 +3177,16 @@ static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_R
   return s == GLECMA_OK ? P_THREW : P_REFUSED;
 }
 
+/* A string operation that was refused: past the longest string is a RangeError a program can catch, anything else a refusal the
+ * step is retried or ended for. */
+static Performed text_refused(Run * r, GLECMA_Result s, const GLECMA_Failure * failure, GLECMA_Result * result) {
+  if (s == GLECMA_ERR_LIMIT && failure->limit != NULL && strcmp(failure->limit, "string_units") == 0) {
+    return throw_row(r, GLECMA_ERROR_CODE_STRING_LENGTH, NULL, result);
+  }
+  *result = s;
+  return P_REFUSED;
+}
+
 /* The source text of the expression a call or construct at `pc` is of, as far as the position table says: the
  * identifier or member chain at the instruction's source offset ("a.b[0].c"), which names what was not callable.
  * False when the unit has no source, the table has no entry, or the expression is not a plain chain. */
@@ -4351,6 +4361,7 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
   Performed p = P_DONE;
   if ((op == GLECMA_OP_Add || op == GLECMA_OP_AddImm) && (glecma_value_is_string(pa) || glecma_value_is_string(pb))) {
     // Both operands are held in handles before anything allocates: a word read here is stale after a collection.
+    GLECMA_Failure failure = GLECMA_FAILURE_INIT;
     GLECMA_Handle ha, hb, sa, sb;
     GLECMA_ConvStatus st1 = GLECMA_CONV_DONE, st2 = GLECMA_CONV_DONE;
     s = glecma_handle_new(agent, pa, &ha, NULL);
@@ -4373,11 +4384,10 @@ static Flow binary_general(Run * r, const GLECMA_Instruction * in, uint32_t pc) 
       GLECMA_KernelStatus status;
       p = kernel_perform(r, glecma_kernel_info(KERNEL_ID_string_concat), args, 2, &value, &result, &status);
     } else if (s == GLECMA_OK) {
-      s = glecma_string_concat(agent, sa, sb, &value, NULL);
+      s = glecma_string_concat(agent, sa, sb, &value, &failure);
     }
     if (s != GLECMA_OK) {
-      result = s;
-      p = P_REFUSED;
+      p = text_refused(r, s, &failure, &result);
     }
   } else if (is_relational(op) && glecma_value_is_long_text(pa) && glecma_value_is_long_text(pb)) {
     const GLECMA_Value vals[2] = {pa, pb};
@@ -4793,7 +4803,8 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
 
 /* DefineMethod and SetFunctionName: the name a function takes from a key (clause 10.2.9) and the property an
  * object literal's method, getter or setter defines (clause 10.2.8). */
-static GLECMA_Result function_name_from_key(Run * r, GLECMA_Handle key, const char * prefix, GLECMA_Handle * out) {
+static GLECMA_Result function_name_from_key(
+    Run * r, GLECMA_Handle key, const char * prefix, GLECMA_Handle * out, GLECMA_Failure * failure) {
   GLECMA_Agent * agent = r->agent;
   GLECMA_Value kv = GLECMA_UNDEFINED;
   (void)glecma_handle_get(agent, key, &kv);
@@ -4814,10 +4825,10 @@ static GLECMA_Result function_name_from_key(Run * r, GLECMA_Handle key, const ch
         s = glecma_string_from_latin1(agent, (const uint8_t *)"]", 1, &close, NULL);
       }
       if (s == GLECMA_OK) {
-        s = glecma_string_concat(agent, open, text, &open, NULL);
+        s = glecma_string_concat(agent, open, text, &open, failure);
       }
       if (s == GLECMA_OK) {
-        s = glecma_string_concat(agent, open, close, &base, NULL);
+        s = glecma_string_concat(agent, open, close, &base, failure);
       }
     }
   } else {
@@ -4830,7 +4841,7 @@ static GLECMA_Result function_name_from_key(Run * r, GLECMA_Handle key, const ch
   GLECMA_Handle pre;
   s = glecma_string_from_latin1(agent, (const uint8_t *)prefix, strlen(prefix), &pre, NULL);
   if (s == GLECMA_OK) {
-    s = glecma_string_concat(agent, pre, base, out, NULL);
+    s = glecma_string_concat(agent, pre, base, out, failure);
   }
   return s;
 }
@@ -4844,6 +4855,7 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
   }
   GLECMA_Result result = GLECMA_OK;
   Performed p = P_DONE;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
   GLECMA_Handle obj = GLECMA_NO_HANDLE, key = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE, name = GLECMA_NO_HANDLE;
   if (in->opcode == GLECMA_OP_SetFunctionName) {
     // (function R, key R, flags): the key is a string or a symbol; the flags are 0 (no prefix).
@@ -4857,7 +4869,7 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
     }
     if (s == GLECMA_OK) {
       const uint64_t prefix = in->operands[2]; // 1 getter, 2 setter (a private accessor's function)
-      s = function_name_from_key(r, key, prefix == 1 ? "get " : prefix == 2 ? "set " : NULL, &name);
+      s = function_name_from_key(r, key, prefix == 1 ? "get " : prefix == 2 ? "set " : NULL, &name, &failure);
     }
     if (s == GLECMA_OK) {
       s = define_named_data(r, fn, "name", name, false, false, true);
@@ -4879,7 +4891,7 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
       return decline(r);
     }
     if (s == GLECMA_OK) {
-      s = function_name_from_key(r, key, kind == 1 ? "get " : kind == 2 ? "set " : NULL, &name);
+      s = function_name_from_key(r, key, kind == 1 ? "get " : kind == 2 ? "set " : NULL, &name, &failure);
     }
     if (s == GLECMA_OK) {
       s = define_named_data(r, fn, "name", name, false, false, true);
@@ -4919,8 +4931,7 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
     }
   }
   if (s != GLECMA_OK) {
-    result = s;
-    p = P_REFUSED;
+    p = text_refused(r, s, &failure, &result);
   }
   return finish_op(r, in, pc, p, GLECMA_NO_HANDLE, result, UINT32_MAX, refusals_before);
 }
@@ -5461,6 +5472,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     const uint32_t base = (uint32_t)in->operands[2];
     GLECMA_Handle parent = GLECMA_NO_HANDLE, super_ctor = GLECMA_NO_HANDLE, key = GLECMA_NO_HANDLE, name = GLECMA_NO_HANDLE,
         proto = GLECMA_NO_HANDLE;
+    GLECMA_Failure failure = GLECMA_FAILURE_INIT;
     GLECMA_ConvStatus st = GLECMA_CONV_DONE;
     GLECMA_Value pv = SLOT(r, base);
     if (glecma_value_is_undefined(pv)) {
@@ -5482,7 +5494,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       return decline(r);
     }
     if (s == GLECMA_OK) {
-      s = function_name_from_key(r, key, NULL, &name);
+      s = function_name_from_key(r, key, NULL, &name, &failure);
     }
     if (s == GLECMA_OK) {
       s = define_named_data(r, value, "name", name, false, false, true);
@@ -5501,8 +5513,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     r->S = grcore_stack_slots(r->stack, r->frame);
     if (s != GLECMA_OK) {
-      result = s;
-      p = P_REFUSED;
+      p = text_refused(r, s, &failure, &result);
     }
     break;
   }

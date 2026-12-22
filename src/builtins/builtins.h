@@ -137,6 +137,10 @@ GLECMA_INTERNAL_API bool glecma_builtin_qualified_name(const GLECMA_Agent * agen
 extern const GLECMA_PropertyRow glecma_builtin_rows[];
 extern const size_t glecma_builtin_row_count;
 
+/** @brief The property key of a row's `key`: "@@name" is the well-known symbol Symbol.name. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_builtin_key(GLECMA_Agent * agent, const char * key, GLECMA_Handle * out,
+    GLECMA_Failure * failure);
+
 /** @brief Walks `count` rows, a table of the caller's, into `realm`: the generic loader behind glecma_builtins_install.
  *  `entries` has one native entry per function row, in the rows' order; `build_options` is a NULL-terminated list of the
  *  options the build has. A row whose build_option the build lacks, or whose feature the realm's feature set lacks, is

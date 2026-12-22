@@ -68,7 +68,9 @@ static GRCORE_FrameRef frame_of_function(const GRCORE_Stack * stack, GLECMA_Valu
  * later built-in that V8 writes in C++ is added here (tools/check-node-builtins.py compares). */
 static bool forwards(const GLECMA_Agent * agent, GLECMA_Value function) {
   static const char * const names[] = {"Function.apply", "Function.call", "Reflect.apply", "Reflect.construct", "eval",
-      "JSON.parse", "JSON.stringify", "Object.defineProperty", "Object.defineProperties", "Array.push", "Symbol",
+      "JSON.parse", "JSON.stringify", "Object.defineProperty", "Object.defineProperties", "Array.push",
+      "String.fromCodePoint", "String.raw", "String.lastIndexOf", "String.localeCompare", "String.normalize",
+      "String.toUpperCase", "String.toLocaleUpperCase", "Symbol",
       "Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError", "AggregateError"};
   char name[128];
   if (!glecma_builtin_qualified_name(agent, function, name, sizeof(name))) {

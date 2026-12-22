@@ -167,6 +167,9 @@ struct GLECMA_Agent {
   /** How many built-in calls a layer-1 fast path (the `fast` column of src/builtins/builtins.def) completed: what a test
    *  reads to prove the fast path engaged or, with ::glecma_agent_set_slow_paths_only, did not. */
   uint64_t builtin_fast_taken;
+  /** The root locale's collation, opened by the agent's first localeCompare (interp/kernel_unicode.c), or NULL; the
+   *  agent's to free. */
+  struct GLECMA_Collation * collation;
   /** The object types registered past the ordinary one: ordinal i + 1 is
    *  `types[i]`, its name owned by the agent. */
   GLECMA_ObjectTypeEntry * types;

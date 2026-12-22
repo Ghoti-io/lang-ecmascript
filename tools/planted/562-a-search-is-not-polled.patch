@@ -1,0 +1,10 @@
+--- a/src/interp/kernel_string.c
++++ b/src/interp/kernel_string.c
+@@ -617,6 +617,7 @@
+ 
+ /* Counts `units` of comparison, reporting them a stretch at a time. False when the run is unwinding. */
+ static bool search_work(Search * s, uint32_t units) {
++  units = 0;
+   s->work += units;
+   if (s->work < STRETCH) {
+     return true;

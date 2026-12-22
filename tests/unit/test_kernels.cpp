@@ -26,6 +26,7 @@
  */
 
 #include "../agent_fixture.h"
+#include "../object_helpers.h"
 #include "../unit_assembler.h"
 #include "agent/agent_internal.h"
 #include "bigint/bigint.h"
@@ -49,6 +50,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <sstream>
@@ -281,6 +283,43 @@ std::vector<Row> rows() {
   return out;
 }
 
+// The arguments of a text_ or measured_ row: the string repeats `unit` and ends in `last`, and each argument is that string
+// again (T), `undefined` (U), or the Number of its digits.
+struct TextRow {
+  const char * kernel;
+  char16_t unit, last;
+  std::vector<const char *> arguments;
+};
+
+const TextRow * text_row(const Row & row) {
+  static const std::vector<TextRow> list = {
+      {"string_substring", u'a', u'a', {"T", "0", "120000"}},
+      {"string_search", u'a', u'a', {"T", "T", "0", "0"}},
+      {"string_is_well_formed", u'\u0100', u'\u0100', {"T"}},
+      {"string_to_well_formed", u'\u0100', 0xD800, {"T"}},
+      {"string_trim", u' ', u' ', {"T", "3"}},
+      {"string_repeat", u'a', u'a', {"T", "2"}},
+      {"string_pad", u'a', u'a', {"T", "2000000", "T", "U"}},
+      {"string_substitute", u'a', u'a', {"T", "T", "T", "U"}},
+      {"string_html", u'a', u'a', {"T", "0", "T"}},
+      {"string_from_units", 0, 0, {"T", "U"}},
+      {"string_split", u'a', u'a', {"T", "T", "100"}},
+      {"string_normalize", u'\u00E9', u'\u00E9', {"T", "1", "U"}},
+      {"string_case_map", u'\u0100', u'\u0100', {"T", "U", "U"}},
+      {"string_collate", u'a', u'a', {"T", "T", "U"}},
+  };
+  if (row.operand.rfind("text_", 0) != 0 && row.operand.rfind("measured_", 0) != 0) {
+    return nullptr;
+  }
+  for (const TextRow & t : list) {
+    if (row.id == t.kernel) {
+      return &t;
+    }
+  }
+  ADD_FAILURE() << row.id << " has no arguments here";
+  return nullptr;
+}
+
 // The operand a row names: a string of `units` code units (string_pair); a BigInt of `units` bits (bigint); or a
 // script function whose source is `units` code units long (script_function), made by running a script that evaluates
 // to it.
@@ -349,6 +388,23 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
         GLECMA_OK);
     return h;
   }
+  const TextRow * args = text_row(row);
+  if (args != nullptr && args->unit == 0) { // the list of code units string_from_units takes
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_slots_new(agent, static_cast<uint32_t>(row.units), &h, nullptr), GLECMA_OK);
+    for (uint32_t i = 0; i < row.units; i++) {
+      EXPECT_EQ(glecma_slots_set(agent, h, i, glecma_number(65.0)), GLECMA_OK);
+    }
+    return h;
+  }
+  if (args != nullptr) {
+    std::u16string units(static_cast<size_t>(row.units), args->unit);
+    units.back() = args->last;
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_string_from_utf16(agent, reinterpret_cast<const uint16_t *>(units.data()), units.size(), &h, nullptr),
+        GLECMA_OK);
+    return h;
+  }
   if (row.operand != "script_function") {
     return string_of_a(r, static_cast<size_t>(row.units));
   }
@@ -383,7 +439,19 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
   const uint32_t arity = info->arity;
   s.raw(6);
   s.emit(GLECMA_OP_Entry);
-  for (uint32_t i = 0; i < arity; i++) {
+  const TextRow * text = text_row(row);
+  EXPECT_TRUE(text == nullptr || text->arguments.size() == arity) << row.id;
+  for (uint32_t i = 0; text != nullptr && i < arity; i++) {
+    const char * a = text->arguments[i];
+    if (a[0] == 'T') {
+      s.emit(GLECMA_OP_LoadThis, {static_cast<int64_t>(i)});
+    } else if (a[0] == 'U') {
+      s.emit(GLECMA_OP_LoadUndefined, {static_cast<int64_t>(i)});
+    } else {
+      s.emit(GLECMA_OP_LoadInt, {static_cast<int64_t>(i), std::stoll(a)}, 4);
+    }
+  }
+  for (uint32_t i = 0; text == nullptr && i < arity; i++) {
     const int64_t first = row.operand == "bigint_op" ? 2 : row.operand == "bigint_width" ? static_cast<int64_t>(row.units) : 0;
     if (i == 0 && row.operand.rfind("bigint_", 0) == 0) {
       s.emit(GLECMA_OP_LoadInt, {0, first}, 4);
@@ -464,8 +532,9 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     if ((info->effects & GLECMA_EFFECT_ALLOC) == 0) {
       continue;  // a kernel that does not allocate has no memory refusal to take
     }
-    if (row.units < 4096 || row.operand == "string_key") {
-      // A kernel whose allocation is one small fixed object (units below the budget) is not refused by a budget
+    if (row.units < 4096 || row.operand == "string_key" || row.id == "string_trim") {
+      // A kernel whose allocation is one small fixed object (units below the budget; the empty string trim makes of white
+      // space) is not refused by a budget
       // sized for the large operands; its refusal is taken by the allocation-failure sweeps of the built-ins that
       // call it.
       continue;
@@ -482,8 +551,90 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     GRCORE_Result res = grcore_run(r.w.ctx, glecma_agent_entry, r.w.agent, &outcome);
     EXPECT_TRUE(res != GRCORE_OK || outcome != GRCORE_OUTCOME_FINISHED) << row.id << ": not stopped";
     EXPECT_GT(grcore_context_memory_refusals(r.w.ctx), refusals) << row.id;
-    EXPECT_EQ(glecma_interp_stats(r.w.agent).runtime_polls, 0u) << row.id << ": work before the refusal";
+    if (row.operand.rfind("measured_", 0) != 0) {
+      EXPECT_EQ(glecma_interp_stats(r.w.agent).runtime_polls, 0u) << row.id << ": work before the refusal";
+    }
   }
+}
+
+// The kernels of String over text as long as the default string_units allows: each stops inside the bound the design states
+// however much is left. The text is U+0000 throughout, which the heap makes without touching its pages.
+TEST(Kernels, AStringKernelStopsWithinItsBoundOnTextAtTheCap) {
+  for (const Row & row : rows()) {
+    if (text_row(row) == nullptr || row.id == "string_from_units" || row.id == "string_trim" || row.id == "string_repeat" ||
+        row.id == "string_pad" || row.id == "string_html") {
+      continue; // a list, or a result past the cap or text of its own, which the suite of the built-ins has
+    }
+    const bool wide = row.id == "string_is_well_formed" || row.id == "string_to_well_formed" || row.id == "string_case_map" ||
+        row.id == "string_normalize";
+    if (wide && sizeof(void *) < 8) {
+      continue;
+    }
+    const uint32_t number = glecma_kernel_find(row.id.c_str());
+    ASSERT_NE(number, UINT32_MAX) << row.id;
+    KRig r;
+    Asm s(8);
+    row_unit(s, number, row);
+    GLECMA_Handle record = r.install(s), big = GLECMA_NO_HANDLE;
+    const uint64_t cap = glecma_agent_option(r.w.agent, GLECMA_OPTION_STRING_UNITS);
+    ASSERT_EQ(cap, (UINT64_C(1) << 30) - 1u);
+    ASSERT_EQ(glecma_string_new_space(r.w.agent, static_cast<size_t>(cap), wide, &big, nullptr), GLECMA_OK) << row.id;
+    uint64_t scope = 0;
+    ASSERT_EQ(grcore_context_fuel_scope_open(r.w.ctx, row.fuel_budget, GRCORE_SCOPE_POLICY_UNWIND, &scope), GRCORE_OK);
+    GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
+    const GRCORE_Result res = r.run(record, &outcome, big);
+    EXPECT_EQ(res, GRCORE_ERR_LIMIT) << row.id << ": not stopped by the scope";
+    EXPECT_LE(grcore_context_fuel_used(r.w.ctx),
+        row.fuel_budget + GLECMA_KERNEL_INCREMENT_UNITS_BOUND / GLECMA_KERNEL_UNITS_PER_FUEL + 16u) << row.id;
+  }
+}
+
+// One call of a kernel that works in increments does at most the work its bound states, however long the text, in each of
+// the ways it can work: text of bytes and of sixteen bits, that is mapped and that is not, and characters that must be
+// held together because they are put in order.
+TEST(Kernels, OneCallOnAStringDoesAtMostTheStatedWork) {
+  World w;
+  Scope scope(w.agent);
+  ASSERT_EQ(glecma_interp_setup(w.agent, nullptr), GLECMA_OK);
+  const size_t n = tortured() ? 20000 : 300000;
+  const auto text = [&](char16_t even, char16_t odd) {
+    std::u16string s(n, even);
+    for (size_t i = 1; i < n; i += 2) {
+      s[i] = odd;
+    }
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_string_from_utf16(w.agent, reinterpret_cast<const uint16_t *>(s.data()), n, &h, nullptr), GLECMA_OK);
+    return h;
+  };
+  const GLECMA_Handle texts[] = {text(u'a', u'B'), text(u'a', 0xE9), text(0x3B1, 0x3A3), text(u'a', 0x301), text(0x315, 0x300),
+      text(0xD83D, 0xDE00), text(0xD800, 0xD800)};
+  const auto check = [&](const char * id, GLECMA_Handle first, GLECMA_Value second) {
+    const GLECMA_KernelInfo * info = glecma_kernel_info(glecma_kernel_find(id));
+    Scope inner(w.agent);
+    GLECMA_Handle args[3] = {first, hold(w.agent, second), hold(w.agent, GLECMA_UNDEFINED)};
+    ASSERT_EQ(info->arity, 3u) << id;
+    uint64_t calls = 0, most = 0;
+    for (GLECMA_KernelStatus status = GLECMA_KSTATUS_MORE; status == GLECMA_KSTATUS_MORE; calls++) {
+      Scope step(w.agent);
+      GLECMA_KernelCall call = {w.agent, args, 3, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
+      status = info->fn(&call);
+      ASSERT_TRUE(status == GLECMA_KSTATUS_MORE || status == GLECMA_KSTATUS_DONE) << id;
+      most = std::max(most, call.work_total);
+      ASSERT_EQ(glecma_handle_set(w.agent, args[2], get(w.agent, call.result)), GLECMA_OK);
+    }
+    EXPECT_LE(most, static_cast<uint64_t>(GLECMA_KERNEL_INCREMENT_UNITS_BOUND)) << id;
+    EXPECT_GE(calls, n / GLECMA_KERNEL_INCREMENT_UNITS_BOUND) << id;
+  };
+  for (GLECMA_Handle t : texts) {
+    check("string_case_map", t, GLECMA_TRUE);
+    check("string_case_map", t, GLECMA_FALSE);
+    check("string_normalize", t, glecma_number(3.0)); // NFKD
+    GLECMA_Handle other = GLECMA_NO_HANDLE;
+    ASSERT_EQ(glecma_string_substring(w.agent, t, 0, static_cast<uint32_t>(n - 2), &other, nullptr), GLECMA_OK);
+    check("string_collate", t, get(w.agent, other));
+  }
+  check("string_normalize", texts[2], glecma_number(0.0));
+  check("string_normalize", texts[4], glecma_number(2.0));
 }
 
 int main(int argc, char ** argv) {

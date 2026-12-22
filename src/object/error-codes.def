@@ -154,3 +154,8 @@ GLECMA_ECODE(PRECISION_RANGE, 0x4E8, RANGE, "the precision must be from 1 to 100
 GLECMA_ECODE(INVALID_INDEX, 0x4E9, RANGE, "the value is not an integer from 0 to 9007199254740991")
 GLECMA_ECODE(SUM_NOT_NUMBERS, 0x4EA, TYPE, "Math.sumPrecise takes an iterable of numbers")
 GLECMA_ECODE(SUM_TOO_LONG, 0x4EB, RANGE, "Math.sumPrecise was given more than 9007199254740990 values")
+GLECMA_ECODE(SEARCH_IS_REGEXP, 0x4EC, TYPE, "the search string must not be a regular expression")
+GLECMA_ECODE(REGEXP_NOT_GLOBAL, 0x4ED, TYPE, "the regular expression must have the flag g")
+GLECMA_ECODE(INVALID_COUNT, 0x4EE, RANGE, "Invalid count value")
+GLECMA_ECODE(INVALID_CODE_POINT, 0x4EF, RANGE, "Invalid code point")
+GLECMA_ECODE(NORMALIZATION_FORM, 0x4F0, RANGE, "the normalization form must be NFC, NFD, NFKC or NFKD")

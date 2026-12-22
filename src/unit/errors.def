@@ -96,3 +96,8 @@ GLECMA_ERROR(PRECISION_RANGE, "RangeError", "the precision must be from 1 to 100
 GLECMA_ERROR(INVALID_INDEX, "RangeError", "the value is not an integer from 0 to 9007199254740991")
 GLECMA_ERROR(SUM_NOT_NUMBERS, "TypeError", "Math.sumPrecise takes an iterable of numbers")
 GLECMA_ERROR(SUM_TOO_LONG, "RangeError", "Math.sumPrecise was given more than 9007199254740990 values")
+GLECMA_ERROR(SEARCH_IS_REGEXP, "TypeError", "the search string must not be a regular expression")
+GLECMA_ERROR(REGEXP_NOT_GLOBAL, "TypeError", "the regular expression must have the flag g")
+GLECMA_ERROR(INVALID_COUNT, "RangeError", "Invalid count value")
+GLECMA_ERROR(INVALID_CODE_POINT, "RangeError", "Invalid code point")
+GLECMA_ERROR(NORMALIZATION_FORM, "RangeError", "the normalization form must be NFC, NFD, NFKC or NFKD")

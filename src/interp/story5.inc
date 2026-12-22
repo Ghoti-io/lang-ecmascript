@@ -255,10 +255,10 @@ static Flow bigint_binary(Run * r, const GLECMA_Instruction * in, uint32_t pc, G
       }
     }
     if (p == P_DONE && !more) {
-      s = glecma_string_concat(agent, text[0], text[1], &value, NULL);
+      GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+      s = glecma_string_concat(agent, text[0], text[1], &value, &failure);
       if (s != GLECMA_OK) {
-        p = P_REFUSED;
-        result = s;
+        p = text_refused(r, s, &failure, &result);
       }
     }
   } else if (op == GLECMA_OP_Equal || op == GLECMA_OP_NotEqual) {

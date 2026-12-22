@@ -265,7 +265,7 @@ no path answers `GLECMA_ERR_UNSUPPORTED` for anything but a feature the build
 lacks or a stream operation (`check-unsupported`), the real-world corpus parses
 (`check-corpus`) and the fuzz seeds replay clean (`fuzz-replay`). The test262
 and the real-world corpora are fetched, never committed, and hash-checked
-(`make fetch-test262`, `make fetch-corpus`). `make check-node-differential`
+(`make fetch-test262`, `make fetch-corpus`, `make fetch-ucd`). `make check-node-differential`
 compares the accept and refuse decisions with a pinned Node in a container
 (`make fetch-node-oracle` pulls the image), each disagreement classified in
 `tests/data-node-differences.tsv`. `make check-planted` applies

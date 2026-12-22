@@ -2046,36 +2046,371 @@ function builtin_string_to_string(thisv) {
   %Throw("INCOMPATIBLE_RECEIVER");
 }
 
+// The methods of String.prototype convert the receiver, then their arguments in order, and hand primitives to a kernel.
+// A kernel that takes a place in a string takes any Number: it reads a NaN as 0, drops a fraction and holds the place to
+// the string, which is ToIntegerOrInfinity and the clamping of the clauses at once.
+
+// RequireObjectCoercible (clause 7.2.1) and ToString of a receiver that is no String.
+function _routine_string_receiver(O) {
+  if (O === undefined || O === null) {
+    %ToObject(O);
+  }
+  return `${O}`;
+}
+
+// The place a relative index names in a string of `size` units: from the end when it is below zero.
+function _routine_string_relative(n, size) {
+  if (n <= -1) {
+    return n > -size ? size + (n - (n % 1)) : 0;
+  }
+  return n < size ? n - (n % 1) : n >= size ? size : 0;
+}
+
+// IsRegExp (clause 7.2.8).
+function _routine_is_regexp(argument) {
+  if (argument === null || (typeof argument !== "object" && typeof argument !== "function")) {
+    return false;
+  }
+  const matcher = argument[%WellKnown("Symbol.match")];
+  if (matcher !== undefined) {
+    return !!matcher;
+  }
+  return false; // no object has a [[RegExpMatcher]] slot yet
+}
+
+// The search string of includes, startsWith and endsWith, which refuse a regular expression.
+function _routine_string_needle(searchString) {
+  if (typeof searchString === "string") {
+    return searchString;
+  }
+  if (%Routine("is_regexp", searchString)) {
+    %Throw("SEARCH_IS_REGEXP");
+  }
+  return `${searchString}`;
+}
+
+// What matchAll and replaceAll ask of a regular expression: the flag g.
+function _routine_string_global(regexp) {
+  if (%Routine("is_regexp", regexp)) {
+    const flags = regexp.flags;
+    if (flags === undefined || flags === null) {
+      %ToObject(flags);
+    }
+    if (%string_search(`${flags}`, "g", 0, 0) < 0) {
+      %Throw("REGEXP_NOT_GLOBAL");
+    }
+  }
+}
+
+// String.fromCharCode (clause 22.1.2.1).
+function builtin_string_from_char_code(thisv, newTarget, callee, data, args) {
+  const whole = %string_from_units(args, false);
+  if (whole !== undefined) {
+    return whole;
+  }
+  const n = %Ordinary("ListLength", args);
+  let result = "";
+  let k = 0;
+  while (k < n) {
+    result = result + %string_from_units(+%Ordinary("ListGet", args, k), false);
+    k = k + 1;
+  }
+  return result;
+}
+
+// String.fromCodePoint (clause 22.1.2.2).
+function builtin_string_from_code_point(thisv, newTarget, callee, data, args) {
+  const whole = %string_from_units(args, true);
+  if (whole !== undefined) {
+    return whole;
+  }
+  const n = %Ordinary("ListLength", args);
+  let result = "";
+  let k = 0;
+  while (k < n) {
+    const point = %string_from_units(+%Ordinary("ListGet", args, k), true);
+    if (point === undefined) {
+      %Throw("INVALID_CODE_POINT");
+    }
+    result = result + point;
+    k = k + 1;
+  }
+  return result;
+}
+
+// String.raw (clause 22.1.2.4).
+function builtin_string_raw(thisv, newTarget, callee, data, args, template) {
+  const cooked = %ToObject(template);
+  const literals = %ToObject(cooked.raw);
+  const literalCount = %ToLength(literals.length);
+  const last = %Ordinary("ListLength", args) - 1; // the substitutions follow the template
+  let R = "";
+  let nextIndex = 0;
+  while (nextIndex < literalCount) {
+    R = R + `${literals[nextIndex]}`;
+    nextIndex = nextIndex + 1;
+    if (nextIndex < literalCount && nextIndex <= last) {
+      R = R + `${%Ordinary("ListGet", args, nextIndex)}`;
+    }
+  }
+  return R;
+}
+
+// charCodeAt, codePointAt and charAt (clauses 22.1.3.2 to 22.1.3.4): `data` is what the kernel is to read.
+function builtin_string_unit_at(thisv, newTarget, callee, data, args, pos) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  return %string_unit_at(S, +pos, data);
+}
+
+// String.prototype.at (clause 22.1.3.1).
+function builtin_string_at(thisv, newTarget, callee, data, args, index) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const n = +index;
+  const len = S.length;
+  return %string_unit_at(S, n > -1 ? n : n <= -len - 1 ? -1 : n <= -1 ? len + (n - (n % 1)) : 0, 3);
+}
+
+// String.prototype.concat (clause 22.1.3.5).
+function builtin_string_concat(thisv, newTarget, callee, data, args) {
+  let R = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const n = %Ordinary("ListLength", args);
+  let k = 0;
+  while (k < n) {
+    R = R + `${%Ordinary("ListGet", args, k)}`;
+    k = k + 1;
+  }
+  return R;
+}
+
+// String.prototype.endsWith (clause 22.1.3.7).
+function builtin_string_ends_with(thisv, newTarget, callee, data, args, searchString, endPosition) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const searchStr = %Routine("string_needle", searchString);
+  const len = S.length;
+  const pos = endPosition === undefined ? len : +endPosition;
+  const start = (pos > 0 ? (pos < len ? pos - (pos % 1) : len) : 0) - searchStr.length;
+  return start < 0 ? false : %string_search(S, searchStr, start, 2);
+}
+
+// String.prototype.startsWith (clause 22.1.3.24).
+function builtin_string_starts_with(thisv, newTarget, callee, data, args, searchString, position) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const searchStr = %Routine("string_needle", searchString);
+  return %string_search(S, searchStr, position === undefined ? 0 : +position, 2);
+}
+
+// String.prototype.includes (clause 22.1.3.8).
+function builtin_string_includes(thisv, newTarget, callee, data, args, searchString, position) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const searchStr = %Routine("string_needle", searchString);
+  return %string_search(S, searchStr, position === undefined ? 0 : +position, 0) >= 0;
+}
+
+// String.prototype.indexOf (clause 22.1.3.9).
+function builtin_string_index_of(thisv, newTarget, callee, data, args, searchString, position) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const searchStr = `${searchString}`;
+  return %string_search(S, searchStr, position === undefined ? 0 : +position, 0);
+}
+
+// String.prototype.lastIndexOf (clause 22.1.3.11): a position that is no number is the end.
+function builtin_string_last_index_of(thisv, newTarget, callee, data, args, searchString, position) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const searchStr = `${searchString}`;
+  const numPos = +position;
+  return %string_search(S, searchStr, numPos === numPos ? numPos : S.length, 1);
+}
+
+// String.prototype.isWellFormed and toWellFormed (clauses 22.1.3.10 and 22.1.3.31).
+function builtin_string_is_well_formed(thisv) {
+  return %string_is_well_formed(typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv));
+}
+
+function builtin_string_to_well_formed(thisv) {
+  return %string_to_well_formed(typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv));
+}
+
+// String.prototype.localeCompare (clause 22.1.3.12): the order of the root locale, whatever the arguments that clause
+// reserves for ECMA-402 say.
+function builtin_string_locale_compare(thisv, newTarget, callee, data, args, that) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const thatValue = `${that}`;
+  return %string_collate(S, thatValue, undefined);
+}
+
+// String.prototype.match and search (clauses 22.1.3.13 and 22.1.3.21); `data` is 1 for search.
+function builtin_string_match(thisv, newTarget, callee, data, args, regexp) {
+  if (thisv === undefined || thisv === null) {
+    %ToObject(thisv);
+  }
+  if (regexp !== null && (typeof regexp === "object" || typeof regexp === "function")) {
+    const method = data === 0 ? %GetMethod(regexp, %WellKnown("Symbol.match")) : %GetMethod(regexp, %WellKnown("Symbol.search"));
+    if (method !== undefined) {
+      return %Call(method, regexp, thisv);
+    }
+  }
+  const S = `${thisv}`;
+  return %Unsupported(); // RegExpCreate
+}
+
+// String.prototype.matchAll (clause 22.1.3.14).
+function builtin_string_match_all(thisv, newTarget, callee, data, args, regexp) {
+  if (thisv === undefined || thisv === null) {
+    %ToObject(thisv);
+  }
+  if (regexp !== null && (typeof regexp === "object" || typeof regexp === "function")) {
+    %Routine("string_global", regexp);
+    const matcher = %GetMethod(regexp, %WellKnown("Symbol.matchAll"));
+    if (matcher !== undefined) {
+      return %Call(matcher, regexp, thisv);
+    }
+  }
+  const S = `${thisv}`;
+  return %Unsupported(); // RegExpCreate
+}
+
+// String.prototype.normalize (clause 22.1.3.15).
+function builtin_string_normalize(thisv, newTarget, callee, data, args, form) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const f = form === undefined ? "NFC" : `${form}`;
+  const which = f === "NFC" ? 0 : f === "NFD" ? 1 : f === "NFKC" ? 2 : f === "NFKD" ? 3 : -1;
+  if (which < 0) {
+    %Throw("NORMALIZATION_FORM");
+  }
+  return %string_normalize(S, which, undefined);
+}
+
+// String.prototype.padEnd and padStart (clauses 22.1.3.16 and 22.1.3.17); `data` is 1 for padStart.
+function builtin_string_pad(thisv, newTarget, callee, data, args, maxLength, fillString) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const intMaxLength = %ToLength(maxLength);
+  if (intMaxLength <= S.length) {
+    return S;
+  }
+  return %string_pad(S, intMaxLength, fillString === undefined ? " " : `${fillString}`, data === 1);
+}
+
+// String.prototype.repeat (clause 22.1.3.18).
+function builtin_string_repeat(thisv, newTarget, callee, data, args, count) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const n = +count;
+  if (n <= -1 || n === 1 / 0) {
+    %Throw("INVALID_COUNT");
+  }
+  return %string_repeat(S, n > 0 ? n - (n % 1) : 0);
+}
+
+// String.prototype.replace and replaceAll (clauses 22.1.3.19 and 22.1.3.20); `data` is 1 for replaceAll. A function is
+// called for each match as the search comes to it, which nothing can tell from finding every match first: the strings do
+// not change.
+function builtin_string_replace(thisv, newTarget, callee, data, args, searchValue, replaceValue) {
+  if (thisv === undefined || thisv === null) {
+    %ToObject(thisv);
+  }
+  if (searchValue !== null && (typeof searchValue === "object" || typeof searchValue === "function")) {
+    if (data === 1) {
+      %Routine("string_global", searchValue);
+    }
+    const replacer = %GetMethod(searchValue, %WellKnown("Symbol.replace"));
+    if (replacer !== undefined) {
+      return %Call(replacer, searchValue, thisv, replaceValue);
+    }
+  }
+  const string = `${thisv}`;
+  const searchString = `${searchValue}`;
+  if (typeof replaceValue !== "function") {
+    return %string_substitute(string, searchString, `${replaceValue}`, data === 1);
+  }
+  const searchLength = searchString.length;
+  let position = %string_search(string, searchString, 0, 0);
+  let endOfLastMatch = 0;
+  let result = "";
+  while (position >= 0) {
+    const replacement = `${%Call(replaceValue, undefined, searchString, position, string)}`;
+    result = result + %string_substring(string, endOfLastMatch, position) + replacement;
+    endOfLastMatch = position + searchLength;
+    const next = searchLength > 0 ? endOfLastMatch : position + 1;
+    position = data === 1 && next <= string.length ? %string_search(string, searchString, next, 0) : -1;
+  }
+  return result + %string_substring(string, endOfLastMatch, string.length);
+}
+
+// String.prototype.slice (clause 22.1.3.22).
+function builtin_string_slice(thisv, newTarget, callee, data, args, start, end) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const len = S.length;
+  const from = %Routine("string_relative", +start, len);
+  const to = end === undefined ? len : %Routine("string_relative", +end, len);
+  return %string_substring(S, from, to);
+}
+
+// String.prototype.split (clause 22.1.3.23).
+function builtin_string_split(thisv, newTarget, callee, data, args, separator, limit) {
+  if (thisv === undefined || thisv === null) {
+    %ToObject(thisv);
+  }
+  if (separator !== null && (typeof separator === "object" || typeof separator === "function")) {
+    const splitter = %GetMethod(separator, %WellKnown("Symbol.split"));
+    if (splitter !== undefined) {
+      return %Call(splitter, separator, thisv, limit);
+    }
+  }
+  const S = `${thisv}`;
+  const lim = limit === undefined ? 4294967295 : limit >>> 0;
+  return %string_split(S, separator === undefined ? undefined : `${separator}`, lim);
+}
+
+// String.prototype.substring (clause 22.1.3.25).
+function builtin_string_substring(thisv, newTarget, callee, data, args, start, end) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const len = S.length;
+  const intStart = +start;
+  const intEnd = end === undefined ? len : +end;
+  const finalStart = intStart > 0 ? intStart : 0;
+  const finalEnd = intEnd > 0 ? intEnd : 0;
+  return finalStart < finalEnd ? %string_substring(S, finalStart, finalEnd) : %string_substring(S, finalEnd, finalStart);
+}
+
+// String.prototype.substr (clause B.2.2.1).
+function builtin_string_substr(thisv, newTarget, callee, data, args, start, length) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const size = S.length;
+  const from = %Routine("string_relative", +start, size);
+  const count = length === undefined ? size : +length;
+  return %string_substring(S, from, count > 0 ? from + (count < size ? count : size) : from);
+}
+
+// toLowerCase, toUpperCase and their locale forms (clauses 22.1.3.26 to 22.1.3.30), which answer the root locale's
+// mappings, whatever the arguments that clause reserves for ECMA-402 say; `data` is 1 for upper case.
+function builtin_string_case(thisv, newTarget, callee, data) {
+  return %string_case_map(typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv), data === 1, undefined);
+}
+
+// trim, trimStart and trimEnd (clauses 22.1.3.32 to 22.1.3.34); `data` is the sides: 1 the start, 2 the end.
+function builtin_string_trim(thisv, newTarget, callee, data) {
+  return %string_trim(typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv), data);
+}
+
+// The methods of clause B.2.2 that make an element; `data` is its form, by the kernel's list. The forms 0, 5, 6 and 8
+// have an attribute.
+function builtin_string_html(thisv, newTarget, callee, data, args, value) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const attribute = data === 0 || data === 5 || data === 6 || data === 8;
+  return %string_html(S, data, attribute ? `${value}` : "");
+}
+
 // String.prototype[@@iterator] (clause 22.1.3.36): the iterator holds the string and the index of its next code point
 // (the [[IteratedObject]] and [[ArrayLikeNextIndex]] slots).
 function builtin_string_iterator(thisv) {
   if (thisv === undefined || thisv === null) {
     %ToObject(thisv);
   }
-  const s = `${thisv}`;
+  const s = `${thisv}`; // next is the kernel string_iterator_next
   const iterator = {};
   %InternalMethod("SetPrototypeOf", iterator, %Get("%StringIteratorPrototype%"));
   %SetSlot(iterator, 7, 13, s);
   %SetSlot(iterator, 7, 15, 0);
   return iterator;
-}
-
-// %StringIteratorPrototype%.next (clause 22.1.5.1.1).
-function builtin_string_iterator_next(thisv) {
-  if (thisv === null || typeof thisv !== "object") {
-    %Throw("INCOMPATIBLE_RECEIVER");
-  }
-  const s = %GetSlot(thisv, 7, 13);
-  if (typeof s !== "string") {
-    %Throw("INCOMPATIBLE_RECEIVER");
-  }
-  const position = %GetSlot(thisv, 7, 15);
-  if (position >= s.length) {
-    return { value: undefined, done: true };
-  }
-  const point = %string_code_point_at(s, position);
-  %SetSlot(thisv, 7, 15, position + point.length);
-  return { value: point, done: false };
 }
 
 // %Iterator.prototype%[@@iterator] and %AsyncIteratorPrototype%[@@asyncIterator] (clauses 27.1.4.1, 27.1.3.1).

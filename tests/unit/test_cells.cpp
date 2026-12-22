@@ -32,6 +32,7 @@
 #include "env/env.h"
 #include "../object_helpers.h"
 
+#include "builtins/builtins.h"
 #include "call/call.h"
 #include "key/key.h"
 #include "object/function.h"
@@ -1284,6 +1285,136 @@ TEST(PromiseCells, WhatTheCellsDoNotNameLeavesThemValid) {
   collect(f.w);
   EXPECT_TRUE(f.valid(Promises::PROTOTYPE));
   EXPECT_TRUE(f.valid(Promises::SPECIES));
+}
+
+/* ---- The cells of String ----------------------------------------------------------------- */
+
+namespace {
+
+// A realm with both cells held, and the properties each names: of String.prototype every one the tables gave it that can
+// change, read from the tables, so that a row added to them is covered.
+struct Strings {
+  enum Which { PROTOTYPE = 0, ITERATOR = 1 };
+  struct Named {
+    GLECMA_Intrinsic object;
+    std::string key;
+    bool cells[2];
+  };
+  static std::vector<Named> named() {
+    std::vector<Named> out;
+    for (size_t i = 0; i < glecma_builtin_row_count; i++) {
+      const GLECMA_PropertyRow & row = glecma_builtin_rows[i];
+      if (row.type != GLECMA_ROW_OBJECT && row.owner == GLECMA_INTRINSIC_STRING_PROTOTYPE && row.attrs != 0) {
+        out.push_back({GLECMA_INTRINSIC_STRING_PROTOTYPE, row.key, {true, std::string(row.key) == "@@iterator"}});
+      }
+    }
+    EXPECT_GE(out.size(), 48u);
+    out.push_back({GLECMA_INTRINSIC_STRING_ITERATOR_PROTOTYPE, "next", {false, true}});
+    return out;
+  }
+  World w;
+  Scope scope;
+  GLECMA_Agent * a;
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, held[2] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  Recipient recipient;
+  Strings() : scope(w.agent), a(w.agent) {
+    EXPECT_EQ(glecma_realm_create(a, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_string_prototype_cell(a, realm, &held[PROTOTYPE], nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_string_iterator_cell(a, realm, &held[ITERATOR], nullptr), GLECMA_OK);
+    EXPECT_TRUE(valid(PROTOTYPE));
+    EXPECT_TRUE(valid(ITERATOR));
+    recipient.cells = {held[0], held[1]};
+    recipient.reports = {0, 0};
+    recipient.install(a);
+  }
+  bool valid(Which which) { return glecma_cell_value_valid(a, get(a, held[which])); }
+  GLECMA_Handle object(GLECMA_Intrinsic which) {
+    GLECMA_Handle o = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_realm_intrinsic(a, realm, which, &o, nullptr, nullptr), GLECMA_OK);
+    return o;
+  }
+  GLECMA_Handle key(const std::string & name) {
+    GLECMA_Handle k = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_builtin_key(a, name.c_str(), &k, nullptr), GLECMA_OK);
+    return k;
+  }
+  void check(const Named & n, const uint64_t (&before)[2], const GLECMA_CellStore (&stores)[2], const std::string & what) {
+    for (int i = 0; i < 2; i++) {
+      EXPECT_EQ(valid(static_cast<Which>(i)), !n.cells[i]) << what << " cell " << i;
+      EXPECT_EQ(glecma_cell_store_count(stores[i]) - before[i], n.cells[i] ? 1u : 0u) << what << " cell " << i;
+      EXPECT_EQ(recipient.reports[i], n.cells[i] ? 1 : 0) << what << " cell " << i;
+    }
+  }
+};
+
+}  // namespace
+
+TEST(StringCells, DefiningANamedPropertyInvalidatesTheCell) {
+  const GLECMA_CellStore stores[2] = {
+      GLECMA_CELL_STORE_STRING_PROTOTYPE_INITIAL_PROPERTY_DEFINED, GLECMA_CELL_STORE_STRING_ITERATOR_INITIAL_PROPERTY_DEFINED};
+  for (const auto & n : Strings::named()) {
+    Strings f;
+    const uint64_t before[2] = {glecma_cell_store_count(stores[0]), glecma_cell_store_count(stores[1])};
+    ASSERT_TRUE(put(f.a, f.object(n.object), f.key(n.key), 1)) << n.key;
+    f.check(n, before, stores, n.key);
+  }
+}
+
+TEST(StringCells, DeletingANamedPropertyInvalidatesTheCell) {
+  const GLECMA_CellStore stores[2] = {
+      GLECMA_CELL_STORE_STRING_PROTOTYPE_INITIAL_PROPERTY_DELETED, GLECMA_CELL_STORE_STRING_ITERATOR_INITIAL_PROPERTY_DELETED};
+  for (const auto & n : Strings::named()) {
+    Strings f;
+    const uint64_t before[2] = {glecma_cell_store_count(stores[0]), glecma_cell_store_count(stores[1])};
+    bool deleted = false;
+    ASSERT_EQ(glecma_object_delete(f.a, f.object(n.object), f.key(n.key), &deleted, nullptr), GLECMA_OK) << n.key;
+    ASSERT_TRUE(deleted) << n.key;
+    f.check(n, before, stores, n.key);
+  }
+}
+
+TEST(StringCells, WritingANamedPropertyInvalidatesTheCell) {
+  for (const auto & n : Strings::named()) {
+    // String.prototype is a String object, whose [[Set]] ends in [[DefineOwnProperty]].
+    const GLECMA_CellStore stores[2] = {GLECMA_CELL_STORE_STRING_PROTOTYPE_INITIAL_PROPERTY_DEFINED,
+        n.cells[Strings::PROTOTYPE] ? GLECMA_CELL_STORE_STRING_ITERATOR_INITIAL_PROPERTY_DEFINED
+                                    : GLECMA_CELL_STORE_STRING_ITERATOR_INITIAL_PROPERTY_SET};
+    for (bool general : {false, true}) {
+      Strings f;
+      const uint64_t before[2] = {glecma_cell_store_count(stores[0]), glecma_cell_store_count(stores[1])};
+      glecma_agent_set_slow_paths_only(f.a, general);
+      ASSERT_TRUE(set_value(f.a, f.object(n.object), f.key(n.key), num(f.a, 2))) << n.key;
+      glecma_agent_set_slow_paths_only(f.a, false);
+      f.check(n, before, stores, n.key + (general ? " general" : " fast"));
+    }
+  }
+}
+
+TEST(StringCells, ChangingThePrototypeOfStringPrototypeInvalidatesItsCellOnly) {
+  Strings f;
+  const uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_STRING_PROTOTYPE_INITIAL_PROTOTYPE_CHANGED);
+  bool ok = false;
+  ASSERT_EQ(glecma_object_set_prototype(f.a, f.object(GLECMA_INTRINSIC_STRING_PROTOTYPE), new_object(f.a), &ok, nullptr),
+      GLECMA_OK);
+  ASSERT_TRUE(ok);
+  EXPECT_FALSE(f.valid(Strings::PROTOTYPE));
+  EXPECT_TRUE(f.valid(Strings::ITERATOR));
+  EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_STRING_PROTOTYPE_INITIAL_PROTOTYPE_CHANGED) - before, 1u);
+}
+
+// A property of another name, one of the constructor or of a String object, a collection and another realm leave both.
+TEST(StringCells, WhatTheCellsDoNotNameLeavesThemValid) {
+  Strings f;
+  GLECMA_Handle proto = f.object(GLECMA_INTRINSIC_STRING_PROTOTYPE), second = GLECMA_NO_HANDLE, o = GLECMA_NO_HANDLE;
+  ASSERT_TRUE(put(f.a, proto, name_key(f.a, "extra"), 1));
+  ASSERT_TRUE(put(f.a, f.object(GLECMA_INTRINSIC_STRING), name_key(f.a, "raw"), 1));
+  ASSERT_TRUE(put(f.a, new_object(f.a, proto), name_key(f.a, "indexOf"), 1));
+  ASSERT_EQ(glecma_realm_create(f.a, GLECMA_REALM_HOST_HELD, nullptr, &second, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_realm_intrinsic(f.a, second, GLECMA_INTRINSIC_STRING_PROTOTYPE, &o, nullptr, nullptr), GLECMA_OK);
+  ASSERT_TRUE(put(f.a, o, name_key(f.a, "indexOf"), 1));
+  collect(f.w);
+  EXPECT_TRUE(f.valid(Strings::PROTOTYPE));
+  EXPECT_TRUE(f.valid(Strings::ITERATOR));
 }
 
 /* ---- cells.def -------------------------------------------------------------------------- */

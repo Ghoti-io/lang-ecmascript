@@ -1,0 +1,12 @@
+--- a/src/interp/kernel_string.c
++++ b/src/interp/kernel_string.c
+@@ -118,9 +118,6 @@
+ 
+ /* Makes the string of `length` units, held in sixteen bits a unit when `wide`. DONE, or the status to answer. */
+ static GLECMA_KernelStatus build_begin(GLECMA_KernelCall * call, Build * b, uint64_t length, bool wide) {
+-  if (length > call->agent->options[GLECMA_OPTION_STRING_UNITS]) {
+-    return too_long(call);
+-  }
+   b->at = 0;
+   const GLECMA_Result r = glecma_string_new_space(call->agent, (size_t)length, wide, &b->string, NULL);
+   return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);

@@ -254,6 +254,8 @@ TEST(IteratorBrands, EachObjectCarriesItsRowOfBrandsDef) {
   const std::pair<const char *, const char *> objects[] = {
       {"Object(true)", "BOOLEAN_WRAPPER"},
       {"Object(Symbol())", "SYMBOL_WRAPPER"},
+      {"Object('s')", "STRING_WRAPPER"},
+      {"Object.create(String.prototype)", ""},
       {"(function* () {})()", "GENERATOR"},
       {"(async function* () {})()", "ASYNC_GENERATOR"},
       {"[1][Symbol.iterator]().map(x => x)", "ITERATOR_HELPER"},

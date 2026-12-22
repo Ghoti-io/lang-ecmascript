@@ -1,0 +1,11 @@
+--- a/src/builtins/builtins.c
++++ b/src/builtins/builtins.c
+@@ -1018,7 +1018,7 @@
+ static double clamped(double at, double length, bool relative) {
+   at = at != at ? 0.0 : trunc(at);
+   if (at < 0.0) {
+-    at = relative && at + length > 0.0 ? at + length : 0.0;
++    at = relative && at > 0.0 ? at + length : 0.0;
+   }
+   return at < length ? at : length;
+ }

@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_unicode.c
++++ b/src/interp/kernel_unicode.c
+@@ -533,7 +533,7 @@
+ }
+ 
+ static GLECMA_KernelStatus normalize_increment(GLECMA_KernelCall * call, uint64_t * spent) {
+-  static const GUNI_NormForm forms[4] = {GUNI_NFC, GUNI_NFD, GUNI_NFKC, GUNI_NFKD};
++  static const GUNI_NormForm forms[4] = {GUNI_NFC, GUNI_NFD, GUNI_NFC, GUNI_NFKD};
+   const double form = glecma_number_value(operand(call, 1));
+   const Mapping m = {true, forms[form >= 1.0 && form < 4.0 ? (unsigned)form : 0u], GUNI_CASE_OP_UPPER};
+   return map_increment(call, &m, spent);

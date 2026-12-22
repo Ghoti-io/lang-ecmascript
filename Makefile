@@ -309,7 +309,7 @@ LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-arch-flags check-labels check-edges check-libm check-number-locale check-bench check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-arch-flags check-labels check-edges check-libm check-number-locale check-bench check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-ucd-strings check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
 # What `make test-full` runs beyond `make test`: the collector's torture gates, whose arms are most of the time.
 TORTURE_GATES := test-torture test-mark-torture test-weak-poison
 
@@ -465,7 +465,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-libm check-fp-contract check-arch-flags check-gtest-full check-install examples bench check-bench
 .PHONY: check-edition-properties check-test262-exec check-test262-builtins check-test262-builtins-whole check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
-.PHONY: check-node-builtins check-node-numbers check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
+.PHONY: check-node-builtins check-node-numbers check-node-strings check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
 .PHONY: all install test test-full test-units test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
@@ -773,6 +773,7 @@ check-node-selftest: ## The differential's comparison logic and tables, offline
 	@python3 tools/check-node-behavior.py --selftest
 	@python3 tools/check-node-builtins.py --selftest
 	@python3 tools/check-node-numbers.py --selftest
+	@python3 tools/check-node-strings.py --selftest
 
 check-node-differential: $(T262_DRIVER) ## Compare accept/refuse with the pinned Node over test262, the corpus, the fuzz seeds and generated programs
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-differential.py \
@@ -798,6 +799,20 @@ check-node-numbers: $(T262_EXEC) ## Compare the text of numbers, BigInt arithmet
 		--engine "$(NODE_ORACLE_ENGINE)" --count $(NODE_NUMBERS_ROUNDS)
 
 NODE_NUMBERS_ROUNDS ?= 3000
+
+check-node-strings: $(T262_EXEC) ## Compare the methods of String, localeCompare in the root locale included, with the pinned Node over generated strings
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-strings.py --driver $(T262_EXEC) \
+		--engine "$(NODE_ORACLE_ENGINE)" --count $(NODE_STRINGS_ROUNDS)
+
+NODE_STRINGS_ROUNDS ?= 3000
+
+# Unicode's own test files, fetched by hash and never committed: an absent one fails and names the script.
+fetch-ucd: ## Fetch the pinned files of the Unicode Character Database (needs the network)
+	@tools/ucd/fetch.sh
+
+check-ucd-strings: $(T262_EXEC) ## normalize and the case methods against NormalizationTest, UnicodeData and SpecialCasing, over every code point
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-ucd-strings.py --driver $(T262_EXEC)
+
 check-node-behavior: $(T262_EXEC) ## Compare the behavior of generated programs with the pinned Node
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-behavior.py \
 		--driver $(T262_EXEC) --engine "$(NODE_ORACLE_ENGINE)" --count $(NODE_BEHAVIOR_PROGRAMS)

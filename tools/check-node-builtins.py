@@ -27,7 +27,7 @@ specification; a disagreement is one of the two classes of the behavior differen
 row that classifies nothing. A defect of this library is never a row: it is fixed, with a test.
 
 The oracle's Node, V8, ICU, CLDR, Unicode and zone-database versions are those of the suite's full-ICU pin
-(tools/node-oracle/PIN states them); nothing these programs call depends on locale data.
+(tools/node-oracle/PIN states them); of what these programs call, English and the root locale answer alike.
 
 Usage: check-node-builtins.py --driver T262_EXEC --root T262_ROOT [--engine podman|docker] [--count N] [--seed S]
        check-node-builtins.py --selftest

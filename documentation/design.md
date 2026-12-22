@@ -1598,6 +1598,13 @@ the text is read back exactly and must give the Number.
 
 It needs a container engine, so it is not in `make test`; its comparison is checked offline by `check-node-selftest`.
 
+### The strings differential
+
+`make check-node-strings` (`tools/check-node-strings.py`) does the same for the methods of `String`, over about 81,000 expressions: every
+method over generated text, positions of every kind, templates and functions as replacements, and `localeCompare` in the root locale over pairs of
+words with a common beginning, from some thirty ranges of scripts and from unpaired surrogates. Every answer is the pinned Node's, whose ICU has the same version of
+Unicode and of CLDR's root table as `unicode` and `locale`; when one of them moves on, a difference has to be classified by the version.
+
 ### The adversarial harness
 
 `tests/unit/test_adversarial.cpp` (`make check-adversarial`, also part of `make test`, and of both torture modes in `make test-full`) drives
@@ -2412,7 +2419,7 @@ the int32 form. Every operation whose result would be longer is refused with
 accepts the cap and refuses one past it for every creation and for
 concatenation, and at the default refuses a request one past it whose input
 lies in a mapping that cannot be read. Script sees the refusal as a
-RangeError once runs exist.
+RangeError.
 
 For comparison, the bounds the other engines publish, read from their own
 source headers on 2026-11-27 (constants only):
@@ -4842,6 +4849,10 @@ directly. A result past `bigint_bits` is refused, as a RangeError, from the oper
 `Bignum.OneCallDoesAtMostTheStatedWork` measures the bound with operands at the cap, and `make check-kernels` fails when
 this section and `src/interp/kernel.h` state different figures.
 
+`string_normalize`, `string_case_map` and `string_collate` are incremental kernels over `unicode`'s bounded operations. One call asks
+for 4096 code units and does at most 8192 code units a call: the library goes on past what it was asked for to the end of the piece it is in, by a bound it
+states. `Kernels.AStringKernelStopsWithinItsBoundOnTextAtTheCap` measures it.
+
 ## The host API (the design)
 
 The embedding API follows the specification's own structure, so that a host
@@ -4885,6 +4896,9 @@ What the edition leaves to the implementation, and what this library chose.
 | `toString(radix)` of a Number that is no integer, radix not 10 | 6.1.6.1.20 | The fewest digits that read back as the Number |
 | `Number.prototype.toLocaleString`, `BigInt.prototype.toLocaleString` | 21.1.3.4, 21.2.3.2 | What ECMA-402 answers for the locale `und` and default options (see "Number, BigInt and Math") |
 | Text of more than 20 significant digits read as a Number (`Number`, `parseFloat`, `parseInt` in any radix) | 7.1.4.1.1, 19.2.4, 19.2.5 | Every digit counts, and the result is rounded once; the edition would allow the rest to be read as zeros, and an approximation in some radices |
+| `String.prototype.localeCompare` | 22.1.3.12 | The root collation of the Unicode Collation Algorithm with the attributes CLDR's root gives; an unpaired surrogate as an unassigned code point (see "String") |
+| `toLocaleUpperCase`, `toLocaleLowerCase` | 22.1.3.27, 22.1.3.26 | What `toUpperCase` and `toLowerCase` answer: the mappings without a language |
+| The longest string | 6.1.4 | The option `string_units`; past it, a RangeError before anything is allocated |
 | The approximated functions of `Math` | 21.3.2 | Those of `math`, made to round correctly |
 | `Math.random` | 21.3.2.28 | xoshiro256++, one generator for each realm (see below) |
 
@@ -4921,6 +4935,40 @@ not for secrets.
 three digits of fraction. `locale` holds the root locale's pattern, symbols and digits, `math` has the formatter, and this library
 passes the first to the second; it formats nothing and holds no locale data. The arguments, which the edition reserves for
 ECMA-402, are ignored, and are not converted.
+
+## String
+
+**Each method is two parts**, as a number's is: a unit of the dialect that checks the receiver, converts the arguments in the
+edition's order and dispatches a pattern through its symbol, and a kernel over strings and Numbers. Searching, building, trimming, splitting,
+well-formedness and the HTML methods are polled (`src/interp/kernel_string.c`). Normalization, case mapping and collation are incremental
+(`src/interp/kernel_unicode.c`). `string_iterator_next` is bound directly. `replaceAll` with a function finds a match, calls the function and goes on; the
+edition finds every match first, and since a string cannot change nothing can tell the two apart.
+
+**Searching.** The search compares at each place in turn, which is the quickest way for nearly every text. When that has compared more
+than four units a place it changes to the two-way method (Crochemore and Perrin, 1991), whose comparisons are at most twice the text's length
+whatever the text and the pattern are, and which needs no table that grows with the pattern. A search from the end reads both backwards.
+
+**A pattern's symbol.** `match`, `matchAll`, `replace`, `replaceAll`, `search` and `split` ask a pattern for its method only when it is an
+object, as the 17th edition says; V8 13.6 still asks a primitive's prototype. A pattern that is not a regular expression is made one by `match`,
+`matchAll` and `search`, which end the run as work that is not built until RegExp is.
+
+**Unicode.** Normalization and case mapping are `unicode`'s, at the version `glecma_unicode_version` names; the identifier rules and the
+`regex` library read the same version, and `StringBuiltins.OneVersionOfUnicode` fails when they do not. Case mapping is the full one, without a language: a string can
+grow, and a sigma that ends a word is the final one, however many marks lie between it and the word's letters. `make check-ucd-strings` asks
+every row of `NormalizationTest.txt`, `UnicodeData.txt` and `SpecialCasing.txt`, and every code point they leave out.
+
+**`localeCompare` and the locale case methods** answer for the root locale, as ECMA-402 would for `und` with default options. The order is the
+Unicode Collation Algorithm's over the root table that the `locale` library holds. The engine passes the table and the default
+attributes to `unicode`'s collator at each comparison, and neither library has a table built in. The arguments ECMA-402 gives a meaning to
+(the locale, the options) are reserved by this edition, and are not looked at, so an invalid one throws nothing. An unpaired surrogate is ordered as an unassigned code
+point: after every letter and Han character, by its value.
+
+**Fast paths.** `charCodeAt`, `codePointAt` and `charAt` of a string at a Number, `indexOf` of two strings of at most 256 units, and `slice` and
+`substring` that give at most 256 units run their kernel at the call.
+
+**Cells.** `string_prototype_initial` is valid while every property of `String.prototype`, and its prototype, is the one the realm was
+made with; `string_iterator_initial` while `String.prototype[Symbol.iterator]` and `%StringIteratorPrototype%.next` are. Compiled code will guard on
+them; nothing reads them yet.
 
 ## Built-ins and the suite libraries they will use
 

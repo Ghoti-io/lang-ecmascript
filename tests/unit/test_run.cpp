@@ -474,7 +474,12 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(73), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_INDEX));
   EXPECT_EQ(glecma_error_code_of_name(74), static_cast<uint32_t>(GLECMA_ERROR_CODE_SUM_NOT_NUMBERS));
   EXPECT_EQ(glecma_error_code_of_name(75), static_cast<uint32_t>(GLECMA_ERROR_CODE_SUM_TOO_LONG));
-  EXPECT_EQ(glecma_error_code_of_name(76), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(76), static_cast<uint32_t>(GLECMA_ERROR_CODE_SEARCH_IS_REGEXP));
+  EXPECT_EQ(glecma_error_code_of_name(77), static_cast<uint32_t>(GLECMA_ERROR_CODE_REGEXP_NOT_GLOBAL));
+  EXPECT_EQ(glecma_error_code_of_name(78), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_COUNT));
+  EXPECT_EQ(glecma_error_code_of_name(79), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_CODE_POINT));
+  EXPECT_EQ(glecma_error_code_of_name(80), static_cast<uint32_t>(GLECMA_ERROR_CODE_NORMALIZATION_FORM));
+  EXPECT_EQ(glecma_error_code_of_name(81), 0u);
 }
 
 // IsIdentifierRef (clause 8.4.4) of a target in parentheses is false, so it names no function (clause 13.15.2, and

@@ -47,7 +47,8 @@ INFRA = {'glecma_kernel_work', 'glecma_charge_and_poll', 'charge_and_poll', 'str
 # Bodies several entries share, by file: each polls, and only the entries of that file call it. An entry that calls one
 # reports its work through it.
 SHARED = {'str.c': {'copy_polled', 'concat_shared'}, 'kernel_global.c': {'transform', 'transform_work'}, 'kernel_bigint.c': {'incremental'},
-          'kernel_number.c': {'report_units'}}
+          'kernel_number.c': {'report_units'}, 'kernel_unicode.c': {'incremental'},
+          'kernel_string.c': {'string_work', 'put', 'put_repeated', 'find_lone', 'search_work', 'search_next', 'split_append'}}
 UNITS = {'ELEMENTS', 'STRING_CODE_UNITS', 'BYTES', 'BITS', 'SOURCE_CODE_UNITS', 'NONE'}
 CLASSES = {'BOUNDED', 'POLLED', 'INCREMENTAL'}
 
@@ -207,6 +208,11 @@ def main():
     if not m or int(m.group(1)) != bound:
         fail('kernel.h bounds an increment at %d bits, and documentation/design.md does not say "at most %d bits a call"'
              % (bound, bound))
+    asked, bound = (int(re.search(r'#define %s (\d+)u' % name, header).group(1))
+                    for name in ('GLECMA_KERNEL_INCREMENT_UNITS', 'GLECMA_KERNEL_INCREMENT_UNITS_BOUND'))
+    m = re.search(r'One call asks\s+for (\d+) code units and does at most (\d+) code units a call', design)
+    if not m or (int(m.group(1)), int(m.group(2))) != (asked, bound):
+        fail('kernel.h asks for %d code units and bounds an increment at %d, and documentation/design.md does not say so' % (asked, bound))
     sys.stdout.write('check-kernels: %d kernels, %d poll sites under entries, interval %d, %d work units per fuel\n'
                      % (len(rows), count, interval, per_fuel))
 

@@ -63,6 +63,11 @@ extern "C" {
  *  document states it, and the kernel gate asserts it. */
 #define GLECMA_KERNEL_INCREMENT_BOUND 65536u
 
+/** @brief The work, in code units, an incremental kernel of strings asks of `unicode` in one call, and the most it does:
+ *  the longest wait for a pause, which the design document states and the kernel gate asserts. */
+#define GLECMA_KERNEL_INCREMENT_UNITS 4096u
+#define GLECMA_KERNEL_INCREMENT_UNITS_BOUND 8192u
+
 /** @brief What a kernel answers; the numbers are the raw slot's values in the instruction and are fixed. */
 typedef enum GLECMA_KernelStatus {
   GLECMA_KSTATUS_DONE = 0,           ///< Completed: the result is in `result`.

@@ -225,6 +225,10 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_realm_promise_prototype_cell(GLECMA_Age
     GLECMA_Handle * out, GLECMA_Failure * failure);
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_promise_species_cell(GLECMA_Agent * agent, GLECMA_Handle realm,
     GLECMA_Handle * out, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_string_prototype_cell(GLECMA_Agent * agent, GLECMA_Handle realm,
+    GLECMA_Handle * out, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_string_iterator_cell(GLECMA_Agent * agent, GLECMA_Handle realm,
+    GLECMA_Handle * out, GLECMA_Failure * failure);
 
 /** @brief The realm's [[HostDefined]] word (undefined at first) and its
  *  store, through the heap's store entry. */

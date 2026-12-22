@@ -44,6 +44,20 @@ struct Program {
 
 // Each program ends in a string that summarizes everything it observed.
 const Program programs[] = {
+    // String.prototype: a position or a pattern that needs a conversion declines, as does a receiver that is no string.
+    {"string-units",
+        "var r = '', t = 'a\\ud83d\\ude00\\u0101', p = [0, 1, 2, 3, 4, -1, -0.5, 1.9, NaN, Infinity, -Infinity, undefined, '1', null, 4294967296];"
+        " for (var i = 0; i < p.length; i++) r += [t.charCodeAt(p[i]), t.codePointAt(p[i]), escape(t.charAt(p[i]))] + ';'; r + t.charCodeAt() + t.charAt() + 'x'.charCodeAt.call(12, 1);",
+        true},
+    {"string-parts",
+        "var r = '', t = 'abcdef', p = [0, 1, 3, 6, 7, -1, -3, -6, -9, -0.5, 1.9, NaN, Infinity, -Infinity, undefined, '2', null];"
+        " for (var i = 0; i < p.length; i++) for (var j = 0; j < p.length; j++) r += t.slice(p[i], p[j]) + ',' + t.substring(p[i], p[j]) + ';';"
+        " r + t.slice() + t.substring() + 'x'.repeat(300).slice(1).length + 'x'.repeat(300).slice(290, 299) + 'x'.slice.call(true, 1);",
+        true},
+    {"string-index-of",
+        "var r = '', t = 'abcabc', p = [0, 1, 3, 6, 7, -1, 1.9, NaN, Infinity, -Infinity, undefined, '4', null], q = ['a', 'c', '', 'bc', 'abcabcd', 1, undefined];"
+        " for (var i = 0; i < p.length; i++) for (var j = 0; j < q.length; j++) r += t.indexOf(q[j], p[i]) + ','; r + 'undefined'.indexOf() + ('x'.repeat(300) + 'y').indexOf('y');",
+        true},
     // Object.prototype.hasOwnProperty
     {"has-own-string-key",
         "var o = {a: 1, b: undefined}; [o.hasOwnProperty('a'), o.hasOwnProperty('b'), o.hasOwnProperty('c'),"

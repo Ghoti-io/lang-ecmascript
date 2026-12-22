@@ -173,3 +173,21 @@ GLECMA_KERNEL(math_random, glecma_kernel_math_random, BOUNDED, NONE, 0, NONE, RE
 
 /* ---- String to Number (clause 7.1.4.1.1), for the conversions of a long String ------------------------------- */
 GLECMA_KERNEL(string_to_number, glecma_kernel_string_to_number, POLLED, STRING_CODE_UNITS, 1, NONE, NONE, NONE)
+
+/* ---- String (clauses 22.1 and B.2.2) --------------------------------------------------------------------- */
+GLECMA_KERNEL(string_substring, glecma_kernel_string_substring, POLLED, STRING_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_unit_at, glecma_kernel_string_unit_at, BOUNDED, NONE, 3, ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_search, glecma_kernel_string_search, POLLED, STRING_CODE_UNITS, 4, NONE, NONE, NONE)
+GLECMA_KERNEL(string_is_well_formed, glecma_kernel_string_is_well_formed, POLLED, STRING_CODE_UNITS, 1, NONE, NONE, NONE)
+GLECMA_KERNEL(string_to_well_formed, glecma_kernel_string_to_well_formed, POLLED, STRING_CODE_UNITS, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_trim, glecma_kernel_string_trim, POLLED, STRING_CODE_UNITS, 2, ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_repeat, glecma_kernel_string_repeat, POLLED, STRING_CODE_UNITS, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_pad, glecma_kernel_string_pad, POLLED, STRING_CODE_UNITS, 4, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_substitute, glecma_kernel_string_substitute, POLLED, STRING_CODE_UNITS, 4, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_html, glecma_kernel_string_html, POLLED, STRING_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_from_units, glecma_kernel_string_from_units, POLLED, STRING_CODE_UNITS, 2, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_split, glecma_kernel_string_split, POLLED, STRING_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_iterator_next, glecma_kernel_string_iterator_next, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(string_normalize, glecma_kernel_string_normalize, INCREMENTAL, STRING_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_case_map, glecma_kernel_string_case_map, INCREMENTAL, STRING_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_collate, glecma_kernel_string_collate, INCREMENTAL, STRING_CODE_UNITS, 3, ALLOC, NONE, NONE)

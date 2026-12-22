@@ -1106,6 +1106,56 @@ The spread was 3 to 16 percent with the text shared and 34 to 76 without, which 
 64-fold range and the other grows about seven-fold over a 16-fold one, toward doubling with the size as the copy
 outgrows the rest of the iteration.
 
+The same for a string that is read at each step, and for the two ways to take a long one apart (spread 4 to 45 percent shared, 12 to
+82 not):
+
+| Case | N | text shared | every string its own text |
+| --- | --- | --- | --- |
+| `s += 'x'; s.charCodeAt(i)` | 16,000 | 9,563 (12,449) | 20,149 (21,239) |
+| | 64,000 | 9,887 (11,144) | 21,852 (26,896) |
+| | 256,000 | 11,982 (12,555) | 73,064 (78,388) |
+| | 1,024,000 | 11,188 (11,789) | not run |
+| `s.slice(i)` for every `i` | 16,000 | 15,284 (16,562) | 12,395 (13,617) |
+| | 64,000 | 14,927 (16,193) | 24,663 (38,897) |
+| | 256,000 | 13,589 (18,236) | 64,367 (95,226) |
+| | 1,024,000 | 19,118 (22,469) | not run |
+| `s = s.substring(1)` until nothing is left | 16,000 | 14,037 (14,705) | 11,651 (13,526) |
+| | 64,000 | 13,960 (14,404) | 22,226 (24,345) |
+| | 256,000 | 14,318 (14,757) | 57,469 (98,741) |
+| | 1,024,000 | 9,232 (12,702) | not run |
+
+`slice(i)` of one text is not wholly linear: a part shorter than an eighth of the text is copied, so that it does not keep the
+text alive, and those copies come to 1/128 of what copying every part costs. That is the rise at 1,024,000. `substring(1)` has no
+such term, since each text is taken from the one before. At 16,000 units a copy is quicker than a view by about a fifth.
+
+**The methods.** `--match 'string: '`: one call an iteration on a string of 43 units, inside a function, with the fast path and with the agent forced
+to the general one. The best of two runs of the whole program (ns an iteration, a load average of 9 to 15, spread 2 to 71 percent):
+
+| Method | fast path | general path | instructions, fast and general |
+| --- | --- | --- | --- |
+| `charCodeAt` | 6,654 | 10,765 | 13, 27 |
+| `codePointAt` | 5,825 | 6,605 | 13, 27 |
+| `charAt` | 5,171 | 6,339 | 13, 27 |
+| `indexOf` | 5,401 | 8,250 | 12, 38 |
+| `slice` | 5,827 | 9,889 | 13, 69 |
+| `substring` | 6,039 | 10,659 | 13, 56 |
+| `startsWith` | none | 14,803 | 41 |
+| `trim` | none | 9,692 | 21 |
+| `toUpperCase` | none | 10,836 | 23 |
+| `replace` | none | 10,992 | 63 |
+| `split` | none | 35,133 | 56 |
+| `localeCompare` | none | 8,355 | 34 |
+| `normalize` | none | 9,067 | 42 |
+
+The figures in instructions are the ones to rely on; the times say that a fast path takes from a tenth to two fifths off a call and that
+what is left is the call itself.
+
+**The rest of the set, before and after String.** The 56 cases of `bench/builtins.c` that existed before, two runs of each build in
+alternation: every case executes the same number of the engine's instructions as before but one, the `await` loop (300 an iteration before, 308 after: an
+await's job now checks that its computation still exists). The times moved by a factor of 0.54 to 2.0 either way with a median of
+0.82 (the four of BigInt left out), which is the host and says nothing of the engine. The plain loop of `bench/interp.c` ran at 19 or at 38 ns an instruction in both builds, by the moment; counted by `callgrind` it
+is 1,323 million machine instructions before and 1,255 million after.
+
 ### `caller` and `arguments` of sloppy functions (before and after)
 
 `bench/builtins.c` and `bench/interp.c`, release build in the pinned build image, before and after plain sloppy

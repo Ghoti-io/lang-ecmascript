@@ -89,10 +89,12 @@ typedef struct {
   GLECMA_Value iterator_cell;
   GLECMA_Value promise_prototype_cell;
   GLECMA_Value promise_species_cell;
+  GLECMA_Value string_prototype_cell;
+  GLECMA_Value string_iterator_cell;
   GLECMA_Value host_defined;
 } RealmCell;
 
-#define REALM_WORDS 9u
+#define REALM_WORDS 11u
 
 static void realm_trace(GRHEAP_Tracer * tracer, void * payload) {
   RealmCell * c = payload;
@@ -489,7 +491,8 @@ static GLECMA_Result get_intrinsic(GLECMA_Agent * agent, GLECMA_Handle array, GL
 }
 
 /* The cells that name properties of the realm's own objects (object/cells.def), made once the tables have filled the
- * objects: each row is one object with the property names and the well-known symbols its cell names on it. */
+ * objects: each row is one object with the property names and the well-known symbols its cell names on it. A row with no
+ * name names every property the tables gave the object that can change. */
 typedef struct {
   GLECMA_CellKind kind;
   GLECMA_Intrinsic object;
@@ -512,6 +515,11 @@ static const NamedRow named_rows[] = {
     {GLECMA_WELL_KNOWN_TO_STRING_TAG, GLECMA_WELL_KNOWN_COUNT}},
   {GLECMA_CELL_PROMISE_SPECIES, GLECMA_INTRINSIC_PROMISE, {"resolve", NULL}, {GLECMA_WELL_KNOWN_SPECIES, GLECMA_WELL_KNOWN_COUNT}},
   {GLECMA_CELL_PROMISE_SPECIES, GLECMA_INTRINSIC_PROMISE_PROTOTYPE, {"constructor", NULL},
+    {GLECMA_WELL_KNOWN_COUNT, GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_STRING_PROTOTYPE_INITIAL, GLECMA_INTRINSIC_STRING_PROTOTYPE, {NULL}, {GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_STRING_ITERATOR_INITIAL, GLECMA_INTRINSIC_STRING_PROTOTYPE, {NULL},
+    {GLECMA_WELL_KNOWN_ITERATOR, GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_STRING_ITERATOR_INITIAL, GLECMA_INTRINSIC_STRING_ITERATOR_PROTOTYPE, {"next", NULL},
     {GLECMA_WELL_KNOWN_COUNT, GLECMA_WELL_KNOWN_COUNT}},
 };
 #undef ITERATION
@@ -546,6 +554,17 @@ static GLECMA_Result bind_named_cell(GLECMA_Agent * agent, GLECMA_Handle realm, 
         r = glecma_object_name_cell(agent, object, key, cell, failure);
       }
     }
+    const bool every = row->names[0] == NULL && row->symbols[0] == GLECMA_WELL_KNOWN_COUNT;
+    for (size_t k = 0; r == GLECMA_OK && every && k < glecma_builtin_row_count; k++) {
+      const GLECMA_PropertyRow * property = &glecma_builtin_rows[k];
+      if (property->type == GLECMA_ROW_OBJECT || property->owner != row->object || property->attrs == 0) {
+        continue;
+      }
+      r = glecma_builtin_key(agent, property->key, &key, failure);
+      if (r == GLECMA_OK) {
+        r = glecma_object_name_cell(agent, object, key, cell, failure);
+      }
+    }
     (void)glecma_scope_close(agent);
   }
   if (r == GLECMA_OK) {
@@ -562,8 +581,15 @@ static GLECMA_Result bind_named_cells(GLECMA_Agent * agent, GLECMA_Handle realm,
     r = bind_named_cell(agent, realm, GLECMA_CELL_PROMISE_PROTOTYPE_INITIAL, offsetof(RealmCell, promise_prototype_cell),
         failure);
   }
-  return r == GLECMA_OK ? bind_named_cell(agent, realm, GLECMA_CELL_PROMISE_SPECIES, offsetof(RealmCell, promise_species_cell),
-                              failure)
+  if (r == GLECMA_OK) {
+    r = bind_named_cell(agent, realm, GLECMA_CELL_PROMISE_SPECIES, offsetof(RealmCell, promise_species_cell), failure);
+  }
+  if (r == GLECMA_OK) {
+    r = bind_named_cell(agent, realm, GLECMA_CELL_STRING_PROTOTYPE_INITIAL, offsetof(RealmCell, string_prototype_cell),
+        failure);
+  }
+  return r == GLECMA_OK ? bind_named_cell(agent, realm, GLECMA_CELL_STRING_ITERATOR_INITIAL,
+                              offsetof(RealmCell, string_iterator_cell), failure)
                         : r;
 }
 
@@ -898,6 +924,8 @@ REALM_WORD_ACCESSOR(no_indexed_cell, no_indexed_cell)
 REALM_WORD_ACCESSOR(iterator_cell, iterator_cell)
 REALM_WORD_ACCESSOR(promise_prototype_cell, promise_prototype_cell)
 REALM_WORD_ACCESSOR(promise_species_cell, promise_species_cell)
+REALM_WORD_ACCESSOR(string_prototype_cell, string_prototype_cell)
+REALM_WORD_ACCESSOR(string_iterator_cell, string_iterator_cell)
 REALM_WORD_ACCESSOR(host_defined, host_defined)
 
 GLECMA_Result glecma_realm_set_host_defined(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle value,

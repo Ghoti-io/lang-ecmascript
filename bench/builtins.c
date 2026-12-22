@@ -169,13 +169,25 @@ static void report_in(const char * label, const char * body, int64_t n) {
 }
 
 /* One expression of `i` inside a function, with the fast paths and without. */
-static void report_both(const char * name, const char * setup, const char * expression, int64_t n) {
+static void report_two(const char * kind, const char * name, const char * setup, const char * expression, int64_t n) {
   char label[80], body[512];
   snprintf(body, sizeof(body), "function f() { %s var s = 0; for (var i = 0; i < N; i++) { s = %s; } return i; } f();", setup, expression);
-  snprintf(label, sizeof(label), "number: %s, fast path", name);
+  snprintf(label, sizeof(label), "%s: %s, fast path", kind, name);
   report_in_as(label, body, n, false);
-  snprintf(label, sizeof(label), "number: %s, general path", name);
+  snprintf(label, sizeof(label), "%s: %s, general path", kind, name);
   report_in_as(label, body, n, true);
+}
+
+static void report_both(const char * name, const char * setup, const char * expression, int64_t n) {
+  report_two("number", name, setup, expression, n);
+}
+
+/* The same for a method that has no fast path. */
+static void report_one(const char * kind, const char * name, const char * setup, const char * expression, int64_t n) {
+  char label[80], body[512];
+  snprintf(body, sizeof(body), "function f() { %s var s = 0; for (var i = 0; i < N; i++) { s = %s; } return i; } f();", setup, expression);
+  snprintf(label, sizeof(label), "%s: %s", kind, name);
+  report_in_as(label, body, n, false);
 }
 
 /* Work over strings whose size doubles: the figure is for one unit of the work, so it is level where the work is linear and
@@ -283,9 +295,30 @@ int main(int argc, char ** argv) {
   report_both("parseFloat of a short string", "var t = '123.45';", "parseFloat(t)", n);
   report_both("isNaN", "", "isNaN(i)", n);
   report_both("isFinite", "", "isFinite(i)", n);
-  /* What decides how a string is held: one built a piece at a time, at sizes that double. */
+  /* Strings: the methods a loop over text calls, on a short string; then what decides the representation, a string built a
+   * piece at a time and the parts of a long one, each at sizes that double. */
+  const char * text = "var t = 'the quick brown fox jumps over the lazy dog';";
+  report_two("string", "charCodeAt", text, "t.charCodeAt(i % 43)", n);
+  report_two("string", "codePointAt", text, "t.codePointAt(i % 43)", n);
+  report_two("string", "charAt", text, "t.charAt(i % 43)", n);
+  report_two("string", "indexOf", text, "t.indexOf('lazy')", n);
+  report_two("string", "slice", text, "t.slice(4, 9)", n);
+  report_two("string", "substring", text, "t.substring(4, 9)", n);
+  report_one("string", "startsWith", text, "t.startsWith('the q')", n);
+  report_one("string", "trim", text, "t.trim()", n);
+  report_one("string", "toUpperCase", text, "t.toUpperCase()", n);
+  report_one("string", "replace", text, "t.replace('fox', 'cat')", n);
+  report_one("string", "split", text, "t.split(' ')", n);
+  report_one("string", "localeCompare", text, "t.localeCompare('the quick brown fix')", n);
+  report_one("string", "normalize", text, "t.normalize()", n);
   const int64_t least = smoke ? 1000 : 16000, most = smoke ? 2000 : 1024000;
   report_sweep("+= of one unit", "function f() { var s = ''; for (var i = 0; i < N; i++) { s += 'x'; } return s.length; } f();", least, most);
+  report_sweep("+= of one unit, read each time", "function f() { var s = '', c = 0; for (var i = 0; i < N; i++) { s += 'x'; c += s.charCodeAt(i); }"
+               " return c / 120; } f();", least, most);
+  report_sweep("slice(i) for every i", "function f() { var s = 'x'.repeat(N ), p; for (var i = 0; i < N; i++) { p = s.slice(i); } return i; } f();",
+      least, most);
+  report_sweep("substring(1) until nothing is left", "function f() { var s = 'x'.repeat(N ), i = 0; while (s.length) { s = s.substring(1); i++; }"
+               " return i; } f();", least, most);
   /* BigInts of 1,000 and 1,000,000 bits, in increments the run polls between. */
   const int64_t few = smoke ? 2 : 20;
   report_in("multiply of BigInts of 1,000 bits", "function f() { var a = (1n << 1000n) / 7n, s; for (var i = 0; i < N; i++) { s = a * a; }"

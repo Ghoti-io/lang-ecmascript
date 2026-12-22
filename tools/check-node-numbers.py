@@ -408,11 +408,11 @@ def expressions(chunk):
     return "[%s]" % ",\n".join("function () { return __n(%s); }" % c[2] for c in chunk)
 
 
-def run_node(engine, pin, chunks, scratch):
+def run_node(engine, pin, chunks, scratch, prelude=PROGRAM):
     """The answers of the pinned Node, in the root locale; null for an expression that throws (a function it lacks)."""
     for i, chunk in enumerate(chunks):
         with open("%s/node%d.js" % (scratch, i), "w", encoding="utf-8") as handle:
-            handle.write(PROGRAM + "\nJSON.stringify(" + expressions(chunk) + ".map(function (f) { try { return f(); } catch (e) { return null; } }))\n")
+            handle.write(prelude + "\nJSON.stringify(" + expressions(chunk) + ".map(function (f) { try { return f(); } catch (e) { return null; } }))\n")
     script = ("const fs = require('fs'), vm = require('vm'); console.error(Intl.NumberFormat().resolvedOptions().locale + ' ' + process.version + ' ' + process.versions.v8);"
               "for (let i = 0; i < %d; i++) console.log(vm.runInNewContext(fs.readFileSync('/cases/node' + i + '.js', 'utf8')));" % len(chunks))
     done = subprocess.run([engine, "run", "--rm", "-e", "LC_ALL=und", "-v", "%s:/cases:ro,z" % scratch, pin["image"], "node", "-e", script],
@@ -425,8 +425,8 @@ def run_node(engine, pin, chunks, scratch):
     return [json.loads(line) for line in done.stdout.decode("utf-8").splitlines()], " ".join(said)
 
 
-def ours_program(chunk, expected):
-    return (PROGRAM + "var __f = " + expressions(chunk) + ",\n__w = " + json.dumps(expected) + ", __bad = '', __k = 0;\n"
+def ours_program(chunk, expected, prelude=PROGRAM):
+    return (prelude + "var __f = " + expressions(chunk) + ",\n__w = " + json.dumps(expected) + ", __bad = '', __k = 0;\n"
             "for (var __i = 0; __i < __f.length; __i++) { var __g; try { __g = __f[__i](); } catch (e) { __g = 'threw ' + e.name; }\n"
             "  if (__g !== __w[__i]) { __k++; if (__bad.length < 60) __bad += ' #' + __i + '=' + __g; } }\n"
             "if (__k) throw new TypeError('TRACE|' + __k + __bad);\n")
@@ -534,4 +534,5 @@ def main():
     print("check-node-numbers: ok")
 
 
-main()
+if __name__ == "__main__":
+    main()

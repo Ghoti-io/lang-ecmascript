@@ -134,3 +134,27 @@ GLECMA_CELL_STORE(PROMISE_SPECIES, PROPERTY_DELETED, "property_deleted",
     "PromiseCells.DeletingANamedPropertyInvalidatesTheCell")
 GLECMA_CELL_STORE(PROMISE_SPECIES, PROPERTY_SET, "property_set",
     "PromiseCells.WritingANamedPropertyInvalidatesTheCell")
+
+/* The initial state of String.prototype: every property the realm was made with is the one it was made with, and so is
+ * the object's prototype. What a method call on a string runs is then known. A property of another name says nothing of
+ * these and leaves the cell. The object is a String object, whose writes are definitions (clause 10.4.3), so there is no
+ * row for a write. */
+GLECMA_CELL(STRING_PROTOTYPE_INITIAL, "string_prototype_initial",
+    "String.prototype has the own properties, and the prototype, that realm creation gave it")
+GLECMA_CELL_STORE(STRING_PROTOTYPE_INITIAL, PROPERTY_DEFINED, "property_defined",
+    "StringCells.DefiningANamedPropertyInvalidatesTheCell")
+GLECMA_CELL_STORE(STRING_PROTOTYPE_INITIAL, PROPERTY_DELETED, "property_deleted",
+    "StringCells.DeletingANamedPropertyInvalidatesTheCell")
+GLECMA_CELL_STORE(STRING_PROTOTYPE_INITIAL, PROTOTYPE_CHANGED, "prototype_changed",
+    "StringCells.ChangingThePrototypeOfStringPrototypeInvalidatesItsCellOnly")
+
+/* Iterating a string: String.prototype[@@iterator] and %StringIteratorPrototype%.next are the ones the realm was made
+ * with. */
+GLECMA_CELL(STRING_ITERATOR_INITIAL, "string_iterator_initial",
+    "String.prototype[Symbol.iterator] and %StringIteratorPrototype%.next are the ones realm creation gave them")
+GLECMA_CELL_STORE(STRING_ITERATOR_INITIAL, PROPERTY_DEFINED, "property_defined",
+    "StringCells.DefiningANamedPropertyInvalidatesTheCell")
+GLECMA_CELL_STORE(STRING_ITERATOR_INITIAL, PROPERTY_DELETED, "property_deleted",
+    "StringCells.DeletingANamedPropertyInvalidatesTheCell")
+GLECMA_CELL_STORE(STRING_ITERATOR_INITIAL, PROPERTY_SET, "property_set",
+    "StringCells.WritingANamedPropertyInvalidatesTheCell")

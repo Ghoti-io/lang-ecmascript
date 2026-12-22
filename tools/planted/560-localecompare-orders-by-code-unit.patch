@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_unicode.c
++++ b/src/interp/kernel_unicode.c
+@@ -628,7 +628,7 @@
+         *spent += stream.work + 1u;
+       }
+       if (g == GUNI_OK && stream.done) {
+-        return ordered(call, stream.order);
++        return ordered(call, glecma_string_value_compare(operand(call, 0), operand(call, 1)));
+       }
+       *spent = 0;
+     }

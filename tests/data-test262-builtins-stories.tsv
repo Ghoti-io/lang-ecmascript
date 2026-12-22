@@ -10,11 +10,6 @@ test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-5.js	4	calls parseInt 
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-6.js	4	calls parseInt or parseFloat, or a Number method
 test/built-ins/Number/prototype/toExponential/nan.js	4	calls parseInt or parseFloat, or a Number method
 test/built-ins/Number/prototype/toPrecision/nan.js	4	calls parseInt or parseFloat, or a Number method
-test/built-ins/Symbol/prototype/Symbol.toPrimitive/removed-symbol-wrapper-ordinary-toprimitive.js	5	calls a String method
-test/built-ins/String/prototype/toLocaleLowerCase/S15.5.4.17_A1_T	5	calls a String method
-test/built-ins/String/prototype/toLocaleUpperCase/S15.5.4.19_A1_T	5	calls a String method
-test/built-ins/String/prototype/toLowerCase/S15.5.4.16_A1_T	5	calls a String method
-test/built-ins/String/prototype/toUpperCase/S15.5.4.18_A1_T	5	calls a String method
 test/built-ins/AggregateError/order-of-args-evaluation.js	6	needs an Array method, or converts an array to a string or a number
 test/built-ins/Error/prototype/toString/called-as-function.js	6	needs an Array method, or converts an array to a string or a number
 test/built-ins/Error/prototype/toString/invalid-receiver.js	6	needs an Array method, or converts an array to a string or a number
@@ -187,9 +182,27 @@ test/built-ins/Object/defineProperty/15.2.3.6-4-619.js	6	asks for a method of Ar
 test/built-ins/Object/defineProperty/15.2.3.6-4-620.js	6	asks for a method of Array.prototype
 test/built-ins/Function/prototype/arguments/prop-desc.js	6	needs an Array method, or converts an array to a string or a number
 test/built-ins/Function/prototype/caller/prop-desc.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Object/defineProperty/15.2.3.6-4-621.js	5	asks for String.prototype.trim
-test/built-ins/BigInt/wrapper-object-ordinary-toprimitive.js	5	calls a String method
 test/built-ins/Object/defineProperty/15.2.3.6-4-591.js	12	constructs a Date
 test/built-ins/global/S10.2.3_A1.3_T3.js	12	needs Date, or the whole global object with it
 test/built-ins/Proxy/defineProperty/trap-is-null-target-is-proxy.js	10	holds a regular expression literal
 test/built-ins/Proxy/getOwnPropertyDescriptor/trap-is-undefined-target-is-proxy.js	10	holds a regular expression literal
+test/annexB/built-ins/String/prototype/substr/start-and-length-as-numbers.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/String/prototype/codePointAt/return-code-unit-coerced-position.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/String/prototype/indexOf/S15.5.4.7_A1_T12.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/String/prototype/indexOf/position-tointeger.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/String/prototype/indexOf/searchstring-tostring.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/String/prototype/lastIndexOf/S15.5.4.8_A1_T12.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/String/prototype/normalize/return-normalized-string-from-coerced-form.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/String/prototype/split/call-split-2-instance-is-string-one-two-three-four-five.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/String/prototype/trim/15.5.4.20-2-34.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/String/prototype/substring/S15.5.4.15_A3_T	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/String/prototype/match/	10	needs a regular expression
+test/built-ins/String/prototype/matchAll/	10	needs a regular expression
+test/built-ins/String/prototype/search/	10	needs a regular expression
+test/built-ins/String/prototype/replace/	10	needs a regular expression
+test/built-ins/String/prototype/replaceAll/	10	needs a regular expression
+test/built-ins/String/prototype/split/	10	needs a regular expression
+test/built-ins/String/prototype/endsWith/	10	needs a regular expression
+test/built-ins/String/prototype/includes/	10	needs a regular expression
+test/built-ins/String/prototype/startsWith/	10	needs a regular expression
+test/built-ins/BigInt/wrapper-object-ordinary-toprimitive.js	12	needs Date

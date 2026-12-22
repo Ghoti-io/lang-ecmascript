@@ -11,7 +11,7 @@ NS	Module namespace exotic object (type and internal methods only; bindings are 
 N	Number	21.1	Number	done	number_is_finite,number_is_integer,number_is_nan,number_is_safe_integer,number_value_of	4
 I	BigInt	21.2	BigInt	done	bigint_value_of	4
 M	Math (incl. f16round, sumPrecise)	21.3	Math	done	math_random	4
-T	String, string iterator, Annex B substr, trimLeft/trimRight, HTML methods	22.1, B.2.2	String, StringIteratorPrototype; annexB: String	started		5
+T	String, string iterator, Annex B substr, trimLeft/trimRight, HTML methods	22.1, B.2.2	String, StringIteratorPrototype; annexB: String	done	string_iterator_next	5
 A	Array, array iterator (incl. by-copy methods, fromAsync, built in story 8)	23.1 (no Annex B section)	Array, ArrayIteratorPrototype; annexB: Array	started	array_is_array	6 (fromAsync: 8)
 IT	%IteratorPrototype%, Iterator, helpers, Iterator.concat, %AsyncIteratorPrototype%, async-from-sync	27.1	Iterator, AsyncIteratorPrototype, AsyncFromSyncIteratorPrototype	done		7
 GN	GeneratorFunction, generator objects	27.3, 27.5	GeneratorFunction, GeneratorPrototype	done		7

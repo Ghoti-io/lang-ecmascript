@@ -1,0 +1,13 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2307,8 +2307,8 @@
+   if (thisv === undefined || thisv === null) {
+     %ToObject(thisv);
+   }
+-  if (searchValue !== null && (typeof searchValue === "object" || typeof searchValue === "function")) {
+-    if (data === 1) {
++  if (searchValue !== null && searchValue !== undefined) {
++    if (data === 1 && typeof searchValue === "object") {
+       %Routine("string_global", searchValue);
+     }
+     const replacer = %GetMethod(searchValue, %WellKnown("Symbol.replace"));

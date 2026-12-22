@@ -138,3 +138,5 @@
 %Uint8Array.prototype%	UINT_8_ARRAY_PROTOTYPE	named	-	M4 s11
 %IntrinsicsTestOnly%	INTRINSICS_TEST_ONLY	test	intrinsics-test-only	M2
 %Array.prototype.values%	ARRAY_PROTOTYPE_VALUES	named	-	M4 s3 done
+%String.prototype.trimStart%	STRING_PROTOTYPE_TRIM_START	named	-	M4 s5 done
+%String.prototype.trimEnd%	STRING_PROTOTYPE_TRIM_END	named	-	M4 s5 done

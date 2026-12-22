@@ -353,12 +353,69 @@ OBJ	%String%	proto=%Function.prototype%	callable=1	ctor=1
 P	%String%	length	--c	num 1
 P	%String%	name	--c	str String
 P	%String%	prototype	---	obj %String.prototype%
+P	%String%	fromCharCode	w-c	fn name=fromCharCode length=1 ctor=0
+P	%String%	fromCodePoint	w-c	fn name=fromCodePoint length=1 ctor=0
+P	%String%	raw	w-c	fn name=raw length=1 ctor=0
 OBJ	%String.prototype%	proto=%Object.prototype%	callable=0	ctor=0
 P	%String.prototype%	length	---	num 0
 P	%String.prototype%	constructor	w-c	obj %String%
+P	%String.prototype%	anchor	w-c	fn name=anchor length=1 ctor=0
+P	%String.prototype%	at	w-c	fn name=at length=1 ctor=0
+P	%String.prototype%	big	w-c	fn name=big length=0 ctor=0
+P	%String.prototype%	blink	w-c	fn name=blink length=0 ctor=0
+P	%String.prototype%	bold	w-c	fn name=bold length=0 ctor=0
+P	%String.prototype%	charAt	w-c	fn name=charAt length=1 ctor=0
+P	%String.prototype%	charCodeAt	w-c	fn name=charCodeAt length=1 ctor=0
+P	%String.prototype%	codePointAt	w-c	fn name=codePointAt length=1 ctor=0
+P	%String.prototype%	concat	w-c	fn name=concat length=1 ctor=0
+P	%String.prototype%	endsWith	w-c	fn name=endsWith length=1 ctor=0
+P	%String.prototype%	fontcolor	w-c	fn name=fontcolor length=1 ctor=0
+P	%String.prototype%	fontsize	w-c	fn name=fontsize length=1 ctor=0
+P	%String.prototype%	fixed	w-c	fn name=fixed length=0 ctor=0
+P	%String.prototype%	includes	w-c	fn name=includes length=1 ctor=0
+P	%String.prototype%	indexOf	w-c	fn name=indexOf length=1 ctor=0
+P	%String.prototype%	isWellFormed	w-c	fn name=isWellFormed length=0 ctor=0
+P	%String.prototype%	italics	w-c	fn name=italics length=0 ctor=0
+P	%String.prototype%	lastIndexOf	w-c	fn name=lastIndexOf length=1 ctor=0
+P	%String.prototype%	link	w-c	fn name=link length=1 ctor=0
+P	%String.prototype%	localeCompare	w-c	fn name=localeCompare length=1 ctor=0
+P	%String.prototype%	match	w-c	fn name=match length=1 ctor=0
+P	%String.prototype%	matchAll	w-c	fn name=matchAll length=1 ctor=0
+P	%String.prototype%	normalize	w-c	fn name=normalize length=0 ctor=0
+P	%String.prototype%	padEnd	w-c	fn name=padEnd length=1 ctor=0
+P	%String.prototype%	padStart	w-c	fn name=padStart length=1 ctor=0
+P	%String.prototype%	repeat	w-c	fn name=repeat length=1 ctor=0
+P	%String.prototype%	replace	w-c	fn name=replace length=2 ctor=0
+P	%String.prototype%	replaceAll	w-c	fn name=replaceAll length=2 ctor=0
+P	%String.prototype%	search	w-c	fn name=search length=1 ctor=0
+P	%String.prototype%	slice	w-c	fn name=slice length=2 ctor=0
+P	%String.prototype%	small	w-c	fn name=small length=0 ctor=0
+P	%String.prototype%	split	w-c	fn name=split length=2 ctor=0
+P	%String.prototype%	strike	w-c	fn name=strike length=0 ctor=0
+P	%String.prototype%	sub	w-c	fn name=sub length=0 ctor=0
+P	%String.prototype%	substr	w-c	fn name=substr length=2 ctor=0
+P	%String.prototype%	substring	w-c	fn name=substring length=2 ctor=0
+P	%String.prototype%	sup	w-c	fn name=sup length=0 ctor=0
+P	%String.prototype%	startsWith	w-c	fn name=startsWith length=1 ctor=0
 P	%String.prototype%	toString	w-c	fn name=toString length=0 ctor=0
+P	%String.prototype%	toWellFormed	w-c	fn name=toWellFormed length=0 ctor=0
+P	%String.prototype%	trim	w-c	fn name=trim length=0 ctor=0
+P	%String.prototype%	trimStart	w-c	obj %String.prototype.trimStart%
+P	%String.prototype%	trimLeft	w-c	obj %String.prototype.trimStart%
+P	%String.prototype%	trimEnd	w-c	obj %String.prototype.trimEnd%
+P	%String.prototype%	trimRight	w-c	obj %String.prototype.trimEnd%
+P	%String.prototype%	toLocaleLowerCase	w-c	fn name=toLocaleLowerCase length=0 ctor=0
+P	%String.prototype%	toLocaleUpperCase	w-c	fn name=toLocaleUpperCase length=0 ctor=0
+P	%String.prototype%	toLowerCase	w-c	fn name=toLowerCase length=0 ctor=0
+P	%String.prototype%	toUpperCase	w-c	fn name=toUpperCase length=0 ctor=0
 P	%String.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
 P	%String.prototype%	@@Symbol.iterator	w-c	fn name=[Symbol.iterator] length=0 ctor=0
+OBJ	%String.prototype.trimEnd%	proto=%Function.prototype%	callable=1	ctor=0
+P	%String.prototype.trimEnd%	length	--c	num 0
+P	%String.prototype.trimEnd%	name	--c	str trimEnd
+OBJ	%String.prototype.trimStart%	proto=%Function.prototype%	callable=1	ctor=0
+P	%String.prototype.trimStart%	length	--c	num 0
+P	%String.prototype.trimStart%	name	--c	str trimStart
 OBJ	%StringIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
 P	%StringIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
 P	%StringIteratorPrototype%	@@Symbol.toStringTag	--c	str String Iterator

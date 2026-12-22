@@ -47,4 +47,4 @@ runs:
     - name: Fetch the pinned inputs
       shell: bash
       working-directory: lang-ecmascript
-      run: make fetch-test262 fetch-ecma262 fetch-corpus PREFIX="$PREFIX"
+      run: make fetch-test262 fetch-ecma262 fetch-corpus fetch-ucd PREFIX="$PREFIX"

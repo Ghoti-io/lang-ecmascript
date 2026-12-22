@@ -44,6 +44,7 @@ OPERANDS = (
     "undefined", "null", "true", "false", "0", "-0", "1", "2.5", "NaN", "Infinity", "-1", '""', '"abc"', '"12"', '"-3"',
     "10n", "({})", "[1, 2, 3]", "[, 2]", '[]', 'new Error("m")', "new Number(5)", 'new String("ab")', "new Boolean(false)",
     "Symbol.iterator", "Symbol.toPrimitive",
+    r'"\ud83d\ude00 \u00df\ud800"', '"NFD"', '"b"', '({[Symbol.replace]: function (s, r) { __log("replace " + typeof s + typeof r); return "R"; }, toString: function () { __log("toString"); return "b"; }})',
     '({valueOf: function () { __log("valueOf"); return 2; }, toString: function () { __log("toString"); return "k"; }})',
     '({get length() { __log("length"); return 2; }, get 0() { __log("0"); return "a"; }, 1: "b"})',
     '({get name() { __log("name"); return "N"; }, get message() { __log("message"); return "M"; }})',
@@ -233,7 +234,8 @@ def read_built(root):
             # An async generator's methods answer a rejected promise for a bad receiver, and Array.fromAsync for a bad
             # argument, which nobody would handle: the iterator programs and the promise programs call them.
             if role == "DATA" and length != "-" and owner != "%AsyncGeneratorPrototype%" and key != "fromAsync" and \
-                    not (owner == "Global" and key in ("eval", "Function")) and (owner, key) != ("Math", "random"):
+                    not (owner == "Global" and key in ("eval", "Function")) and (owner, key) != ("Math", "random") and \
+                    not (owner == "String.prototype" and key in ("match", "matchAll", "search")):  # these make a RegExp of a pattern, not built yet
                 functions.append(("%s[%s]" % (holder, prop), owner, key))
     return functions, data
 
@@ -262,6 +264,11 @@ def result_of(owner, key, call):
     return "__near(%s)" % call if owner == "Math" and key in APPROXIMATE else call
 
 
+# How many arguments a function is given at most, where the rest are reserved for ECMA-402 (clauses 22.1.3.12, 22.1.3.26 and
+# 22.1.3.27): Node reads them as locales and options, and this library leaves them alone.
+MOST_ARGUMENTS = {"localeCompare": 1, "toLocaleLowerCase": 0, "toLocaleUpperCase": 0}
+
+
 def program(rng, functions, data, pruned):
     lines = []
     for _ in range(rng.randint(3, 7)):
@@ -269,14 +276,14 @@ def program(rng, functions, data, pruned):
         if kind < 0.15:
             expr, owner, key = rng.choice(functions)
             args = ["__proxy(%s)" % rng.choice(TARGETS) if rng.random() < 0.6 else rng.choice(OPERANDS)
-                    for _ in range(rng.randint(0, 3))]
+                    for _ in range(rng.randint(0, 3))][:MOST_ARGUMENTS.get(key)]
             this = "__proxy(%s)" % rng.choice(TARGETS) if rng.random() < 0.7 else rng.choice(OPERANDS)
             lines.append("__run(function () { return %s; });" %
                          result_of(owner, key, "(%s).call(%s)" % (expr, ", ".join([this] + args))))
         elif kind < 0.6:
             expr, owner, key = rng.choice(functions)
             this = rng.choice(OPERANDS)
-            args = [rng.choice(OPERANDS) for _ in range(rng.randint(0, 3))]
+            args = [rng.choice(OPERANDS) for _ in range(rng.randint(0, 3))][:MOST_ARGUMENTS.get(key)]
             if owner == "Global" or rng.random() < 0.15:
                 lines.append("__run(function () { return new (%s)(%s); });" % (expr, ", ".join(args)))
             lines.append("__run(function () { return %s; });" %
@@ -375,7 +382,16 @@ LEGACY_CALLS = (
     "[1][Symbol.iterator]().forEach(__cal)", "[1][Symbol.iterator]().map(__cal).next()", "[1][Symbol.iterator]().reduce(__cal, 1)",
     "Iterator.from({next: __cal}).next()", "(function* () { yield* {[Symbol.iterator]: __cal}; })().next()",
     "(function () { 'use strict'; return __cal.call(null); })()", "(function () { 'use strict'; return (() => __cal())(); })()",
-)
+    "'abc'.replace('b', __cal)", "'abc'.replaceAll('b', __cal)", "String.fromCharCode({valueOf: __cal})", "String.fromCodePoint({valueOf: __cal})",
+    "String.raw({raw: Object.defineProperty({length: 1}, 0, {get: __cal})})", "String.raw({raw: [1, 2]}, {toString: __cal})", "new String({toString: __cal})",
+) + tuple("'a'.%s({[Symbol.%s]: __cal})" % names for names in (
+    ("match", "match"), ("matchAll", "matchAll"), ("replace", "replace"), ("replaceAll", "replace"), ("search", "search"), ("split", "split"))) + tuple(
+    # The receiver's conversion and an argument's, in every method.
+    "String.prototype.%s.call(%s)" % (name, arguments)
+    for name in ("anchor", "at", "charAt", "charCodeAt", "codePointAt", "concat", "endsWith", "includes", "indexOf", "isWellFormed", "lastIndexOf",
+                 "localeCompare", "normalize", "padEnd", "padStart", "repeat", "replace", "replaceAll", "slice", "split", "startsWith", "substr", "substring",
+                 "toLocaleLowerCase", "toLocaleUpperCase", "toLowerCase", "toUpperCase", "toWellFormed", "trim", "trimEnd", "trimStart")
+    for arguments in ("{toString: __cal}", "'abc', {toString: __cal, valueOf: __cal}"))
 LEGACY_ARGUMENTS = (
     "function a(x, y) { return a.arguments; } return a(1, 2, 3);", "function a(x, y) { return a.arguments; } return a(1);",
     "function a(x) { x = 9; return a.arguments; } return a(1);",

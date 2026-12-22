@@ -93,6 +93,19 @@ static GLECMA_Result fast_parse_float(GLECMA_Agent * agent, GLECMA_Handle this_v
 static GLECMA_Result fast_parse_int(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 
+static GLECMA_Result fast_string_char_code_at(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_string_code_point_at(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_string_char_at(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_string_index_of(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_string_slice(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_string_substring(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+
 /* The kernels of numbers a fast path runs on arguments that are Numbers already: the kernel, and how many it takes. */
 #define NUMBER_KERNELS(X)                                                                                              \
   X(math_abs, 1) \
@@ -154,6 +167,12 @@ NUMBER_KERNELS(X)
 #define FASTPTR_fast_number_to_fixed fast_number_to_fixed
 #define FASTPTR_fast_parse_float fast_parse_float
 #define FASTPTR_fast_parse_int fast_parse_int
+#define FASTPTR_fast_string_char_code_at fast_string_char_code_at
+#define FASTPTR_fast_string_code_point_at fast_string_code_point_at
+#define FASTPTR_fast_string_char_at fast_string_char_at
+#define FASTPTR_fast_string_index_of fast_string_index_of
+#define FASTPTR_fast_string_slice fast_string_slice
+#define FASTPTR_fast_string_substring fast_string_substring
 #define FASTPTR_fast_math_abs fast_math_abs
 #define FASTPTR_fast_math_acos fast_math_acos
 #define FASTPTR_fast_math_acosh fast_math_acosh
@@ -599,6 +618,7 @@ DIRECT_BUILTIN(number_is_safe_integer, DIRECT_ARGUMENT)
 DIRECT_BUILTIN(number_value_of, DIRECT_THIS)
 DIRECT_BUILTIN(bigint_value_of, DIRECT_THIS)
 DIRECT_BUILTIN(math_random, DIRECT_NONE)
+DIRECT_BUILTIN(string_iterator_next, DIRECT_THIS)
 
 DIRECT_BUILTIN(proxy_revocable, DIRECT_PAIR)
 
@@ -836,7 +856,7 @@ static uint32_t argument_count(const GLECMA_Agent * agent, GLECMA_Handle argumen
 // general path then meets a refusal in its own place: these kernels write nothing.
 static GLECMA_Result fast_kernel(GLECMA_Agent * agent, const GLECMA_Value * operands, uint32_t count, GLECMA_Outcome * out,
     bool * taken, GLECMA_Failure * failure, GLECMA_KernelFn kernel) {
-  GLECMA_Handle handles[2] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  GLECMA_Handle handles[4] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
   for (uint32_t i = 0; i < count; i++) {
     if (glecma_handle_new(agent, operands[i], &handles[i], NULL) != GLECMA_OK) {
       return GLECMA_OK;
@@ -937,6 +957,107 @@ static GLECMA_Result fast_parse_int(GLECMA_Agent * agent, GLECMA_Handle this_val
   return fast_kernel(agent, operands, 2, out, taken, failure, glecma_kernel_number_parse_int);
 }
 
+// An argument that is a position: a Number, or absent, which is `absent`.
+static bool position_word(const GLECMA_Agent * agent, GLECMA_Handle arguments, uint32_t i, double absent, double * position) {
+  const GLECMA_Value v = argument_word(agent, arguments, i);
+  *position = glecma_value_is_number(v) ? glecma_number_value(v) : absent;
+  return glecma_value_is_number(v) || glecma_value_is_undefined(v);
+}
+
+// charCodeAt, codePointAt and charAt (clauses 22.1.3.2 to 22.1.3.4) of a string at a Number: `what` is the kernel's operand.
+static GLECMA_Result fast_string_unit(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure, int32_t what) {
+  GLECMA_Value operands[3] = {GLECMA_UNDEFINED, GLECMA_UNDEFINED, glecma_number_from_int32(what)};
+  double at = 0.0;
+  (void)glecma_handle_get(agent, this_value, &operands[0]);
+  if (!glecma_value_is_string(operands[0]) || !position_word(agent, arguments, 0, 0.0, &at)) {
+    return GLECMA_OK;
+  }
+  operands[1] = glecma_number(at);
+  return fast_kernel(agent, operands, 3, out, taken, failure, glecma_kernel_string_unit_at);
+}
+
+static GLECMA_Result fast_string_char_code_at(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  return fast_string_unit(agent, this_value, arguments, out, taken, failure, 0);
+}
+
+static GLECMA_Result fast_string_code_point_at(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  return fast_string_unit(agent, this_value, arguments, out, taken, failure, 1);
+}
+
+static GLECMA_Result fast_string_char_at(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  return fast_string_unit(agent, this_value, arguments, out, taken, failure, 2);
+}
+
+// String.prototype.indexOf (clause 22.1.3.9) of a short string in a short string.
+static GLECMA_Result fast_string_index_of(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  GLECMA_Value operands[4] = {GLECMA_UNDEFINED, argument_word(agent, arguments, 0), GLECMA_UNDEFINED, glecma_number_from_int32(0)};
+  double from = 0.0;
+  (void)glecma_handle_get(agent, this_value, &operands[0]);
+  if (!is_short_text(operands[0]) || !is_short_text(operands[1]) || !position_word(agent, arguments, 1, 0.0, &from)) {
+    return GLECMA_OK;
+  }
+  operands[2] = glecma_number(from);
+  return fast_kernel(agent, operands, 4, out, taken, failure, glecma_kernel_string_search);
+}
+
+// A short part of a string from `from` to `to`, which are in its length.
+static GLECMA_Result fast_string_part(GLECMA_Agent * agent, GLECMA_Value text, double from, double to, GLECMA_Outcome * out,
+    bool * taken, GLECMA_Failure * failure) {
+  const GLECMA_Value operands[3] = {text, glecma_number(from), glecma_number(to)};
+  return to - from <= (double)FAST_TEXT ? fast_kernel(agent, operands, 3, out, taken, failure, glecma_kernel_string_substring)
+                                        : GLECMA_OK;
+}
+
+// A position in a string of `length` units: the integer of `at`, no less than 0 and no more than the length. A negative one
+// counts from the end when `relative`.
+static double clamped(double at, double length, bool relative) {
+  at = at != at ? 0.0 : trunc(at);
+  if (at < 0.0) {
+    at = relative && at + length > 0.0 ? at + length : 0.0;
+  }
+  return at < length ? at : length;
+}
+
+// slice (clause 22.1.3.22) and substring (clause 22.1.3.25) of a string between two Numbers.
+static GLECMA_Result fast_string_slice(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  GLECMA_Value text = GLECMA_UNDEFINED;
+  double from = 0.0, to = 0.0;
+  (void)glecma_handle_get(agent, this_value, &text);
+  if (!glecma_value_is_string(text)) {
+    return GLECMA_OK;
+  }
+  const double n = (double)glecma_string_value_length(text);
+  if (!position_word(agent, arguments, 0, 0.0, &from) || !position_word(agent, arguments, 1, n, &to)) {
+    return GLECMA_OK;
+  }
+  from = clamped(from, n, true);
+  to = clamped(to, n, true);
+  return fast_string_part(agent, text, from, to > from ? to : from, out, taken, failure);
+}
+
+static GLECMA_Result fast_string_substring(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  GLECMA_Value text = GLECMA_UNDEFINED;
+  double from = 0.0, to = 0.0;
+  (void)glecma_handle_get(agent, this_value, &text);
+  if (!glecma_value_is_string(text)) {
+    return GLECMA_OK;
+  }
+  const double n = (double)glecma_string_value_length(text);
+  if (!position_word(agent, arguments, 0, 0.0, &from) || !position_word(agent, arguments, 1, n, &to)) {
+    return GLECMA_OK;
+  }
+  from = clamped(from, n, false);
+  to = clamped(to, n, false);
+  return fast_string_part(agent, text, from < to ? from : to, from < to ? to : from, out, taken, failure);
+}
+
 // Array.prototype.push (clause 23.1.3.23) of one value onto an Array exotic object whose chain has no indexed property:
 // Set(O, len, E, true) is then a CreateDataProperty at the end and the length follows from it (object/array.c).
 static GLECMA_Result fast_array_push(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
@@ -961,7 +1082,7 @@ static GLECMA_Result fast_array_push(GLECMA_Agent * agent, GLECMA_Handle this_va
 
 /* ---- Installing the tables --------------------------------------------------------------------------------- */
 
-static GLECMA_Result make_key(GLECMA_Agent * agent, const char * key, GLECMA_Handle * out, GLECMA_Failure * failure) {
+GLECMA_Result glecma_builtin_key(GLECMA_Agent * agent, const char * key, GLECMA_Handle * out, GLECMA_Failure * failure) {
   if (key[0] == '@' && key[1] == '@') {
     static const struct {
       const char * name;
@@ -1234,7 +1355,7 @@ GLECMA_Result glecma_builtins_install_rows(GLECMA_Agent * agent, GLECMA_Handle r
       continue;
     }
     if (r == GLECMA_OK) {
-      r = make_key(agent, row->key, &key, failure);
+      r = glecma_builtin_key(agent, row->key, &key, failure);
     }
     if (r == GLECMA_OK && row->type == GLECMA_ROW_FUNCTION) {
       GLECMA_Value fv = GLECMA_UNDEFINED;

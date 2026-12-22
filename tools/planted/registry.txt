@@ -574,4 +574,13 @@
 551|a-second-addition-writes-over-the-first|Two strings made by adding to the same one share the room after its text, so the second changes the first|551-a-second-addition-writes-over-the-first.patch|test-quiet
 552|a-view-of-a-view-forgets-where-it-begins|A part of a string that is itself a part begins at its own place in the whole text and not at the sum of the two|552-a-view-of-a-view-forgets-where-it-begins.patch|test-quiet
 553|an-addition-gets-no-room|A string built by additions gets a buffer with no room, so a loop of them does work that grows with the square of the text|553-an-addition-gets-no-room.patch|test-quiet
+554|a-short-sum-past-the-cap-ends-the-run|Two short strings whose sum is over string_units end the run with a limit instead of a RangeError|554-a-short-sum-past-the-cap-ends-the-run.patch|test-quiet
+555|a-primitive-pattern-is-asked-for-its-method|replace asks a pattern that is a primitive for its Symbol.replace method, as an earlier edition did|555-a-primitive-pattern-is-asked-for-its-method.patch|test-quiet
+556|a-pad-ignores-the-longest-string|A string built past string_units, by repeat or a pad, is refused as an allocation and not thrown for|556-a-pad-ignores-the-longest-string.patch|test-quiet
+557|nfkc-is-nfc|normalize takes the form NFKC for NFC|557-nfkc-is-nfc.patch|check-ucd-strings
+558|a-new-iterator-method-leaves-the-cell|Redefining String.prototype[Symbol.iterator] leaves string_iterator_initial valid|558-a-new-iterator-method-leaves-the-cell.patch|test-quiet
+559|a-fast-slice-counts-from-the-front|The fast path of slice takes a negative position for 0 instead of counting from the end|559-a-fast-slice-counts-from-the-front.patch|check-builtin-fast
+560|localecompare-orders-by-code-unit|localeCompare answers the order of the code units|560-localecompare-orders-by-code-unit.patch|test-quiet
+561|the-increment-asks-for-too-much|One call of a normalization or a case mapping does sixteen times the work its bound states|561-the-increment-asks-for-too-much.patch|test-quiet
+562|a-search-is-not-polled|The search for a pattern in a long string reports no work, so no terminate request is seen inside it|562-a-search-is-not-polled.patch|test-quiet
 563|a-scope-s-unwind-loses-its-result|A fuel scope that runs out inside a kernel ends the run in GRCORE_ERR_INTERNAL, because the frames are dropped before core reads the unwind|563-a-scope-s-unwind-loses-its-result.patch|test-quiet

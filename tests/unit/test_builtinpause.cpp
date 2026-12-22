@@ -150,6 +150,13 @@ const char * const programs[] = {
     " static resolve(x) { log.push('r'); return super.resolve(x); } } P.all([1, 2]).then(v => { log.push(v.join('')); });"
     " P.try(() => 5).finally(() => 6).then(v => { log.push(v); }); Array.fromAsync([1, P.resolve(2)], async x => { await 0; return x * 2; })"
     ".then(v => { log.push(v.join('')); }); 1;",
+    // String: conversions, a pattern's method and a replacement function that are script, once each and in order
+    "var log = []; function c(x) { return {toString() { log.push(x); return x; }}; } var r = [String.prototype.replaceAll.call(c('abab'), c('b'),"
+    " function (m, i) { log.push(i); return c('<' + i + '>'); }), 'a-b'.split({[Symbol.split](s, n) { log.push(s); return n; }}, 3), String.raw({raw: [c('p'), c('q')]}, c('z')),"
+    " ''.concat(c('x'), c('y')), 'q'.padStart(4, c('ab'))]; r.join() + '/' + log.join();",
+    // the operations in steps, each of several: what one step leaves is taken up after a pause
+    "var a = 'e\\u0301'.repeat(5000), s = '\\u0391\\u03a3' + '\\u0301'.repeat(9000), n = a.normalize(), l = s.toLowerCase();"
+    " [n.length, n === '\\u00e9'.repeat(5000), a.localeCompare(n), a.localeCompare(n + 'x'), escape(l[1]), '\\u00df'.repeat(9000).toUpperCase().length].join();",
 };
 
 // One program for each of the thirteen traps: the trap counts itself, logs what it was handed and forwards, so the
@@ -273,16 +280,27 @@ const LongText long_texts[] = {
     {"(s + t).length", "262144"}, {"switch (s) { case t: 1; break; default: 2; }", "1"}, {"Number(z)", "0"}, {"Math.abs(z)", "0"},
     {"Array.prototype.join.call({length: z})", ""}, {"var a = [1]; a.length = z; a.length", "0"},
     {"try { [].length = s; } catch (e) { e.constructor.name; }", "RangeError"},
+    // The methods of String. u is as many letters that two code units spell in NFD, and w as many spaces.
+    {"s.indexOf('2')", "-1"}, {"s.indexOf(t)", "0"}, {"(s + '2').indexOf(t + '2')", "0"}, {"s.lastIndexOf('2')", "-1"}, {"s.includes('112')", "false"},
+    {"s.startsWith(t)", "true"}, {"s.endsWith(t)", "true"}, {"s.repeat(2).length", "262144"}, {"'x'.padStart(131073, s).length", "131073"},
+    {"s.padEnd(262144).length", "262144"}, {"s.replace('2', '3').length", "131072"}, {"s.replaceAll('1', '22').length", "262144"},
+    {"s.replaceAll('2', () => '3').length", "131072"}, {"s.split('2').length", "1"}, {"s.concat(t).length", "262144"},
+    {"w.trim().length", "0"}, {"w.trimStart().length", "0"}, {"w.trimEnd().length", "0"}, {"u.isWellFormed()", "true"},
+    {"(u + '\\ud800').toWellFormed().length", "131073"}, {"s.anchor('').length", "131087"}, {"'x'.link(s).length", "131088"},
+    {"s.toUpperCase().length", "131072"}, {"u.toUpperCase().length", "131072"}, {"u.toLocaleLowerCase().length", "131072"},
+    {"u.normalize('NFD').length", "262144"}, {"u.normalize().length", "131072"}, {"s.normalize('NFD').length", "131072"},
+    {"s.localeCompare(t)", "0"}, {"u.localeCompare(s)", "1"},
 };
-const std::string kLongText = "var s = '1', t = '1', z = '0'; for (var i = 0; i < 17; i++) { s += s; t += t; z += z; } ";
+const std::string kLongText =
+    "var s = '1', t = '1', z = '0', u = '\\u0101', w = ' '; for (var i = 0; i < 17; i++) { s += s; t += t; z += z; u += u; w += w; } ";
 
 class LongTextPolls : public ::testing::TestWithParam<int> {};
-INSTANTIATE_TEST_SUITE_P(EachPart, LongTextPolls, ::testing::Range(0, 4));
+INSTANTIATE_TEST_SUITE_P(EachPart, LongTextPolls, ::testing::Range(0, 8));
 
 TEST_P(LongTextPolls, TheWorkIsPolledAndAPauseIsKept) {
   Copies<Machine> machines = machine_copies();
   const Outcome before = run(machines, kLongText, 0, false);
-  for (size_t i = static_cast<size_t>(GetParam()); i < std::size(long_texts); i += 4) {
+  for (size_t i = static_cast<size_t>(GetParam()); i < std::size(long_texts); i += 8) {
     const LongText & row = long_texts[i];
     const Outcome base = run(machines, kLongText + row.operation, 0, false);
     EXPECT_EQ(base.text, std::string("value ") + row.answer) << row.operation;
@@ -314,7 +332,7 @@ TEST_P(LongTextPolls, ATerminateRequestEndsItInside) {
   Copies<Machine> machines = machine_copies();
   // A Decide key is asked at every poll while its request stands, so the polls of the program are counted first.
   const uint64_t before = run(machines, kLongText, 1u << 30, false).polls;
-  for (size_t i = static_cast<size_t>(GetParam()); i < std::size(long_texts); i += 4) {
+  for (size_t i = static_cast<size_t>(GetParam()); i < std::size(long_texts); i += 8) {
     const LongText & row = long_texts[i];
     const uint64_t all = run(machines, kLongText + row.operation, 1u << 30, false).polls;
     ASSERT_GE(all, before + kLongIntervals) << row.operation;
