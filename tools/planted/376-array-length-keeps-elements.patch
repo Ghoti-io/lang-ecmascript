@@ -1,11 +1,11 @@
 --- a/src/object/array.c
 +++ b/src/object/array.c
-@@ -149,7 +149,7 @@
-     (void)glecma_handle_get(agent, keys.value, &list);
-     const GLECMA_Value * words = glecma_slots_value_words(list, &n);
-     GLECMA_Value kw = words[i - 1u];
--    if (!glecma_key_is_array_index(kw) || (double)glecma_key_index(kw) < new_length) {
-+    if (!glecma_key_is_array_index(kw) || 1) {
-       (void)glecma_scope_close(agent);
-       if (glecma_key_is_array_index(kw)) {
-         break;
+@@ -139,7 +139,7 @@
+   // The elements go before `length` is lowered, so that no element is ever past it, a run that ends in between included;
+   // nothing runs between the two that could tell. Done again after a refusal, this answers the same.
+   uint64_t reached = 0;
+-  if (!glecma_elements_truncate(agent, array, (uint64_t)new_length, &reached, poll)) {
++  if (!glecma_elements_truncate(agent, array, UINT32_MAX, &reached, poll) || (reached = (uint64_t)new_length) == UINT64_MAX) {
+     glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
+     return GLECMA_ERR_LIMIT;
+   }

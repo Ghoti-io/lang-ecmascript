@@ -294,6 +294,9 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     break;
   }
   case GLECMA_OP_IntrinsicToPropertyKey: {
+    if (!key_slot_ready(r, (uint32_t)in->operands[1], &p, &result)) {
+      break;
+    }
     GLECMA_Value v = SLOT(r, in->operands[1]);
     GLECMA_ConvStatus st = GLECMA_CONV_DONE;
     s = glecma_fast_to_property_key(agent, v, &value, &st, NULL);
@@ -332,6 +335,9 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     uint32_t obj = (uint32_t)in->operands[w ? 1 : 0], k = (uint32_t)in->operands[w ? 2 : 1];
     if (!w) {
       dst = UINT32_MAX;
+    }
+    if (!key_slot_ready(r, k, &p, &result)) {
+      break;
     }
     GLECMA_Value ov = SLOT(r, obj);
     GLECMA_Handle primitive = GLECMA_NO_HANDLE; // GetV of a primitive: the receiver of the read
@@ -433,6 +439,10 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     GLECMA_Value ov = SLOT(r, in->operands[1]);
     if (!glecma_value_is_object(ov)) {
       p = throw_row(r, GLECMA_ERROR_CODE_NOT_AN_OBJECT, NULL, &result);
+      break;
+    }
+    if (glecma_value_has_many_keys(agent, ov)) {
+      p = value_kernel(r, KERNEL_ID_own_property_keys, &ov, 1, &value, NULL, &result);
       break;
     }
     s = glecma_handle_new(agent, ov, &h1, NULL);
@@ -686,6 +696,11 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     (void)glecma_scope_close(agent);
     return engine_limit(r, GLECMA_REASON_INTERNAL);
   }
+  // The key of an operation that has one is its second operand.
+  if (count > 1 && (dispatched ? id != IM_SET_PROTOTYPE_OF : id == IO_VALIDATE_AND_APPLY || id == IO_REMOVE_OWN_PROPERTY) &&
+      !key_slot_ready(r, first + 1u, &p, &result)) {
+    goto finish;
+  }
   for (uint32_t i = 0; s == GLECMA_OK && i < count; i++) {
     w[i] = SLOT(r, first + i);
     s = glecma_handle_new(agent, w[i], &a[i], NULL);
@@ -707,6 +722,10 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
   }
   if (s != GLECMA_OK) {
+    goto finish;
+  }
+  if (dispatched && id == IM_OWN_PROPERTY_KEYS && glecma_value_has_many_keys(agent, w[0])) {
+    p = value_kernel(r, KERNEL_ID_own_property_keys, &w[0], 1, &value, NULL, &result);
     goto finish;
   }
   if (dispatched) {
@@ -859,35 +878,21 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     s = glecma_handle_new(agent, glecma_value_from_bool(is), &value, NULL);
     break;
   }
-  case IO_KEY_LIST: {
-    // (array, length): the engine's list of the property keys that are the array's elements, each a string or a symbol.
-    const uint32_t n = (uint32_t)glecma_number_value(w[1]);
-    s = glecma_slots_new(agent, n, &value, NULL);
-    for (uint32_t i = 0; s == GLECMA_OK && i < n; i++) {
-      s = glecma_scope_open(agent, NULL);
-      if (s != GLECMA_OK) {
-        break;
-      }
-      GLECMA_Handle index = GLECMA_NO_HANDLE, element = GLECMA_NO_HANDLE;
-      GLECMA_Outcome got = GLECMA_OUTCOME_INIT;
-      s = glecma_key_from_uint64(agent, i, &index, NULL);
-      if (s == GLECMA_OK) {
-        s = glecma_outcome_prepare(agent, &got, NULL);
-      }
-      if (s == GLECMA_OK) {
-        s = glecma_ordinary_get(agent, a[0], index, a[0], &got, NULL); // the routine's own array: a data read
-      }
-      if (s == GLECMA_OK) {
-        GLECMA_Value v = GLECMA_UNDEFINED;
-        (void)glecma_handle_get(agent, got.value, &v);
-        s = glecma_fast_to_property_key(agent, v, &element, &st, NULL);
-      }
-      if (s == GLECMA_OK) {
-        GLECMA_Value k = GLECMA_UNDEFINED;
-        (void)glecma_handle_get(agent, element, &k);
-        s = glecma_slots_set(agent, value, i, k);
-      }
-      (void)glecma_scope_close(agent);
+  case IO_KEY_LIST:
+    // (length): an engine's list of property keys, to be filled in by ListSet before anything reads it.
+    s = glecma_slots_new(agent, (uint32_t)glecma_number_value(w[0]), &value, NULL);
+    break;
+  case IO_LIST_SET: {
+    // (list, index, key): the key is a string or a symbol, and is made the property key it stands for.
+    s = glecma_fast_to_property_key(agent, w[2], &key, &st, NULL);
+    if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
+      s = GLECMA_ERR_INTERNAL; // the dialect converts a key first
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_slots_set(agent, a[0], (uint32_t)glecma_number_value(w[1]), held(r, key));
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
     }
     break;
   }

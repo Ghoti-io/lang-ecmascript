@@ -79,7 +79,7 @@ static GLECMA_Handle make_string(GLECMA_Agent * agent, size_t n, bool wide) {
 /* One repeat of `what` (0 compare, 1 equal, 2 concat) over `count` operations of `n` units each, in ns per unit. */
 static double time_kernel(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA_Handle b, int what, int count, size_t n,
     bool polled) {
-  GLECMA_StringPoll poll = {no_poll, NULL, false};
+  GLECMA_WorkPoll poll = {no_poll, NULL, false};
   double start = measure_now_ns();
   for (int i = 0; i < count; i++) {
     int order;

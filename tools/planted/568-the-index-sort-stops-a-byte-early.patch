@@ -1,0 +1,11 @@
+--- a/src/object/elements.c
++++ b/src/object/elements.c
+@@ -289,7 +289,7 @@
+ // Puts `n` indices in ascending order by their bytes, the lowest first, each pass keeping the order of the one before;
+ // `spare` has room for as many. Answers which of the two holds them, or NULL when the caller stopped it.
+ static uint32_t * sort_indices(uint32_t * a, uint32_t * spare, uint32_t n, GLECMA_WorkPoll * poll) {
+-  for (uint32_t shift = 0; shift < 32u; shift += 8u) {
++  for (uint32_t shift = 0; shift < 24u; shift += 8u) {
+     uint32_t start[257] = {0};
+     for (uint32_t i = 0; i < n;) {
+       const uint32_t from = i, end = n - i > GLECMA_WORK_CHUNK ? i + GLECMA_WORK_CHUNK : n;

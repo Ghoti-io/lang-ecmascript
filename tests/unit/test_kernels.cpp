@@ -353,7 +353,7 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
     }
     return f;
   }
-  if (row.operand == "array" || row.operand == "argument_list") {
+  if (row.operand == "array" || row.operand == "array_and_zero" || row.operand == "argument_list") {
     // An array of `units` elements, or the list of that many arguments a call keeps for its rest parameter.
     GLECMA_Handle h = GLECMA_NO_HANDLE;
     if (row.operand == "argument_list") {
@@ -459,6 +459,8 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
       s.emit(GLECMA_OP_LoadUndefined, {static_cast<int64_t>(i)});
     } else if (i == 0 && row.operand == "accumulator") {
       s.emit(GLECMA_OP_LoadUndefined, {0});
+    } else if (i == 1 && row.operand == "array_and_zero") {
+      s.emit(GLECMA_OP_LoadInt, {1, 0}, 4);
     } else if (i == 1 && (row.operand == "number" || row.operand == "digits")) {
       s.emit(GLECMA_OP_LoadInt, {1, row.operand == "digits" ? 10 : static_cast<int64_t>(row.units)}, 4);
     } else {
@@ -532,9 +534,10 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     if ((info->effects & GLECMA_EFFECT_ALLOC) == 0) {
       continue;  // a kernel that does not allocate has no memory refusal to take
     }
-    if (row.units < 4096 || row.operand == "string_key" || row.id == "string_trim") {
+    if (row.units < 4096 || row.operand == "string_key" || row.id == "string_trim" || row.id == "string_to_key" ||
+        row.id == "array_truncate") {
       // A kernel whose allocation is one small fixed object (units below the budget; the empty string trim makes of white
-      // space) is not refused by a budget
+      // space; an atom table's first build; a shape whose `length` is not writable) is not refused by a budget
       // sized for the large operands; its refusal is taken by the allocation-failure sweeps of the built-ins that
       // call it.
       continue;

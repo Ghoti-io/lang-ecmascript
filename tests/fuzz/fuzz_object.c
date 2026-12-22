@@ -341,7 +341,7 @@ static GLECMA_Result operate(Rig * r, const Step * st, GLECMA_Failure * failure)
       break;
     case 12: {
       static const uint64_t lengths[4] = {0, 2, 101, UINT64_C(4294967295)};
-      glecma_elements_truncate(a, slot(r, r->pool, st->obj % OBJECTS), lengths[st->val % 4u], &got);
+      glecma_elements_truncate(a, o, lengths[st->val % 4u], &got, NULL);
       break;
     }
     default:

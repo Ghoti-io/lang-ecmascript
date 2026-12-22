@@ -61,17 +61,21 @@ GLECMA_INTERNAL_API double glecma_number_exponentiate(double base, double expone
  *  kernel's, never a fast path's. */
 GLECMA_INTERNAL_API bool glecma_value_is_long_text(GLECMA_Value v);
 
+/** @brief Whether `v` is long text that no property key has been made of: a String ::glecma_value_is_long_text says is
+ *  long and that is no atom. Making a key of it reads all of it, which the polled kernel `string_to_key` does. */
+GLECMA_INTERNAL_API bool glecma_value_is_unkeyed_text(GLECMA_Value v);
+
 /** @brief StringToNumber (clause 7.1.4.1.1) of a String, reporting the units it reads; NaN for a string that is no
  *  numeric literal. False, with `poll->aborted` set, when the poll ended the run. */
 GLECMA_INTERNAL_API bool glecma_string_to_number_polled(GLECMA_Agent * agent, GLECMA_Handle string, double * out,
-    GLECMA_StringPoll * poll);
+    GLECMA_WorkPoll * poll);
 
 /** @brief parseFloat (clause 19.2.4) of a String, and parseInt (clause 19.2.5) of a String and a radix, 0 for none
  *  given; as ::glecma_string_to_number_polled. */
 GLECMA_INTERNAL_API bool glecma_string_parse_float_polled(GLECMA_Agent * agent, GLECMA_Handle string, double * out,
-    GLECMA_StringPoll * poll);
+    GLECMA_WorkPoll * poll);
 GLECMA_INTERNAL_API bool glecma_string_parse_int_polled(GLECMA_Agent * agent, GLECMA_Handle string, int32_t radix,
-    double * out, GLECMA_StringPoll * poll);
+    double * out, GLECMA_WorkPoll * poll);
 
 /** @brief Whether a code unit is white space or a line terminator (clauses 12.2 and 12.3), as the string-to-number and
  *  string-to-BigInt conversions trim them. */
@@ -88,7 +92,8 @@ GLECMA_INTERNAL_API GLECMA_ConvStatus glecma_fast_to_number(GLECMA_Value v, doub
 GLECMA_INTERNAL_API GLECMA_Result glecma_fast_to_string(GLECMA_Agent * agent, GLECMA_Value v, GLECMA_Handle * out,
     GLECMA_ConvStatus * status, GLECMA_Failure * failure);
 
-/** @brief ToPropertyKey of `v` as a handle to a key. A GC point. */
+/** @brief ToPropertyKey of `v` as a handle to a key. DECLINED for an object, a BigInt, and a String
+ *  ::glecma_value_is_unkeyed_text names, which an instruction makes a key of first. A GC point. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_fast_to_property_key(GLECMA_Agent * agent, GLECMA_Value v,
     GLECMA_Handle * out, GLECMA_ConvStatus * status, GLECMA_Failure * failure);
 

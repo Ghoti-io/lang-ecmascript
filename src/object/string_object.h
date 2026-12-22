@@ -47,6 +47,13 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_string_object_type_register(GLECMA_Agen
 GLECMA_INTERNAL_API GLECMA_Result glecma_string_object_create(GLECMA_Agent * agent, GLECMA_Handle value,
     GLECMA_Handle proto, GLECMA_Handle * out, GLECMA_Failure * failure);
 
+/** @brief The own property keys of a String exotic object (clause 10.4.3.3), in parts that report their work. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_string_object_own_keys_polled(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle * out_keys, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
+
+/** @brief How many keys ::glecma_string_object_own_keys_polled lists. */
+GLECMA_INTERNAL_API uint32_t glecma_string_object_own_key_count(const GLECMA_Agent * agent, GLECMA_Value object);
+
 /** @brief Whether the value is a String exotic object. */
 GLECMA_INTERNAL_API bool glecma_value_is_string_object(const GLECMA_Agent * agent, GLECMA_Value v);
 

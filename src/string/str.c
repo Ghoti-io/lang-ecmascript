@@ -467,18 +467,7 @@ GLECMA_Result glecma_string_from_utf8(GLECMA_Agent * agent, const char * bytes, 
 // The length from which a buffer's room is half its text and not all of it.
 #define LONG_UNITS (UINT64_C(1) << 20)
 
-/* Reports `units` of work to a polling caller; false when the caller says the run is unwinding. */
-static bool report_work(GLECMA_StringPoll * poll, uint64_t units) {
-  if (poll == NULL || poll->work == NULL || units == 0) {
-    return true;
-  }
-  if (!poll->work(poll->context, units)) {
-    poll->aborted = true;
-    return false;
-  }
-  return true;
-}
-
+/* The answer of an operation whose caller said, of a report of work, that the run is unwinding. */
 static GLECMA_Result unwinding(GLECMA_Failure * failure) {
   glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
   return GLECMA_ERR_LIMIT;
@@ -493,7 +482,7 @@ static BufferCell * buffer_of(const StringCell * s) {
 // (`target` true), in chunks. Both are found again after every report, which
 // may be a point at which a collection moves them.
 static bool copy_polled(GLECMA_Agent * agent, GLECMA_Handle to, bool target, uint32_t at, GLECMA_Handle from_string,
-    uint32_t from, uint32_t end, GLECMA_StringPoll * poll) {
+    uint32_t from, uint32_t end, GLECMA_WorkPoll * poll) {
   while (from < end) {
     const uint32_t n = end - from > GLECMA_STRING_WORK_CHUNK ? GLECMA_STRING_WORK_CHUNK : end - from;
     const StringCell * source = string_of(agent, from_string);
@@ -515,7 +504,7 @@ static bool copy_polled(GLECMA_Agent * agent, GLECMA_Handle to, bool target, uin
     }
     from += n;
     at += n;
-    if (!report_work(poll, n)) {
+    if (!glecma_work_report(poll, n)) {
       return false;
     }
   }
@@ -573,7 +562,7 @@ static bool has_room(const StringCell * s, bool back, uint32_t n) {
 // room, and both are copied to a buffer with room otherwise. `*done` is false
 // when there was no memory for the buffer, and nothing has changed.
 static GLECMA_Result concat_shared(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA_Handle b, GLECMA_StringKind kind,
-    GLECMA_Handle * out_handle, bool * done, GLECMA_StringPoll * poll, GLECMA_Failure * failure) {
+    GLECMA_Handle * out_handle, bool * done, GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
   const bool back = string_of(agent, a)->length >= string_of(agent, b)->length;
   const GLECMA_Handle longer = back ? a : b, shorter = back ? b : a;
   const uint32_t grown = string_of(agent, longer)->length, added = string_of(agent, shorter)->length;
@@ -634,7 +623,7 @@ static GLECMA_Result concat_shared(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA
 }
 
 GLECMA_Result glecma_string_concat_polled(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA_Handle b,
-    GLECMA_Handle * out_handle, GLECMA_StringPoll * poll, GLECMA_Failure * failure) {
+    GLECMA_Handle * out_handle, GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
   if (!header_ok(failure)) {
     return GLECMA_ERR_INVALID;
   }
@@ -698,7 +687,7 @@ static uint32_t owned_units(const StringCell * s) {
 }
 
 GLECMA_Result glecma_string_substring_polled(GLECMA_Agent * agent, GLECMA_Handle h, uint32_t start, uint32_t end,
-    GLECMA_Handle * out_handle, GLECMA_StringPoll * poll, GLECMA_Failure * failure) {
+    GLECMA_Handle * out_handle, GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
   if (!header_ok(failure)) {
     return GLECMA_ERR_INVALID;
   }
@@ -744,7 +733,7 @@ GLECMA_Result glecma_string_substring_polled(GLECMA_Agent * agent, GLECMA_Handle
         kind = GLECMA_STRING_UTF16;
       }
       i += n;
-      if (!report_work(poll, n)) {
+      if (!glecma_work_report(poll, n)) {
         return unwinding(failure);
       }
     }
@@ -867,7 +856,7 @@ int glecma_string_value_compare(GLECMA_Value a, GLECMA_Value b) {
 
 /* The code unit order and equality of two strings, in chunks that report their work. */
 GLECMA_Result glecma_string_compare_polled(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA_Handle b, int * out_order,
-    GLECMA_StringPoll * poll, GLECMA_Failure * failure) {
+    GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
   const StringCell * x = string_of(agent, a);
   const StringCell * y = string_of(agent, b);
   if (x == NULL || y == NULL || out_order == NULL) {
@@ -891,7 +880,7 @@ GLECMA_Result glecma_string_compare_polled(GLECMA_Agent * agent, GLECMA_Handle a
         while (text8(x)[i] == text8(y)[i]) {
           i++;
         }
-        if (!report_work(poll, i - done + 1u)) {
+        if (!glecma_work_report(poll, i - done + 1u)) {
           glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
           return GLECMA_ERR_LIMIT;
         }
@@ -899,7 +888,7 @@ GLECMA_Result glecma_string_compare_polled(GLECMA_Agent * agent, GLECMA_Handle a
         return GLECMA_OK;
       }
       done += m;
-      if (!report_work(poll, m)) {
+      if (!glecma_work_report(poll, m)) {
         glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
         return GLECMA_ERR_LIMIT;
       }
@@ -910,7 +899,7 @@ GLECMA_Result glecma_string_compare_polled(GLECMA_Agent * agent, GLECMA_Handle a
       uint16_t v = unit_at(y, i);
       if (u != v) {
         // The work done to find the difference is reported before the answer.
-        if (!report_work(poll, i - done + 1u)) {
+        if (!glecma_work_report(poll, i - done + 1u)) {
           glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
           return GLECMA_ERR_LIMIT;
         }
@@ -919,7 +908,7 @@ GLECMA_Result glecma_string_compare_polled(GLECMA_Agent * agent, GLECMA_Handle a
       }
     }
     done += m;
-    if (!report_work(poll, m)) {
+    if (!glecma_work_report(poll, m)) {
       glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
       return GLECMA_ERR_LIMIT;
     }
@@ -929,7 +918,7 @@ GLECMA_Result glecma_string_compare_polled(GLECMA_Agent * agent, GLECMA_Handle a
 }
 
 GLECMA_Result glecma_string_equal_polled(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA_Handle b, bool * out_equal,
-    GLECMA_StringPoll * poll, GLECMA_Failure * failure) {
+    GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
   const StringCell * x = string_of(agent, a);
   const StringCell * y = string_of(agent, b);
   if (x == NULL || y == NULL || out_equal == NULL) {
@@ -1041,6 +1030,62 @@ uint32_t glecma_string_value_hash(const GLECMA_Agent * agent, GLECMA_Value v) {
     s->flags |= FLAG_HASHED;
   }
   return s->hash;
+}
+
+_Static_assert(GLECMA_STRING_WORK_CHUNK % 4u == 0, "a chunk of work is a whole number of the hash's steps");
+
+GLECMA_Result glecma_string_hash_polled(GLECMA_Agent * agent, GLECMA_Handle h, GLECMA_WorkPoll * poll,
+    GLECMA_Failure * failure) {
+  StringCell * s = string_of(agent, h);
+  if (s == NULL) {
+    return invalid(failure, "A handle that does not hold a string");
+  }
+  if ((s->flags & FLAG_HASHED) != 0 && s->hash_epoch == agent->hash_epoch) {
+    return GLECMA_OK;
+  }
+  // As hash_cell, stopping after every chunk but the last, whose units are fewer than a chunk and more than none. The
+  // string is found again after each report, which may move it.
+  const uint64_t seed = agent->hash_seed;
+  const uint32_t epoch = agent->hash_epoch;
+  const uint32_t n = s->length;
+  uint64_t x = finish(seed) ^ ((uint64_t)n * UINT64_C(0x9E3779B97F4A7C15));
+  uint32_t i = 0;
+  while (n - i >= GLECMA_STRING_WORK_CHUNK) {
+    const uint32_t end = i + GLECMA_STRING_WORK_CHUNK;
+    if (s->kind == GLECMA_STRING_LATIN1) {
+      const unsigned char * u = text8(s);
+      for (; i < end; i += 4) {
+        const uint64_t c = (uint64_t)u[i] | (uint64_t)u[i + 1] << 16 | (uint64_t)u[i + 2] << 32 | (uint64_t)u[i + 3] << 48;
+        HASH_STEP(x, c, seed);
+      }
+    } else {
+      const uint16_t * u = text16(s);
+      for (; i < end; i += 4) {
+        const uint64_t c = (uint64_t)u[i] | (uint64_t)u[i + 1] << 16 | (uint64_t)u[i + 2] << 32 | (uint64_t)u[i + 3] << 48;
+        HASH_STEP(x, c, seed);
+      }
+    }
+    if (!glecma_work_report(poll, GLECMA_STRING_WORK_CHUNK)) {
+      return unwinding(failure);
+    }
+    s = string_of(agent, h);
+  }
+  const uint32_t rest = n - i;
+  uint64_t c = 0;
+  for (; i + 4 <= n; i += 4) {
+    c = (uint64_t)unit_at(s, i) | (uint64_t)unit_at(s, i + 1) << 16 | (uint64_t)unit_at(s, i + 2) << 32 |
+        (uint64_t)unit_at(s, i + 3) << 48;
+    HASH_STEP(x, c, seed);
+  }
+  c = 0;
+  for (unsigned k = 0; i < n; i++, k++) {
+    c |= (uint64_t)unit_at(s, i) << (16u * k);
+  }
+  HASH_STEP(x, c, seed);
+  s->hash = (uint32_t)(finish(x) >> 32);
+  s->hash_epoch = epoch;
+  s->flags |= FLAG_HASHED;
+  return glecma_work_report(poll, rest) ? GLECMA_OK : unwinding(failure);
 }
 
 uint32_t glecma_string_hash_latin1(uint64_t seed, const uint8_t * units, size_t n) {

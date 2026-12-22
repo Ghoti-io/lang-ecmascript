@@ -176,6 +176,10 @@ GLECMA_KernelStatus glecma_kernel_symbol_key_for(GLECMA_KernelCall * call) {
   return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
 }
 
+static bool string_work(void * context, uint64_t units) {
+  return glecma_kernel_work(context, units);
+}
+
 /* symbol_for(key): the registered symbol of a string (Symbol.for, clause 20.4.2.2). Anything but a string answers
  * undefined. */
 GLECMA_KernelStatus glecma_kernel_symbol_for(GLECMA_KernelCall * call) {
@@ -186,15 +190,19 @@ GLECMA_KernelStatus glecma_kernel_symbol_for(GLECMA_KernelCall * call) {
   if (!glecma_value_is_string(v)) {
     return done(call, GLECMA_UNDEFINED);
   }
-  uint32_t length = glecma_string_value_length(v);
+  // The registry is asked with the key's atom, and a registered symbol's description is its key's atom, so two equal
+  // keys are one string and the lookup reads no text.
+  GLECMA_WorkPoll poll = {string_work, call, false};
+  GLECMA_Handle key = GLECMA_NO_HANDLE;
   GLECMA_Failure f = GLECMA_FAILURE_INIT;
-  call->failure = glecma_symbol_for(call->agent, call->args[0], &call->result, &f);
-  if (call->failure != GLECMA_OK) {
-    return GLECMA_KSTATUS_RETRY_MEMORY;
+  call->failure = glecma_atom_from_string_polled(call->agent, call->args[0], &key, &poll, &f);
+  if (poll.aborted) {
+    return GLECMA_KSTATUS_UNWIND;
   }
-  // Reported once the symbol is registered: a refused allocation has then done no work to repeat, and an unwind here
-  // leaves a registry entry the next call finds.
-  return glecma_kernel_work(call, length) ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_UNWIND;
+  if (call->failure == GLECMA_OK) {
+    call->failure = glecma_symbol_for(call->agent, key, &call->result, &f);
+  }
+  return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
 }
 
 /* error_is_error(value): Error.isError (clause 20.5.2.2), whether it is an object with [[ErrorData]]. */

@@ -250,6 +250,12 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_obj_delete(GLECMA_Agent * agent, GLECMA
     GLECMA_Outcome * out, GLECMA_Failure * failure);
 GLECMA_INTERNAL_API GLECMA_Result glecma_obj_own_property_keys(GLECMA_Agent * agent, GLECMA_Handle object,
     GLECMA_Outcome * out, GLECMA_Failure * failure);
+/** @brief Whether the object's [[OwnPropertyKeys]] is the ordinary one or a String object's, which list storage and run
+ *  no script. */
+GLECMA_INTERNAL_API bool glecma_value_lists_own_keys(const GLECMA_Agent * agent, GLECMA_Value object);
+/** @brief The same, with more keys than are listed without a report of the work: the kernel `own_property_keys` is for
+ *  it. */
+GLECMA_INTERNAL_API bool glecma_value_has_many_keys(const GLECMA_Agent * agent, GLECMA_Value object);
 
 /* ---- The Ordinary methods (clause 10.1), for an exotic type's unchanged cases ---------- */
 

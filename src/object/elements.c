@@ -286,33 +286,80 @@ GLECMA_Value glecma_elements_value(GLECMA_Value object, const GLECMA_ElementFoun
   return ((const Vector *)glecma_cell_of(store))->words[found->entry];
 }
 
-static int compare_u32(const void * a, const void * b) {
-  uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
-  return x < y ? -1 : x > y;
+// Puts `n` indices in ascending order by their bytes, the lowest first, each pass keeping the order of the one before;
+// `spare` has room for as many. Answers which of the two holds them, or NULL when the caller stopped it.
+static uint32_t * sort_indices(uint32_t * a, uint32_t * spare, uint32_t n, GLECMA_WorkPoll * poll) {
+  for (uint32_t shift = 0; shift < 32u; shift += 8u) {
+    uint32_t start[257] = {0};
+    for (uint32_t i = 0; i < n;) {
+      const uint32_t from = i, end = n - i > GLECMA_WORK_CHUNK ? i + GLECMA_WORK_CHUNK : n;
+      for (; i < end; i++) {
+        start[((a[i] >> shift) & 0xFFu) + 1u]++;
+      }
+      if (!glecma_work_report(poll, end - from)) {
+        return NULL;
+      }
+    }
+    if (start[((a[0] >> shift) & 0xFFu) + 1u] == n) {
+      continue; // every index has the same byte here
+    }
+    for (uint32_t b = 0; b < 256u; b++) {
+      start[b + 1u] += start[b];
+    }
+    for (uint32_t i = 0; i < n;) {
+      const uint32_t from = i, end = n - i > GLECMA_WORK_CHUNK ? i + GLECMA_WORK_CHUNK : n;
+      for (; i < end; i++) {
+        spare[start[(a[i] >> shift) & 0xFFu]++] = a[i];
+      }
+      if (!glecma_work_report(poll, end - from)) {
+        return NULL;
+      }
+    }
+    uint32_t * t = a;
+    a = spare;
+    spare = t;
+  }
+  return a;
 }
 
-uint32_t glecma_elements_indices(GLECMA_Value object, uint32_t * out, uint32_t capacity) {
-  GLECMA_Value store = store_of(object);
-  GLECMA_ElementsForm form = form_of(store);
+uint32_t * glecma_elements_indices(GLECMA_Agent * agent, GLECMA_Handle object, uint32_t * room, uint32_t count,
+    GLECMA_WorkPoll * poll) {
+  // The store is found again after each report, which may move it; nothing else can change it.
+  GLECMA_Value store = store_of(glecma_hv(agent, object));
+  const GLECMA_ElementsForm form = form_of(store);
   uint32_t n = 0;
+  bool ascending = true;
   if (is_vector(form)) {
-    const Vector * v = glecma_cell_of(store);
-    for (uint32_t i = 0; i < v->length && n < capacity; i++) {
-      if (v->words[i] != GLECMA_HOLE) {
-        out[n++] = i;
+    for (uint32_t i = 0; n < count;) {
+      const Vector * v = glecma_cell_of(store_of(glecma_hv(agent, object)));
+      const uint32_t from = i, end = v->length - i > GLECMA_WORK_CHUNK ? i + GLECMA_WORK_CHUNK : v->length;
+      for (; i < end && n < count; i++) {
+        if (v->words[i] != GLECMA_HOLE) {
+          room[n++] = i;
+        }
+      }
+      if (!glecma_work_report(poll, i - from)) {
+        return NULL;
       }
     }
   } else if (form == GLECMA_ELEMENTS_SPARSE) {
-    const GLECMA_Dictionary * d = dict_of_map(store);
-    const uint32_t * info = glecma_dict_info((GLECMA_Dictionary *)d);
-    for (uint32_t e = 0; e < d->used && n < capacity; e++) {
-      if ((info[e] & GLECMA_INFO_DELETED) == 0) {
-        out[n++] = (uint32_t)glecma_key_index(d->entries[2u * e]);
+    for (uint32_t e = 0; n < count;) {
+      const GLECMA_Dictionary * d = dict_of_map(store_of(glecma_hv(agent, object)));
+      const uint32_t * info = glecma_dict_info((GLECMA_Dictionary *)d);
+      const uint32_t from = e, end = d->used - e > GLECMA_WORK_CHUNK ? e + GLECMA_WORK_CHUNK : d->used;
+      for (; e < end && n < count; e++) {
+        if ((info[e] & GLECMA_INFO_DELETED) == 0) {
+          const uint32_t index = (uint32_t)glecma_key_index(d->entries[2u * e]);
+          ascending = ascending && (n == 0 || room[n - 1u] < index);
+          room[n++] = index;
+        }
+      }
+      if (!glecma_work_report(poll, e - from)) {
+        return NULL;
       }
     }
-    qsort(out, n, sizeof(uint32_t), compare_u32);
   }
-  return n;
+  return ascending ? room : sort_indices(room, room + count, n, poll);
 }
 
 uint32_t glecma_elements_watch_bits(GLECMA_Value object) {
@@ -753,67 +800,105 @@ void glecma_elements_remove(GLECMA_Agent * agent, GLECMA_Value object, const GLE
   v->form = GLECMA_ELEMENTS_HOLEY;
 }
 
-void glecma_elements_truncate(GLECMA_Agent * agent, GLECMA_Value object, uint64_t length, uint64_t * out_length) {
+// Removes entry `e` of the map's dictionary as its [[Delete]] would (ArraySetLength deletes the elements one by one): a
+// watched one's watches end, and a write watch is told. Nothing here allocates.
+static void truncate_entry(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value dict, uint32_t e) {
+  GLECMA_Dictionary * d = glecma_cell_of(dict);
+  const uint32_t info = glecma_dict_info(d)[e], watch = glecma_info_watch(info);
+  GLECMA_Value key = d->entries[2u * e];
+  GLECMA_Value before = glecma_info_kind(info) == GLECMA_PROP_DATA ? d->entries[2u * e + 1u] : GLECMA_ABSENT;
+  glecma_dict_delete(agent, dict, sparse_slot(agent, e, d->used));
+  if (watch != 0) {
+    glecma_watch_forget(agent, object, key);
+    if ((watch & GLECMA_WATCH_WRITE) != 0) {
+      glecma_watch_notify(agent, GLECMA_WATCH_WRITE, object, key, before, GLECMA_ABSENT);
+    }
+  }
+}
+
+bool glecma_elements_truncate(GLECMA_Agent * agent, GLECMA_Handle object, uint64_t length, uint64_t * out_length,
+    GLECMA_WorkPoll * poll) {
+  // The object is found again after each report, which may move it; nothing else can change it.
   *out_length = length;
-  GLECMA_Value store = store_of(object);
-  GLECMA_ElementsForm form = form_of(store);
+  GLECMA_Value ow = glecma_hv(agent, object);
+  const GLECMA_ElementsForm form = form_of(store_of(ow));
   if (is_vector(form)) {
     // Every element of a vector is configurable: none stops the truncation.
-    Vector * v = glecma_cell_of(store);
-    if (length >= v->length) {
-      return;
-    }
-    uint32_t at = truncate_slot(agent, (uint32_t)length, v->length);
-    for (uint32_t i = at; i < v->length; i++) {
-      v->count -= v->words[i] != GLECMA_HOLE;
-    }
-    vector_shorten(agent, object, at);
-    return;
-  }
-  if (form != GLECMA_ELEMENTS_SPARSE) {
-    return;
-  }
-  // The highest element at or past `length` that is not configurable stops
-  // the deletion one above it; every element above that goes.
-  GLECMA_Value dict = ((const Map *)glecma_cell_of(store))->dict;
-  GLECMA_Dictionary * d = glecma_cell_of(dict);
-  const uint32_t * info = glecma_dict_info(d);
-  uint64_t stop = length;
-  for (uint32_t e = 0; e < d->used; e++) {
-    if ((info[e] & GLECMA_INFO_DELETED) != 0 || (info[e] & GLECMA_ATTR_CONFIGURABLE) != 0) {
-      continue;
-    }
-    uint64_t i = glecma_key_index(d->entries[2u * e]);
-    if (i >= length && i + 1u > stop) {
-      stop = i + 1u;
-    }
-  }
-  for (uint32_t e = d->used; e-- > 0;) {
-    // A delete from the end gives back the deleted entries below it, so
-    // `used` can fall below the next entry looked at.
-    if (e >= d->used) {
-      continue;
-    }
-    if ((info[e] & GLECMA_INFO_DELETED) == 0 && glecma_key_index(d->entries[2u * e]) >= stop) {
-      // Each element goes as its [[Delete]] would (ArraySetLength deletes
-      // them one by one): a watched one's watches end, and a write watch is
-      // told. Nothing here allocates.
-      uint32_t watch = glecma_info_watch(info[e]);
-      GLECMA_Value key = d->entries[2u * e];
-      GLECMA_Value before = glecma_info_kind(info[e]) == GLECMA_PROP_DATA ? d->entries[2u * e + 1u] : GLECMA_ABSENT;
-      glecma_dict_delete(agent, dict, sparse_slot(agent, e, d->used));
-      if (watch != 0) {
-        glecma_watch_forget(agent, object, key);
-        if ((watch & GLECMA_WATCH_WRITE) != 0) {
-          glecma_watch_notify(agent, GLECMA_WATCH_WRITE, object, key, before, GLECMA_ABSENT);
-        }
+    for (;;) {
+      ow = glecma_hv(agent, object);
+      if (!is_vector(form_of(store_of(ow)))) {
+        return true; // no element is left
+      }
+      Vector * v = glecma_cell_of(store_of(ow));
+      if (length >= v->length) {
+        return true;
+      }
+      const uint32_t end = v->length;
+      const uint32_t to = end - length > GLECMA_WORK_CHUNK ? end - GLECMA_WORK_CHUNK : (uint32_t)length;
+      const uint32_t at = truncate_slot(agent, to, end);
+      for (uint32_t i = at; i < end; i++) {
+        v->count -= v->words[i] != GLECMA_HOLE;
+      }
+      vector_shorten(agent, ow, at);
+      if (!glecma_work_report(poll, end - at)) {
+        return false;
       }
     }
   }
+  if (form != GLECMA_ELEMENTS_SPARSE) {
+    return true;
+  }
+  // The highest element at or past `length` that is not configurable stops the deletion one above it; every element
+  // above that goes.
+  GLECMA_Dictionary * d = dict_of_map(store_of(ow));
+  uint64_t stop = length;
+  for (uint32_t e = 0; e < d->used;) {
+    const uint32_t from = e, end = d->used - e > GLECMA_WORK_CHUNK ? e + GLECMA_WORK_CHUNK : d->used;
+    const uint32_t * info = glecma_dict_info(d);
+    for (; e < end; e++) {
+      if ((info[e] & GLECMA_INFO_DELETED) != 0 || (info[e] & GLECMA_ATTR_CONFIGURABLE) != 0) {
+        continue;
+      }
+      const uint64_t i = glecma_key_index(d->entries[2u * e]);
+      if (i >= length && i + 1u > stop) {
+        stop = i + 1u;
+      }
+    }
+    if (!glecma_work_report(poll, end - from)) {
+      return false;
+    }
+    d = dict_of_map(store_of(glecma_hv(agent, object)));
+  }
+  uint32_t done = 0;
+  for (uint32_t e = d->used; e-- > 0;) {
+    // A delete from the end gives back the deleted entries below it, so `used` can fall below the next entry looked at.
+    if (e < d->used && (glecma_dict_info(d)[e] & GLECMA_INFO_DELETED) == 0 && glecma_key_index(d->entries[2u * e]) >= stop) {
+      ow = glecma_hv(agent, object);
+      truncate_entry(agent, ow, ((const Map *)glecma_cell_of(store_of(ow)))->dict, e);
+    }
+    if (++done == GLECMA_WORK_CHUNK) {
+      done = 0;
+      if (!glecma_work_report(poll, GLECMA_WORK_CHUNK)) {
+        return false;
+      }
+      d = dict_of_map(store_of(glecma_hv(agent, object)));
+    }
+  }
   if (d->live == 0) {
-    set_store(agent, object, GLECMA_UNDEFINED);
+    set_store(agent, glecma_hv(agent, object), GLECMA_UNDEFINED);
   }
   *out_length = stop;
+  return true;
+}
+
+uint32_t glecma_elements_truncate_work(GLECMA_Value object, uint64_t length) {
+  GLECMA_Value store = store_of(object);
+  const GLECMA_ElementsForm form = form_of(store);
+  if (is_vector(form)) {
+    const uint32_t n = ((const Vector *)glecma_cell_of(store))->length;
+    return length < n ? n - (uint32_t)length : 0;
+  }
+  return form == GLECMA_ELEMENTS_SPARSE ? dict_of_map(store)->used : 0;
 }
 
 /* ---- Integrity levels ---------------------------------------------------------------------- */

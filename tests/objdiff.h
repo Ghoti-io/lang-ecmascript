@@ -780,7 +780,7 @@ struct Run {
       uint64_t length = lengths[pick(9)];
       trace << "truncate " << o << " " << length << "; ";
       uint64_t got = 0;
-      glecma_elements_truncate(agent, e.obj_word(o), length, &got);  // allocates nothing
+      glecma_elements_truncate(agent, e.obj(o), length, &got, nullptr);  // allocates nothing
       EXPECT_EQ(got, m.truncate(o, length)) << trace.str();
     } else {
       trace << "collect; ";

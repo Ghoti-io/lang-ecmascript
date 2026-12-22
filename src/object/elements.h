@@ -119,9 +119,11 @@ GLECMA_INTERNAL_API GLECMA_ElementFound glecma_elements_find(const GLECMA_Agent 
 /** @brief The value word of an element found: the value, an accessor pair,
  *  or a lazy slot's argument. */
 GLECMA_INTERNAL_API GLECMA_Value glecma_elements_value(GLECMA_Value object, const GLECMA_ElementFound * found);
-/** @brief Writes the present indices, ascending, to `out`, which has room
- *  for ::glecma_elements_count of them, and gives how many it wrote. */
-GLECMA_INTERNAL_API uint32_t glecma_elements_indices(GLECMA_Value object, uint32_t * out, uint32_t capacity);
+/** @brief The present indices, ascending: `count` of them, which is ::glecma_elements_count. `room` has places for twice
+ *  as many, the second half for sorting a map's; the answer is one of the halves, or NULL when `poll` stopped the walk.
+ *  Not a GC point but in a report to `poll`, which may be NULL. */
+GLECMA_INTERNAL_API uint32_t * glecma_elements_indices(GLECMA_Agent * agent, GLECMA_Handle object, uint32_t * room,
+    uint32_t count, GLECMA_WorkPoll * poll);
 /** @brief The union of the elements' watch bits. */
 GLECMA_INTERNAL_API uint32_t glecma_elements_watch_bits(GLECMA_Value object);
 
@@ -165,12 +167,15 @@ GLECMA_INTERNAL_API void glecma_elements_remove(GLECMA_Agent * agent, GLECMA_Val
  *   removes every element at `length` or above, from the highest down,
  *   stopping at the first that is not configurable. The vacated slots are
  *   cleared through the heap's range-clear entry before the length changes.
- *   Not a GC point, and it cannot fail.
+ *   Not a GC point but in a report to `poll`, which may be NULL.
  * @param length The new length: 0 to 2^32 - 1.
  * @param out_length `length`, or one past the element it stopped at.
+ * @return false when `poll` stopped it part way: the highest elements are gone, and `out_length` means nothing.
  */
-GLECMA_INTERNAL_API void glecma_elements_truncate(GLECMA_Agent * agent, GLECMA_Value object, uint64_t length,
-    uint64_t * out_length);
+GLECMA_INTERNAL_API bool glecma_elements_truncate(GLECMA_Agent * agent, GLECMA_Handle object, uint64_t length,
+    uint64_t * out_length, GLECMA_WorkPoll * poll);
+/** @brief The words ::glecma_elements_truncate would read or clear, at most. */
+GLECMA_INTERNAL_API uint32_t glecma_elements_truncate_work(GLECMA_Value object, uint64_t length);
 
 /* ---- Integrity levels --------------------------------------------------------------- */
 

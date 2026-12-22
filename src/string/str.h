@@ -56,6 +56,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "agent/agent.h"
+#include "core/work.h"
 #include "value/value.h"
 
 #include <ghoti.io/cutil/utf.h>
@@ -146,27 +147,24 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_string_concat(GLECMA_Agent * agent, GLE
 
 /** @brief The most code units a string operation handles between two reports of its work to a polling caller:
  *  the engine's poll interval (documentation/design.md, "Kernels"). */
-#define GLECMA_STRING_WORK_CHUNK 4096u
-
-/** @brief A caller that wants to know how much work a long string operation has done: `work` is called with each
- *  chunk's code units, between chunks, and answers false to stop (the run is unwinding). */
-typedef struct GLECMA_StringPoll {
-  bool (*work)(void * context, uint64_t units);
-  void * context;
-  bool aborted; ///< Set when `work` answered false; the operation then answered ::GLECMA_ERR_LIMIT.
-} GLECMA_StringPoll;
+#define GLECMA_STRING_WORK_CHUNK GLECMA_WORK_CHUNK
 
 /** @brief ::glecma_string_concat, reporting its work in chunks. `poll` may be NULL. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_string_concat_polled(GLECMA_Agent * agent, GLECMA_Handle a,
-    GLECMA_Handle b, GLECMA_Handle * out_handle, GLECMA_StringPoll * poll, GLECMA_Failure * failure);
+    GLECMA_Handle b, GLECMA_Handle * out_handle, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
 
 /** @brief ::glecma_string_compare in chunks that report their work; `out_order` is -1, 0 or 1. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_string_compare_polled(GLECMA_Agent * agent, GLECMA_Handle a,
-    GLECMA_Handle b, int * out_order, GLECMA_StringPoll * poll, GLECMA_Failure * failure);
+    GLECMA_Handle b, int * out_order, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
 
 /** @brief ::glecma_string_equal in chunks that report their work. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_string_equal_polled(GLECMA_Agent * agent, GLECMA_Handle a,
-    GLECMA_Handle b, bool * out_equal, GLECMA_StringPoll * poll, GLECMA_Failure * failure);
+    GLECMA_Handle b, bool * out_equal, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
+
+/** @brief Takes the string's hash, as ::glecma_string_hash, in chunks that report their work, and keeps it in the string,
+ *  so that whatever asks for it next reads no unit. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_string_hash_polled(GLECMA_Agent * agent, GLECMA_Handle s,
+    GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
 
 /**
  * @brief The substring of the units from `start` up to, not including, `end`
@@ -180,7 +178,7 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_string_substring(GLECMA_Agent * agent, 
 
 /** @brief ::glecma_string_substring, reporting its work in chunks. `poll` may be NULL. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_string_substring_polled(GLECMA_Agent * agent, GLECMA_Handle s,
-    uint32_t start, uint32_t end, GLECMA_Handle * out_handle, GLECMA_StringPoll * poll, GLECMA_Failure * failure);
+    uint32_t start, uint32_t end, GLECMA_Handle * out_handle, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
 
 /* ---- Reading a string ----------------------------------------------------- */
 

@@ -41,13 +41,13 @@ import sys
 POLLS = ('glecma_kernel_work(', 'glecma_charge_and_poll(', '_polled(')
 # The functions that are the poll itself, not kernels.
 INFRA = {'glecma_kernel_work', 'glecma_charge_and_poll', 'charge_and_poll', 'string_work',
-         # The unpolled wrappers of the polled string operations pass no poll.
+         # The unpolled wrappers of the polled operations pass no poll.
          'glecma_string_concat', 'glecma_string_equal', 'glecma_string_compare', 'glecma_string_equal_polled',
-         'glecma_string_substring'}
+         'glecma_string_substring', 'glecma_object_own_keys', 'string_own_property_keys'}
 # Bodies several entries share, by file: each polls, and only the entries of that file call it. An entry that calls one
 # reports its work through it.
 SHARED = {'str.c': {'copy_polled', 'concat_shared'}, 'kernel_global.c': {'transform', 'transform_work'}, 'kernel_bigint.c': {'incremental'},
-          'kernel_number.c': {'report_units'}, 'kernel_unicode.c': {'incremental'},
+          'kernel_object.c': {'element_work'}, 'kernel_number.c': {'report_units'}, 'kernel_unicode.c': {'incremental'},
           'kernel_string.c': {'string_work', 'put', 'put_repeated', 'find_lone', 'search_work', 'search_next', 'split_append'}}
 UNITS = {'ELEMENTS', 'STRING_CODE_UNITS', 'BYTES', 'BITS', 'SOURCE_CODE_UNITS', 'NONE'}
 CLASSES = {'BOUNDED', 'POLLED', 'INCREMENTAL'}
@@ -163,7 +163,7 @@ def main():
                 for poll in POLLS:
                     calls = body.count(poll)
                     if poll == '_polled(':
-                        calls = len(re.findall(r'glecma_string_\w+_polled\(', body))
+                        calls = len(re.findall(r'glecma_\w+_polled\(', body))
                         if fn.endswith('_polled'):
                             continue  # a polled operation passing its own poll along
                     if calls == 0 or fn in INFRA or fn in SHARED.get(name, ()):
@@ -181,7 +181,7 @@ def main():
     for r in rows:
         body = defined[r['entry']][1]
         reports = any(p in body for p in ('glecma_kernel_work(', 'glecma_charge_and_poll(')) or \
-            re.search(r'glecma_string_\w+_polled\(', body) is not None or \
+            re.search(r'glecma_\w+_polled\(', body) is not None or \
             any(re.search(r'\b%s\b' % f, body) for f in SHARED.get(defined[r['entry']][0], ()))
         if r['class'] in ('POLLED', 'INCREMENTAL') and not reports:
             fail('kernel %s is %s and its entry %s never reports work to the poll' % (r['id'], r['class'], r['entry']))

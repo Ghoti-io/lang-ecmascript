@@ -174,7 +174,7 @@ static void end_digits(Digits * d) {
 typedef struct Reader {
   GLECMA_Agent * agent;
   GLECMA_Handle string;
-  GLECMA_StringPoll * poll;
+  GLECMA_WorkPoll * poll;
   GLECMA_Value word;
   const uint8_t * bytes; // the units when they are held in eight bits, else NULL
   uint32_t length;
@@ -368,7 +368,7 @@ static bool read_number(Reader * r, double * out) {
 }
 
 /* A reader of the string a handle holds; false when it holds none. */
-static bool reader_open(Reader * r, GLECMA_Agent * agent, GLECMA_Handle string, GLECMA_StringPoll * poll) {
+static bool reader_open(Reader * r, GLECMA_Agent * agent, GLECMA_Handle string, GLECMA_WorkPoll * poll) {
   GLECMA_Value word = GLECMA_UNDEFINED;
   if (glecma_handle_get(agent, string, &word) != GLECMA_OK || !glecma_value_is_string(word)) {
     return false;
@@ -387,14 +387,14 @@ static bool reader_close(Reader * r, bool ok) {
   return ok;
 }
 
-bool glecma_string_to_number_polled(GLECMA_Agent * agent, GLECMA_Handle string, double * out, GLECMA_StringPoll * poll) {
+bool glecma_string_to_number_polled(GLECMA_Agent * agent, GLECMA_Handle string, double * out, GLECMA_WorkPoll * poll) {
   Reader r;
   *out = (double)NAN;
   return !reader_open(&r, agent, string, poll) || reader_close(&r, read_number(&r, out));
 }
 
 bool glecma_string_parse_float_polled(GLECMA_Agent * agent, GLECMA_Handle string, double * out,
-    GLECMA_StringPoll * poll) {
+    GLECMA_WorkPoll * poll) {
   Reader r;
   uint32_t i = 0;
   *out = (double)NAN;
@@ -403,7 +403,7 @@ bool glecma_string_parse_float_polled(GLECMA_Agent * agent, GLECMA_Handle string
 }
 
 bool glecma_string_parse_int_polled(GLECMA_Agent * agent, GLECMA_Handle string, int32_t radix, double * out,
-    GLECMA_StringPoll * poll) {
+    GLECMA_WorkPoll * poll) {
   Reader r;
   uint32_t i = 0;
   *out = (double)NAN;
@@ -431,6 +431,10 @@ bool glecma_string_parse_int_polled(GLECMA_Agent * agent, GLECMA_Handle string, 
 
 bool glecma_value_is_long_text(GLECMA_Value v) {
   return glecma_value_is_string(v) && glecma_string_value_length(v) >= GLECMA_STRING_WORK_CHUNK;
+}
+
+bool glecma_value_is_unkeyed_text(GLECMA_Value v) {
+  return glecma_value_is_long_text(v) && !glecma_string_value_is_atom(v);
 }
 
 GLECMA_ConvStatus glecma_fast_to_primitive(GLECMA_Value v, GLECMA_Value * out) {
@@ -495,6 +499,10 @@ GLECMA_Result glecma_fast_to_string(GLECMA_Agent * agent, GLECMA_Value v, GLECMA
 GLECMA_Result glecma_fast_to_property_key(GLECMA_Agent * agent, GLECMA_Value v, GLECMA_Handle * out,
     GLECMA_ConvStatus * status, GLECMA_Failure * failure) {
   *status = GLECMA_CONV_DONE;
+  if (glecma_value_is_unkeyed_text(v)) {
+    *status = GLECMA_CONV_DECLINED;
+    return GLECMA_OK;
+  }
   if (glecma_value_is_symbol(v)) {
     GLECMA_Handle h;
     GLECMA_Result r = glecma_handle_new(agent, v, &h, failure);

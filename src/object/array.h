@@ -52,6 +52,13 @@ GLECMA_INTERNAL_API bool glecma_value_is_array(const GLECMA_Agent * agent, GLECM
 GLECMA_INTERNAL_API GLECMA_Result glecma_array_length(GLECMA_Agent * agent, GLECMA_Handle array, uint32_t * out,
     GLECMA_Failure * failure);
 
+/** @brief ArraySetLength's lowering of a length (clause 10.4.2.4 from step 14): the elements at `new_length` and above
+ *  go, from the highest down, stopping at one that is not configurable, then `length` is set, and made not writable with
+ *  `freeze`. `out` is DONE with whether all of them went. The caller has seen that `length` is writable and above
+ *  `new_length`. In parts that report their work to `poll`, which may be NULL. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_array_truncate(GLECMA_Agent * agent, GLECMA_Handle array, double new_length,
+    bool freeze, GLECMA_WorkPoll * poll, GLECMA_Outcome * out, GLECMA_Failure * failure);
+
 /** @brief CreateDataPropertyOrThrow at index `length` and the length one more (an array literal's element), or one hole. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_array_append(GLECMA_Agent * agent, GLECMA_Handle array, GLECMA_Handle value,
     bool hole, GLECMA_Outcome * out, GLECMA_Failure * failure);

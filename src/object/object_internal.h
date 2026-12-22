@@ -33,6 +33,7 @@
 
 #include "agent/agent_internal.h"
 #include "core/core_internal.h"
+#include "core/work.h"
 #include "object/object.h"
 
 #include <ghoti.io/runtime-core/b/budget.h>

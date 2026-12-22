@@ -2452,8 +2452,8 @@ free units at one or both ends; it is not a string, and only views name it. A vi
 No unit that a view can see is ever written again, so a view is as immutable as any string, and reading one never allocates:
 that is the difference from a rope, which must be flattened by the first read, inside an operation that may not be able to
 allocate, and whose depth has to be bounded. A view has the form of the text it shares, so a part of sixteen-bit text stays in
-that form even when its own units would fit in eight; every string that holds its own text is in the form its units decide. An atom
-always holds its own text. The measurement is in `documentation/benchmarks.md` ("Strings").
+that form even when its own units would fit in eight; every string that holds its own text is in the form its units decide. A
+string that becomes an atom stays the string it was, a view included. The measurement is in `documentation/benchmarks.md` ("Strings").
 
 ### Choosing the representation
 
@@ -3043,7 +3043,7 @@ store. Removing the last element of a vector shortens it past the holes
 below it; removing one in the middle leaves a hole. Neither allocates: a
 vector is never shrunk on a delete, and the store goes when the count
 reaches zero. The truncate primitive, `glecma_elements_truncate(object,
-length)`, is what an array's `length` will use: it removes every element at
+length)`, is what an array's `length` uses: it removes every element at
 the new length and above, highest first, and stops at the first that is not
 configurable, giving the length it stopped at (one past that element), as
 ArraySetLength does. Planted 206, a truncation that lowers the length without
@@ -4828,6 +4828,19 @@ result can depend on, so `Number`, `parseFloat` and `parseInt` need no copy of t
 Measured on an x86-64 host at the longest string the default options allow, 2^30 - 1 digits: `+s` was 4.3 s with no poll inside, and
 its longest wait is now 0.3 to 8 ms on a host under load (the time between two polls is 20 us of work); `parseFloat` polled while it
 looked for the end of the numeral and then read it in 1.5 s without one.
+
+**A long string as a property key.** To be a key a string is made an atom, which hashes all of it and compares all of it with an atom
+that has its hash and its length. A string that is long and is no atom yet is therefore never converted by an instruction
+(`glecma_fast_to_property_key` declines it): the instruction first runs the kernel `string_to_key` on the slot the key is in, which
+leaves the atom there, and goes on as for any key. `Symbol.for` interns its key the same way, so its registry compares no text. A name
+that a computed key gives a function is built by `string_concat` when it is long. A name written in the source is not covered: it is
+hashed in one step each time it is used, and `literal_length` bounds it.
+
+**Operations that walk an object.** `[[OwnPropertyKeys]]` of an ordinary object, an array or a String object with more than 4096 keys is
+the kernel `own_property_keys`, whose sort of a map's indices is by their bytes and so has a bound on each step. Lowering an array's
+`length` past more than 4096 elements is the kernel `array_truncate`; the elements go before `length` is lowered, so a run that is
+ended inside has an array with elements missing at its end and never one with an element past its `length`. What still takes one step
+is a copy of a store of words: a vector that grows or becomes a map, a dictionary that grows, a table of atoms that is built again.
 
 ### Incremental kernels
 

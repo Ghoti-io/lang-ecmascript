@@ -544,17 +544,17 @@ TEST(ElementTruncate, EachFormTruncatesAndClearsWhatItDrops) {
     GLECMA_Handle o = filled(w, form, 12);
     collect(w);
     uint64_t length = 0;
-    glecma_elements_truncate(w.agent, get(w.agent, o), 20, &length);
+    glecma_elements_truncate(w.agent, o, 20, &length, nullptr);
     EXPECT_EQ(length, 20u) << "past the end: nothing goes";
     EXPECT_EQ(stats_of(w.agent, o).count, form == GLECMA_ELEMENTS_HOLEY ? 11u : 12u);
-    glecma_elements_truncate(w.agent, get(w.agent, o), 5, &length);
+    glecma_elements_truncate(w.agent, o, 5, &length, nullptr);
     EXPECT_EQ(length, 5u);
     collect(w);
     for (uint64_t i = 5; i < 12; i++) {
       EXPECT_FALSE(has_own(w.agent, o, index_key(w.agent, i))) << i;
     }
     EXPECT_TRUE(has_own(w.agent, o, index_key(w.agent, 4)));
-    glecma_elements_truncate(w.agent, get(w.agent, o), 0, &length);
+    glecma_elements_truncate(w.agent, o, 0, &length, nullptr);
     if (form == GLECMA_ELEMENTS_SPARSE) {
       EXPECT_EQ(length, 4u) << "element 3 is not configurable";
       EXPECT_TRUE(has_own(w.agent, o, index_key(w.agent, 3)));
@@ -596,7 +596,7 @@ TEST(ElementTruncate, AWeakReadAndARangeClearAreNotGcPoints) {
   ASSERT_EQ(glecma_atom_from_latin1(w.agent, reinterpret_cast<const uint8_t *>("kept"), 4, &again, nullptr), GLECMA_OK);
   EXPECT_EQ(get(w.agent, again), get(w.agent, atom)) << "the weak read found the atom";
   uint64_t length = 0;
-  glecma_elements_truncate(w.agent, get(w.agent, o), 3, &length);
+  glecma_elements_truncate(w.agent, o, 3, &length, nullptr);
   EXPECT_EQ(length, 3u);
   EXPECT_EQ(counts(), before) << "a weak read or a range clear acted as a GC point";
   GLECMA_Handle fresh;

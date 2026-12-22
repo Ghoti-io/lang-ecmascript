@@ -585,3 +585,9 @@
 562|a-search-is-not-polled|The search for a pattern in a long string reports no work, so no terminate request is seen inside it|562-a-search-is-not-polled.patch|test-quiet
 563|a-scope-s-unwind-loses-its-result|A fuel scope that runs out inside a kernel ends the run in GRCORE_ERR_INTERNAL, because the frames are dropped before core reads the unwind|563-a-scope-s-unwind-loses-its-result.patch|test-quiet
 564|a-destroyed-context-keeps-its-units|A context destroyed with the frames of a run on its stack leaves the units they hold|564-a-destroyed-context-keeps-its-units.patch|test-quiet
+565|a-long-key-is-made-in-one-step|A long string that becomes a property key is hashed by the instruction itself, with no poll|565-a-long-key-is-made-in-one-step.patch|test-quiet
+566|a-long-truncation-is-one-step|Lowering the length of an array deletes every element inside the instruction, with no poll|566-a-long-truncation-is-one-step.patch|test-quiet
+567|a-long-key-list-is-one-step|The keys of an object are listed with no poll however many they are|567-a-long-key-list-is-one-step.patch|test-quiet
+568|the-index-sort-stops-a-byte-early|The sort of an object's indices leaves out their highest byte|568-the-index-sort-stops-a-byte-early.patch|test-quiet
+569|an-equal-hash-is-an-equal-key|A string interned in parts is given the atom of any string with its hash and its length|569-an-equal-hash-is-an-equal-key.patch|test-quiet
+570|the-hash-in-parts-drops-its-tail|The hash of a long string taken in parts leaves out the units after the last whole group of four|570-the-hash-in-parts-drops-its-tail.patch|test-quiet

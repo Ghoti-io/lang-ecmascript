@@ -187,6 +187,17 @@ static bool string_work(void * context, uint64_t units) {
   return glecma_kernel_work(context, units);
 }
 
+/* string_to_key(string): the string's atom, which is the String itself or one equal to it. ToPropertyKey of a long String
+ * (clause 7.1.19) is this: the text is hashed and compared here, and an atom is a key without being read again. */
+GLECMA_KernelStatus glecma_kernel_string_to_key(GLECMA_KernelCall * call) {
+  if (call->argc != 1 || !glecma_value_is_string(operand(call, 0))) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  GLECMA_WorkPoll poll = {string_work, call, false};
+  const GLECMA_Result r = glecma_atom_from_string_polled(call->agent, call->args[0], &call->result, &poll, NULL);
+  return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : poll.aborted ? GLECMA_KSTATUS_UNWIND : refused(call, r);
+}
+
 /* string_substring(string, start, end): the units from `start` up to `end`, each held to the string's bounds; the empty
  * string when they cross. */
 GLECMA_KernelStatus glecma_kernel_string_substring(GLECMA_KernelCall * call) {
@@ -196,7 +207,7 @@ GLECMA_KernelStatus glecma_kernel_string_substring(GLECMA_KernelCall * call) {
   const uint32_t n = glecma_string_value_length(operand(call, 0));
   const uint32_t start = index_operand(call, 1, n);
   const uint32_t end = index_operand(call, 2, n);
-  GLECMA_StringPoll poll = {string_work, call, false};
+  GLECMA_WorkPoll poll = {string_work, call, false};
   const GLECMA_Result r = glecma_string_substring_polled(call->agent, call->args[0], start, end > start ? end : start,
       &call->result, &poll, NULL);
   return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : poll.aborted ? GLECMA_KSTATUS_UNWIND : refused(call, r);
@@ -566,7 +577,7 @@ GLECMA_KernelStatus glecma_kernel_string_trim(GLECMA_KernelCall * call) {
       return GLECMA_KSTATUS_UNWIND;
     }
   }
-  GLECMA_StringPoll poll = {string_work, call, false};
+  GLECMA_WorkPoll poll = {string_work, call, false};
   const GLECMA_Result r = glecma_string_substring_polled(call->agent, call->args[0], start, end, &call->result, &poll, NULL);
   return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : poll.aborted ? GLECMA_KSTATUS_UNWIND : refused(call, r);
 }
@@ -969,7 +980,7 @@ static GLECMA_Result current_intrinsic(GLECMA_Agent * agent, GLECMA_Intrinsic wh
 
 /* Adds units `start` to `end` of the string to the array; the string `whole` itself when they are all of it. */
 static GLECMA_Result split_append(GLECMA_KernelCall * call, GLECMA_Handle array, uint32_t start, uint32_t end,
-    GLECMA_StringPoll * poll) {
+    GLECMA_WorkPoll * poll) {
   GLECMA_Agent * agent = call->agent;
   GLECMA_Result r = glecma_scope_open(agent, NULL);
   if (r != GLECMA_OK) {
@@ -1009,7 +1020,7 @@ GLECMA_KernelStatus glecma_kernel_string_split(GLECMA_KernelCall * call) {
   call->result = array;
   Search s;
   search_begin(&s, call, call->args[0], call->args[whole ? 0 : 1], false);
-  GLECMA_StringPoll poll = {string_work, call, false};
+  GLECMA_WorkPoll poll = {string_work, call, false};
   const uint32_t n = s.n, m = whole ? 0u : s.m;
   if (limit == 0.0 || (n == 0 && !whole && m == 0)) {
     return GLECMA_KSTATUS_DONE;

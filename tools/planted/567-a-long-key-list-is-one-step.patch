@@ -1,0 +1,11 @@
+--- a/src/object/methods.c
++++ b/src/object/methods.c
+@@ -471,7 +471,7 @@
+ bool glecma_value_has_many_keys(const GLECMA_Agent * agent, GLECMA_Value object) {
+   const uint32_t n = glecma_value_is_string_object(agent, object) ? glecma_string_object_own_key_count(agent, object)
+                                                                   : glecma_object_own_key_count(object);
+-  return n > GLECMA_WORK_CHUNK && glecma_value_lists_own_keys(agent, object);
++  return n == UINT32_MAX && glecma_value_lists_own_keys(agent, object);
+ }
+ 
+ /* ---- Descriptors (clause 6.2.6) ------------------------------------------------------------------- */

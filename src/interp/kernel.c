@@ -130,7 +130,7 @@ static bool string_work(void * context, uint64_t units) {
 
 /* A failure of a string operation, as the kernel's status: the cap is a RangeError, anything else a refusal. */
 static GLECMA_KernelStatus string_failure(GLECMA_KernelCall * call, GLECMA_Result r, const GLECMA_Failure * f,
-    const GLECMA_StringPoll * poll) {
+    const GLECMA_WorkPoll * poll) {
   if (poll->aborted) {
     return GLECMA_KSTATUS_UNWIND;
   }
@@ -146,7 +146,7 @@ static GLECMA_KernelStatus string_failure(GLECMA_KernelCall * call, GLECMA_Resul
 }
 
 GLECMA_KernelStatus glecma_kernel_string_concat(GLECMA_KernelCall * call) {
-  GLECMA_StringPoll poll = {string_work, call, false};
+  GLECMA_WorkPoll poll = {string_work, call, false};
   GLECMA_Failure f = GLECMA_FAILURE_INIT;
   GLECMA_Result r = glecma_string_concat_polled(call->agent, call->args[0], call->args[1], &call->result, &poll, &f);
   if (r != GLECMA_OK) {
@@ -157,7 +157,7 @@ GLECMA_KernelStatus glecma_kernel_string_concat(GLECMA_KernelCall * call) {
 
 /* The order of two strings as a Number: -1, 0 or 1. */
 GLECMA_KernelStatus glecma_kernel_string_compare(GLECMA_KernelCall * call) {
-  GLECMA_StringPoll poll = {string_work, call, false};
+  GLECMA_WorkPoll poll = {string_work, call, false};
   GLECMA_Failure f = GLECMA_FAILURE_INIT;
   int order = 0;
   GLECMA_Result r = glecma_string_compare_polled(call->agent, call->args[0], call->args[1], &order, &poll, &f);
@@ -170,7 +170,7 @@ GLECMA_KernelStatus glecma_kernel_string_compare(GLECMA_KernelCall * call) {
 
 /* Whether two strings are equal, as a Boolean. */
 GLECMA_KernelStatus glecma_kernel_string_equal(GLECMA_KernelCall * call) {
-  GLECMA_StringPoll poll = {string_work, call, false};
+  GLECMA_WorkPoll poll = {string_work, call, false};
   GLECMA_Failure f = GLECMA_FAILURE_INIT;
   bool equal = false;
   GLECMA_Result r = glecma_string_equal_polled(call->agent, call->args[0], call->args[1], &equal, &poll, &f);
@@ -190,7 +190,7 @@ GLECMA_KernelStatus glecma_kernel_object_is(GLECMA_KernelCall * call) {
   }
   bool same = false;
   if (glecma_value_is_string(x) && glecma_value_is_string(y)) {
-    GLECMA_StringPoll poll = {string_work, call, false};
+    GLECMA_WorkPoll poll = {string_work, call, false};
     GLECMA_Failure f = GLECMA_FAILURE_INIT;
     GLECMA_Result r = glecma_string_equal_polled(call->agent, call->args[0], call->args[1], &same, &poll, &f);
     if (r != GLECMA_OK) {

@@ -1232,7 +1232,7 @@ function _routine_proxy_own_property_keys(O) {
     if (typeof k !== "string" && typeof k !== "symbol") {
       %Throw("PROXY_OWNKEYS_ELEMENT");
     }
-    %CreateDataPropertyOrThrow(keys, i, k);
+    %CreateDataPropertyOrThrow(keys, i, %ToPropertyKey(k));
   }
   for (let i = 0; i < length; i++) {
     const k = keys[i];
@@ -1260,7 +1260,7 @@ function _routine_proxy_own_property_keys(O) {
     }
   }
   if (extensible && nfixed === 0) {
-    return %Ordinary("KeyList", keys, length);
+    return %Routine("list_of_keys", keys, length);
   }
   let left = length;
   for (let i = 0; i < nfixed; i++) {
@@ -1272,7 +1272,7 @@ function _routine_proxy_own_property_keys(O) {
     left = left - 1;
   }
   if (extensible) {
-    return %Ordinary("KeyList", keys, length);
+    return %Routine("list_of_keys", keys, length);
   }
   for (let i = 0; i < nfree; i++) {
     const k = free[i];
@@ -1285,7 +1285,7 @@ function _routine_proxy_own_property_keys(O) {
   if (left !== 0) {
     %Throw("PROXY_OWNKEYS_EXTRA");
   }
-  return %Ordinary("KeyList", keys, length);
+  return %Routine("list_of_keys", keys, length);
 }
 
 // [[Call]] (clause 10.5.12): `Args` is the list of the arguments, undefined for none.
@@ -1320,6 +1320,15 @@ function _routine_proxy_construct(O, Args, NewTarget) {
     %Throw("PROXY_CONSTRUCT_RESULT");
   }
   return made;
+}
+
+// The engine's list of the property keys that are the first `length` elements of an array of the engine's own.
+function _routine_list_of_keys(keys, length) {
+  const list = %Ordinary("KeyList", length);
+  for (let i = 0; i < length; i++) {
+    %Ordinary("ListSet", list, i, keys[i]);
+  }
+  return list;
 }
 
 // CreateArrayFromList (clause 7.3.18) of an engine list of arguments, undefined for none.
@@ -1934,6 +1943,11 @@ function _routine_array_set_length(A, Desc) {
     %CreateDataPropertyOrThrow(d, "configurable", Desc.configurable);
   }
   return %InternalMethod("DefineOwnProperty", A, "length", d);
+}
+
+// ArraySetLength's deletions (clause 10.4.2.4 from step 14) when there are many.
+function _routine_array_truncate(A, length, writable) {
+  return %array_truncate(A, length, writable);
 }
 
 // The Array constructor (clause 23.1.1.1).

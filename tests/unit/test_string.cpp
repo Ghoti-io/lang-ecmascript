@@ -351,6 +351,30 @@ TEST(StringViews, SharedTextAgreesWithTheReference) {
   EXPECT_GT(views, 500u) << "the sweep made few strings that share";
 }
 
+// The hash taken in parts is the hash, at every length about a whole number of parts and in both forms, and is kept.
+TEST(StringHash, InPartsItIsTheSame) {
+  World w;
+  Scope scope(w.agent);
+  std::mt19937_64 rng(97);
+  for (uint32_t parts = 0; parts < 3; parts++) {
+    for (uint32_t past = 0; past < 11; past++) {
+      const uint32_t n = parts * GLECMA_WORK_CHUNK + past - (parts != 0 ? 5u : 0u);
+      for (uint32_t top : {0xFFu, 0xFFFFu}) {
+        U16 text(n, u'\0');
+        for (char16_t & u : text) {
+          u = static_cast<char16_t>(rng() & top);
+        }
+        GLECMA_Handle s = make16(w.agent, text);
+        ASSERT_EQ(glecma_string_hash_polled(w.agent, s, nullptr, nullptr), GLECMA_OK);
+        uint32_t kept = 0;
+        ASSERT_EQ(glecma_string_hash(w.agent, s, &kept), GLECMA_OK);
+        EXPECT_EQ(kept, glecma_string_hash_units(w.agent->hash_seed, reinterpret_cast<const uint16_t *>(text.data()), n))
+            << n << " units to " << top;
+      }
+    }
+  }
+}
+
 namespace {
 
 // The units an operation reports to its poll, summed over a loop.
@@ -369,7 +393,7 @@ uint64_t work_of_loop(Loop loop, uint32_t n) {
   World w;
   Scope scope(w.agent);
   Work work;
-  GLECMA_StringPoll poll = {Work::take, &work, false};
+  GLECMA_WorkPoll poll = {Work::take, &work, false};
   GLECMA_Handle s = loop == SHORTEN ? make16(w.agent, run_of(n, u'a')) : make16(w.agent, u"x"), x = make16(w.agent, u"y");
   for (uint32_t i = 1; i < n; i++) {
     Scope inner(w.agent);

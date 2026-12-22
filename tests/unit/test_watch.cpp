@@ -337,7 +337,7 @@ TEST(Watches, AnElementIsWatchedByTheSameRoutes) {
   EXPECT_TRUE(d.setp(o, index_key(a, 1), num(a, 10), o).b);
   EXPECT_TRUE(watcher.take().empty()) << "an unwatched element";
   uint64_t length = 0;
-  glecma_elements_truncate(a, get(a, o), 3, &length);
+  glecma_elements_truncate(a, o, 3, &length, nullptr);
   EXPECT_EQ(length, 3u);
   expect_one(a, watcher.take(), GLECMA_WATCH_WRITE, o, k3, n(3), GLECMA_ABSENT, "a truncated element");
   EXPECT_EQ(glecma_watch_count(a), 2u);

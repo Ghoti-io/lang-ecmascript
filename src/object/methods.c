@@ -36,6 +36,7 @@
 #include "object/function.h"
 #include "object/methods.h"
 #include "object/object_internal.h"
+#include "object/string_object.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -460,6 +461,17 @@ GLECMA_Result glecma_obj_own_property_keys(GLECMA_Agent * agent, GLECMA_Handle o
   const GLECMA_ObjectMethods * m = NULL;
   GLECMA_Result r = dispatch_begin(agent, object, GLECMA_NO_HANDLE, false, out, &m, failure);
   return r == GLECMA_OK ? m->own_property_keys(agent, object, out, failure) : r;
+}
+
+bool glecma_value_lists_own_keys(const GLECMA_Agent * agent, GLECMA_Value object) {
+  return glecma_methods_of(agent, object)->own_property_keys == glecma_ordinary_own_property_keys ||
+      glecma_value_is_string_object(agent, object);
+}
+
+bool glecma_value_has_many_keys(const GLECMA_Agent * agent, GLECMA_Value object) {
+  const uint32_t n = glecma_value_is_string_object(agent, object) ? glecma_string_object_own_key_count(agent, object)
+                                                                  : glecma_object_own_key_count(object);
+  return n > GLECMA_WORK_CHUNK && glecma_value_lists_own_keys(agent, object);
 }
 
 /* ---- Descriptors (clause 6.2.6) ------------------------------------------------------------------- */

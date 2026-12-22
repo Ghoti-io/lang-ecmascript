@@ -1,7 +1,7 @@
 # One row per kernel (tools/check-kernels.py): id, the adversarial operand, its size in work units, the fuel scope budget the row runs under.
 # operand: string_pair = the same long Latin-1 string twice (this, this), result of a prior concat for compare; string_key = such a string, for a kernel that allocates one small object whatever its length (no memory-budget row); bound_chain = a function bound `units` times with forty arguments each.
 # operand: text_<kernel> = the arguments under which that kernel of String reads the whole of a string of `units` units, listed in tests/unit/test_kernels.cpp; measured_<kernel> = the same, for a kernel that reads the text to learn how much to allocate, so that work comes before its refusal.
-# operand: bigint = a BigInt of `units` bits; bigint_op, bigint_add = the same, with the operator number 2 or 0 as the first operand; bigint_width = the same, with its width as the first; digits = a string of `units` decimal digits; number = the least subnormal Number, whose text is the longest, with `units` as the second operand; accumulator = no accumulator yet, and that Number; script_function = a script function whose source is `units` code units long; array = an array of `units` elements; argument_list = the list of `units` arguments a call keeps.
+# operand: bigint = a BigInt of `units` bits; bigint_op, bigint_add = the same, with the operator number 2 or 0 as the first operand; bigint_width = the same, with its width as the first; digits = a string of `units` decimal digits; number = the least subnormal Number, whose text is the longest, with `units` as the second operand; accumulator = no accumulator yet, and that Number; script_function = a script function whose source is `units` code units long; array = an array of `units` elements; array_and_zero = the same, with zero as the second operand; argument_list = the list of `units` arguments a call keeps.
 id	operand	units	fuel_budget
 string_concat	string_pair	1000000	200
 string_compare	string_pair	1000000	200
@@ -106,6 +106,9 @@ math_hypot_step	accumulator	1000	200
 math_hypot_result	accumulator	1000	200
 math_random	string_pair	1000	200
 string_to_number	digits	1000000	200
+string_to_key	string_pair	1000000	200
+array_truncate	array_and_zero	50000	200
+own_property_keys	array	50000	200
 string_substring	text_substring	1000000	200
 string_unit_at	string_pair	1000	200
 string_search	text_search	1000000	200

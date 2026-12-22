@@ -66,6 +66,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "agent/agent.h"
+#include "string/str.h"
 #include "value/value.h"
 
 #include <ghoti.io/runtime-heap/type.h>
@@ -128,6 +129,12 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_atom_from_utf16(GLECMA_Agent * agent, c
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_atom_from_string(GLECMA_Agent * agent, GLECMA_Handle s,
     GLECMA_Handle * out_handle, GLECMA_Failure * failure);
+
+/** @brief ::glecma_atom_from_string in chunks that report their work: the string is hashed, and compared with the atom
+ *  that has its hash and its length, a chunk at a time. Once it has answered, the atom's hash is known, so making a key
+ *  of it or finding it in an object reads no unit. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_atom_from_string_polled(GLECMA_Agent * agent, GLECMA_Handle s,
+    GLECMA_Handle * out_handle, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
 
 /** @brief Whether a word is an atom of the agent's heap. */
 GLECMA_INTERNAL_API bool glecma_value_is_atom(const GLECMA_Agent * agent, GLECMA_Value v);

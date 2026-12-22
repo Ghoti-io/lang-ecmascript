@@ -27,6 +27,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "object/array.h"
+#include "object/elements.h"
 
 #include "agent/agent_internal.h"
 #include "heap/heap.h"
@@ -123,71 +124,31 @@ static GLECMA_Result array_set_length(GLECMA_Agent * agent, GLECMA_Handle array,
   if (!old_writable) {
     return glecma_done_boolean(out, false, failure);
   }
-  bool new_writable = !has_writable || desc->writable;
-  // Step 15: the length first, still writable, so that the deletions below can stop it part way.
-  r = define_length(agent, array, new_length, true, true, true, out, failure);
-  if (r != GLECMA_OK || !out->boolean) {
-    return r;
+  const bool freeze = has_writable && !desc->writable;
+  if (glecma_elements_truncate_work(glecma_hv(agent, array), (uint64_t)new_length) > GLECMA_WORK_CHUNK) {
+    // More than one interval's work: the routine's kernel does it, reporting as it goes.
+    const GLECMA_Handle args[3] = {array, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+    const GLECMA_Value words[3] = {GLECMA_UNDEFINED, glecma_number(new_length), glecma_value_from_bool(!freeze)};
+    return glecma_delegate_routine(agent, out, GLECMA_ROUTINE_ARRAY_TRUNCATE, 3, args, words, failure);
   }
-  GLECMA_Outcome keys = GLECMA_OUTCOME_INIT;
-  r = glecma_outcome_prepare(agent, &keys, failure);
-  if (r == GLECMA_OK) {
-    r = glecma_ordinary_own_property_keys(agent, array, &keys, failure);
+  return glecma_array_truncate(agent, array, new_length, freeze, NULL, out, failure);
+}
+
+GLECMA_Result glecma_array_truncate(GLECMA_Agent * agent, GLECMA_Handle array, double new_length, bool freeze,
+    GLECMA_WorkPoll * poll, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  // The elements go before `length` is lowered, so that no element is ever past it, a run that ends in between included;
+  // nothing runs between the two that could tell. Done again after a refusal, this answers the same.
+  uint64_t reached = 0;
+  if (!glecma_elements_truncate(agent, array, (uint64_t)new_length, &reached, poll)) {
+    glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
+    return GLECMA_ERR_LIMIT;
   }
+  // An element that cannot be deleted stops the truncation just above it (step 17.d.i), and the answer is false.
+  GLECMA_Result r = define_length(agent, array, (double)reached, true, freeze, false, out, failure);
   if (r != GLECMA_OK) {
     return r;
   }
-  GLECMA_Value list = GLECMA_UNDEFINED;
-  (void)glecma_handle_get(agent, keys.value, &list);
-  uint32_t n = 0;
-  (void)glecma_slots_value_words(list, &n);
-  for (uint32_t i = n; i > 0; i--) {
-    GLECMA_Result s = glecma_scope_open(agent, failure);
-    if (s != GLECMA_OK) {
-      return s;
-    }
-    (void)glecma_handle_get(agent, keys.value, &list);
-    const GLECMA_Value * words = glecma_slots_value_words(list, &n);
-    GLECMA_Value kw = words[i - 1u];
-    if (!glecma_key_is_array_index(kw) || (double)glecma_key_index(kw) < new_length) {
-      (void)glecma_scope_close(agent);
-      if (glecma_key_is_array_index(kw)) {
-        break;
-      }
-      continue;
-    }
-    GLECMA_Handle kh;
-    GLECMA_Outcome del = GLECMA_OUTCOME_INIT;
-    s = glecma_handle_new(agent, kw, &kh, failure);
-    if (s == GLECMA_OK) {
-      s = glecma_outcome_prepare(agent, &del, failure);
-    }
-    if (s == GLECMA_OK) {
-      s = glecma_ordinary_delete_property(agent, array, kh, &del, failure);
-    }
-    if (s != GLECMA_OK) {
-      (void)glecma_scope_close(agent);
-      return s;
-    }
-    bool deleted = del.completion == GLECMA_DONE && del.boolean;
-    uint64_t index = glecma_key_index(kw);
-    (void)glecma_scope_close(agent);
-    if (!deleted) {
-      // A property that cannot be deleted stops the truncation just above it (step 17.d.i).
-      r = define_length(agent, array, (double)index + 1.0, true, !new_writable, false, out, failure);
-      if (r != GLECMA_OK) {
-        return r;
-      }
-      return glecma_done_boolean(out, false, failure);
-    }
-  }
-  if (!new_writable) {
-    r = define_length(agent, array, 0.0, false, true, false, out, failure);
-    if (r != GLECMA_OK) {
-      return r;
-    }
-  }
-  return glecma_done_boolean(out, true, failure);
+  return glecma_done_boolean(out, (double)reached == new_length, failure);
 }
 
 static GLECMA_Result array_define_own_property(GLECMA_Agent * agent, GLECMA_Handle array, GLECMA_Handle key,

@@ -1,0 +1,11 @@
+--- a/src/interp/convert.c
++++ b/src/interp/convert.c
+@@ -434,7 +434,7 @@
+ }
+ 
+ bool glecma_value_is_unkeyed_text(GLECMA_Value v) {
+-  return glecma_value_is_long_text(v) && !glecma_string_value_is_atom(v);
++  return glecma_value_is_long_text(v) && v == GLECMA_UNDEFINED;
+ }
+ 
+ GLECMA_ConvStatus glecma_fast_to_primitive(GLECMA_Value v, GLECMA_Value * out) {

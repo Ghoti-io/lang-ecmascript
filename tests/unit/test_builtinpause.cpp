@@ -290,6 +290,18 @@ const LongText long_texts[] = {
     {"s.toUpperCase().length", "131072"}, {"u.toUpperCase().length", "131072"}, {"u.toLocaleLowerCase().length", "131072"},
     {"u.normalize('NFD').length", "262144"}, {"u.normalize().length", "131072"}, {"s.normalize('NFD').length", "131072"},
     {"s.localeCompare(t)", "0"}, {"u.localeCompare(s)", "1"},
+    // A property key, wherever an instruction or a routine makes one of the text.
+    {"({})[s]", "undefined"}, {"({})[u]", "undefined"}, {"var o = {}; o[s] = 3; o[t]", "3"}, {"s in {}", "false"},
+    {"delete ({})[s]", "true"}, {"({}).hasOwnProperty(s)", "false"}, {"Object.hasOwn({}, s)", "false"}, {"({[s]: 1})[t]", "1"},
+    {"({[s]() {}})[t].name === s", "true"}, {"Object.getOwnPropertyDescriptor({get [s]() { return 1; }}, t).get.name.length", "131076"},
+    {"Reflect.ownKeys({[Symbol(s)]() {}}).length", "1"}, {"({[Symbol(s)]: function () {}})[Symbol.iterator]", "undefined"},
+    {"(class { static [s] = 2; })[t]", "2"}, {"(class { static [s]() { return 4; } })[t]()", "4"},
+    {"({[s]: class {}})[t].name.length", "131072"}, {"({f() { return super[s]; }}).f()", "undefined"},
+    {"var o = {f() { super[s] = 5; }}; o.f(); o[t]", "5"}, {"Object.defineProperty({}, s, {value: 1})[t]", "1"},
+    {"Reflect.get({}, s)", "undefined"}, {"Reflect.set({}, s, 1)", "true"}, {"Object.fromEntries([[s, 1]])[t]", "1"},
+    {"var {[s]: v = 7} = {}; v", "7"}, {"Symbol.for(s) === Symbol.for(t)", "true"}, {"Symbol.for(s).description === t", "true"},
+    {"Reflect.ownKeys(new Proxy({}, {ownKeys() { return [s]; }}))[0] === t", "true"},
+    {"new Proxy({}, {get(o, k) { return k.length; }})[s]", "131072"},
 };
 const std::string kLongText =
     "var s = '1', t = '1', z = '0', u = '\\u0101', w = ' '; for (var i = 0; i < 17; i++) { s += s; t += t; z += z; u += u; w += w; } ";
@@ -360,6 +372,65 @@ TEST_P(LongTextPolls, ATerminateRequestEndsItInside) {
     const uint64_t at = all - kLongIntervals / 2; // half of the last operand's intervals are still to be read
     expect_ended_inside(machines, kLongText + row.operation, at);
   }
+}
+
+// The operations of an object that walk all of its elements or keys in one step of a program: each reports the work, keeps
+// a pause for the next guest poll and ends inside when it is asked to.
+struct LongWalk {
+  const char * setup;
+  const char * operation;
+  const char * answer;
+  uint64_t intervals; ///< The poll intervals the walk is at least.
+};
+const LongWalk long_walks[] = {
+    {"var a = s.slice(0, 20000).split('');", "a.length = 0; a.length + '/' + (0 in a)", "0/false", 4},
+    {"var a = s.slice(0, 20000).split('');", "a.length = 5; a.join('') + a[5]", "11111undefined", 4},
+    {"var a = s.slice(0, 20000).split(''); a[4000000000] = 1;", "a.length = 3; a.join()", "1,1,1", 8},
+    {"var a = s.slice(0, 20000).split(''); Object.defineProperty(a, 20, {value: 'x', configurable: false});",
+        "(function () { 'use strict'; try { a.length = 7; } catch (e) { return e.constructor.name + a.length + a[20] + (21 in a); } })()",
+        "TypeError21xfalse", 4},
+    {"var a = s.slice(0, 20000).split(''); Object.defineProperty(a, 20, {value: 'x', configurable: false});",
+        "[Reflect.defineProperty(a, 'length', {value: 7, writable: false}), a.length,"
+        " Object.getOwnPropertyDescriptor(a, 'length').writable].join()", "false,21,false", 4},
+    {"var a = s.slice(0, 20000).split('');",
+        "[Reflect.defineProperty(a, 'length', {value: 7, writable: false}), a.length,"
+        " Object.getOwnPropertyDescriptor(a, 'length').writable].join()", "true,7,false", 4},
+    {"var a = s.slice(0, 20000).split(''), n = 0;", "a.length = {valueOf() { n++; return 2; }}; a.length + '/' + n", "2/2", 4},
+    {"var a = s.slice(0, 10000).split('');", "Reflect.ownKeys(a).length", "10001", 4},
+    // Indices added out of order, which are sorted.
+    {"var a = {}; for (var i = 5000; i > 0; i--) { a[i * 700000] = i; } a.z = 1; a[Symbol.iterator] = 1; a[4294967295] = 1;",
+        "var k = Reflect.ownKeys(a); for (var i = 0; i < 5000 && k[i] === String((i + 1) * 700000); i++) {}"
+        " i + '/' + k.length + '/' + k[5000] + '/' + k[5001] + '/' + typeof k[5002]",
+        "5000/5003/z/4294967295/symbol", 7},
+    {"var a = {}; for (var i = 0; i < 5000; i++) { a['k' + i] = i; }", "var k = Reflect.ownKeys(a); k.length + k[0] + k[4999]",
+        "5000k0k4999", 1},
+    {"var a = new String(s.slice(0, 10000)); a.z = 1;", "var k = Reflect.ownKeys(a); k.length + k[9999] + k[10000] + k[10001]",
+        "100029999lengthz", 2},
+};
+
+class LongWalkPolls : public ::testing::TestWithParam<size_t> {};
+INSTANTIATE_TEST_SUITE_P(Each, LongWalkPolls, ::testing::Range(size_t{0}, std::size(long_walks)));
+
+TEST_P(LongWalkPolls, TheWorkIsPolledAndAPauseIsKept) {
+  Copies<Machine> machines = machine_copies();
+  const LongWalk & row = long_walks[GetParam()];
+  const std::string source = kLongText + row.setup;
+  const Outcome before = run(machines, source, 0, false);
+  const Outcome base = run(machines, source + row.operation, 0, false);
+  EXPECT_EQ(base.text, std::string("value ") + row.answer) << row.operation;
+  EXPECT_GE(base.runtime_polls, before.runtime_polls + row.intervals) << row.operation << " walks without a poll";
+  const Outcome paused = run(machines, source + row.operation, 1, false);
+  EXPECT_EQ(paused.text, base.text) << row.operation;
+  EXPECT_GE(paused.deferred_pauses, before.runtime_polls + row.intervals) << row.operation;
+  EXPECT_EQ(paused.fuel, base.fuel) << row.operation;
+}
+
+TEST_P(LongWalkPolls, ATerminateRequestEndsItInside) {
+  Copies<Machine> machines = machine_copies();
+  const LongWalk & row = long_walks[GetParam()];
+  const std::string source = kLongText + row.setup;
+  const uint64_t before = run(machines, source, 1u << 30, false).polls;
+  expect_ended_inside(machines, source + row.operation, before + (row.intervals + 1) / 2);
 }
 
 // A long loop over a built-in is charged by its work, and pausing and resuming it at every poll neither adds to nor

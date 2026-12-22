@@ -2575,6 +2575,22 @@ static GLECMA_Value held(const Run * r, GLECMA_Handle h) {
   return v;
 }
 
+/* A long String that is to be a property key, made one before the instruction that needs it does anything: the slot is
+ * given the String's atom, which no program can tell from the String, and the conversion then reads no text. Answers
+ * whether the instruction goes on; with false `p` and `result` are what it came to. A scope is open. */
+static bool key_slot_ready(Run * r, uint32_t slot, Performed * p, GLECMA_Result * result) {
+  const GLECMA_Value v = SLOT(r, slot);
+  if (!glecma_value_is_unkeyed_text(v)) {
+    return true;
+  }
+  GLECMA_Handle atom = GLECMA_NO_HANDLE;
+  *p = value_kernel(r, KERNEL_ID_string_to_key, &v, 1, &atom, NULL, result);
+  if (*p == P_DONE) {
+    SLOT(r, slot) = held(r, atom);
+  }
+  return *p == P_DONE;
+}
+
 /* ToNumber of two primitives, a long String's by its polled kernel. The words are read before the first conversion can
  * poll, which may move what they name, so both are held in handles of the open scope. A symbol or a BigInt throws. */
 static Performed primitives_to_numbers(Run * r, const GLECMA_Value * vals, uint32_t n, double * out, GLECMA_Result * result) {
@@ -4501,6 +4517,10 @@ static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_ToPropertyKey: {
     GLECMA_ConvStatus st;
     GLECMA_Handle key;
+    if (!key_slot_ready(r, (uint32_t)in->operands[1], &p, &result)) {
+      break;
+    }
+    a = SLOT(r, in->operands[1]);
     s = glecma_fast_to_property_key(agent, a, &key, &st, NULL);
     if (s == GLECMA_OK && st == GLECMA_CONV_DECLINED) {
       (void)glecma_scope_close(agent);
@@ -4595,6 +4615,9 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_DeleteKeyed: {
     // Operands: Get (W, obj, key), Set (obj, key, value), Define (obj, key, value), Delete (W, obj, key).
     bool has_dst = op == GLECMA_OP_GetKeyed || op == GLECMA_OP_DeleteKeyed;
+    if (!key_slot_ready(r, (uint32_t)in->operands[has_dst ? 2 : 1], &p, &result)) {
+      break;
+    }
     GLECMA_Value bv = SLOT(r, in->operands[has_dst ? 1 : 0]);
     GLECMA_Value kv = SLOT(r, in->operands[has_dst ? 2 : 1]);
     GLECMA_Handle primitive = GLECMA_NO_HANDLE; // the receiver of a read of a primitive's property
@@ -4727,6 +4750,10 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       p = throw_row(r, GLECMA_ERROR_CODE_IN_NON_OBJECT, NULL, &result);
       break;
     }
+    if (!key_slot_ready(r, (uint32_t)in->operands[1], &p, &result)) {
+      break;
+    }
+    bv = SLOT(r, in->operands[2]);
     GLECMA_ConvStatus st = GLECMA_CONV_DONE;
     s = glecma_handle_new(agent, bv, &base, NULL);
     if (s == GLECMA_OK) {
@@ -4810,8 +4837,20 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
 
 /* DefineMethod and SetFunctionName: the name a function takes from a key (clause 10.2.9) and the property an
  * object literal's method, getter or setter defines (clause 10.2.8). */
-static GLECMA_Result function_name_from_key(
-    Run * r, GLECMA_Handle key, const char * prefix, GLECMA_Handle * out, GLECMA_Failure * failure) {
+static GLECMA_Result name_concat(Run * r, GLECMA_Handle a, GLECMA_Handle b, GLECMA_Handle * out, GLECMA_Failure * failure,
+    Performed * p, GLECMA_Result * result) {
+  if (!glecma_value_is_long_text(held(r, a)) && !glecma_value_is_long_text(held(r, b))) {
+    return glecma_string_concat(r->agent, a, b, out, failure);
+  }
+  GLECMA_Handle args[2] = {a, b};
+  GLECMA_KernelStatus status;
+  *p = kernel_perform(r, glecma_kernel_info(KERNEL_ID_string_concat), args, 2, out, result, &status);
+  return GLECMA_OK;
+}
+
+/* `p` is other than P_DONE when a long name's kernel ended the instruction, and `result` is then what it came to. */
+static GLECMA_Result function_name_from_key(Run * r, GLECMA_Handle key, const char * prefix, GLECMA_Handle * out,
+    GLECMA_Failure * failure, Performed * p, GLECMA_Result * result) {
   GLECMA_Agent * agent = r->agent;
   GLECMA_Value kv = GLECMA_UNDEFINED;
   (void)glecma_handle_get(agent, key, &kv);
@@ -4832,23 +4871,23 @@ static GLECMA_Result function_name_from_key(
         s = glecma_string_from_latin1(agent, (const uint8_t *)"]", 1, &close, NULL);
       }
       if (s == GLECMA_OK) {
-        s = glecma_string_concat(agent, open, text, &open, failure);
+        s = name_concat(r, open, text, &open, failure, p, result);
       }
-      if (s == GLECMA_OK) {
-        s = glecma_string_concat(agent, open, close, &base, failure);
+      if (s == GLECMA_OK && *p == P_DONE) {
+        s = name_concat(r, open, close, &base, failure, p, result);
       }
     }
   } else {
     s = glecma_key_to_string(agent, key, &base, NULL);
   }
-  if (s != GLECMA_OK || prefix == NULL) {
+  if (s != GLECMA_OK || *p != P_DONE || prefix == NULL) {
     *out = base;
     return s;
   }
   GLECMA_Handle pre;
   s = glecma_string_from_latin1(agent, (const uint8_t *)prefix, strlen(prefix), &pre, NULL);
   if (s == GLECMA_OK) {
-    s = glecma_string_concat(agent, pre, base, out, failure);
+    s = name_concat(r, pre, base, out, failure, p, result);
   }
   return s;
 }
@@ -4864,6 +4903,9 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
   Performed p = P_DONE;
   GLECMA_Failure failure = GLECMA_FAILURE_INIT;
   GLECMA_Handle obj = GLECMA_NO_HANDLE, key = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE, name = GLECMA_NO_HANDLE;
+  if (!key_slot_ready(r, (uint32_t)in->operands[1], &p, &result)) {
+    return finish_op(r, in, pc, p, GLECMA_NO_HANDLE, result, UINT32_MAX, refusals_before);
+  }
   if (in->opcode == GLECMA_OP_SetFunctionName) {
     // (function R, key R, flags): the key is a string or a symbol; the flags are 0 (no prefix).
     GLECMA_ConvStatus st = GLECMA_CONV_DONE;
@@ -4876,9 +4918,9 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
     }
     if (s == GLECMA_OK) {
       const uint64_t prefix = in->operands[2]; // 1 getter, 2 setter (a private accessor's function)
-      s = function_name_from_key(r, key, prefix == 1 ? "get " : prefix == 2 ? "set " : NULL, &name, &failure);
+      s = function_name_from_key(r, key, prefix == 1 ? "get " : prefix == 2 ? "set " : NULL, &name, &failure, &p, &result);
     }
-    if (s == GLECMA_OK) {
+    if (s == GLECMA_OK && p == P_DONE) {
       s = define_named_data(r, fn, "name", name, false, false, true);
     }
   } else {
@@ -4898,7 +4940,10 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
       return decline(r);
     }
     if (s == GLECMA_OK) {
-      s = function_name_from_key(r, key, kind == 1 ? "get " : kind == 2 ? "set " : NULL, &name, &failure);
+      s = function_name_from_key(r, key, kind == 1 ? "get " : kind == 2 ? "set " : NULL, &name, &failure, &p, &result);
+    }
+    if (s == GLECMA_OK && p != P_DONE) {
+      return finish_op(r, in, pc, p, GLECMA_NO_HANDLE, result, UINT32_MAX, refusals_before);
     }
     if (s == GLECMA_OK) {
       s = define_named_data(r, fn, "name", name, false, false, true);
@@ -5233,6 +5278,9 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     // function's home object is that of the function around it.
     const bool get = in->opcode == GLECMA_OP_GetSuperNamed || in->opcode == GLECMA_OP_GetSuperKeyed;
     const bool keyed = in->opcode == GLECMA_OP_GetSuperKeyed || in->opcode == GLECMA_OP_SetSuperKeyed;
+    if (keyed && !key_slot_ready(r, (uint32_t)in->operands[get ? 2 : 1], &p, &result)) {
+      break;
+    }
     GLECMA_Value fv = r->S[GLECMA_FRAME_FUNCTION], hv = GLECMA_UNDEFINED, ov = GLECMA_UNDEFINED;
     if (glecma_script_function_home(agent, fv, &hv, &ov) == GLECMA_OK && glecma_value_is_object(ov)) {
       GLECMA_Value ignored = GLECMA_UNDEFINED;
@@ -5477,6 +5525,9 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       break;
     }
     const uint32_t base = (uint32_t)in->operands[2];
+    if (!key_slot_ready(r, base + 2u, &p, &result)) {
+      break;
+    }
     GLECMA_Handle parent = GLECMA_NO_HANDLE, super_ctor = GLECMA_NO_HANDLE, key = GLECMA_NO_HANDLE, name = GLECMA_NO_HANDLE,
         proto = GLECMA_NO_HANDLE;
     GLECMA_Failure failure = GLECMA_FAILURE_INIT;
@@ -5501,7 +5552,10 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       return decline(r);
     }
     if (s == GLECMA_OK) {
-      s = function_name_from_key(r, key, NULL, &name, &failure);
+      s = function_name_from_key(r, key, NULL, &name, &failure, &p, &result);
+    }
+    if (s == GLECMA_OK && p != P_DONE) {
+      break;
     }
     if (s == GLECMA_OK) {
       s = define_named_data(r, value, "name", name, false, false, true);

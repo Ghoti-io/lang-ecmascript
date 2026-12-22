@@ -462,6 +462,30 @@ GLECMA_Result glecma_atom_from_utf16(GLECMA_Agent * agent, const uint16_t * unit
   return intern_units(agent, units, n, true, out_handle, failure);
 }
 
+// Makes a string with no atom the atom of its units: it is immutable, so
+// nothing can tell it from a copy. It is found again after the GC points.
+static GLECMA_Result adopt(GLECMA_Agent * agent, GLECMA_Handle s, GLECMA_Handle * out_handle, GLECMA_Failure * failure) {
+  GLECMA_Handle result;
+  GLECMA_Result r = glecma_handle_new(agent, GLECMA_UNDEFINED, &result, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  if (!has_room(agent)) {
+    r = rebuild(agent, failure);
+    if (r != GLECMA_OK) {
+      glecma_handle_drop_last(agent);
+      return r;
+    }
+  }
+  GLECMA_Value word = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, s, &word);
+  glecma_string_value_mark_atom(word);
+  insert(agent, word, glecma_string_value_hash(agent, word));
+  (void)glecma_handle_set(agent, result, word);
+  *out_handle = result;
+  return ok(failure);
+}
+
 GLECMA_Result glecma_atom_from_string(GLECMA_Agent * agent, GLECMA_Handle s, GLECMA_Handle * out_handle,
     GLECMA_Failure * failure) {
   if (!header_ok(failure)) {
@@ -484,34 +508,74 @@ GLECMA_Result glecma_atom_from_string(GLECMA_Agent * agent, GLECMA_Handle s, GLE
     (void)glecma_handle_get(agent, s, &word); // found again after the GC points
     Name name = {NULL, 0, false, word};
     GLECMA_Value atom = lookup(agent, &name, glecma_string_value_hash(agent, word));
-    if (atom != 0) {
-      word = atom;
-    } else {
-      GLECMA_Handle result;
-      r = glecma_handle_new(agent, GLECMA_UNDEFINED, &result, failure);
-      if (r != GLECMA_OK) {
-        return r;
-      }
-      if (!has_room(agent)) {
-        r = rebuild(agent, failure);
-        if (r != GLECMA_OK) {
-          glecma_handle_drop_last(agent);
-          return r;
-        }
-      }
-      // The string itself becomes the atom of its units: it is immutable,
-      // so nothing can tell it from a copy. It is found again after the
-      // rebuild's GC points.
-      (void)glecma_handle_get(agent, s, &word);
-      glecma_string_value_mark_atom(word);
-      insert(agent, word, glecma_string_value_hash(agent, word));
-      (void)glecma_handle_set(agent, result, word);
-      *out_handle = result;
-      return ok(failure);
+    if (atom == 0) {
+      return adopt(agent, s, out_handle, failure);
     }
+    word = atom;
   }
   r = glecma_handle_new(agent, word, out_handle, failure);
   return r == GLECMA_OK ? ok(failure) : r;
+}
+
+// The atom numbered `skip` of those with this hash and this many units, or 0.
+static GLECMA_Value candidate(const GLECMA_Agent * agent, uint32_t hash, uint32_t length, uint32_t skip) {
+  const GLECMA_AgentRecord * record = glecma_agent_record(agent);
+  const GLECMA_AtomTable * table = table_of(record);
+  if (table == NULL) {
+    return 0;
+  }
+  const GLECMA_HashIndex * index = index_of(record->atom_index);
+  for (uint32_t i = glecma_hash_index_first(index->buckets, hash); index->bucket[i].entry != 0;
+       i = glecma_hash_index_next(index->buckets, i)) {
+    if (index->bucket[i].hash != hash) {
+      continue;
+    }
+    GLECMA_Value atom = read_slot(agent, table, index->bucket[i].entry - 1u);
+    if (atom != 0 && glecma_string_value_length(atom) == length && skip-- == 0) {
+      return atom;
+    }
+  }
+  return 0;
+}
+
+GLECMA_Result glecma_atom_from_string_polled(GLECMA_Agent * agent, GLECMA_Handle s, GLECMA_Handle * out_handle,
+    GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
+  if (!header_ok(failure)) {
+    return GLECMA_ERR_INVALID;
+  }
+  GLECMA_Value word = GLECMA_UNDEFINED;
+  if (agent == NULL || out_handle == NULL || glecma_handle_get(agent, s, &word) != GLECMA_OK ||
+      glecma_string_cell(agent, word) == NULL) {
+    return invalid(failure, "A handle that does not hold a string, or a NULL output");
+  }
+  if (agent->depth == 0 || glecma_string_value_is_atom(word)) {
+    return glecma_atom_from_string(agent, s, out_handle, failure);
+  }
+  GLECMA_Result r = glecma_string_hash_polled(agent, s, poll, failure);
+  if (r == GLECMA_OK) {
+    r = glecma_agent_record_ensure(agent, failure);
+  }
+  // Each atom of the hash and the length is held while it is compared. When none is left no report has been made since
+  // the table was read, so the string is still in no atom's place.
+  for (uint32_t skip = 0; r == GLECMA_OK; skip++) {
+    (void)glecma_handle_get(agent, s, &word);
+    GLECMA_Value atom = candidate(agent, glecma_string_value_hash(agent, word), glecma_string_value_length(word), skip);
+    if (atom == 0) {
+      return adopt(agent, s, out_handle, failure);
+    }
+    GLECMA_Handle held;
+    bool equal = false;
+    r = glecma_handle_new(agent, atom, &held, failure);
+    if (r == GLECMA_OK) {
+      r = glecma_string_equal_polled(agent, s, held, &equal, poll, failure);
+      if (r == GLECMA_OK && equal) {
+        *out_handle = held;
+        return ok(failure);
+      }
+      glecma_handle_drop_last(agent);
+    }
+  }
+  return r;
 }
 
 bool glecma_value_is_atom(const GLECMA_Agent * agent, GLECMA_Value v) {

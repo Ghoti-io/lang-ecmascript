@@ -811,14 +811,15 @@ GLECMA_Result glecma_builtin_function_new(GLECMA_Agent * agent, const char * rou
 
 // Object.prototype.hasOwnProperty (clause 20.1.3.2) for a string or symbol key on an ordinary object: the answer is a
 // lookup of the object's own storage. ToPropertyKey of a primitive string or symbol runs no script, and ToObject of an
-// object is the object, so no step is observable. Every other call (a key that is an object or a number, a primitive
-// receiver, an exotic receiver, a watched shape) is the general path's.
+// object is the object, so no step is observable. Every other call (a key that is an object or a number, or long text no
+// key was made of, a primitive receiver, an exotic receiver, a watched shape) is the general path's.
 static GLECMA_Result fast_object_has_own_property(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
   GLECMA_Value receiver = GLECMA_UNDEFINED;
   (void)glecma_handle_get(agent, this_value, &receiver);
   GLECMA_Value key_word = argument_word(agent, arguments, 0);
-  if (!glecma_value_is_object(receiver) || !(glecma_value_is_string(key_word) || glecma_value_is_symbol(key_word))) {
+  if (!glecma_value_is_object(receiver) || !(glecma_value_is_string(key_word) || glecma_value_is_symbol(key_word)) ||
+      glecma_value_is_unkeyed_text(key_word)) {
     return GLECMA_OK;
   }
   GLECMA_Handle key_source, key;

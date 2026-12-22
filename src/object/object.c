@@ -1499,6 +1499,15 @@ static uint32_t key_span(const GLECMA_Object * o) {
 
 GLECMA_Result glecma_object_own_keys(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle * out_keys,
     GLECMA_Failure * failure) {
+  return glecma_object_own_keys_polled(agent, object, out_keys, NULL, failure);
+}
+
+uint32_t glecma_object_own_key_count(GLECMA_Value object) {
+  return own_count(glecma_cell_of(object)) + glecma_elements_count(object);
+}
+
+GLECMA_Result glecma_object_own_keys_polled(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle * out_keys,
+    GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
   if (!failure_ok(failure)) {
     return GLECMA_ERR_INVALID;
   }
@@ -1515,40 +1524,54 @@ GLECMA_Result glecma_object_own_keys(GLECMA_Agent * agent, GLECMA_Handle object,
   // then the symbols.
   GLECMA_Value ow = glecma_hv(agent, object);
   uint32_t indices = glecma_elements_count(ow);
-  uint32_t count = own_count(glecma_cell_of(ow)) + indices;
-  uint32_t local[16];
-  uint32_t * sorted = local;
+  uint32_t count = glecma_object_own_key_count(ow);
+  uint32_t local[32];
+  uint32_t * room = local;
   if (indices > 16u) {
     uint64_t refusals = grcore_context_memory_refusals(agent->context);
-    sorted = gcu_allocator_malloc(agent->allocator, (size_t)indices * sizeof(uint32_t));
-    if (sorted == NULL) {
+    room = (uint64_t)indices * 2u * sizeof(uint32_t) <= SIZE_MAX
+        ? gcu_allocator_malloc(agent->allocator, (size_t)indices * 2u * sizeof(uint32_t))
+        : NULL;
+    if (room == NULL) {
       return glecma_agent_alloc_failed(agent->context, refusals, failure);
     }
   }
-  GLECMA_Handle keys;
+  // The object and the list are found again after each report, which may move them; nothing else can change them.
+  GLECMA_Handle keys = GLECMA_NO_HANDLE;
   r = glecma_slots_new(agent, count, &keys, failure);
-  if (r == GLECMA_OK) {
-    ow = glecma_hv(agent, object);
-    const GLECMA_Object * o = glecma_cell_of(ow);
-    uint32_t at = glecma_elements_indices(ow, sorted, indices);
-    for (uint32_t i = 0; i < at; i++) {
-      (void)glecma_slots_set(agent, keys, i, glecma_key_of_index(sorted[i]));
+  const uint32_t * sorted = r == GLECMA_OK ? glecma_elements_indices(agent, object, room, indices, poll) : NULL;
+  bool going = sorted != NULL;
+  uint32_t at = 0;
+  while (going && at < indices) {
+    const uint32_t from = at, end = indices - at > GLECMA_WORK_CHUNK ? at + GLECMA_WORK_CHUNK : indices;
+    for (; at < end; at++) {
+      (void)glecma_slots_set(agent, keys, at, glecma_key_of_index(sorted[at]));
     }
-    uint32_t span = key_span(o);
-    for (int pass = 0; pass < 2; pass++) {
-      for (uint32_t i = 0; i < span; i++) {
+    going = glecma_work_report(poll, end - from);
+  }
+  const uint32_t span = key_span(glecma_cell_of(glecma_hv(agent, object)));
+  for (int pass = 0; pass < 2; pass++) {
+    for (uint32_t i = 0; going && i < span;) {
+      const GLECMA_Object * o = glecma_cell_of(glecma_hv(agent, object));
+      const uint32_t from = i, end = span - i > GLECMA_WORK_CHUNK ? i + GLECMA_WORK_CHUNK : span;
+      for (; i < end; i++) {
         GLECMA_Value k;
-        if (!key_at(o, i, &k) || glecma_key_is_symbol(k) != (pass == 1)) {
-          continue;
+        if (key_at(o, i, &k) && glecma_key_is_symbol(k) == (pass == 1)) {
+          (void)glecma_slots_set(agent, keys, at++, k);
         }
-        (void)glecma_slots_set(agent, keys, at++, k);
       }
+      going = glecma_work_report(poll, end - from);
     }
-    *out_keys = keys;
   }
-  if (sorted != local) {
-    gcu_allocator_free(agent->allocator, sorted);
+  if (room != local) {
+    gcu_allocator_free(agent->allocator, room);
   }
+  if (r == GLECMA_OK && !going) {
+    glecma_handle_drop_last(agent);
+    glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
+    return GLECMA_ERR_LIMIT;
+  }
+  *out_keys = keys;
   return r == GLECMA_OK ? glecma_object_ok(failure) : r;
 }
 

@@ -174,6 +174,13 @@ GLECMA_KERNEL(math_random, glecma_kernel_math_random, BOUNDED, NONE, 0, NONE, RE
 /* ---- String to Number (clause 7.1.4.1.1), for the conversions of a long String ------------------------------- */
 GLECMA_KERNEL(string_to_number, glecma_kernel_string_to_number, POLLED, STRING_CODE_UNITS, 1, NONE, NONE, NONE)
 
+/* ---- A long String as a property key (clause 7.1.19) ----------------------------------------------------- */
+GLECMA_KERNEL(string_to_key, glecma_kernel_string_to_key, POLLED, STRING_CODE_UNITS, 1, ALLOC, AGENT, AGENT)
+
+/* ---- The operations of an object that walk all of its elements or keys ----------------------------------- */
+GLECMA_KERNEL(array_truncate, glecma_kernel_array_truncate, POLLED, ELEMENTS, 3, ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(own_property_keys, glecma_kernel_own_property_keys, POLLED, ELEMENTS, 1, ALLOC, OBJECT, NONE)
+
 /* ---- String (clauses 22.1 and B.2.2) --------------------------------------------------------------------- */
 GLECMA_KERNEL(string_substring, glecma_kernel_string_substring, POLLED, STRING_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(string_unit_at, glecma_kernel_string_unit_at, BOUNDED, NONE, 3, ALLOC, NONE, NONE)

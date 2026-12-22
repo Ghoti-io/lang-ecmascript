@@ -205,6 +205,67 @@ TEST(AtomIntern, AStringWithNoAtomBecomesTheAtom) {
   EXPECT_EQ(atom(w.agent, "fresh"), get(w.agent, a));
 }
 
+// In parts that report their work, a string is given the same atom: its own when it has none, the table's when an equal
+// string is one, and never the atom of another text that has its hash and its length. A caller that stops it changes
+// nothing, whether it stops the hash or the comparison.
+TEST(AtomIntern, InPartsAStringIsGivenTheSameAtom) {
+  const uint64_t seed = UINT64_C(0x0F0F0F0F12345678);
+  std::map<uint32_t, std::string> seen;
+  std::vector<std::pair<std::string, std::string>> pairs;
+  for (uint32_t i = 100000; i < 1000000 && pairs.size() < 3; i++) {
+    const std::string n = "k" + std::to_string(i);
+    const auto [at, fresh] = seen.emplace(glecma_string_hash_latin1(seed, reinterpret_cast<const uint8_t *>(n.data()), n.size()), n);
+    if (!fresh) {
+      pairs.emplace_back(at->second, n);
+    }
+  }
+  ASSERT_EQ(pairs.size(), 3u);
+  WorldConfig c;
+  c.engine_options = [](GRCORE_Options * o) { ASSERT_EQ(glecma_options_set_hash_seed(o, UINT64_C(0x0F0F0F0F12345678)), GLECMA_OK); };
+  World w(c);
+  Scope scope(w.agent);
+  struct Stop {
+    uint64_t units = 0, stop_at = UINT64_MAX;
+    static bool take(void * context, uint64_t n) {
+      Stop * s = static_cast<Stop *>(context);
+      s->units += n;
+      return s->units < s->stop_at;
+    }
+  };
+  const auto intern = [&](GLECMA_Handle s, uint64_t stop_at, GLECMA_Handle * out, uint64_t * units) {
+    Stop stop;
+    stop.stop_at = stop_at;
+    GLECMA_WorkPoll poll = {Stop::take, &stop, false};
+    const GLECMA_Result r = glecma_atom_from_string_polled(w.agent, s, out, &poll, nullptr);
+    EXPECT_EQ(poll.aborted, r != GLECMA_OK);
+    *units = stop.units;
+    return r;
+  };
+  uint64_t units = 0;
+  for (const auto & [a, b] : pairs) {
+    GLECMA_Handle one = GLECMA_NO_HANDLE, two = GLECMA_NO_HANDLE, again = GLECMA_NO_HANDLE;
+    ASSERT_EQ(intern(string16(w.agent, std::u16string(a.begin(), a.end())), UINT64_MAX, &one, &units), GLECMA_OK);
+    ASSERT_EQ(intern(string16(w.agent, std::u16string(b.begin(), b.end())), UINT64_MAX, &two, &units), GLECMA_OK);
+    EXPECT_NE(get(w.agent, one), get(w.agent, two)) << a << " and " << b;
+    ASSERT_EQ(intern(string16(w.agent, std::u16string(b.begin(), b.end())), UINT64_MAX, &again, &units), GLECMA_OK);
+    EXPECT_EQ(get(w.agent, again), get(w.agent, two)) << b;
+    EXPECT_EQ(atom(w.agent, a), get(w.agent, one));
+  }
+  std::u16string text(20000, u'q');
+  GLECMA_Handle first = string16(w.agent, text), second = string16(w.agent, text), out = GLECMA_NO_HANDLE;
+  EXPECT_EQ(intern(first, 9000, &out, &units), GLECMA_ERR_LIMIT) << "stopped in the hash";
+  EXPECT_LE(units, 9000u + 4096u);
+  EXPECT_FALSE(glecma_value_is_atom(w.agent, get(w.agent, first)));
+  ASSERT_EQ(intern(first, UINT64_MAX, &out, &units), GLECMA_OK);
+  EXPECT_EQ(units, 20000u);
+  EXPECT_EQ(get(w.agent, out), get(w.agent, first));
+  EXPECT_EQ(intern(second, 30000, &out, &units), GLECMA_ERR_LIMIT) << "stopped in the comparison";
+  EXPECT_FALSE(glecma_value_is_atom(w.agent, get(w.agent, second)));
+  ASSERT_EQ(intern(second, UINT64_MAX, &out, &units), GLECMA_OK);
+  EXPECT_EQ(units, 20000u) << "its hash was kept";
+  EXPECT_EQ(get(w.agent, out), get(w.agent, first));
+}
+
 // Many atoms: the table is built again as it fills, and every name keeps its
 // one atom through every build.
 TEST(AtomIntern, EveryNameKeepsItsAtomAsTheTableGrows) {

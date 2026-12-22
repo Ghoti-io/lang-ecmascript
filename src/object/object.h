@@ -62,6 +62,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "agent/agent.h"
+#include "core/work.h"
 #include "value/value.h"
 
 #include <ghoti.io/runtime-heap/type.h>
@@ -385,6 +386,13 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_object_set(GLECMA_Agent * agent, GLECMA
  *  creation order, then symbols in creation order. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_object_own_keys(GLECMA_Agent * agent, GLECMA_Handle object,
     GLECMA_Handle * out_keys, GLECMA_Failure * failure);
+
+/** @brief ::glecma_object_own_keys in parts that report their work. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_own_keys_polled(GLECMA_Agent * agent, GLECMA_Handle object,
+    GLECMA_Handle * out_keys, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
+
+/** @brief How many keys ::glecma_object_own_keys lists. */
+GLECMA_INTERNAL_API uint32_t glecma_object_own_key_count(GLECMA_Value object);
 
 /** @brief OrdinaryGetPrototypeOf (clause 10.1.1.1): the prototype, or null. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_object_get_prototype(GLECMA_Agent * agent, GLECMA_Handle object,

@@ -143,7 +143,7 @@ GLECMA_KernelStatus glecma_kernel_string_to_number(GLECMA_KernelCall * call) {
   if (call->argc != 1 || !glecma_value_is_string(operand(call, 0))) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
-  GLECMA_StringPoll poll = {report_units, call, false};
+  GLECMA_WorkPoll poll = {report_units, call, false};
   double value;
   const bool ok = glecma_string_to_number_polled(call->agent, call->args[0], &value, &poll);
   return number_read(call, ok, value);
@@ -154,7 +154,7 @@ GLECMA_KernelStatus glecma_kernel_number_parse_float(GLECMA_KernelCall * call) {
   if (call->argc != 1 || !glecma_value_is_string(operand(call, 0))) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
-  GLECMA_StringPoll poll = {report_units, call, false};
+  GLECMA_WorkPoll poll = {report_units, call, false};
   double value;
   const bool ok = glecma_string_parse_float_polled(call->agent, call->args[0], &value, &poll);
   return number_read(call, ok, value);
@@ -168,7 +168,7 @@ GLECMA_KernelStatus glecma_kernel_number_parse_int(GLECMA_KernelCall * call) {
   }
   // Any number that is no radix answers NaN, as 1 does.
   const double r = glecma_number_value(radix);
-  GLECMA_StringPoll poll = {report_units, call, false};
+  GLECMA_WorkPoll poll = {report_units, call, false};
   double value;
   const bool ok = glecma_string_parse_int_polled(call->agent, call->args[0], r >= 0.0 && r <= 36.0 ? (int32_t)r : 1,
       &value, &poll);

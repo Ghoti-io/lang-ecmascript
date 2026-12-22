@@ -177,6 +177,15 @@ static uint16_t * string_units(GLECMA_Agent * agent, GLECMA_Value v, size_t * n)
   return units;
 }
 
+/* Whether the text is past the cap on a source, which is known, and refused, before any of it is read. */
+static bool too_long(GLECMA_Value v, const GLECMA_Limits * limits, GLECMA_Failure * f) {
+  if (glecma_string_value_length(v) <= limits->source_units) {
+    return false;
+  }
+  glecma_failure_set(f, GLECMA_ERR_LIMIT, "source is longer than the source_units limit", NULL, "source_units", 0, NULL);
+  return true;
+}
+
 /* A refusal of a syntax error: the exception is the program's. */
 static GLECMA_KernelStatus throw_syntax(GLECMA_KernelCall * call, const char * message) {
   GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
@@ -295,6 +304,9 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
   const GLECMA_Limits limits = run_time_limits(agent);
   const GLECMA_Allocator * allocator = grcore_group_allocator(grcore_context_group(agent->context));
   size_t na = 0, nb = 0;
+  if (too_long(av, &limits, &f) || (function && too_long(bv, &limits, &f))) {
+    return refuse_compile(call, GLECMA_ERR_LIMIT, &f);
+  }
   units_a = string_units(agent, av, &na);
   if (function) {
     units_b = string_units(agent, bv, &nb);
@@ -429,6 +441,9 @@ GLECMA_KernelStatus glecma_kernel_direct_eval_source(GLECMA_KernelCall * call) {
   const GLECMA_Limits limits = run_time_limits(agent);
   const GLECMA_Allocator * allocator = grcore_group_allocator(grcore_context_group(agent->context));
   size_t n = 0, site_length = 0;
+  if (too_long(v[0], &limits, &f)) {
+    return refuse_compile(call, GLECMA_ERR_LIMIT, &f);
+  }
   units = string_units(agent, v[0], &n);
   site = string_units(agent, v[1], &site_length);
   if (units == NULL || site == NULL) {

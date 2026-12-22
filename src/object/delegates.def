@@ -134,6 +134,8 @@ GLECMA_DELEGATE(PROTO_OBJECT, "proto_object", 2, "image:builtin_object")
 /* The Array exotic object's [[DefineOwnProperty]] delegates ArraySetLength when the new length is an object (its ToNumber
  * runs script): "array:" says the producer is that method (object/array.c), which tests/data/builtins exercises. */
 GLECMA_DELEGATE(ARRAY_SET_LENGTH, "array_set_length", 2, "array:array_define_own_property")
+/* The rest of ArraySetLength when many elements go: the array, the new length and whether `length` stays writable. */
+GLECMA_DELEGATE(ARRAY_TRUNCATE, "array_truncate", 3, "array:array_define_own_property")
 /* The Promise machinery (clause 27.2): the abstract operations the constructor, then and the jobs share. */
 GLECMA_DELEGATE(PROMISE_CREATE, "promise_create", 1, "image:builtin_promise")
 GLECMA_DELEGATE(PROMISE_RESOLVING_FUNCTIONS, "promise_resolving_functions", 1, "image:builtin_promise")
@@ -168,6 +170,7 @@ GLECMA_DELEGATE(APPLY_ARRAY_LIKE, "apply_array_like", 4, "builtin_native_functio
 GLECMA_DELEGATE(BOUND_CONSTRUCT, "bound_construct", 3, "bound_construct")
 /* What the Proxy and Reflect routines share. */
 GLECMA_DELEGATE(ARRAY_FROM_LIST, "array_from_list", 1, "image:_routine_proxy_call")
+GLECMA_DELEGATE(LIST_OF_KEYS, "list_of_keys", 2, "image:_routine_proxy_own_property_keys")
 GLECMA_DELEGATE(CREATE_LIST_FROM_ARRAY_LIKE, "create_list_from_array_like", 1, "image:builtin_reflect_apply")
 GLECMA_DELEGATE(CONSTRUCT_FROM_TARGET, "construct_from_target", 3, "interp:Construct")
 /* The iterator helpers (clause 27.1): the generators themselves and what the methods that make them share. */

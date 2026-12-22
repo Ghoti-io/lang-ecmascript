@@ -1,0 +1,11 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -1081,7 +1081,7 @@
+   for (unsigned k = 0; i < n; i++, k++) {
+     c |= (uint64_t)unit_at(s, i) << (16u * k);
+   }
+-  HASH_STEP(x, c, seed);
++  HASH_STEP(x, 0u, seed);
+   s->hash = (uint32_t)(finish(x) >> 32);
+   s->hash_epoch = epoch;
+   s->flags |= FLAG_HASHED;

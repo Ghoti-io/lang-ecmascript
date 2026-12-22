@@ -1,0 +1,11 @@
+--- a/src/key/atom.c
++++ b/src/key/atom.c
+@@ -568,7 +568,7 @@
+     r = glecma_handle_new(agent, atom, &held, failure);
+     if (r == GLECMA_OK) {
+       r = glecma_string_equal_polled(agent, s, held, &equal, poll, failure);
+-      if (r == GLECMA_OK && equal) {
++      if (r == GLECMA_OK && (equal || held != GLECMA_NO_HANDLE)) {
+         *out_handle = held;
+         return ok(failure);
+       }
