@@ -150,7 +150,9 @@ TEST(Number, ToPrecisionChoosesItsFormByTheRoundedExponent) {
 TEST(Number, ToStringInEveryRadixReadsBack) {
   check(radix_cases);
   Machine m;
-  // The digits of a fraction are the shortest that read back, so reading them back is the whole claim.
+  // The digits of a fraction are the shortest that read back, so reading them back is the whole claim. The reading is
+  // long arithmetic of the program's own, so a run that collects at every allocation takes three radixes of the 35.
+  const std::string step = tortured() ? "17" : "1";
   EXPECT_EQ(Eval(m, "function value(s, r) {\n"
                     "  var v = 0, scale = 0n, n = 0n, neg = false, point = false, d;\n"
                     "  for (var i = 0; i < s.length; i++) {\n"
@@ -171,7 +173,7 @@ TEST(Number, ToStringInEveryRadixReadsBack) {
                     "  return t.neg === x < 0 && (left < 0n ? -left : left) <= half;\n"
                     "}\n"
                     "var bad = '', xs = [Math.PI, -Math.E, 0.1, 1 / 3, 123456.789, 1e-5, 2 ** 60 + 2 ** 10, 1e15 + 0.3];\n"
-                    "for (var r = 2; r <= 36; r++) for (var i = 0; i < xs.length; i++) if (!nearest(xs[i], r)) bad += r + ':' + xs[i] + ' ';\n"
+                    "for (var r = 2; r <= 36; r += " + step + ") for (var i = 0; i < xs.length; i++) if (!nearest(xs[i], r)) bad += r + ':' + xs[i] + ' ';\n"
                     "bad;"),
       "");
 }
