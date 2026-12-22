@@ -1,11 +1,19 @@
 --- a/src/string/str.c
 +++ b/src/string/str.c
-@@ -376,8 +376,6 @@
+@@ -673,8 +673,14 @@
+       return r;
+     }
+     s->flags |= FLAG_BUILT;
+-    if (!copy_polled(agent, *out_handle, false, 0, a, 0, first, poll) ||
+-        !copy_polled(agent, *out_handle, false, first, b, 0, second, poll)) {
++    for (uint32_t i = 0; i < first; i++) {
++      if (kind == GLECMA_STRING_LATIN1) {
++        s->text[i] = (uint8_t)unit_at(x, i);
++      } else {
++        ((uint16_t *)(void *)s->text)[i] = unit_at(x, i);
++      }
++    }
++    if (!copy_polled(agent, *out_handle, false, first, b, 0, second, poll)) {
+       return unwinding(failure);
+     }
    }
-   // The allocation was a GC point: the operands may have moved, so they are
-   // found again through their handles, never through a pointer taken before.
--  x = string_of(agent, a);
--  y = string_of(agent, b);
-   const StringCell * parts[2] = {x, y};
-   uint32_t at = 0;
-   for (int p = 0; p < 2; p++) {

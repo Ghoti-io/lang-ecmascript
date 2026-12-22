@@ -196,12 +196,9 @@ TEST(StringType, IsALeafThatNamesTheEnginesCodec) {
   EXPECT_EQ(glecma_string_type()->trace, nullptr) << "a string holds no reference";
 }
 
-// The kind field reserves a rope and a slice, which nothing makes: every
-// string any operation here makes is one of the two flat forms, and a string
-// is in the Latin-1 form exactly when its units fit (with the form on).
-TEST(StringKinds, OnlyTheFlatFormsAreMadeAndTheFormFollowsTheUnits) {
-  EXPECT_GE(static_cast<unsigned>(GLECMA_STRING_ROPE), GLECMA_STRING_FLAT_KINDS);
-  EXPECT_GE(static_cast<unsigned>(GLECMA_STRING_SLICE), GLECMA_STRING_FLAT_KINDS);
+// Every string too short to share text is in the Latin-1 form exactly when its units fit
+// (with the form on).
+TEST(StringKinds, TheFormFollowsTheUnits) {
   World w;
   Scope scope(w.agent);
   std::mt19937 rng(11);
@@ -216,14 +213,208 @@ TEST(StringKinds, OnlyTheFlatFormsAreMadeAndTheFormFollowsTheUnits) {
     ASSERT_EQ(glecma_string_substring(w.agent, c, start, end, &sub, nullptr), GLECMA_OK);
     const std::pair<GLECMA_Handle, U16> made[] = {{ha, a}, {hb, b}, {c, ab}, {sub, ab.substr(start, end - start)}};
     for (const auto & m : made) {
-      GLECMA_StringKind k = kind_of(w.agent, m.first);
-      ASSERT_LT(static_cast<unsigned>(k), GLECMA_STRING_FLAT_KINDS);
-      EXPECT_EQ(k == GLECMA_STRING_LATIN1, fits_latin1(m.second)) << "case " << i;
+      EXPECT_EQ(kind_of(w.agent, m.first) == GLECMA_STRING_LATIN1, fits_latin1(m.second)) << "case " << i;
     }
   }
   Form wide(false);
   GLECMA_Handle ascii = make16(w.agent, u"plain");
   EXPECT_EQ(kind_of(w.agent, ascii), GLECMA_STRING_UTF16) << "the instrument forces the sixteen-bit form";
+}
+
+/* ---- Strings that share their text ------------------------------------------------- */
+
+namespace {
+
+const GRHEAP_Type * type_of(const World & w, GLECMA_Handle h) {
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  EXPECT_EQ(glecma_handle_get(w.agent, h, &v), GLECMA_OK);
+  return grheap_type_of(w.heap, glecma_value_cell(v));
+}
+
+U16 run_of(size_t n, char16_t first) {
+  U16 s(n, u'\0');
+  for (size_t i = 0; i < n; i++) {
+    s[i] = static_cast<char16_t>(first + i % 26);
+  }
+  return s;
+}
+
+}  // namespace
+
+// A long part of a string is a view of its text, a short one and one that is under an eighth of what it would keep alive a
+// copy; each keeps its units when the string it is part of is gone and the collector has moved what is left.
+TEST(StringViews, ALongPartIsAViewAndASmallShareACopy) {
+  World w;
+  Scope scope(w.agent);
+  const U16 text = run_of(4096, u'a');
+  GLECMA_Handle view, copy, share, of_view;
+  {
+    GLECMA_Handle h = make16(w.agent, text);
+    ASSERT_EQ(glecma_string_substring(w.agent, h, 10, 4000, &view, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_string_substring(w.agent, h, 10, 265, &copy, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_string_substring(w.agent, h, 10, 521, &share, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_string_substring(w.agent, view, 5, 1000, &of_view, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_handle_set(w.agent, h, GLECMA_UNDEFINED), GLECMA_OK);
+  }
+  EXPECT_EQ(type_of(w, view), glecma_string_view_type());
+  EXPECT_EQ(type_of(w, of_view), glecma_string_view_type());
+  EXPECT_EQ(type_of(w, copy), glecma_string_type());
+  EXPECT_EQ(type_of(w, share), glecma_string_type()) << "511 of 4096 units keep the rest alive";
+  ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
+  EXPECT_EQ(read(w.agent, view), text.substr(10, 3990));
+  EXPECT_EQ(read(w.agent, copy), text.substr(10, 255));
+  EXPECT_EQ(read(w.agent, share), text.substr(10, 511));
+  EXPECT_EQ(read(w.agent, of_view), text.substr(15, 995));
+}
+
+// Two strings made by adding to the same one: the first takes the room beside its text, and the second must not write
+// there.
+TEST(StringViews, TwoAdditionsToOneStringDoNotSeeEachOther) {
+  for (bool front : {false, true}) {
+    World w;
+    Scope scope(w.agent);
+    const U16 half = run_of(300, u'A');
+    GLECMA_Handle base = make16(w.agent, half), one = make16(w.agent, u"one"), two = make16(w.agent, u"twotwo"), first, second,
+        third;
+    const auto add = [&](GLECMA_Handle s, GLECMA_Handle x, GLECMA_Handle * out) {
+      return front ? glecma_string_concat(w.agent, x, s, out, nullptr) : glecma_string_concat(w.agent, s, x, out, nullptr);
+    };
+    const auto joined = [&](const U16 & s, const U16 & x) { return front ? x + s : s + x; };
+    ASSERT_EQ(add(base, one, &base), GLECMA_OK); // made by an addition, so the next is in a buffer
+    ASSERT_EQ(add(base, one, &base), GLECMA_OK);
+    U16 want = joined(joined(half, u"one"), u"one");
+    ASSERT_EQ(type_of(w, base), glecma_string_view_type());
+    ASSERT_EQ(add(base, one, &first), GLECMA_OK);
+    ASSERT_EQ(add(base, two, &second), GLECMA_OK);
+    ASSERT_EQ(add(first, two, &third), GLECMA_OK);
+    EXPECT_EQ(read(w.agent, base), want);
+    EXPECT_EQ(read(w.agent, first), joined(want, u"one"));
+    EXPECT_EQ(read(w.agent, second), joined(want, u"twotwo"));
+    EXPECT_EQ(read(w.agent, third), joined(joined(want, u"one"), u"twotwo"));
+  }
+}
+
+// Additions at either end, parts and parts of parts of strings that share buffers, against the reference, with collections
+// between: a set of strings that stay alive and are all read again at the end.
+TEST(StringViews, SharedTextAgreesWithTheReference) {
+  size_t views = 0;
+  for (unsigned seed = 1; seed <= 6; seed++) {
+    World w;
+    Scope scope(w.agent);
+    std::mt19937 rng(seed);
+    std::vector<std::pair<GLECMA_Handle, U16>> live;
+    for (int i = 0; i < 8; i++) {
+      const U16 s = i % 2 == 0 ? run_of(200 + rng() % 200, u'a') : generate(rng, 300);
+      live.emplace_back(make16(w.agent, s), s);
+    }
+    for (int step = 0; step < 500; step++) {
+      Scope inner(w.agent);
+      const auto & x = live[rng() % live.size()];
+      const auto & y = live[rng() % live.size()];
+      GLECMA_Handle made = GLECMA_NO_HANDLE;
+      U16 want;
+      if (rng() % 5 != 0 && x.second.size() + y.second.size() < 40000) {
+        const U16 small = generate(rng, 6);
+        const GLECMA_Handle h = make16(w.agent, small);
+        const int what = static_cast<int>(rng() % 5);
+        const GLECMA_Handle a = what == 0 ? h : x.first, b = what == 0 ? x.first : what < 4 ? h : y.first;
+        want = what == 0 ? small + x.second : x.second + (what < 4 ? small : y.second);
+        ASSERT_EQ(glecma_string_concat(w.agent, a, b, &made, nullptr), GLECMA_OK);
+      } else {
+        const uint32_t n = static_cast<uint32_t>(x.second.size());
+        const uint32_t start = rng() % (n / (step % 4 == 0 ? 1u : 4u) + 1u), end = n - rng() % ((n - start) / 4u + 1u);
+        want = x.second.substr(start, end - start);
+        ASSERT_EQ(glecma_string_substring(w.agent, x.first, start, end, &made, nullptr), GLECMA_OK);
+      }
+      ASSERT_EQ(read(w.agent, made), want) << "seed " << seed << " step " << step;
+      views += type_of(w, made) == glecma_string_view_type();
+      GLECMA_Value v = GLECMA_UNDEFINED;
+      ASSERT_EQ(glecma_handle_get(w.agent, made, &v), GLECMA_OK);
+      auto & slot = live[rng() % live.size()];
+      ASSERT_EQ(glecma_handle_set(w.agent, slot.first, v), GLECMA_OK);
+      slot.second = want;
+      if (step % 50 == 0) {
+        ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
+      }
+    }
+    for (const auto & s : live) {
+      EXPECT_EQ(read(w.agent, s.first), s.second) << "seed " << seed;
+      bool eq = false;
+      ASSERT_EQ(glecma_string_equal(w.agent, s.first, make16(w.agent, s.second), &eq), GLECMA_OK);
+      EXPECT_TRUE(eq);
+      uint32_t hash = 0;
+      ASSERT_EQ(glecma_string_hash(w.agent, s.first, &hash), GLECMA_OK);
+      EXPECT_EQ(hash, glecma_string_hash_units(w.agent->hash_seed, reinterpret_cast<const uint16_t *>(s.second.data()),
+                          s.second.size()));
+    }
+  }
+  EXPECT_GT(views, 500u) << "the sweep made few strings that share";
+}
+
+namespace {
+
+// The units an operation reports to its poll, summed over a loop.
+struct Work {
+  uint64_t units = 0;
+  static bool take(void * context, uint64_t n) {
+    static_cast<Work *>(context)->units += n;
+    return true;
+  }
+};
+
+// The work of growing a string to `n` units one at a time, at the back or the front, or of taking one off its front until
+// nothing is left.
+enum Loop { APPEND, PREPEND, SHORTEN };
+uint64_t work_of_loop(Loop loop, uint32_t n) {
+  World w;
+  Scope scope(w.agent);
+  Work work;
+  GLECMA_StringPoll poll = {Work::take, &work, false};
+  GLECMA_Handle s = loop == SHORTEN ? make16(w.agent, run_of(n, u'a')) : make16(w.agent, u"x"), x = make16(w.agent, u"y");
+  for (uint32_t i = 1; i < n; i++) {
+    Scope inner(w.agent);
+    GLECMA_Handle next = GLECMA_NO_HANDLE;
+    EXPECT_EQ(loop == SHORTEN ? glecma_string_substring_polled(w.agent, s, 1, n - i + 1u, &next, &poll, nullptr)
+            : loop == APPEND  ? glecma_string_concat_polled(w.agent, s, x, &next, &poll, nullptr)
+                              : glecma_string_concat_polled(w.agent, x, s, &next, &poll, nullptr),
+        GLECMA_OK);
+    GLECMA_Value v = GLECMA_UNDEFINED;
+    EXPECT_EQ(glecma_handle_get(w.agent, next, &v), GLECMA_OK);
+    EXPECT_EQ(glecma_handle_set(w.agent, s, v), GLECMA_OK);
+  }
+  return work.units;
+}
+
+}  // namespace
+
+// A loop that adds to a string, or takes from it, does work in proportion to the units it handles: eight times the length
+// is eight times the work and not sixty-four. The first units are copied each time (a short string shares nothing), which
+// is the same at every length.
+TEST(StringViews, ALoopOfAdditionsOrOfPartsDoesLinearWork) {
+  for (Loop loop : {APPEND, PREPEND, SHORTEN}) {
+    const uint64_t least = work_of_loop(loop, 256), small = work_of_loop(loop, 4096) - least,
+        large = work_of_loop(loop, 32768) - least;
+    EXPECT_LT(large, 12u * small) << "loop " << loop << ": " << small << " and " << large;
+    EXPECT_LT(large, 8u * 32768u) << "loop " << loop;
+  }
+}
+
+// When there is no memory for a buffer with room the plain string is made, and when there is none for that either the
+// addition is refused with nothing changed.
+TEST(StringViews, AnAdditionFallsBackToAPlainStringWhenTheRoomIsRefused) {
+  World w;
+  Scope scope(w.agent);
+  const U16 text = run_of(1000000, u'a');
+  GLECMA_Handle s = make16(w.agent, text), x = make16(w.agent, u"-"), built, more;
+  ASSERT_EQ(glecma_string_concat(w.agent, s, x, &built, nullptr), GLECMA_OK);
+  // Room for the plain string and not for one with as much again.
+  const uint64_t used = grcore_context_memory_in_use(w.ctx);
+  ASSERT_EQ(grcore_context_set_memory_bytes(w.ctx, used + 1500000), GRCORE_OK);
+  const GLECMA_Result r = glecma_string_concat(w.agent, built, x, &more, nullptr);
+  ASSERT_EQ(grcore_context_set_memory_bytes(w.ctx, UINT64_MAX), GRCORE_OK);
+  ASSERT_EQ(r, GLECMA_OK);
+  EXPECT_EQ(type_of(w, more), glecma_string_type());
+  EXPECT_EQ(read(w.agent, more), text + u"--");
 }
 
 /* ---- Against the reference model ------------------------------------------------- */

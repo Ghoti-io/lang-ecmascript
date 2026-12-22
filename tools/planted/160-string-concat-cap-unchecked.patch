@@ -1,12 +1,12 @@
 --- a/src/string/str.c
 +++ b/src/string/str.c
-@@ -357,9 +357,6 @@
-     return invalid(failure, "A handle that does not hold a string, or a NULL output");
+@@ -645,9 +645,6 @@
    }
-   uint64_t length = (uint64_t)x->length + y->length;
+   const uint32_t first = x->length, second = y->length;
+   const uint64_t length = (uint64_t)first + second;
 -  if (over_cap(agent, length)) {
 -    return too_long(failure);
 -  }
-   if (y->length == 0) {
+   if (second == 0) {
      return same_string(agent, a, out_handle, failure);
    }

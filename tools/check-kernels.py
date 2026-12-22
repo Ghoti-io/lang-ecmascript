@@ -42,10 +42,11 @@ POLLS = ('glecma_kernel_work(', 'glecma_charge_and_poll(', '_polled(')
 # The functions that are the poll itself, not kernels.
 INFRA = {'glecma_kernel_work', 'glecma_charge_and_poll', 'charge_and_poll', 'string_work',
          # The unpolled wrappers of the polled string operations pass no poll.
-         'glecma_string_concat', 'glecma_string_equal', 'glecma_string_compare', 'glecma_string_equal_polled'}
+         'glecma_string_concat', 'glecma_string_equal', 'glecma_string_compare', 'glecma_string_equal_polled',
+         'glecma_string_substring'}
 # Bodies several entries share, by file: each polls, and only the entries of that file call it. An entry that calls one
 # reports its work through it.
-SHARED = {'kernel_global.c': {'transform', 'transform_work'}, 'kernel_bigint.c': {'incremental'},
+SHARED = {'str.c': {'copy_polled', 'concat_shared'}, 'kernel_global.c': {'transform', 'transform_work'}, 'kernel_bigint.c': {'incremental'},
           'kernel_number.c': {'report_units'}}
 UNITS = {'ELEMENTS', 'STRING_CODE_UNITS', 'BYTES', 'BITS', 'SOURCE_CODE_UNITS', 'NONE'}
 CLASSES = {'BOUNDED', 'POLLED', 'INCREMENTAL'}

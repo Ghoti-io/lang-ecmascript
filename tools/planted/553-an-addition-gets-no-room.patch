@@ -1,0 +1,11 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -557,7 +557,7 @@
+ // a loop of additions copies is at most twice what it adds; half as many for a
+ // long text, where the room costs more than the copies.
+ static uint64_t slack_for(uint64_t length) {
+-  return length < LONG_UNITS ? length : length / 2u;
++  return length < LONG_UNITS ? 0u : 1u;
+ }
+ 
+ // Whether the view `s` can grow by `n` units where its text is, at the back

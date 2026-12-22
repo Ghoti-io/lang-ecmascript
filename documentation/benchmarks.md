@@ -1084,6 +1084,28 @@ The spread of a case was 7 to 81 percent, so the figures show that a fast path t
 The instructions of the last two are the loop that calls the kernel for one increment after another: the run can pause at each of
 its turns.
 
+### Strings
+
+**What decides how a string is held.** `bench/builtins.c --match 'string sweep'` does the same work at sizes that double and
+reports the time of one iteration: level where the work is linear, doubling with the size where it is not. Two builds of one tree
+in the pinned build image, release build: strings that share text as they do (see "Shared text" in `design.md`), and the
+same source with the length from which they share set past every string, so that each holds its own. A process a sweep, a heap that
+collects at 16 MB, a shared host with a load average of 10 to 12. Best of a run and its median, ns an iteration:
+
+| `s += 'x'`, N times | text shared | every string its own text |
+| --- | --- | --- |
+| 16,000 | 1,272 (1,411) | 7,153 (10,366) |
+| 32,000 | 1,443 (1,457) | 10,046 (16,715) |
+| 64,000 | 1,386 (1,476) | 15,588 (18,861) |
+| 128,000 | 1,369 (1,483) | 28,705 (35,860) |
+| 256,000 | 1,458 (1,492) | 48,496 (68,194) |
+| 512,000 | 1,484 (1,498) | not run |
+| 1,024,000 | 1,492 (1,513) | not run |
+
+The spread was 3 to 16 percent with the text shared and 34 to 76 without, which does not touch the conclusion: one side is level over a
+64-fold range and the other grows about seven-fold over a 16-fold one, toward doubling with the size as the copy
+outgrows the rest of the iteration.
+
 ### `caller` and `arguments` of sloppy functions (before and after)
 
 `bench/builtins.c` and `bench/interp.c`, release build in the pinned build image, before and after plain sloppy

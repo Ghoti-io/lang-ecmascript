@@ -56,6 +56,11 @@
 
 #include <stdlib.h>
 
+/* The bytes a heap holds before it collects: one call is measured without a collection, a sweep with them, since what it
+ * leaves behind grows with the square of the text. */
+static uint64_t gc_threshold = UINT64_C(1) << 40;
+#define SWEEP_GC_THRESHOLD (UINT64_C(16) << 20)
+
 static bool smoke = false;
 
 static int repeats(void) {
@@ -69,7 +74,7 @@ static MeasureFigure measure_script(const char * text, int64_t n, bool general_o
   for (int r = 0; r < repeats(); r++) {
     MeasureWorld w;
     GLECMA_Agent * agent = NULL;
-    measure_world_open(&w, UINT64_C(1) << 40);
+    measure_world_open(&w, gc_threshold);
     if (glecma_agent_attach(w.ctx, NULL, &agent) != GLECMA_OK || glecma_scope_open(agent, NULL) != GLECMA_OK) {
       measure_setup_failed("an agent");
     }
@@ -173,6 +178,19 @@ static void report_both(const char * name, const char * setup, const char * expr
   report_in_as(label, body, n, true);
 }
 
+/* Work over strings whose size doubles: the figure is for one unit of the work, so it is level where the work is linear and
+ * doubles with the size where it is not. */
+static void report_sweep(const char * name, const char * body, int64_t least, int64_t most) {
+  const uint64_t calls_threshold = gc_threshold;
+  gc_threshold = SWEEP_GC_THRESHOLD;
+  for (int64_t n = least; n <= most; n *= 2) {
+    char label[96];
+    snprintf(label, sizeof(label), "string sweep: %s, %lld", name, (long long)n);
+    report_in_as(label, body, n, false);
+  }
+  gc_threshold = calls_threshold;
+}
+
 int main(int argc, char ** argv) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--smoke") == 0) {
@@ -265,6 +283,9 @@ int main(int argc, char ** argv) {
   report_both("parseFloat of a short string", "var t = '123.45';", "parseFloat(t)", n);
   report_both("isNaN", "", "isNaN(i)", n);
   report_both("isFinite", "", "isFinite(i)", n);
+  /* What decides how a string is held: one built a piece at a time, at sizes that double. */
+  const int64_t least = smoke ? 1000 : 16000, most = smoke ? 2000 : 1024000;
+  report_sweep("+= of one unit", "function f() { var s = ''; for (var i = 0; i < N; i++) { s += 'x'; } return s.length; } f();", least, most);
   /* BigInts of 1,000 and 1,000,000 bits, in increments the run polls between. */
   const int64_t few = smoke ? 2 : 20;
   report_in("multiply of BigInts of 1,000 bits", "function f() { var a = (1n << 1000n) / 7n, s; for (var i = 0; i < N; i++) { s = a * a; }"

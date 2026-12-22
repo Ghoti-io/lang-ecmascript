@@ -1,0 +1,11 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -565,7 +565,7 @@
+ static bool has_room(const StringCell * s, bool back, uint32_t n) {
+   const ViewCell * v = (const ViewCell *)(const void *)s;
+   const BufferCell * b = buffer_of(s);
+-  return back ? v->offset + s->length == b->end && b->capacity - b->end >= n : v->offset == b->begin && b->begin >= n;
++  return back ? b->capacity - (v->offset + s->length) >= n : v->offset == b->begin && b->begin >= n;
+ }
+ 
+ // A concatenation whose longer part was made by one, as a view of a buffer:

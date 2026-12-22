@@ -85,6 +85,8 @@ typedef const GRHEAP_Type * (*TypeFn)(void);
 static const TypeFn type_fns[] = {
     glecma_slots_type,
     glecma_string_type,
+    glecma_string_view_type,
+    glecma_string_buffer_type,
     glecma_symbol_type,
     glecma_bigint_type,
     glecma_progress_type,

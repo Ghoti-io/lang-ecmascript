@@ -325,7 +325,7 @@ static GLECMA_Result no_binding(GLECMA_Agent *, void *, GLECMA_Handle, GLECMA_Ha
 enum Anchor : uint32_t {
   A_LATIN1, A_UTF16, A_SYMBOL, A_REGISTERED, A_BIGINT, A_ATOM, A_PRIVATE_NAME, A_ENV_DECL, A_ENV_FUNCTION,
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
-  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_PROGRESS, A_COUNT
+  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_PROGRESS, A_VIEW, A_PART, A_COUNT
 };
 
 GLECMA_Handle slot_at(GLECMA_Agent * a, GLECMA_Handle table, uint32_t i) {
@@ -367,6 +367,16 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   const uint16_t wide[] = {0x4E2D, 'b', 0xD83D, 0xDE00};
   ASSERT_EQ(glecma_string_from_utf16(a, wide, 4, &h, nullptr), GLECMA_OK);
   put_at(A_UTF16, h);
+  // A string made by two additions is a view of a buffer, and a long part of it is another view of the same one.
+  GLECMA_Handle sum, x;
+  ASSERT_EQ(glecma_string_from_latin1(a, reinterpret_cast<const uint8_t *>(std::string(300, 's').c_str()), 300, &sum, nullptr),
+      GLECMA_OK);
+  ASSERT_EQ(glecma_string_from_latin1(a, reinterpret_cast<const uint8_t *>("tu"), 2, &x, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_string_concat(a, sum, x, &sum, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_string_concat(a, sum, x, &sum, nullptr), GLECMA_OK);
+  put_at(A_VIEW, sum);
+  ASSERT_EQ(glecma_string_substring(a, sum, 3, 303, &h, nullptr), GLECMA_OK);
+  put_at(A_PART, h);
   GLECMA_Handle desc;
   ASSERT_EQ(glecma_atom_from_latin1(a, reinterpret_cast<const uint8_t *>("described"), 9, &desc, nullptr), GLECMA_OK);
   put_at(A_ATOM, desc);
@@ -558,6 +568,15 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   uint32_t units = 0;
   ASSERT_EQ(glecma_string_length(a, at(A_UTF16), &units), GLECMA_OK);
   EXPECT_EQ(units, 4u);
+  // The two views read as they did, and the buffer's free units can still be written without either seeing it.
+  const std::string sum = std::string(300, 's') + "tutu";
+  EXPECT_EQ(string_of(get(a, at(A_VIEW))), sum);
+  EXPECT_EQ(string_of(get(a, at(A_PART))), sum.substr(3, 300));
+  GLECMA_Handle longer;
+  ASSERT_EQ(glecma_string_concat(a, at(A_VIEW), at(A_LATIN1), &longer, nullptr), GLECMA_OK);
+  EXPECT_EQ(string_of(get(a, longer)), sum + "a\xE9z");
+  EXPECT_EQ(string_of(get(a, at(A_VIEW))), sum);
+  EXPECT_EQ(string_of(get(a, at(A_PART))), sum.substr(3, 300));
   EXPECT_TRUE(glecma_value_is_symbol(get(a, at(A_SYMBOL))));
   // The registered symbol is found again by its key: one registry entry, the same symbol.
   GLECMA_Handle again;

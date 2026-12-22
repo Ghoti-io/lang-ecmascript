@@ -111,7 +111,7 @@ documentation and tested as a choice.
 | Slot array | `src/heap/` (internal) | The first heap type, the out-of-line store tables are built from; the engine's allocation and store entries (see "The heap, and the rules the engine's code keeps") |
 | Torture gates | `make test-torture`, `make test-mark-torture` (in `make test-full`), `tests/agent_fixture.h`, `tools/check-gc-points.py` | Every heap-making suite under collection and relocation at every GC point with barrier verify, and under an interleaved mark, each under 4, 16 and 64 KiB page granules, with the GC points acted on reported by kind |
 | Value-word measurement | `bench/value_word.c`, `bench/measure.h` | The candidates for the word measured under the per-type codec; its parts are reused for the next representation measured (the string forms) |
-| Strings | `src/string/` (internal) | Immutable UTF-16 code-unit sequences in the Latin-1/UTF-16 dual form, with the rope and slice kinds reserved; creation from Latin-1, UTF-16 and UTF-8, length, code unit, concatenation, substring, equality, code-unit order, the cached hash and conversion to UTF-8 through cutil; the `string_units` option (see "Strings") |
+| Strings | `src/string/` (internal) | Immutable UTF-16 code-unit sequences in the Latin-1/UTF-16 dual form, a long concatenation or substring sharing text through views; creation from Latin-1, UTF-16 and UTF-8, length, code unit, concatenation, substring, equality, code-unit order, the cached hash and conversion to UTF-8 through cutil; the `string_units` option (see "Strings") |
 | String-representation measurement | `bench/string_repr.c` | Flat UTF-16 against the Latin-1/UTF-16 dual form over the corpus's names and string values and generated workloads (see "Choosing the representation") |
 | Atoms and the agent record | `src/key/atom.c` (internal) | The heap object the `well_known_symbols` root slot names; the atom table, one weak array of the heap with a hash index beside it; interning by content; the hash seed and the rehash under a new one (see "Atoms, symbols, BigInt and property keys") |
 | Symbols | `src/key/symbol.c` (internal) | Symbol values with a never-reused serial, the thirteen well-known symbols, the registered-symbol table (`Symbol.for`, KeyForSymbol) and CanBeHeldWeakly |
@@ -2353,18 +2353,16 @@ allocation fails `make test-torture`.
 
 **The cell** is a sixteen-byte header and the text: a 32-bit length, an
 eight-bit kind, eight bits of flags, a cached 32-bit hash and reserved zero
-fields. Two kinds are built, the two flat forms chosen by the measurement
+fields. There are two kinds, the two forms chosen by the measurement
 below:
 
 | Kind | Value | Text |
 | --- | --- | --- |
 | `latin1` | 0 | one byte a code unit: every unit of the string is below 0x100 |
 | `utf16` | 1 | sixteen bits a code unit, in host byte order |
-| `rope` | 2 | reserved: a concatenation kept as its two parts, decided against the string-concatenation benchmark cases by the String built-ins' work |
-| `slice` | 3 | reserved: a substring sharing its parent's text, decided the same way against `substring` and `slice` |
 
-A static assertion keeps the reserved kinds outside the flat range, and
-nothing makes one. A string is made in the Latin-1 form exactly when its
+A long string made from others may share their text instead of holding its own (see "Shared text"). That is a flag of the
+header and not a kind: its units are read as any other's. A string that holds its own text is made in the Latin-1 form exactly when its
 units fit: creation scans, a concatenation of two Latin-1 strings is Latin-1,
 and a substring of sixteen-bit text whose units fit is narrowed. Which form
 holds a string is **never observable**: equality and the code-unit order
@@ -2428,6 +2426,27 @@ source headers on 2026-11-27 (constants only):
 2^30 - 1 lies between them: above V8's and SpiderMonkey's, so a program that
 runs in either is not refused for its strings' length, and below
 JavaScriptCore's, whose bound is the ceiling of a signed 32-bit length.
+
+### Shared text
+
+A program that builds a string a piece at a time, or takes a long one apart from its front, copies the text again at each step if
+every string holds its own, and so does work that grows with the square of the text. Two cells beside the plain one prevent
+that. A **view** is a string's header, the cell that holds its text, and where in that text it begins. A **buffer** is text with
+free units at one or both ends; it is not a string, and only views name it. A view never names a view.
+
+- `substring` of 256 units or more, and of at least an eighth of the text it is taken from, is a view of that text. A shorter one
+  is copied, so that a small part does not keep a large text alive: what a view holds is at most eight times its own length.
+- A concatenation of 256 units or more whose longer operand was itself built by concatenation, or already ends (or begins) at the
+  free units of a buffer, is a view of a buffer. The new units are written beyond the operand's, where no other view reads; the
+  first concatenation onto an operand that has no such room copies both into a new buffer with room for as much again (half as much from 2^20
+  units). So a loop of `+=` copies each unit a constant number of times on average, whether it adds at the back or at the front.
+  A string that is concatenated once gets no slack.
+
+No unit that a view can see is ever written again, so a view is as immutable as any string, and reading one never allocates:
+that is the difference from a rope, which must be flattened by the first read, inside an operation that may not be able to
+allocate, and whose depth has to be bounded. A view has the form of the text it shares, so a part of sixteen-bit text stays in
+that form even when its own units would fit in eight; every string that holds its own text is in the form its units decide. An atom
+always holds its own text. The measurement is in `documentation/benchmarks.md` ("Strings").
 
 ### Choosing the representation
 
@@ -2496,8 +2515,7 @@ What the figures say:
   slower over the corpus's names.
 
 **Decision: D**, which is what the engine is built on, approved by the owner
-on this measurement. The forms are invisible above `src/string/str.h`, so that
-the String built-ins' own measurement of ropes and slices changes one module.
+on this measurement. The forms are invisible above `src/string/str.h`.
 
 ## Atoms, symbols, BigInt and property keys
 

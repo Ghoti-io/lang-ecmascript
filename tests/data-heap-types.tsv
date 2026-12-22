@@ -9,7 +9,9 @@
 #
 # type name<TAB>test
 lang-ecmascript slots	SlotArray.ResizeKeepsTheWordsItHasRoomFor
-lang-ecmascript string	StringKinds.OnlyTheFlatFormsAreMadeAndTheFormFollowsTheUnits
+lang-ecmascript string	StringKinds.TheFormFollowsTheUnits
+lang-ecmascript string view	StringViews.ALongPartIsAViewAndASmallShareACopy
+lang-ecmascript string buffer	StringViews.TwoAdditionsToOneStringDoNotSeeEachOther
 lang-ecmascript symbol	SymbolNew.EverySymbolIsNewAndKeepsItsDescription
 lang-ecmascript bigint	BigIntModel.EveryValueRoundTripsThroughTheLimbAccessors
 lang-ecmascript ordinary object	ObjectDifferential.GeneratedSequencesAgreeWithTheModelUnderEveryThreshold

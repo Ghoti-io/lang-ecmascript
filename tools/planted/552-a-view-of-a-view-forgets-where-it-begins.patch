@@ -1,0 +1,11 @@
+--- a/src/string/str.c
++++ b/src/string/str.c
+@@ -726,7 +726,7 @@
+     v->offset = start;
+     if ((x->flags & FLAG_VIEW) != 0) {
+       owner = ((const ViewCell *)(const void *)x)->owner;
+-      v->offset += ((const ViewCell *)(const void *)x)->offset;
++      (void)0;
+     }
+     s->flags |= x->flags & (FLAG_BUFFER | FLAG_BUILT); // still what a loop builds: `s = s.slice(1) + x`
+     s->length = length;

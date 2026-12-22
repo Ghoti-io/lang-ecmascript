@@ -23,9 +23,11 @@
  *
  * The string cell: a sixteen-byte header (the length, the kind, flags and the
  * cached hash) and the text, one byte a unit in the Latin-1 form and two in
- * the UTF-16 form. UTF-8 is converted only by cutil's length-delimited
- * conversions; this file reads and writes code units and never decodes a
- * multi-byte form.
+ * the UTF-16 form. A long string that is made from others may be a view
+ * instead: the same header, then the cell that holds the text and where in it
+ * the string begins (documentation/design.md, "Strings"). UTF-8 is converted
+ * only by cutil's length-delimited conversions; this file reads and writes
+ * code units and never decodes a multi-byte form.
  */
 
 #include <ghoti.io/lang-ecmascript/macros.h>
@@ -47,11 +49,18 @@
 /** The flag bit that says the string is an atom: the one string of its code
  *  units in the agent's atom table. */
 #define FLAG_ATOM 0x02u
+/** The flag bit that says the cell is a ViewCell. */
+#define FLAG_VIEW 0x04u
+/** The flag bit that says a concatenation made the string: the next one onto
+ *  it leaves room to grow. */
+#define FLAG_BUILT 0x08u
+/** The flag bit that says a view's text is a BufferCell's. */
+#define FLAG_BUFFER 0x10u
 
 typedef struct {
   uint32_t length;    ///< Code units.
-  uint8_t kind;       ///< A GLECMA_StringKind, a flat one.
-  uint8_t flags;      ///< FLAG_HASHED, FLAG_ATOM.
+  uint8_t kind;       ///< A GLECMA_StringKind.
+  uint8_t flags;      ///< FLAG_HASHED, FLAG_ATOM, FLAG_VIEW, FLAG_BUILT, FLAG_BUFFER.
   uint16_t reserved;  ///< Zero.
   uint32_t hash;      ///< Valid when FLAG_HASHED is set and `hash_epoch` is
                       ///< the agent's.
@@ -60,20 +69,48 @@ typedef struct {
 } StringCell;
 
 _Static_assert(offsetof(StringCell, text) == 16, "the header is sixteen bytes, and the text is 8-aligned");
-// The reserved kinds lie outside the flat range every reader here handles,
-// and the kind field holds every kind.
-_Static_assert(GLECMA_STRING_LATIN1 == 0 && GLECMA_STRING_UTF16 == 1 && GLECMA_STRING_FLAT_KINDS == 2,
-    "the flat kinds are the first two");
-_Static_assert(GLECMA_STRING_ROPE >= GLECMA_STRING_FLAT_KINDS && GLECMA_STRING_SLICE >= GLECMA_STRING_FLAT_KINDS,
-    "a reserved kind must not be a flat kind: nothing reads one yet");
-_Static_assert(GLECMA_STRING_KIND_COUNT - 1 <= UINT8_MAX, "the kind field holds every kind");
+
+// A string whose text another cell holds: a StringCell that is no view, or a
+// BufferCell. Its first sixteen bytes are a StringCell's, and are read and
+// written as one.
+typedef struct {
+  uint32_t header[4];
+  GLECMA_Value owner; ///< Traced. Undefined only while the string is made.
+  uint32_t offset;    ///< Where the text begins in the owner's, in units.
+  uint32_t reserved;  ///< Zero.
+} ViewCell;
+
+// Text that views share and concatenation extends in place. Units `begin` to
+// `end` are the text of some view and never change; the units outside them are
+// free, and no view names one.
+typedef struct {
+  uint32_t capacity; ///< Units.
+  uint32_t kind;     ///< A GLECMA_StringKind.
+  uint32_t begin;
+  uint32_t end;
+  unsigned char text[]; ///< At offset 16, as a StringCell's.
+} BufferCell;
+
+_Static_assert(offsetof(BufferCell, text) == offsetof(StringCell, text), "an owner's text is at one offset");
+_Static_assert(sizeof(ViewCell) == 32, "a view is two words more than a header");
 _Static_assert(GLECMA_STRING_UNITS_MAX <= UINT32_MAX && GLECMA_STRING_UNITS_MAX == INT32_MAX,
     "a length fits the header and is an int32");
 
-static const uint16_t * text16(const StringCell * s) {
-  return (const uint16_t *)(const void *)s->text;
+// Where a string's text begins.
+static const unsigned char * text8(const StringCell * s) {
+  if ((s->flags & FLAG_VIEW) == 0) {
+    return s->text;
+  }
+  const ViewCell * v = (const ViewCell *)(const void *)s;
+  const unsigned char * owner = glecma_value_cell(v->owner);
+  return owner + offsetof(StringCell, text) + (size_t)v->offset * (s->kind == GLECMA_STRING_LATIN1 ? 1u : 2u);
 }
 
+static const uint16_t * text16(const StringCell * s) {
+  return (const uint16_t *)(const void *)text8(s);
+}
+
+// The text of a string being made, which is no view.
 static uint16_t * text16_mut(StringCell * s) {
   return (uint16_t *)(void *)s->text;
 }
@@ -106,6 +143,33 @@ const GRHEAP_Type * glecma_string_type(void) {
   return &string_type;
 }
 
+static void view_trace(GRHEAP_Tracer * tracer, void * payload) {
+  grheap_trace_word(tracer, &((ViewCell *)payload)->owner);
+}
+
+static const GRHEAP_Type view_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript string view", sizeof(ViewCell), view_trace,
+    NULL, NULL, string_snapshot, string_restore, &glecma_value_codec);
+
+const GRHEAP_Type * glecma_string_view_type(void) {
+  return &view_type;
+}
+
+static GRHEAP_Result buffer_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,
+    void * user) {
+  (void)context;
+  (void)payload;
+  (void)reader;
+  (void)user;
+  return GRHEAP_OK;
+}
+
+static const GRHEAP_Type buffer_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript string buffer", sizeof(BufferCell), NULL,
+    NULL, NULL, string_snapshot, buffer_restore, &glecma_value_codec);
+
+const GRHEAP_Type * glecma_string_buffer_type(void) {
+  return &buffer_type;
+}
+
 // The test instrument, as the int32 form's: written only while no other
 // thread uses the library.
 static bool latin1_form = true;
@@ -125,7 +189,8 @@ void * glecma_string_cell(const GLECMA_Agent * agent, GLECMA_Value value) {
     return NULL;
   }
   void * cell = glecma_value_cell(value);
-  return grheap_type_of(agent->heap, cell) == &string_type ? cell : NULL;
+  const GRHEAP_Type * type = grheap_type_of(agent->heap, cell);
+  return type == &string_type || type == &view_type ? cell : NULL;
 }
 
 static StringCell * string_of(const GLECMA_Agent * agent, GLECMA_Handle handle) {
@@ -141,7 +206,7 @@ static const StringCell * cell_of(GLECMA_Value v) {
 }
 
 static uint16_t unit_at(const StringCell * s, uint32_t i) {
-  return s->kind == GLECMA_STRING_LATIN1 ? s->text[i] : text16(s)[i];
+  return s->kind == GLECMA_STRING_LATIN1 ? text8(s)[i] : text16(s)[i];
 }
 
 /* ---- Refusals ----------------------------------------------------------------- */
@@ -295,7 +360,12 @@ GLECMA_Result glecma_string_from_utf16(GLECMA_Agent * agent, const uint16_t * un
 
 const uint8_t * glecma_string_value_latin1(GLECMA_Value v) {
   const StringCell * s = cell_of(v);
-  return s->kind == GLECMA_STRING_LATIN1 ? s->text : NULL;
+  return s->kind == GLECMA_STRING_LATIN1 ? text8(s) : NULL;
+}
+
+const uint16_t * glecma_string_value_utf16(GLECMA_Value v) {
+  const StringCell * s = cell_of(v);
+  return s->kind == GLECMA_STRING_UTF16 ? text16(s) : NULL;
 }
 
 GLECMA_Result glecma_string_new_space(GLECMA_Agent * agent, size_t n, bool wide, GLECMA_Handle * out_handle,
@@ -305,11 +375,7 @@ GLECMA_Result glecma_string_new_space(GLECMA_Agent * agent, size_t n, bool wide,
   }
   const GLECMA_StringKind kind = wide || !latin1_form ? GLECMA_STRING_UTF16 : GLECMA_STRING_LATIN1;
   StringCell * s = NULL;
-  GLECMA_Result r = new_cell(agent, (uint32_t)n, kind, out_handle, &s, failure);
-  if (r == GLECMA_OK && n > 0) {
-    memset(s->text, 0, n * (kind == GLECMA_STRING_LATIN1 ? 1u : 2u));
-  }
-  return r;
+  return new_cell(agent, (uint32_t)n, kind, out_handle, &s, failure); // the heap fills a payload with zeros
 }
 
 void glecma_string_write_latin1(GLECMA_Value v, uint32_t at, const uint8_t * units, size_t n) {
@@ -390,6 +456,17 @@ GLECMA_Result glecma_string_from_utf8(GLECMA_Agent * agent, const char * bytes, 
   return r;
 }
 
+/* ---- Strings made from others ------------------------------------------------- */
+
+// The shortest result that is a view. A copy of fewer units costs about what
+// a view does, and a short string holds on to no other's text.
+#define SHARED_UNITS 256u
+// A substring that is a view is at least this share of the text it keeps
+// alive; a smaller one is copied.
+#define SHARED_PART 8u
+// The length from which a buffer's room is half its text and not all of it.
+#define LONG_UNITS (UINT64_C(1) << 20)
+
 /* Reports `units` of work to a polling caller; false when the caller says the run is unwinding. */
 static bool report_work(GLECMA_StringPoll * poll, uint64_t units) {
   if (poll == NULL || poll->work == NULL || units == 0) {
@@ -402,6 +479,160 @@ static bool report_work(GLECMA_StringPoll * poll, uint64_t units) {
   return true;
 }
 
+static GLECMA_Result unwinding(GLECMA_Failure * failure) {
+  glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
+  return GLECMA_ERR_LIMIT;
+}
+
+static BufferCell * buffer_of(const StringCell * s) {
+  return glecma_value_cell(((const ViewCell *)(const void *)s)->owner);
+}
+
+// Copies units `from` to `end` of a string to unit `at` of the text another
+// handle's string holds (`target` false: a cell just made) or its buffer does
+// (`target` true), in chunks. Both are found again after every report, which
+// may be a point at which a collection moves them.
+static bool copy_polled(GLECMA_Agent * agent, GLECMA_Handle to, bool target, uint32_t at, GLECMA_Handle from_string,
+    uint32_t from, uint32_t end, GLECMA_StringPoll * poll) {
+  while (from < end) {
+    const uint32_t n = end - from > GLECMA_STRING_WORK_CHUNK ? GLECMA_STRING_WORK_CHUNK : end - from;
+    const StringCell * source = string_of(agent, from_string);
+    StringCell * dst = string_of(agent, to);
+    unsigned char * text = target ? buffer_of(dst)->text : dst->text;
+    const bool narrow = target ? buffer_of(dst)->kind == GLECMA_STRING_LATIN1 : dst->kind == GLECMA_STRING_LATIN1;
+    if (narrow && source->kind == GLECMA_STRING_LATIN1) {
+      memcpy(text + at, text8(source) + from, n);
+    } else if (narrow) {
+      for (uint32_t i = 0; i < n; i++) {
+        text[at + i] = (unsigned char)text16(source)[from + i];
+      }
+    } else if (source->kind == GLECMA_STRING_UTF16) {
+      memcpy((uint16_t *)(void *)text + at, text16(source) + from, (size_t)n * sizeof(uint16_t));
+    } else {
+      for (uint32_t i = 0; i < n; i++) {
+        ((uint16_t *)(void *)text)[at + i] = text8(source)[from + i];
+      }
+    }
+    from += n;
+    at += n;
+    if (!report_work(poll, n)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Makes a handle and a view of no text yet, as new_cell does: it reads as the
+// empty string until its owner is stored.
+static GLECMA_Result new_view(GLECMA_Agent * agent, GLECMA_StringKind kind, GLECMA_Handle * out_handle,
+    GLECMA_Failure * failure) {
+  GLECMA_Handle handle;
+  GLECMA_Result r = glecma_handle_new(agent, GLECMA_UNDEFINED, &handle, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  void * cell = NULL;
+  r = glecma_alloc(agent, &view_type, sizeof(ViewCell), &cell, failure);
+  if (r != GLECMA_OK) {
+    glecma_handle_drop_last(agent);
+    return r;
+  }
+  StringCell * s = cell;
+  s->length = 0;
+  s->kind = (uint8_t)kind;
+  s->flags = FLAG_VIEW;
+  s->reserved = 0;
+  s->hash = 0;
+  s->hash_epoch = 0;
+  ViewCell * v = cell;
+  v->offset = 0;
+  v->reserved = 0;
+  glecma_store(agent, v, &v->owner, GLECMA_UNDEFINED);
+  (void)glecma_handle_set(agent, handle, glecma_value_from_cell(GLECMA_TAG_STRING, v));
+  *out_handle = handle;
+  return GLECMA_OK;
+}
+
+// The units past the text a new buffer has: as many as the text, so that what
+// a loop of additions copies is at most twice what it adds; half as many for a
+// long text, where the room costs more than the copies.
+static uint64_t slack_for(uint64_t length) {
+  return length < LONG_UNITS ? length : length / 2u;
+}
+
+// Whether the view `s` can grow by `n` units where its text is, at the back
+// or at the front: no other view has taken the room there.
+static bool has_room(const StringCell * s, bool back, uint32_t n) {
+  const ViewCell * v = (const ViewCell *)(const void *)s;
+  const BufferCell * b = buffer_of(s);
+  return back ? v->offset + s->length == b->end && b->capacity - b->end >= n : v->offset == b->begin && b->begin >= n;
+}
+
+// A concatenation whose longer part was made by one, as a view of a buffer:
+// the shorter part is written beside the longer where that lies when there is
+// room, and both are copied to a buffer with room otherwise. `*done` is false
+// when there was no memory for the buffer, and nothing has changed.
+static GLECMA_Result concat_shared(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA_Handle b, GLECMA_StringKind kind,
+    GLECMA_Handle * out_handle, bool * done, GLECMA_StringPoll * poll, GLECMA_Failure * failure) {
+  const bool back = string_of(agent, a)->length >= string_of(agent, b)->length;
+  const GLECMA_Handle longer = back ? a : b, shorter = back ? b : a;
+  const uint32_t grown = string_of(agent, longer)->length, added = string_of(agent, shorter)->length;
+  *done = false;
+  GLECMA_Handle out;
+  GLECMA_Result r = new_view(agent, kind, &out, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  const StringCell * x = string_of(agent, longer);
+  if ((x->flags & FLAG_BUFFER) != 0 && x->kind == kind && has_room(x, back, added)) {
+    const uint32_t offset = ((const ViewCell *)(const void *)x)->offset;
+    ViewCell * v = (ViewCell *)(void *)string_of(agent, out);
+    glecma_store(agent, v, &v->owner, ((const ViewCell *)(const void *)x)->owner);
+    const uint32_t at = back ? offset + grown : offset - added;
+    BufferCell * buffer = buffer_of(string_of(agent, out));
+    v->offset = back ? offset : at;
+    // The room is taken before it is written: a report below may run other
+    // code of the agent, which may extend the same text.
+    if (back) {
+      buffer->end = at + added;
+    } else {
+      buffer->begin = at;
+    }
+    if (!copy_polled(agent, out, true, at, shorter, 0, added, poll)) {
+      return unwinding(failure);
+    }
+  } else {
+    const uint64_t capacity = (uint64_t)grown + added + slack_for((uint64_t)grown + added);
+    const uint64_t bytes = offsetof(BufferCell, text) + capacity * (kind == GLECMA_STRING_LATIN1 ? 1u : 2u);
+    void * cell = NULL;
+    if (bytes > SIZE_MAX / 2u ||
+        glecma_alloc(agent, &buffer_type, (size_t)bytes, &cell, NULL) != GLECMA_OK) {
+      glecma_handle_drop_last(agent);
+      return GLECMA_OK;
+    }
+    BufferCell * buffer = cell;
+    buffer->capacity = (uint32_t)capacity;
+    buffer->kind = kind;
+    buffer->begin = back ? 0u : (uint32_t)capacity - (grown + added);
+    buffer->end = buffer->begin + grown + added;
+    const uint32_t begin = buffer->begin;
+    ViewCell * v = (ViewCell *)(void *)string_of(agent, out);
+    v->offset = begin;
+    glecma_store(agent, v, &v->owner, glecma_value_from_cell(GLECMA_TAG_OBJECT, buffer));
+    const uint32_t first = back ? grown : added;
+    if (!copy_polled(agent, out, true, begin, a, 0, first, poll) ||
+        !copy_polled(agent, out, true, begin + first, b, 0, back ? added : grown, poll)) {
+      return unwinding(failure);
+    }
+  }
+  StringCell * s = string_of(agent, out);
+  s->length = grown + added;
+  s->flags |= FLAG_BUILT | FLAG_BUFFER;
+  *out_handle = out;
+  *done = true;
+  return GLECMA_OK;
+}
+
 GLECMA_Result glecma_string_concat_polled(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA_Handle b,
     GLECMA_Handle * out_handle, GLECMA_StringPoll * poll, GLECMA_Failure * failure) {
   if (!header_ok(failure)) {
@@ -412,56 +643,39 @@ GLECMA_Result glecma_string_concat_polled(GLECMA_Agent * agent, GLECMA_Handle a,
   if (x == NULL || y == NULL || out_handle == NULL) {
     return invalid(failure, "A handle that does not hold a string, or a NULL output");
   }
-  uint64_t length = (uint64_t)x->length + y->length;
+  const uint32_t first = x->length, second = y->length;
+  const uint64_t length = (uint64_t)first + second;
   if (over_cap(agent, length)) {
     return too_long(failure);
   }
-  if (y->length == 0) {
+  if (second == 0) {
     return same_string(agent, a, out_handle, failure);
   }
-  if (x->length == 0) {
+  if (first == 0) {
     return same_string(agent, b, out_handle, failure);
   }
-  GLECMA_StringKind kind = x->kind == GLECMA_STRING_LATIN1 && y->kind == GLECMA_STRING_LATIN1
+  const GLECMA_StringKind kind = x->kind == GLECMA_STRING_LATIN1 && y->kind == GLECMA_STRING_LATIN1
       ? GLECMA_STRING_LATIN1
       : GLECMA_STRING_UTF16;
-  StringCell * s = NULL;
-  GLECMA_Result r = new_cell(agent, (uint32_t)length, kind, out_handle, &s, failure);
-  if (r != GLECMA_OK) {
-    return r;
+  bool done = false;
+  if (length >= SHARED_UNITS && ((first >= second ? x : y)->flags & FLAG_BUILT) != 0) {
+    GLECMA_Result r = concat_shared(agent, a, b, kind, out_handle, &done, poll, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
   }
-  // The allocation was a GC point: the operands may have moved, so they are
-  // found again through their handles, never through a pointer taken before.
-  x = string_of(agent, a);
-  y = string_of(agent, b);
-  const StringCell * parts[2] = {x, y};
-  uint32_t at = 0;
-  for (int p = 0; p < 2; p++) {
-    for (uint32_t done = 0; done < parts[p]->length;) {
-      uint32_t n = parts[p]->length - done;
-      if (n > GLECMA_STRING_WORK_CHUNK) {
-        n = GLECMA_STRING_WORK_CHUNK;
-      }
-      const StringCell * part = parts[p];
-      StringCell * dst = (StringCell *)string_of(agent, *out_handle);
-      if (kind == GLECMA_STRING_LATIN1) {
-        memcpy(dst->text + at, part->text + done, n);
-      } else if (part->kind == GLECMA_STRING_UTF16) {
-        memcpy(text16_mut(dst) + at, text16(part) + done, (size_t)n * sizeof(uint16_t));
-      } else {
-        for (uint32_t i = 0; i < n; i++) {
-          text16_mut(dst)[at + i] = part->text[done + i];
-        }
-      }
-      done += n;
-      at += n;
-      if (!report_work(poll, n)) {
-        glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
-        return GLECMA_ERR_LIMIT;
-      }
-      // A poll may be a point at which a collection moves things: find the operands again.
-      parts[0] = string_of(agent, a);
-      parts[1] = string_of(agent, b);
+  if (!done) {
+    // The allocation is a GC point: the operands may move, so they are found
+    // again through their handles, never through a pointer taken before.
+    StringCell * s = NULL;
+    GLECMA_Result r = new_cell(agent, (uint32_t)length, kind, out_handle, &s, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+    s->flags |= FLAG_BUILT;
+    if (!copy_polled(agent, *out_handle, false, 0, a, 0, first, poll) ||
+        !copy_polled(agent, *out_handle, false, first, b, 0, second, poll)) {
+      return unwinding(failure);
     }
   }
   glecma_failure_set(failure, GLECMA_OK, NULL, NULL, NULL, 0, NULL);
@@ -473,8 +687,18 @@ GLECMA_Result glecma_string_concat(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA
   return glecma_string_concat_polled(agent, a, b, out_handle, NULL, failure);
 }
 
-GLECMA_Result glecma_string_substring(GLECMA_Agent * agent, GLECMA_Handle h, uint32_t start, uint32_t end,
-    GLECMA_Handle * out_handle, GLECMA_Failure * failure) {
+// The units of text a substring that shares the string's text would keep.
+static uint32_t owned_units(const StringCell * s) {
+  if ((s->flags & FLAG_VIEW) == 0) {
+    return s->length;
+  }
+  const ViewCell * v = (const ViewCell *)(const void *)s;
+  const void * owner = glecma_value_cell(v->owner);
+  return (s->flags & FLAG_BUFFER) != 0 ? ((const BufferCell *)owner)->capacity : ((const StringCell *)owner)->length;
+}
+
+GLECMA_Result glecma_string_substring_polled(GLECMA_Agent * agent, GLECMA_Handle h, uint32_t start, uint32_t end,
+    GLECMA_Handle * out_handle, GLECMA_StringPoll * poll, GLECMA_Failure * failure) {
   if (!header_ok(failure)) {
     return GLECMA_ERR_INVALID;
   }
@@ -488,30 +712,58 @@ GLECMA_Result glecma_string_substring(GLECMA_Agent * agent, GLECMA_Handle h, uin
   if (start == 0 && end == x->length) {
     return same_string(agent, h, out_handle, failure);
   }
-  uint32_t length = end - start;
-  // A substring of sixteen-bit text whose units all fit is held as bytes, so
-  // that a string's form depends only on its units.
-  GLECMA_StringKind kind = x->kind == GLECMA_STRING_LATIN1 ? GLECMA_STRING_LATIN1
-                                                           : form_for(text16(x) + start, length);
+  const uint32_t length = end - start;
+  if (length >= SHARED_UNITS && length >= owned_units(x) / SHARED_PART) {
+    GLECMA_Result r = new_view(agent, (GLECMA_StringKind)x->kind, out_handle, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+    GLECMA_Value owner = GLECMA_UNDEFINED;
+    (void)glecma_handle_get(agent, h, &owner);
+    x = string_of(agent, h); // found again after the GC point
+    StringCell * s = string_of(agent, *out_handle);
+    ViewCell * v = (ViewCell *)(void *)s;
+    v->offset = start;
+    if ((x->flags & FLAG_VIEW) != 0) {
+      owner = ((const ViewCell *)(const void *)x)->owner;
+      v->offset += ((const ViewCell *)(const void *)x)->offset;
+    }
+    s->flags |= x->flags & (FLAG_BUFFER | FLAG_BUILT); // still what a loop builds: `s = s.slice(1) + x`
+    s->length = length;
+    glecma_store(agent, v, &v->owner, owner);
+    glecma_failure_set(failure, GLECMA_OK, NULL, NULL, NULL, 0, NULL);
+    return GLECMA_OK;
+  }
+  // A copy of sixteen-bit text whose units all fit is held as bytes.
+  GLECMA_StringKind kind = x->kind;
+  if (kind == GLECMA_STRING_UTF16 && latin1_form) {
+    kind = GLECMA_STRING_LATIN1;
+    for (uint32_t i = start; i < end && kind == GLECMA_STRING_LATIN1;) {
+      const uint32_t n = end - i > GLECMA_STRING_WORK_CHUNK ? GLECMA_STRING_WORK_CHUNK : end - i;
+      if (!fits_latin1(text16(string_of(agent, h)) + i, n)) {
+        kind = GLECMA_STRING_UTF16;
+      }
+      i += n;
+      if (!report_work(poll, n)) {
+        return unwinding(failure);
+      }
+    }
+  }
   StringCell * s = NULL;
   GLECMA_Result r = new_cell(agent, length, kind, out_handle, &s, failure);
   if (r != GLECMA_OK) {
     return r;
   }
-  x = string_of(agent, h); // found again after the GC point
-  if (x->kind == GLECMA_STRING_LATIN1) {
-    if (kind == GLECMA_STRING_LATIN1) {
-      memcpy(s->text, x->text + start, length);
-    } else {
-      for (uint32_t i = 0; i < length; i++) {
-        text16_mut(s)[i] = x->text[start + i];
-      }
-    }
-  } else {
-    write_units(s, text16(x) + start, length);
+  if (!copy_polled(agent, *out_handle, false, 0, h, start, end, poll)) {
+    return unwinding(failure);
   }
   glecma_failure_set(failure, GLECMA_OK, NULL, NULL, NULL, 0, NULL);
   return GLECMA_OK;
+}
+
+GLECMA_Result glecma_string_substring(GLECMA_Agent * agent, GLECMA_Handle h, uint32_t start, uint32_t end,
+    GLECMA_Handle * out_handle, GLECMA_Failure * failure) {
+  return glecma_string_substring_polled(agent, h, start, end, out_handle, NULL, failure);
 }
 
 /* ---- Reading ---------------------------------------------------------------------- */
@@ -573,12 +825,12 @@ static bool cells_equal(const StringCell * a, const StringCell * b) {
   }
   if (a->kind == b->kind) {
     size_t width = a->kind == GLECMA_STRING_LATIN1 ? 1u : 2u;
-    return a->length == 0 || memcmp(a->text, b->text, (size_t)a->length * width) == 0;
+    return a->length == 0 || memcmp(text8(a), text8(b), (size_t)a->length * width) == 0;
   }
   const StringCell * narrow = a->kind == GLECMA_STRING_LATIN1 ? a : b;
   const StringCell * wide = a->kind == GLECMA_STRING_LATIN1 ? b : a;
   for (uint32_t i = 0; i < a->length; i++) {
-    if (narrow->text[i] != text16(wide)[i]) {
+    if (text8(narrow)[i] != text16(wide)[i]) {
       return false;
     }
   }
@@ -589,7 +841,7 @@ static int cells_compare(const StringCell * a, const StringCell * b) {
   uint32_t n = a->length < b->length ? a->length : b->length;
   if (a->kind == GLECMA_STRING_LATIN1 && b->kind == GLECMA_STRING_LATIN1) {
     // Bytes compare as unsigned, which is the code units' order.
-    int c = n == 0 ? 0 : memcmp(a->text, b->text, n);
+    int c = n == 0 ? 0 : memcmp(text8(a), text8(b), n);
     if (c != 0) {
       return c < 0 ? -1 : 1;
     }
@@ -633,10 +885,10 @@ GLECMA_Result glecma_string_compare_polled(GLECMA_Agent * agent, GLECMA_Handle a
     y = string_of(agent, b);
     if (x->kind == GLECMA_STRING_LATIN1 && y->kind == GLECMA_STRING_LATIN1) {
       // Bytes compare as unsigned, which is the code units' order; a chunk is read by the library at once.
-      int c = memcmp(x->text + done, y->text + done, m);
+      int c = memcmp(text8(x) + done, text8(y) + done, m);
       if (c != 0) {
         uint32_t i = done;
-        while (x->text[i] == y->text[i]) {
+        while (text8(x)[i] == text8(y)[i]) {
           i++;
         }
         if (!report_work(poll, i - done + 1u)) {
@@ -742,7 +994,7 @@ static uint32_t hash_cell(uint64_t seed, const StringCell * s) {
   uint32_t i = 0;
   uint64_t c;
   if (s->kind == GLECMA_STRING_LATIN1) {
-    const unsigned char * u = s->text;
+    const unsigned char * u = text8(s);
     for (; i + 4 <= n; i += 4) {
       c = (uint64_t)u[i] | (uint64_t)u[i + 1] << 16 | (uint64_t)u[i + 2] << 32 | (uint64_t)u[i + 3] << 48;
       HASH_STEP(h, c, seed);
@@ -831,7 +1083,7 @@ bool glecma_string_value_equals_units(GLECMA_Value v, const void * units, size_t
   if (!wide) {
     const uint8_t * u = units;
     if (s->kind == GLECMA_STRING_LATIN1) {
-      return n == 0 || memcmp(s->text, u, n) == 0;
+      return n == 0 || memcmp(text8(s), u, n) == 0;
     }
     for (size_t i = 0; i < n; i++) {
       if (text16(s)[i] != u[i]) {
@@ -842,10 +1094,10 @@ bool glecma_string_value_equals_units(GLECMA_Value v, const void * units, size_t
   }
   const uint16_t * u = units;
   if (s->kind == GLECMA_STRING_UTF16) {
-    return n == 0 || memcmp(s->text, u, n * sizeof(uint16_t)) == 0;
+    return n == 0 || memcmp(text8(s), u, n * sizeof(uint16_t)) == 0;
   }
   for (size_t i = 0; i < n; i++) {
-    if (s->text[i] != u[i]) {
+    if (text8(s)[i] != u[i]) {
       return false;
     }
   }
@@ -925,7 +1177,7 @@ GLECMA_Result glecma_string_to_utf8(const GLECMA_Agent * agent, GLECMA_Handle h,
       for (uint32_t i = 0; i < s->length && st == GCU_UTF_OK; i += SMALL_UNITS) {
         uint32_t k = s->length - i < SMALL_UNITS ? s->length - i : SMALL_UNITS;
         for (uint32_t j = 0; j < k; j++) {
-          piece[j] = s->text[i + j];
+          piece[j] = text8(s)[i + j];
         }
         size_t w = 0;
         st = pass == 0 ? gcu_utf16_to_utf8_n(piece, k, NULL, 0, rule, &w, NULL)

@@ -38,8 +38,12 @@
  * is never observable: equality, ordering and the hash are over code units
  * and agree across forms, and a test instrument
  * (::glecma_string_set_latin1_form) makes every string in the sixteen-bit
- * form so that every pair of forms is checked. The header's kind field
- * reserves two more kinds, a rope and a slice, which nothing makes.
+ * form so that every pair of forms is checked.
+ *
+ * A long concatenation or substring may share text, and so the form, with the string it is made
+ * from instead of copying it (documentation/design.md, "Strings"). That is not
+ * observable either: such a string is read like any other, reading it never
+ * allocates, and its text never changes.
  *
  * Every string's length is at most the agent's `string_units` option; an
  * operation whose result would be longer is refused with ::GLECMA_ERR_LIMIT
@@ -66,34 +70,24 @@
 extern "C" {
 #endif
 
-/**
- * @brief The kinds a string's header can name. The field is eight bits wide.
- *
- * The first two are the flat forms, the only ones built. The next two are
- * reserved for two forms, which are built only if the string-concatenation
- * and substring benchmark cases show they pay: a rope (a concatenation kept
- * as its two parts, flattened when it is read) and a slice (a substring
- * that shares its parent's text). A static assertion
- * keeps every reserved kind outside the flat range, and nothing makes one.
- */
+/** @brief The kinds a string's header can name. The field is eight bits wide. */
 typedef enum {
   GLECMA_STRING_LATIN1 = 0, ///< One byte a code unit; every unit is below 0x100.
   GLECMA_STRING_UTF16 = 1,  ///< Sixteen bits a code unit, host byte order.
-  GLECMA_STRING_ROPE = 2,   ///< Reserved: nothing makes it.
-  GLECMA_STRING_SLICE = 3,  ///< Reserved: nothing makes it.
   GLECMA_STRING_KIND_COUNT
 } GLECMA_StringKind;
-
-/** @brief The kinds below this are the flat forms, which are built. */
-#define GLECMA_STRING_FLAT_KINDS 2u
 
 /** @brief The largest value the `string_units` option accepts: every length
  *  and every index is then an int32, so a string's `length` is always a
  *  Number in the int32 form. */
 #define GLECMA_STRING_UNITS_MAX UINT32_C(0x7FFFFFFF)
 
-/** @brief The string's heap type: a leaf (it holds no reference). */
+/** @brief The heap types: a string that holds its text, a leaf (it holds no
+ *  reference); a string whose text another cell holds; and text that several
+ *  strings share and a concatenation adds to, which is no string. */
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_string_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_string_view_type(void);
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_string_buffer_type(void);
 
 /**
  * @brief Whether strings whose units all fit in eight bits are made in the
@@ -184,6 +178,10 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_string_equal_polled(GLECMA_Agent * agen
 GLECMA_INTERNAL_API GLECMA_Result glecma_string_substring(GLECMA_Agent * agent, GLECMA_Handle s,
     uint32_t start, uint32_t end, GLECMA_Handle * out_handle, GLECMA_Failure * failure);
 
+/** @brief ::glecma_string_substring, reporting its work in chunks. `poll` may be NULL. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_string_substring_polled(GLECMA_Agent * agent, GLECMA_Handle s,
+    uint32_t start, uint32_t end, GLECMA_Handle * out_handle, GLECMA_StringPoll * poll, GLECMA_Failure * failure);
+
 /* ---- Reading a string ----------------------------------------------------- */
 
 /** @brief A string's length in code units. ::GLECMA_ERR_INVALID when the
@@ -252,6 +250,10 @@ GLECMA_INTERNAL_API uint32_t glecma_string_value_length(GLECMA_Value s);
 /** @brief The bytes of a string held in eight bits a unit, or NULL for one that is not. The address holds until the next
  *  allocation or poll. */
 GLECMA_INTERNAL_API const uint8_t * glecma_string_value_latin1(GLECMA_Value s);
+
+/** @brief The units of a string held in sixteen bits a unit, or NULL for one that is not; as
+ *  ::glecma_string_value_latin1. */
+GLECMA_INTERNAL_API const uint16_t * glecma_string_value_utf16(GLECMA_Value s);
 
 /** @name A text written where it will stay
  *
