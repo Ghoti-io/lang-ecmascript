@@ -1,5 +1,5 @@
 id	group	clause	test262	status	kernels	story
-G	Global object: globalThis, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, URI functions, Annex B escape/unescape	19, B.2.1	global, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, decodeURI, decodeURIComponent, encodeURI, encodeURIComponent; annexB: escape, unescape	done		2 (parseFloat, parseInt, Math: 4; Reflect: 3; JSON: 9; Atomics: 13)
+G	Global object: globalThis, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, URI functions, Annex B escape/unescape	19, B.2.1	global, Infinity, NaN, undefined, eval, isFinite, isNaN, parseFloat, parseInt, decodeURI, decodeURIComponent, encodeURI, encodeURIComponent; annexB: escape, unescape	done		2 (parseFloat, parseInt: 4; Math: 4; Reflect: 3; JSON: 9; Atomics: 13)
 O	Object (incl. groupBy, fromEntries, hasOwn, the __proto__ accessor and the __defineGetter__ family)	20.1 (no Annex B section in the 17th edition)	Object; annexB: Object	done	object_is	2
 F	Function (constructor, apply, bind, call, toString, Symbol.hasInstance), %ThrowTypeError%	20.2, 10.2.4	Function, ThrowTypeError; annexB: Function	done	function_throw_type_error,function_to_string	2
 B	Boolean	20.3	Boolean	done	boolean_to_string,boolean_value_of	2
@@ -8,9 +8,9 @@ E	Error, NativeErrors, AggregateError, cause, Error.isError; extension: stack	20
 R	Reflect	28.1	Reflect	done		3
 P	Proxy, Proxy.revocable	28.2, 10.5	Proxy	done	proxy_construct,proxy_revocable,proxy_revoke	3
 NS	Module namespace exotic object (type and internal methods only; bindings are M5 s3's)	28.3, 10.4.6	none in M4: language/module-code/namespace imports modules and is M5 s3's	done		3
-N	Number	21.1	Number	started		4
-I	BigInt	21.2	BigInt	started		4
-M	Math (incl. f16round, sumPrecise)	21.3	Math	pending		4
+N	Number	21.1	Number	done	number_is_finite,number_is_integer,number_is_nan,number_is_safe_integer,number_value_of	4
+I	BigInt	21.2	BigInt	done	bigint_value_of	4
+M	Math (incl. f16round, sumPrecise)	21.3	Math	done	math_random	4
 T	String, string iterator, Annex B substr, trimLeft/trimRight, HTML methods	22.1, B.2.2	String, StringIteratorPrototype; annexB: String	started		5
 A	Array, array iterator (incl. by-copy methods, fromAsync, built in story 8)	23.1 (no Annex B section)	Array, ArrayIteratorPrototype; annexB: Array	started	array_is_array	6 (fromAsync: 8)
 IT	%IteratorPrototype%, Iterator, helpers, Iterator.concat, %AsyncIteratorPrototype%, async-from-sync	27.1	Iterator, AsyncIteratorPrototype, AsyncFromSyncIteratorPrototype	done		7

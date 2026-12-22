@@ -29,6 +29,7 @@
 #include "object/islots.h"
 #include "object/object_internal.h"
 
+#include <ghoti.io/runtime-core/b/seeds.h>
 #include <ghoti.io/runtime-heap/heap.h>
 #include <ghoti.io/runtime-heap/image.h>
 #include <ghoti.io/runtime-heap/store.h>
@@ -79,6 +80,7 @@ typedef struct {
   uint32_t kind;
   uint32_t extensions_off; // bit i: extension i is off (GLECMA_RealmOptions)
   GLECMA_FeatureSet features;
+  uint64_t random[4]; // the state of Math.random's generator, all zero until the realm's first call
   GLECMA_Value global_object;
   GLECMA_Value global_env;
   GLECMA_Value intrinsics;
@@ -786,6 +788,43 @@ GLECMA_Result glecma_realm_drop(GLECMA_Agent * agent, GLECMA_Handle realm, GLECM
 uint64_t glecma_realm_ordinal(const GLECMA_Agent * agent, GLECMA_Handle realm) {
   const RealmCell * rc = realm_h(agent, realm);
   return rc == NULL ? 0u : rc->ordinal;
+}
+
+// A step of SplitMix64, which makes the four words of a xoshiro256++ state of one seed: no two are equal, so they are not
+// all zero.
+static uint64_t split_mix(uint64_t * state) {
+  uint64_t z = (*state += UINT64_C(0x9E3779B97F4A7C15));
+  z = (z ^ (z >> 30)) * UINT64_C(0xBF58476D1CE4E5B9);
+  z = (z ^ (z >> 27)) * UINT64_C(0x94D049BB133111EB);
+  return z ^ (z >> 31);
+}
+
+static uint64_t rotate_left(uint64_t x, unsigned k) {
+  return (x << k) | (x >> (64u - k));
+}
+
+GLECMA_Result glecma_realm_random(GLECMA_Agent * agent, double * out) {
+  RealmCell * rc = realm_ptr(agent, glecma_realm_current_word(agent));
+  if (rc == NULL) {
+    return GLECMA_ERR_INVALID;
+  }
+  uint64_t * s = rc->random;
+  if ((s[0] | s[1] | s[2] | s[3]) == 0) {
+    uint64_t seed = grcore_context_seed_draw(agent->context, 1u + rc->ordinal);
+    for (unsigned i = 0; i < 4u; i++) {
+      s[i] = split_mix(&seed);
+    }
+  }
+  const uint64_t draw = rotate_left(s[0] + s[3], 23) + s[0];
+  const uint64_t t = s[1] << 17;
+  s[2] ^= s[0];
+  s[3] ^= s[1];
+  s[1] ^= s[2];
+  s[0] ^= s[3];
+  s[2] ^= t;
+  s[3] = rotate_left(s[3], 45);
+  *out = (double)(draw >> 11) * 0x1p-53;
+  return GLECMA_OK;
 }
 
 GLECMA_RealmKind glecma_realm_kind(const GLECMA_Agent * agent, GLECMA_Handle realm) {

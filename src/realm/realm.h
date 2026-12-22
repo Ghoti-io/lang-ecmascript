@@ -176,6 +176,12 @@ GLECMA_INTERNAL_API uint64_t glecma_realm_ordinal(const GLECMA_Agent * agent, GL
 GLECMA_INTERNAL_API GLECMA_RealmKind glecma_realm_kind(const GLECMA_Agent * agent, GLECMA_Handle realm);
 GLECMA_INTERNAL_API bool glecma_realm_has_feature(const GLECMA_Agent * agent, GLECMA_Handle realm, const char * name);
 
+/** @brief The next draw of the current realm's `Math.random` generator (clause 21.3.2.28), uniform over the multiples of
+ *  2^-53 in [0, 1). The generator is xoshiro256++, of the realm alone and seeded at the realm's first call from draw 1 +
+ *  ordinal of its context's seed: the same master seed gives the same sequences, two realms give two, and no clock and no
+ *  source of entropy is read. ::GLECMA_ERR_INVALID when no realm is current. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_random(GLECMA_Agent * agent, double * out);
+
 /** @brief Realms live now (host-held, and collectable not yet collected), and the
  *  host-held among them. */
 GLECMA_INTERNAL_API uint32_t glecma_realm_live_count(const GLECMA_Agent * agent);

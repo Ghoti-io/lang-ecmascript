@@ -1,0 +1,19 @@
+--- a/src/interp/kernel_number.c
++++ b/src/interp/kernel_number.c
+@@ -389,6 +389,7 @@
+   return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
+ }
+ 
++#include <locale.h>
+ /* `length` digits times the radix to the power `exponent`, written with no exponent. */
+ static void put_positional(Writer * w, const char * digits, int length, int exponent) {
+   const int point = length + exponent; // digits before the point
+@@ -397,7 +398,7 @@
+     put_zeros(w, exponent);
+   } else if (point > 0) {
+     put_run(w, digits, (size_t)point);
+-    put(w, '.');
++    put(w, localeconv()->decimal_point[0]);
+     put_run(w, digits + point, (size_t)(length - point));
+   } else {
+     put(w, '0');

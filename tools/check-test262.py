@@ -701,9 +701,10 @@ def test_text(root, name):
 # A failing pair whose cause is a construct the language stories after this one build, or a built-in the table does not
 # list, is pending for that cause. The rules read the failing pair only (a passing pair needs none), so a rule cannot hide
 # a pass; each names the story or milestone that clears it.
-BARE_OUTSIDE = re.compile(r"(?<![\w$.])(Math|Date|JSON|RegExp|Map|Set|WeakMap|WeakSet|parseInt|parseFloat|isNaN|isFinite)\b"
-                          r"|\b(?:this|global)\.(parseInt|parseFloat|isNaN|isFinite)\b|\.(toFixed|forEach|concat|slice|indexOf|map|filter"
-                          r"|reduce|split|replace|charAt|keys|toLowerCase|toUpperCase)\(")
+BARE_NAMES = ("Math", "Date", "JSON", "RegExp", "Map", "Set", "WeakMap", "WeakSet", "parseInt", "parseFloat", "isNaN",
+              "isFinite")
+BARE_METHODS = ("toFixed", "forEach", "concat", "slice", "indexOf", "map", "filter", "reduce", "split", "replace", "charAt",
+                "keys", "toLowerCase", "toUpperCase")
 PARAMETER_SCOPE = re.compile(r"dflt-params-ref|params-dflt|paramsbody|arguments-with-arguments|scope-body-lex-open|"
                              r"scope-param|S13_A15_T4")
 
@@ -724,7 +725,7 @@ def failure_cause(root, name, detail):
         return "outside the table: a built-in the minimal intrinsics do not list (M4)"
     if "is not a constructor" in detail and ".bind(" in text:
         return "outside the table: a bound function's [[Construct]], which Function.prototype.bind's functions lack (M4)"
-    if "Array.prototype.toString" in detail or re.search(r"\[\[?_\s*=", text):
+    if "Array.prototype.toString" in detail or "[object Array]" in detail or re.search(r"\[\[?_\s*=", text):
         return "outside the table: Array.prototype.toString (M4)"
     if re.search(r"Object\(Symbol\(", text):
         return "outside the table: Object(symbol), the Symbol wrapper object (M4)"
@@ -765,6 +766,26 @@ def _edition_members():
 
 
 EDITION_MEMBERS = _edition_members()
+
+
+def _bare_outside():
+    """The pattern of a bare global name, or a method called on a value, that the table lacks. Read from the table, so
+    that a built-in leaves the pattern when it is built: a failing pair is then a defect and is not excused. A method is
+    lacking while Array, String or Number has it in the edition and not in the table."""
+    names = [n for n in BARE_NAMES if n not in TABLE_ROOTS]
+    methods = [m for m in BARE_METHODS
+               if any(m in EDITION_MEMBERS.get(owner + ".prototype", ()) and m not in PROTOTYPE_MEMBERS.get(owner, ())
+                      for owner in ("Array", "String", "Number"))]
+    parts = []
+    if names:
+        parts.append(r"(?<![\w$.])(?:%s)\b" % "|".join(names))
+        parts.append(r"\b(?:this|global)\.(?:%s)\b" % "|".join(names))
+    if methods:
+        parts.append(r"\.(?:%s)\(" % "|".join(methods))
+    return re.compile("|".join(parts) or r"(?!)")
+
+
+BARE_OUTSIDE = _bare_outside()
 
 
 def outside_reference(root, name):
@@ -809,7 +830,24 @@ def outside_reference(root, name):
 def selftest_outside():
     """The classification of a pair that names a built-in outside the table, on made-up tests: a name outside is found,
     names inside are not, and a pair that passes while naming one is reclassified, so that a test cannot pass through
-    a built-in the table lacks."""
+    a built-in the table lacks. The names the cases take to be outside are withdrawn from a copy of the table first, so
+    that the cases do not depend on what is built."""
+    global TABLE_ROOTS, TABLE_MEMBERS, PROTOTYPE_MEMBERS
+    saved = TABLE_ROOTS, TABLE_MEMBERS, PROTOTYPE_MEMBERS
+    TABLE_ROOTS = TABLE_ROOTS - {"JSON", "Math"}
+    TABLE_MEMBERS = {**TABLE_MEMBERS, "Number": set(TABLE_MEMBERS.get("Number", ())) - {"NaN", "MAX_VALUE"}}
+    PROTOTYPE_MEMBERS = {**PROTOTYPE_MEMBERS, "Array": set(PROTOTYPE_MEMBERS.get("Array", ())) - {"map", "reduce"}}
+    try:
+        _selftest_outside_cases()
+    finally:
+        TABLE_ROOTS, TABLE_MEMBERS, PROTOTYPE_MEMBERS = saved
+    # With the table as it is: what it has is inside, and no name of the bare pattern is one it has.
+    for name in BARE_NAMES:
+        if (name in TABLE_ROOTS) == bool(BARE_OUTSIDE.search("var x = %s;" % name)):
+            fail("the bare-name pattern and the table disagree about %s" % name)
+
+
+def _selftest_outside_cases():
     import tempfile
     cases = [("var x = JSON.parse(t);", "JSON.parse"), ("Reflect.ownKeys({}); Proxy.revocable;", None), ("Array.prototype.map.call(a, f);", "Array.prototype.map"),
              ("Number.NaN !== Number.NaN;", "Number.NaN"), ("Math.pow(2, 3);", "Math.pow"),

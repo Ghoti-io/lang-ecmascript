@@ -325,6 +325,7 @@ def table_properties(root):
     """{(owner id, key, role-class): row} for every property the tables define; getter and setter are one accessor."""
     rows = bt.parse(os.path.join(root, "src", "builtins", "builtins.def"))
     props = {}
+    makers = {r.f["slot"]: r.f for r in rows if r.kind == "FUNCTION" and r.f["slot"] != "NONE"}
     for r in rows:
         if r.kind == "OBJECT" or r.f["owner"] == "HIDDEN":
             continue
@@ -333,8 +334,13 @@ def table_properties(root):
         if r.kind == "VALUE":
             if f["value"].startswith("CREATION_NUMBER"):
                 continue
-            props[(f["owner"], key, "VALUE")] = {"attrs": f["attrs"], "length": "", "group": f["group"], "role": "DATA",
-                                                 "name": "", "line": r.line}
+            named = re.fullmatch(r"INTRINSIC\((\w+)\)", f["value"])
+            maker = makers.get(named.group(1)) if named else None
+            # A function object that is the value of a second property (Number.parseFloat is the global parseFloat) keeps the
+            # length and the name its own row gives it.
+            props[(f["owner"], key, "VALUE")] = {"attrs": f["attrs"], "length": maker["length"] if maker else "",
+                                                 "group": f["group"], "role": "DATA",
+                                                 "name": bt.unquote(maker["name"]) if maker else "", "line": r.line}
         else:
             role = f["role"]
             # Constructors of the global object are read as functions of GLOBAL.
@@ -381,6 +387,8 @@ def build_inventory(root, spec_rows, catalog):
         if r["key"] == "constructor" and slot not in props:
             # A constructor that is no global has its function row here, on its prototype object.
             slot = (owner, r["key"], r["role"])
+        if role_class == "DATA" and slot not in props and props.get((owner, r["key"], "VALUE"), {}).get("length"):
+            slot = (owner, r["key"], "VALUE")
         tp = props.get(slot)
         seen.add(slot)
         status = "built" if tp else "pending"

@@ -111,6 +111,60 @@ const Program programs[] = {
         false},
     {"push-onto-an-array-with-an-accessor-length-prototype",
         "function A() {} A.prototype = []; var a = new A(); var r = a.push(1); r + '/' + a.length + '/' + a[0];", false},
+    // The functions of numbers
+    {"math-one-number",
+        "var v = [0, -0, 0.5, -0.5, 1, -1, 1.5, 2.5, -2.5, 0.1, 5e-324, 1e-310, 65519.99, 65520, 1e300, -1e300, 4294967296.5, NaN,"
+        " Infinity, -Infinity], names = ['abs', 'acos', 'acosh', 'asin', 'asinh', 'atan', 'atanh', 'cbrt', 'ceil', 'cos', 'cosh', 'exp', 'expm1', 'floor', 'fround', 'f16round', 'log', 'log1p', 'log10', 'log2', 'round', 'sign', 'sin', 'sinh', 'sqrt', 'tan', 'tanh', 'trunc'], out = '';"
+        " for (var i = 0; i < names.length; i++) for (var j = 0; j < v.length; j++) { var r = Math[names[i]](v[j]);"
+        " out += (Object.is(r, -0) ? '-0' : r) + ' '; } out;",
+        true},
+    {"math-two-numbers",
+        "var v = [0, -0, 1, -1, 0.5, 3, -2, 1e200, NaN, Infinity, -Infinity], names = ['atan2', 'hypot', 'max', 'min', 'pow'], out = '';"
+        " for (var k = 0; k < names.length; k++) for (var i = 0; i < v.length; i++) for (var j = 0; j < v.length; j++) {"
+        " var r = Math[names[k]](v[i], v[j]); out += (Object.is(r, -0) ? '-0' : r) + ' '; } out;",
+        true},
+    {"math-other-counts-of-arguments",
+        "[Math.max(), Math.min(), Math.hypot(), Math.max(3), Math.min(3), Math.hypot(-3), Math.max(1, 2, 3), Math.min(3, 2, 1),"
+        " Math.hypot(1, 2, 2), Math.pow(2), Math.atan2(1), Math.sqrt(), Math.sqrt(4, 5), Math.pow(2, 3, 4)].join();",
+        false},
+    {"math-arguments-converted-in-order",
+        "var log = []; function o(n) { return {valueOf() { log.push(n); return n; }}; }"
+        " var r = [Math.pow(o(2), o(3)), Math.max(o(1), o(5)), Math.sqrt(o(9)), Math.atan2('0', 1), Math.abs('-4'), Math.floor(true),"
+        " Math.ceil(null)]; r.join() + '/' + log.join();",
+        false},
+    {"math-refuses-a-bigint",
+        "var r = []; var f = [() => Math.sqrt(4n), () => Math.max(1, 2n), () => Math.pow(2n, 2), () => isNaN(1n), () => isFinite(1n)];"
+        " for (var i = 0; i < f.length; i++) { try { f[i](); r.push('none'); } catch (e) { r.push(e instanceof TypeError); } } r.join();",
+        false},
+    {"number-to-string",
+        "var v = [0, -0, 1.5, 1e21, 1e-7, 123456789012345680000, 5e-324, NaN, Infinity, -Infinity], r = [];"
+        " for (var i = 0; i < v.length; i++) { r.push(v[i].toString(), v[i].toString(undefined), v[i].toString(10), v[i].toString(16)); }"
+        " r.push(new Number(7).toString()); r.join();",
+        true},
+    {"number-to-string-refusals",
+        "var r = [], a = [1, 37, NaN, Infinity, 10.5, '10', null]; for (var i = 0; i < a.length; i++) {"
+        " try { r.push((255).toString(a[i])); } catch (e) { r.push(e instanceof RangeError); } }"
+        " try { Number.prototype.toString.call('1'); } catch (e) { r.push(e instanceof TypeError); } r.join();",
+        false},
+    {"number-to-fixed",
+        "var v = [0, -0, 1.005, 2.5, -2.5, 1e20, 1e21, 5e-324, NaN, -Infinity], r = []; for (var i = 0; i < v.length; i++) {"
+        " r.push(v[i].toFixed(), v[i].toFixed(undefined), v[i].toFixed(2), v[i].toFixed(100)); } r.push(new Number(7).toFixed(1)); r.join();",
+        true},
+    {"number-to-fixed-refusals",
+        "var r = [], a = [-1, 101, Infinity, NaN, -0.5, 2.9, '1']; for (var i = 0; i < a.length; i++) {"
+        " try { r.push((1.25).toFixed(a[i])); } catch (e) { r.push(e instanceof RangeError); } }"
+        " try { Number.prototype.toFixed.call('1'); } catch (e) { r.push(e instanceof TypeError); } r.join();",
+        false},
+    {"global-number-functions",
+        "var t = ['', ' 12px', '0x1F', '-0', '1e3', '.5', 'Infinityx', 'abc', '9007199254740993', '\\u00a07', '11'], r = [];"
+        " for (var i = 0; i < t.length; i++) { var f = parseFloat(t[i]), n = parseInt(t[i]); r.push(Object.is(f, -0) ? '-0' : f,"
+        " Object.is(n, -0) ? '-0' : n, parseInt(t[i], 2), parseInt(t[i], 16), parseInt(t[i], 36), parseInt(t[i], 1)); }"
+        " r.push(isNaN(NaN), isNaN(1), isFinite(Infinity), isFinite(1)); r.join();",
+        true},
+    {"global-number-functions-that-convert",
+        "[isNaN('x'), isNaN(undefined), isNaN(), isFinite('1'), isFinite(null), parseInt(15.9), parseInt('11', '2'), parseInt('11', 4294967298),"
+        " parseInt('11', 2.9), parseInt('11', -1), parseFloat(1.50), parseFloat(), parseInt(null, 36)].join();",
+        false},
 };
 
 struct Result {
@@ -167,6 +221,12 @@ TEST(BuiltinFast, TheAnswersAreTheSpecificationsOwn) {
       {"push-sees-an-indexed-value-on-object-prototype", "value 3/0,1,own"},
       {"push-onto-an-array-whose-length-is-read-only", "value true/2/1,2"},
       {"push-onto-an-object", "value 3/3/x"},
+      {"math-other-counts-of-arguments", "value -Infinity,Infinity,0,3,3,3,3,1,3,NaN,NaN,NaN,2,8"},
+      {"math-arguments-converted-in-order", "value 8,5,3,0,4,1,0/2,3,1,5,9"},
+      {"math-refuses-a-bigint", "value true,true,true,true,true"},
+      {"number-to-string-refusals", "value true,true,true,true,255,255,true,true"},
+      {"number-to-fixed-refusals", "value true,true,true,1,1,1.25,1.3,true"},
+      {"global-number-functions-that-convert", "value true,true,true,true,true,15,3,3,3,NaN,1.5,NaN,1112745"},
   };
   for (const Case & c : cases) {
     const Program * found = nullptr;

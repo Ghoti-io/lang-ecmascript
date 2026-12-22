@@ -52,6 +52,10 @@ typedef enum {
 GLECMA_INTERNAL_API GLECMA_Result glecma_number_to_string(GLECMA_Agent * agent, double d, GLECMA_Handle * out,
     GLECMA_Failure * failure);
 
+/** @brief Number::exponentiate (clause 6.1.6.1.3), of `**` and of Math.pow: `math`'s power but for a NaN exponent, and
+ *  for an infinite one of a base of magnitude 1, which are NaN here and 1 in IEEE 754. */
+GLECMA_INTERNAL_API double glecma_number_exponentiate(double base, double exponent);
+
 /** @brief StringToNumber (clause 7.1.4.1.1) of a String word; NaN for a string that is no numeric literal. */
 GLECMA_INTERNAL_API double glecma_string_to_number(GLECMA_Value string);
 

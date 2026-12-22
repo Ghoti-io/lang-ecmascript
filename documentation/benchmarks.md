@@ -1046,6 +1046,43 @@ The iterator and generator properties, and the validity cell over their prototyp
 
 The Promise properties, `AsyncFunction`, `Array.fromAsync` and the two cells of the Promise objects take a realm to 109,270
 bytes and 1,153 objects (the same program; the host was too loaded for a time beside the two above).
+The rest of Number and BigInt, `Math` and the number parsers take it to 146,711 bytes and 1,534 objects.
+
+**Functions of numbers.** `--match 'number: '` runs each case with its fast path and with the agent forced to the general path, the
+loop inside a function. Medians of one full run in the pinned build image, release build, on a shared host with a load average of 10 to 16
+(calibration 1.78 ns a step; the empty loop's median 412 ns, not taken away here):
+
+| Case | fast path, ns an iteration | general path | instructions, fast and general |
+| --- | --- | --- | --- |
+| `Math.abs` | 4,919 | 7,730 | 12, 16 |
+| `Math.floor` | 5,335 | 7,778 | 13, 17 |
+| `Math.max` of two | 4,942 | 9,388 | 13, 58 |
+| `Math.sqrt` | 4,319 | 6,399 | 12, 16 |
+| `Math.sin` | 4,179 | 7,598 | 12, 16 |
+| `Math.pow` | 5,185 | 6,769 | 13, 21 |
+| `toString` of an integer | 4,690 | 6,957 | 11, 27 |
+| `toString` of a fraction | 5,155 | 8,276 | 12, 28 |
+| `toFixed(2)` of a fraction | 5,216 | 7,130 | 13, 48 |
+| `parseInt` of five digits | 4,983 | 8,083 | 12, 24 |
+| `parseFloat` of six characters | 4,674 | 8,284 | 11, 19 |
+| `isNaN` | 3,991 | 5,660 | 11, 17 |
+| `isFinite` | 3,450 | 3,305 | 11, 18 |
+
+The spread of a case was 7 to 81 percent, so the figures show that a fast path takes about a third off a call and no more than that.
+`isFinite` had the widest spread; in a run before this one its medians were 3,938 and 5,778. The function itself is a small part: `Math.sin` costs what
+`Math.abs` does. What is left is the call: the arguments' list and the property reads of `Math` and of the function, through the global object.
+
+**BigInt.** Two sizes, one below an increment's work and one far past it (load average 10 to 12, spread 4 to 45 percent; best of the run):
+
+| Case | ns an iteration | instructions |
+| --- | --- | --- |
+| multiply of 1,000 bits by itself | 10,507 | 17 |
+| `toString()` of 1,000 bits | 21,973 | 32 |
+| multiply of 1,000,000 bits by itself | 47,051,227 | 37,372 |
+| `toString()` of 1,000,000 bits | 461,524,152 | 1,172,551 |
+
+The instructions of the last two are the loop that calls the kernel for one increment after another: the run can pause at each of
+its turns.
 
 ### `caller` and `arguments` of sloppy functions (before and after)
 

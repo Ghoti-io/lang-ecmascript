@@ -168,3 +168,28 @@ test/built-ins/Array/fromAsync/asyncitems-iterator-promise.js	10	needs regular e
 test/built-ins/Array/fromAsync/asyncitems-operations.js	10	needs regular expressions
 test/built-ins/Array/fromAsync/mapfn-result-awaited-once-per-iteration.js	10	needs regular expressions
 test/built-ins/Array/fromAsync/asyncitems-arraybuffer.js	11	needs ArrayBuffer
+test/built-ins/BigInt/asIntN/bigint-tobigint.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/BigInt/asIntN/bits-toindex.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/BigInt/asUintN/bigint-tobigint.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/BigInt/asUintN/bits-toindex.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Math/f16round/value-conversion.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Number/prototype/toExponential/tointeger-fractiondigits.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Number/prototype/toPrecision/tointeger-precision.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/isNaN/return-true-nan.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Object/defineProperty/15.2.3.6-4-612.js	6	asks for a method of Array.prototype
+test/built-ins/Object/defineProperty/15.2.3.6-4-613.js	6	asks for a method of Array.prototype
+test/built-ins/Object/defineProperty/15.2.3.6-4-614.js	6	asks for a method of Array.prototype
+test/built-ins/Object/defineProperty/15.2.3.6-4-615.js	6	asks for a method of Array.prototype
+test/built-ins/Object/defineProperty/15.2.3.6-4-616.js	6	asks for a method of Array.prototype
+test/built-ins/Object/defineProperty/15.2.3.6-4-617.js	6	asks for a method of Array.prototype
+test/built-ins/Object/defineProperty/15.2.3.6-4-618.js	6	asks for a method of Array.prototype
+test/built-ins/Object/defineProperty/15.2.3.6-4-619.js	6	asks for a method of Array.prototype
+test/built-ins/Object/defineProperty/15.2.3.6-4-620.js	6	asks for a method of Array.prototype
+test/built-ins/Function/prototype/arguments/prop-desc.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Function/prototype/caller/prop-desc.js	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/Object/defineProperty/15.2.3.6-4-621.js	5	asks for String.prototype.trim
+test/built-ins/BigInt/wrapper-object-ordinary-toprimitive.js	5	calls a String method
+test/built-ins/Object/defineProperty/15.2.3.6-4-591.js	12	constructs a Date
+test/built-ins/global/S10.2.3_A1.3_T3.js	12	needs Date, or the whole global object with it
+test/built-ins/Proxy/defineProperty/trap-is-null-target-is-proxy.js	10	holds a regular expression literal
+test/built-ins/Proxy/getOwnPropertyDescriptor/trap-is-undefined-target-is-proxy.js	10	holds a regular expression literal

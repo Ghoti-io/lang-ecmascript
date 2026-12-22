@@ -1,0 +1,13 @@
+--- a/src/interp/kernel_math.c
++++ b/src/interp/kernel_math.c
+@@ -74,9 +74,7 @@
+  * below. The difference from the floor is exact, where x + 0.5 would round. */
+ static double round_half_up(double x) {
+   double r = gmath_floor(x);
+-  if (x - r >= 0.5) {
+-    r += 1.0;
+-  }
++  r = gmath_floor(x + 0.5);
+   return r == 0.0 ? gmath_copysign(r, x) : r;
+ }
+ 

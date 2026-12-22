@@ -1,0 +1,11 @@
+--- a/src/builtins/builtins.c
++++ b/src/builtins/builtins.c
+@@ -861,7 +861,7 @@
+ static GLECMA_Result fast_numbers(GLECMA_Agent * agent, GLECMA_Handle arguments, uint32_t count, GLECMA_Outcome * out,
+     bool * taken, GLECMA_Failure * failure, GLECMA_KernelFn kernel) {
+   const GLECMA_Value operands[2] = {argument_word(agent, arguments, 0), argument_word(agent, arguments, 1)};
+-  if (argument_count(agent, arguments) != count || !glecma_value_is_number(operands[0]) ||
++  if (argument_count(agent, arguments) < count || !glecma_value_is_number(operands[0]) ||
+       (count == 2u && !glecma_value_is_number(operands[1]))) {
+     return GLECMA_OK;
+   }

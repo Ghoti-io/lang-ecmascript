@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_math.c
++++ b/src/interp/kernel_math.c
+@@ -333,7 +333,7 @@
+ /* math_sum_result(sum): the sum, rounded once; -0 for the empty one. */
+ GLECMA_KernelStatus glecma_kernel_math_sum_result(GLECMA_KernelCall * call) {
+   const GMATH_Sum * sum = accumulated(call, PROGRESS_SUM);
+-  double d = -0.0;
++  double d = 0.0;
+   if (sum != NULL) {
+     (void)gmath_sum_result(sum, &d);
+   }

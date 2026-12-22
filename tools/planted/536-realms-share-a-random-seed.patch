@@ -1,0 +1,11 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -810,7 +810,7 @@
+   }
+   uint64_t * s = rc->random;
+   if ((s[0] | s[1] | s[2] | s[3]) == 0) {
+-    uint64_t seed = grcore_context_seed_draw(agent->context, 1u + rc->ordinal);
++    uint64_t seed = grcore_context_seed_draw(agent->context, 1u);
+     for (unsigned i = 0; i < 4u; i++) {
+       s[i] = split_mix(&seed);
+     }

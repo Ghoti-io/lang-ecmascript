@@ -337,6 +337,11 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
     }
     return h;
   }
+  if (row.operand == "number" || row.operand == "accumulator") {
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_handle_new(agent, glecma_number(5e-324), &h, nullptr), GLECMA_OK);
+    return h;
+  }
   if (row.operand == "digits") {
     std::string text(static_cast<size_t>(row.units), '9');
     GLECMA_Handle h = GLECMA_NO_HANDLE;
@@ -384,6 +389,10 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
       s.emit(GLECMA_OP_LoadInt, {0, first}, 4);
     } else if (i + 1u == arity && info->kind == GLECMA_KCLASS_INCREMENTAL) {
       s.emit(GLECMA_OP_LoadUndefined, {static_cast<int64_t>(i)});
+    } else if (i == 0 && row.operand == "accumulator") {
+      s.emit(GLECMA_OP_LoadUndefined, {0});
+    } else if (i == 1 && (row.operand == "number" || row.operand == "digits")) {
+      s.emit(GLECMA_OP_LoadInt, {1, row.operand == "digits" ? 10 : static_cast<int64_t>(row.units)}, 4);
     } else {
       s.emit(GLECMA_OP_LoadThis, {static_cast<int64_t>(i)});
     }

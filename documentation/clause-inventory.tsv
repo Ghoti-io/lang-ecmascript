@@ -10,7 +10,7 @@
 6.1	M2 s4	tests/unit/test_value.cpp	unit	language types: Undefined, Null, Boolean, String (s3), Symbol and BigInt (s4), Number, Object
 6.2	M2 s7	tests/unit/test_object.cpp	unit	specification types: Property Descriptor, Completion Record (M3 s6), Reference
 7	M2 s7	tests/unit/test_object.cpp	unit	abstract operations of this clause are built where their callers are: the entry below names each family
-7.1	M3 s7	tests/unit/test_interp.cpp	unit	type conversion; the Number and String conversions of built-ins are M4 s4 and s5
+7.1	M3 s7	tests/unit/test_interp.cpp	unit	type conversion; the string-to-number grammar and the conversions of Number, BigInt and Math are held by tests/unit/test_number.cpp; those of String are M4 s5
 7.2	M3 s7	tests/unit/test_equal.cpp	unit	testing and comparison, the equality and relational operators' abstract operations
 7.3	M2 s7	tests/unit/test_object.cpp	unit	operations on objects: Get, Set, Define, Delete, HasProperty, Invoke, private elements; the integrity levels
 7.4	M3 s9	tests/unit/test_run.cpp	unit	iterator operations as the for-of, spread, destructuring and yield* paths use them; the helpers are in test_iterator.cpp
@@ -111,7 +111,7 @@ A.2	M1 s6	tests/unit/test_parserexpr.cpp	unit	expressions
 A.3	M1 s6	tests/unit/test_parserstmt.cpp	unit	statements
 A.4	M1 s6	tests/unit/test_parserfunc.cpp	unit	functions and classes
 A.5	M1 s8	tests/unit/test_module.cpp	unit	scripts and modules
-A.6	M4 s4	-	test262-only	number conversions: the string-to-number grammar is M4 s4's Number built-in
+A.6	M4 s4	tests/unit/test_number.cpp	unit	number conversions: the string-to-number grammar, by Number and by parseFloat
 A.7	M4 s12	-	test262-only	time zone offset string format: Date through chron
 A.8	M4 s10	-	test262-only	regular expressions: the pattern grammar is regex's, the RegExp built-in M4 s10
 B	M3 s10	tests/unit/test_evalgoals.cpp	unit	Annex B as a whole; its parts below

@@ -131,10 +131,16 @@ const char * const identities[] = {
     "var b = (1n << 50000n) + 1n; (b * ((1n << 50000n) - 1n) + 9n) % b === 9n;",
     // a power against squarings, and a power of two against a shift
     "var x = 3n ** 40000n; x === (3n ** 20000n) * (3n ** 20000n) && (-3n) ** 40001n === -3n * x && 2n ** 100000n === 1n << 100000n;",
+    // the two directions of a text, in a radix that is no power of two and in one that is
+    "var x = 7n ** 20000n, s = x.toString(); BigInt(s) === x && BigInt('-' + s) === -x && BigInt('  ' + s + '\\n') === x && s.length === 16902;",
+    "var x = (1n << 70000n) - 987654321n, s = x.toString(16); BigInt('0x' + s) === x && s.length === 17500 && (-x).toString(36).length === 13541;",
     // string concatenation and the comparisons with a string
     "var x = 10n ** 9000n; var s = 'v' + x; var t = x + 'v'; s.length === 9002 && t.length === 9002 && `${x}`.length === 9001 && String(-x).length === 9002;",
     "var x = 10n ** 9000n, s = '' + x; s == x && !(s != x) && x == s && !(s < x) && s <= x && s >= x && x >= s && !(x > s)"
     " && ('9' + s) > x && x < ('9' + s) && !((s + 'z') == x) && (s + 'z') != x && !((s + 'z') < x) && !((s + 'z') >= x);",
+    // asIntN and asUintN against arithmetic
+    "var x = 5n ** 30000n, m = 1n << 50000n; BigInt.asUintN(50000, x) === x % m && BigInt.asUintN(50000, -x) === m - x % m"
+    " && (BigInt.asIntN(50000, x) - x) % m === 0n && BigInt.asIntN(50000, x) < m / 2n && BigInt.asIntN(50000, x) >= -m / 2n;",
 };
 
 }  // namespace
@@ -204,8 +210,15 @@ TEST(Bignum, TheCapIsMadeAndOnePastIsARangeError) {
       {"1n >> -999n > 0n", "1n >> -1000n"},
       {"(1n << 999n) - 1n + (1n << 999n) > 0n", "(1n << 999n) + (1n << 999n)"},
       {"-(1n << 999n) - ((1n << 999n) - 1n) < 0n", "-(1n << 999n) - (1n << 999n)"},
+      {"BigInt.asUintN(1000, -1n) === (1n << 999n) - 1n + (1n << 999n)", "BigInt.asUintN(1001, -1n)"},
+      {"BigInt.asUintN(2000, 5n) === 5n && BigInt.asIntN(2000, -5n) === -5n", "BigInt.asUintN(9007199254740991, -1n)"},
+      {"BigInt('0x' + (1n << 999n).toString(16)) === 1n << 999n", "BigInt('0x' + (1n << 999n).toString(16) + '0')"},
+      {"BigInt('0b' + (1n << 999n).toString(2)) === 1n << 999n", "BigInt('0b' + (1n << 999n).toString(2) + '0')"},
+      {"BigInt((1n << 999n) + '') === 1n << 999n", "BigInt((1n << 999n) + '0')"},
+      {"BigInt(2 ** 999) === 1n << 999n", "BigInt(2 ** 1000)"},
       {"~(((1n << 999n) - 1n + (1n << 999n)) - 1n) < 0n", "~((1n << 999n) - 1n + (1n << 999n))"},
       {"var x = (1n << 999n) - 2n + (1n << 999n); ++x > 0n", "var x = (1n << 999n) - 1n + (1n << 999n); ++x"},
+      {"((1n << 999n) - 1n + (1n << 999n)).toString(2).length === 1000", "1n << (1n << 200n)"},
       {"(1n << 999n) >> 998n === 2n && 0n << (1n << 900n) === 0n && 5n >> (1n << 900n) === 0n && -5n >> (1n << 900n) === -1n", "1n << (1n << 900n)"},
       {"1n ** (1n << 900n) === 1n && 0n ** (1n << 900n) === 0n && (-1n) ** ((1n << 900n) + 1n) === -1n", "2n ** (1n << 900n)"},
   };
@@ -224,7 +237,7 @@ TEST(Bignum, TheCapIsMadeAndOnePastIsARangeError) {
 
 // A refusal at each allocation of a program of large operations: the instruction runs again and the answer is the same.
 TEST(Bignum, ARefusalAtAnyAllocationChangesNothing) {
-  const std::string source = "var a = 7n ** 3000n, b = (1n << 5000n) - 1n; var s = '' + a * b; s == a * b && (a * b) % a === 0n;";
+  const std::string source = "var a = 7n ** 3000n, b = (1n << 5000n) - 1n; var s = '' + a * b; BigInt(s) / b === a && s == a * b && (a * b) % a === 0n;";
   uint64_t unwound = 0, paused = 0;
   for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
     for (uint64_t at = 1, clean = 0; clean < 4 && at < 3000; at += tortured() ? 13 : 1) {

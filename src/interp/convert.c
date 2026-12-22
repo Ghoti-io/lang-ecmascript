@@ -34,11 +34,21 @@
 #include "object/methods.h"
 #include "string/str.h"
 
+#include <ghoti.io/math/basic.h>
 #include <ghoti.io/math/decimal.h>
+#include <ghoti.io/math/elementary.h>
 
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
+
+/* ---- Exponentiation ------------------------------------------------------------------------ */
+
+double glecma_number_exponentiate(double base, double exponent) {
+  if (exponent != exponent || (gmath_fabs(exponent) == (double)INFINITY && gmath_fabs(base) == 1.0)) {
+    return (double)NAN;
+  }
+  return gmath_pow(base, exponent);
+}
 
 /* ---- Number to String ---------------------------------------------------------------------- */
 
@@ -126,72 +136,146 @@ bool glecma_unit_is_space(uint16_t c) {
   }
 }
 
+/* The digits of a numeral as they are read, in a buffer of fixed size. No double and no point halfway between two
+ * neighbors has more than 767 significant decimal digits, so past DIGITS_KEPT of them all that can matter is whether one
+ * is not zero, which a last digit 1 stands for. A numeral of any length is so read exactly and without an allocation. */
+#define DIGITS_KEPT 800u
+
+typedef struct Digits {
+  char kept[DIGITS_KEPT + 1u];
+  size_t count;
+  int64_t scale; // the value is the kept digits times the radix to this power
+  bool any;      // a digit was read, a leading zero among them
+  bool more;     // a digit that was not kept is not zero
+} Digits;
+
+static void take_digit(Digits * d, char c, bool fraction) {
+  d->any = true;
+  if (d->count == 0 && c == '0') {
+    d->scale -= fraction;
+  } else if (d->count < DIGITS_KEPT) {
+    d->kept[d->count++] = c;
+    d->scale -= fraction;
+  } else {
+    d->more = d->more || c != '0';
+    d->scale += !fraction;
+  }
+}
+
+static void end_digits(Digits * d) {
+  if (d->more) {
+    d->kept[d->count++] = '1';
+    d->scale--;
+  }
+}
+
+/* NonDecimalIntegerLiteral's digits, from `i` to `end`, in a radix of 2^bits. */
+static double radix_text_to_number(GLECMA_Value s, uint32_t i, uint32_t end, unsigned bits) {
+  Digits d;
+  d.count = 0;
+  d.scale = 0;
+  d.any = d.more = false;
+  for (; i < end; i++) {
+    const uint16_t c = glecma_string_value_unit_at(s, i);
+    const int v = c >= '0' && c <= '9' ? c - '0'
+        : c >= 'a' && c <= 'f'         ? c - 'a' + 10
+        : c >= 'A' && c <= 'F'         ? c - 'A' + 10
+                                       : 16;
+    if (v >= 1 << bits) {
+      return (double)NAN;
+    }
+    take_digit(&d, (char)c, false);
+  }
+  end_digits(&d);
+  double value = 0.0;
+  if (!d.any || (d.count != 0 && gmath_radix_to_double(d.kept, d.count, 1u << bits, &value, NULL) != GMATH_OK)) {
+    return (double)NAN;
+  }
+  // What was dropped is a power of two, so the product is exact; 800 digits and one more are past 2^800 already.
+  return d.scale == 0 || d.count == 0 ? value : d.scale >= 1024 ? (double)INFINITY : gmath_scalbn(value, (int)d.scale * (int)bits);
+}
+
 double glecma_string_to_number(GLECMA_Value s) {
-  uint32_t len = glecma_string_value_length(s);
-  uint32_t a = 0, b = len;
-  while (a < b && glecma_unit_is_space(glecma_string_value_unit_at(s, a))) {
-    a++;
+  uint32_t i = 0, end = glecma_string_value_length(s);
+  while (i < end && glecma_unit_is_space(glecma_string_value_unit_at(s, i))) {
+    i++;
   }
-  while (b > a && glecma_unit_is_space(glecma_string_value_unit_at(s, b - 1))) {
-    b--;
+  while (end > i && glecma_unit_is_space(glecma_string_value_unit_at(s, end - 1u))) {
+    end--;
   }
-  if (a == b) {
+  if (i == end) {
     return 0.0;
   }
-  uint32_t n = b - a;
-  char stack[64];
-  char * text = stack;
-  char * heap = NULL;
-  if (n >= sizeof(stack)) {
-    heap = (char *)malloc((size_t)n + 1u);
-    if (heap == NULL) {
-      return (double)NAN; // out of memory reads as no number; the caller cannot tell, and a string this long is rare
+  uint16_t c = glecma_string_value_unit_at(s, i);
+  if (c == '0' && end - i > 2u) {
+    const uint16_t x = glecma_string_value_unit_at(s, i + 1u) | 0x20u;
+    if (x == 'x' || x == 'o' || x == 'b') {
+      return radix_text_to_number(s, i + 2u, end, x == 'x' ? 4u : x == 'o' ? 3u : 1u);
     }
-    text = heap;
   }
-  double result = (double)NAN;
-  bool ascii = true;
-  for (uint32_t i = 0; i < n; i++) {
-    uint16_t c = glecma_string_value_unit_at(s, a + i);
-    if (c >= 0x80) {
-      ascii = false;
+  const bool negative = c == '-';
+  if (negative || c == '+') {
+    i++;
+  }
+  static const char infinity[8] = {'I', 'n', 'f', 'i', 'n', 'i', 't', 'y'};
+  if (end - i == 8u) {
+    uint32_t same = 0;
+    while (same < 8u && glecma_string_value_unit_at(s, i + same) == (uint16_t)infinity[same]) {
+      same++;
+    }
+    if (same == 8u) {
+      return negative ? -(double)INFINITY : (double)INFINITY;
+    }
+  }
+  // StrUnsignedDecimalLiteral: digits with at most one point among or beside them, then an exponent.
+  Digits d;
+  d.count = 0;
+  d.scale = 0;
+  d.any = d.more = false;
+  bool fraction = false;
+  for (; i < end; i++) {
+    c = glecma_string_value_unit_at(s, i);
+    if (c >= '0' && c <= '9') {
+      take_digit(&d, (char)c, fraction);
+    } else if (c == '.' && !fraction) {
+      fraction = true;
+    } else {
       break;
     }
-    text[i] = (char)c;
   }
-  if (ascii) {
-    text[n] = '\0';
-    if (n > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X' || text[1] == 'o' || text[1] == 'O' ||
-                                     text[1] == 'b' || text[1] == 'B')) {
-      unsigned radix = (text[1] == 'x' || text[1] == 'X') ? 16u : (text[1] == 'o' || text[1] == 'O') ? 8u : 2u;
-      size_t consumed = 0;
-      double v;
-      if (gmath_radix_parse(text + 2, n - 2, radix, &v, &consumed, NULL) == GMATH_OK && consumed == n - 2) {
-        result = v;
-      }
-    } else {
-      const char * p = text;
-      size_t left = n;
-      bool neg = false;
-      if (*p == '+' || *p == '-') {
-        neg = *p == '-';
-        p++;
-        left--;
-      }
-      if (left == 8 && memcmp(p, "Infinity", 8) == 0) {
-        result = neg ? -(double)INFINITY : (double)INFINITY;
-      } else {
-        size_t consumed = 0;
-        double v;
-        // The decimal grammar the parser reads is StrDecimalLiteral's; `text` is whole only when all is consumed.
-        if (gmath_decimal_parse(text, n, &v, &consumed, NULL) == GMATH_OK && consumed == n) {
-          result = v;
-        }
-      }
+  if (!d.any) {
+    return (double)NAN;
+  }
+  if (i < end) {
+    if (c != 'e' && c != 'E') {
+      return (double)NAN;
     }
+    i++;
+    bool below = false;
+    if (i < end && (glecma_string_value_unit_at(s, i) == '-' || glecma_string_value_unit_at(s, i) == '+')) {
+      below = glecma_string_value_unit_at(s, i) == '-';
+      i++;
+    }
+    if (i == end) {
+      return (double)NAN;
+    }
+    // Held at a bound no scale of a string's digits can bring back into a double's range.
+    int64_t exponent = 0;
+    for (; i < end; i++) {
+      c = glecma_string_value_unit_at(s, i);
+      if (c < '0' || c > '9') {
+        return (double)NAN;
+      }
+      exponent = exponent < INT64_C(1000000000000) ? exponent * 10 + (c - '0') : exponent;
+    }
+    d.scale += below ? -exponent : exponent;
   }
-  free(heap);
-  return result;
+  end_digits(&d);
+  double value = negative ? -0.0 : 0.0;
+  if (d.count != 0 && gmath_decimal_to_double(negative, d.kept, d.count, d.scale, &value, NULL) != GMATH_OK) {
+    return (double)NAN;
+  }
+  return value;
 }
 
 /* ---- The fast paths ------------------------------------------------------------------------ */

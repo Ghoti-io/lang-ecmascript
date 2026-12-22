@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_math.c
++++ b/src/interp/kernel_math.c
+@@ -284,7 +284,7 @@
+ }
+ 
+ GLECMA_KernelStatus glecma_kernel_math_pow(GLECMA_KernelCall * call) {
+-  return binary(call, glecma_number_exponentiate);
++  return binary(call, gmath_pow);
+ }
+ 
+ /* ---- The accumulators --------------------------------------------------------------------------------------------- */

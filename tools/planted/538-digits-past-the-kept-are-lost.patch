@@ -1,0 +1,11 @@
+--- a/src/interp/convert.c
++++ b/src/interp/convert.c
+@@ -157,7 +157,7 @@
+     d->kept[d->count++] = c;
+     d->scale -= fraction;
+   } else {
+-    d->more = d->more || c != '0';
++    d->more = false;
+     d->scale += !fraction;
+   }
+ }

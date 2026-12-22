@@ -89,6 +89,8 @@ PRELUDE = r'''
 // Set while a result is written out: what the writing asks of a proxy is not the built-in's doing, and for-in over one is
 // in an order the edition leaves to the engine.
 var __quiet = 0;
+var __fround = Math.fround;
+function __near(v) { return typeof v === "number" ? __fround(v) : v; }
 function __fmt(v, depth) {
   __quiet++;
   try { return __fmtValue(v, depth); }
@@ -223,15 +225,15 @@ def read_built(root):
         next(handle)
         for line in handle:
             clause, owner, key, role, attrs, length, group, status = line.rstrip("\n").split("\t")
-            if status != "built" or owner in skip_owner or (owner, key) == ("Iterator", "concat"):
-                continue  # Iterator.concat is the 17th edition's, and the pinned Node has none
+            if status != "built" or owner in skip_owner or (owner, key) in (("Iterator", "concat"), ("Math", "sumPrecise")):
+                continue  # two functions of the 17th edition that the pinned Node lacks
             holder = holders.get(owner, owner)
             prop = "Symbol." + key[2:] if key.startswith("@@") else '"%s"' % key
             data.append((holder, prop))
             # An async generator's methods answer a rejected promise for a bad receiver, and Array.fromAsync for a bad
             # argument, which nobody would handle: the iterator programs and the promise programs call them.
             if role == "DATA" and length != "-" and owner != "%AsyncGeneratorPrototype%" and key != "fromAsync" and \
-                    not (owner == "Global" and key in ("eval", "Function")):
+                    not (owner == "Global" and key in ("eval", "Function")) and (owner, key) != ("Math", "random"):
                 functions.append(("%s[%s]" % (holder, prop), owner, key))
     return functions, data
 
@@ -250,6 +252,16 @@ def read_absent(root):
     return absent
 
 
+# The functions of Math the edition lets an implementation approximate. V8 is often a unit in the last place away, so their
+# results are compared as binary32; check-node-numbers holds ours to the exact value.
+APPROXIMATE = frozenset(("acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "cos", "cosh", "exp", "expm1",
+                         "hypot", "log", "log10", "log1p", "log2", "pow", "sin", "sinh", "tan", "tanh"))
+
+
+def result_of(owner, key, call):
+    return "__near(%s)" % call if owner == "Math" and key in APPROXIMATE else call
+
+
 def program(rng, functions, data, pruned):
     lines = []
     for _ in range(rng.randint(3, 7)):
@@ -259,14 +271,16 @@ def program(rng, functions, data, pruned):
             args = ["__proxy(%s)" % rng.choice(TARGETS) if rng.random() < 0.6 else rng.choice(OPERANDS)
                     for _ in range(rng.randint(0, 3))]
             this = "__proxy(%s)" % rng.choice(TARGETS) if rng.random() < 0.7 else rng.choice(OPERANDS)
-            lines.append("__run(function () { return (%s).call(%s); });" % (expr, ", ".join([this] + args)))
+            lines.append("__run(function () { return %s; });" %
+                         result_of(owner, key, "(%s).call(%s)" % (expr, ", ".join([this] + args))))
         elif kind < 0.6:
             expr, owner, key = rng.choice(functions)
             this = rng.choice(OPERANDS)
             args = [rng.choice(OPERANDS) for _ in range(rng.randint(0, 3))]
             if owner == "Global" or rng.random() < 0.15:
                 lines.append("__run(function () { return new (%s)(%s); });" % (expr, ", ".join(args)))
-            lines.append("__run(function () { return (%s).call(%s); });" % (expr, ", ".join([this] + args)))
+            lines.append("__run(function () { return %s; });" %
+                         result_of(owner, key, "(%s).call(%s)" % (expr, ", ".join([this] + args))))
         elif kind < 0.75:
             holder, prop = rng.choice(data)
             lines.append("__run(function () { __own(%s, %s); });" % (holder, prop))

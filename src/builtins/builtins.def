@@ -272,10 +272,6 @@ GLECMA_FUNCTION(BOOLEAN_PROTOTYPE_VALUE_OF, B, DATA, DIRECT, BOOLEAN_PROTOTYPE, 
 GLECMA_FUNCTION(NUMBER, N, DATA, CTOR, GLOBAL, "Number", "Number", 1, WC, builtin_number, NUMBER, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(N, NUMBER, "prototype", NONE, INTRINSIC(NUMBER_PROTOTYPE), NULL, NULL)
 GLECMA_VALUE(N, NUMBER_PROTOTYPE, "constructor", WC, INTRINSIC(NUMBER), NULL, NULL)
-GLECMA_FUNCTION(NUMBER_PROTOTYPE_TO_STRING, N, DATA, UNIT, NUMBER_PROTOTYPE, "toString", "toString", 1, WC,
-    builtin_number_to_string, NONE, 0, NONE, YES, NULL, NULL)
-GLECMA_FUNCTION(NUMBER_PROTOTYPE_VALUE_OF, N, DATA, UNIT, NUMBER_PROTOTYPE, "valueOf", "valueOf", 0, WC,
-    builtin_number_value_of, NONE, 0, NONE, YES, NULL, NULL)
 
 GLECMA_FUNCTION(SYMBOL, S, DATA, CTOR, GLOBAL, "Symbol", "Symbol", 0, WC, builtin_symbol, SYMBOL, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(S, SYMBOL, "prototype", NONE, INTRINSIC(SYMBOL_PROTOTYPE), NULL, NULL)
@@ -375,11 +371,6 @@ GLECMA_OBJECT(I, BIG_INT_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
 GLECMA_FUNCTION(BIG_INT, I, DATA, CTOR, GLOBAL, "BigInt", "BigInt", 1, WC, builtin_bigint, BIG_INT, 0, NONE, YES, NULL, NULL)
 GLECMA_VALUE(I, BIG_INT, "prototype", NONE, INTRINSIC(BIG_INT_PROTOTYPE), NULL, NULL)
 GLECMA_VALUE(I, BIG_INT_PROTOTYPE, "constructor", WC, INTRINSIC(BIG_INT), NULL, NULL)
-GLECMA_FUNCTION(BIG_INT_PROTOTYPE_TO_STRING, I, DATA, UNIT, BIG_INT_PROTOTYPE, "toString", "toString", 0, WC,
-    builtin_bigint_to_string, NONE, 0, NONE, YES, NULL, NULL)
-GLECMA_FUNCTION(BIG_INT_PROTOTYPE_VALUE_OF, I, DATA, UNIT, BIG_INT_PROTOTYPE, "valueOf", "valueOf", 0, WC,
-    builtin_bigint_value_of, NONE, 0, NONE, YES, NULL, NULL)
-GLECMA_VALUE(I, BIG_INT_PROTOTYPE, "@@toStringTag", C, STRING("BigInt"), NULL, NULL)
 
 /* ---- Function and eval (clauses 20.2.1 and 19.2.1) ---------------------------------------------------------- */
 GLECMA_OBJECT(F, FUNCTION, FUNCTION, FUNCTION_PROTOTYPE)
@@ -458,9 +449,9 @@ GLECMA_FUNCTION(GENERATOR_RETURN_REJECTED, AG, DATA, UNIT, HIDDEN, "", "", 1, NO
     NONE, 0, NONE, NO, NULL, NULL)
 
 /* ---- The global functions (clauses 19.2 and B.2.1) --------------------------------------------------------- */
-GLECMA_FUNCTION(IS_FINITE, G, DATA, UNIT, GLOBAL, "isFinite", "isFinite", 1, WC, builtin_is_finite, NONE, 0, NONE, YES,
+GLECMA_FUNCTION(IS_FINITE, G, DATA, UNIT, GLOBAL, "isFinite", "isFinite", 1, WC, builtin_is_finite, NONE, 0, fast_number_is_finite, YES,
     NULL, NULL)
-GLECMA_FUNCTION(IS_NAN, G, DATA, UNIT, GLOBAL, "isNaN", "isNaN", 1, WC, builtin_is_nan, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(IS_NAN, G, DATA, UNIT, GLOBAL, "isNaN", "isNaN", 1, WC, builtin_is_nan, NONE, 0, fast_number_is_nan, YES, NULL, NULL)
 GLECMA_FUNCTION(DECODE_URI, G, DATA, UNIT, GLOBAL, "decodeURI", "decodeURI", 1, WC, builtin_decode_uri, NONE, 1, NONE,
     YES, NULL, NULL)
 GLECMA_FUNCTION(DECODE_URI_COMPONENT, G, DATA, UNIT, GLOBAL, "decodeURIComponent", "decodeURIComponent", 1, WC,
@@ -638,3 +629,122 @@ GLECMA_FUNCTION(ASYNC_FUNCTION, AF, DATA, CTOR, ASYNC_FUNCTION_PROTOTYPE, "const
 GLECMA_VALUE(AF, ASYNC_FUNCTION, "prototype", NONE, INTRINSIC(ASYNC_FUNCTION_PROTOTYPE), NULL, NULL)
 GLECMA_FUNCTION(ARRAY_FROM_ASYNC, A, DATA, UNIT, ARRAY, "fromAsync", "fromAsync", 1, WC, builtin_array_from_async, NONE, 0,
     NONE, NO, NULL, NULL)
+
+/* ---- The rest of Number, and the number parsers (clauses 19.2.4, 19.2.5, 21.1.2 and 21.1.3) ---------------------- */
+/* %parseFloat% and %parseInt% are one function object each, a property of the global object and of Number. */
+GLECMA_OBJECT(G, PARSE_FLOAT, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(G, PARSE_INT, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_FUNCTION(PARSE_FLOAT, G, DATA, UNIT, GLOBAL, "parseFloat", "parseFloat", 1, WC,
+    builtin_parse_float, PARSE_FLOAT, 0, fast_parse_float, YES, NULL, NULL)
+GLECMA_FUNCTION(PARSE_INT, G, DATA, UNIT, GLOBAL, "parseInt", "parseInt", 2, WC,
+    builtin_parse_int, PARSE_INT, 0, fast_parse_int, YES, NULL, NULL)
+/* The keys of Number, BigInt and Math are in the order V8 makes them, which the edition leaves open. */
+GLECMA_FUNCTION(NUMBER_IS_FINITE, N, DATA, DIRECT, NUMBER, "isFinite", "isFinite", 1, WC,
+    builtin_kernel_number_is_finite, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(NUMBER_IS_INTEGER, N, DATA, DIRECT, NUMBER, "isInteger", "isInteger", 1, WC,
+    builtin_kernel_number_is_integer, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(NUMBER_IS_NAN, N, DATA, DIRECT, NUMBER, "isNaN", "isNaN", 1, WC,
+    builtin_kernel_number_is_nan, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(NUMBER_IS_SAFE_INTEGER, N, DATA, DIRECT, NUMBER, "isSafeInteger", "isSafeInteger", 1, WC,
+    builtin_kernel_number_is_safe_integer, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(N, NUMBER, "parseFloat", WC, INTRINSIC(PARSE_FLOAT), NULL, NULL)
+GLECMA_VALUE(N, NUMBER, "parseInt", WC, INTRINSIC(PARSE_INT), NULL, NULL)
+GLECMA_VALUE(N, NUMBER, "MAX_VALUE", NONE, NUMBER(1.7976931348623157e308), NULL, NULL)
+GLECMA_VALUE(N, NUMBER, "MIN_VALUE", NONE, NUMBER(5e-324), NULL, NULL)
+GLECMA_VALUE(N, NUMBER, "NaN", NONE, NUMBER(NAN), NULL, NULL)
+GLECMA_VALUE(N, NUMBER, "NEGATIVE_INFINITY", NONE, NUMBER(-INFINITY), NULL, NULL)
+GLECMA_VALUE(N, NUMBER, "POSITIVE_INFINITY", NONE, NUMBER(INFINITY), NULL, NULL)
+GLECMA_VALUE(N, NUMBER, "MAX_SAFE_INTEGER", NONE, NUMBER(9007199254740991.0), NULL, NULL)
+GLECMA_VALUE(N, NUMBER, "MIN_SAFE_INTEGER", NONE, NUMBER(-9007199254740991.0), NULL, NULL)
+GLECMA_VALUE(N, NUMBER, "EPSILON", NONE, NUMBER(2.220446049250313e-16), NULL, NULL)
+GLECMA_FUNCTION(NUMBER_PROTOTYPE_TO_EXPONENTIAL, N, DATA, UNIT, NUMBER_PROTOTYPE, "toExponential", "toExponential", 1, WC,
+    builtin_number_to_exponential, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(NUMBER_PROTOTYPE_TO_FIXED, N, DATA, UNIT, NUMBER_PROTOTYPE, "toFixed", "toFixed", 1, WC,
+    builtin_number_to_fixed, NONE, 0, fast_number_to_fixed, YES, NULL, NULL)
+GLECMA_FUNCTION(NUMBER_PROTOTYPE_TO_PRECISION, N, DATA, UNIT, NUMBER_PROTOTYPE, "toPrecision", "toPrecision", 1, WC,
+    builtin_number_to_precision, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(NUMBER_PROTOTYPE_TO_STRING, N, DATA, UNIT, NUMBER_PROTOTYPE, "toString", "toString", 1, WC,
+    builtin_number_to_string, NONE, 0, fast_number_to_string, YES, NULL, NULL)
+GLECMA_FUNCTION(NUMBER_PROTOTYPE_VALUE_OF, N, DATA, DIRECT, NUMBER_PROTOTYPE, "valueOf", "valueOf", 0, WC,
+    builtin_kernel_number_value_of, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(NUMBER_PROTOTYPE_TO_LOCALE_STRING, N, DATA, UNIT, NUMBER_PROTOTYPE, "toLocaleString", "toLocaleString", 0, WC,
+    builtin_number_to_locale_string, NONE, 0, NONE, YES, NULL, NULL)
+
+/* ---- The rest of BigInt (clauses 21.2.2 and 21.2.3) -------------------------------------------------------------- */
+GLECMA_FUNCTION(BIG_INT_AS_UINT_N, I, DATA, UNIT, BIG_INT, "asUintN", "asUintN", 2, WC,
+    builtin_bigint_as_uint_n, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(BIG_INT_AS_INT_N, I, DATA, UNIT, BIG_INT, "asIntN", "asIntN", 2, WC,
+    builtin_bigint_as_int_n, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(BIG_INT_PROTOTYPE_TO_LOCALE_STRING, I, DATA, UNIT, BIG_INT_PROTOTYPE, "toLocaleString", "toLocaleString", 0, WC,
+    builtin_bigint_to_locale_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(BIG_INT_PROTOTYPE_TO_STRING, I, DATA, UNIT, BIG_INT_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_bigint_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(BIG_INT_PROTOTYPE_VALUE_OF, I, DATA, DIRECT, BIG_INT_PROTOTYPE, "valueOf", "valueOf", 0, WC,
+    builtin_kernel_bigint_value_of, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(I, BIG_INT_PROTOTYPE, "@@toStringTag", C, STRING("BigInt"), NULL, NULL)
+
+/* ---- Math (clause 21.3) ------------------------------------------------------------------------------------------ */
+GLECMA_OBJECT(M, MATH, ORDINARY, OBJECT_PROTOTYPE)
+GLECMA_VALUE(G, GLOBAL, "Math", WC, INTRINSIC(MATH), NULL, NULL)
+GLECMA_FUNCTION(MATH_ABS, M, DATA, UNIT, MATH, "abs", "abs", 1, WC, builtin_math_abs, NONE, 0, fast_math_abs, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_ACOS, M, DATA, UNIT, MATH, "acos", "acos", 1, WC, builtin_math_acos, NONE, 0, fast_math_acos, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_ACOSH, M, DATA, UNIT, MATH, "acosh", "acosh", 1, WC,
+    builtin_math_acosh, NONE, 0, fast_math_acosh, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_ASIN, M, DATA, UNIT, MATH, "asin", "asin", 1, WC, builtin_math_asin, NONE, 0, fast_math_asin, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_ASINH, M, DATA, UNIT, MATH, "asinh", "asinh", 1, WC,
+    builtin_math_asinh, NONE, 0, fast_math_asinh, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_ATAN, M, DATA, UNIT, MATH, "atan", "atan", 1, WC, builtin_math_atan, NONE, 0, fast_math_atan, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_ATANH, M, DATA, UNIT, MATH, "atanh", "atanh", 1, WC,
+    builtin_math_atanh, NONE, 0, fast_math_atanh, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_ATAN2, M, DATA, UNIT, MATH, "atan2", "atan2", 2, WC,
+    builtin_math_atan2, NONE, 0, fast_math_atan2, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_CEIL, M, DATA, UNIT, MATH, "ceil", "ceil", 1, WC, builtin_math_ceil, NONE, 0, fast_math_ceil, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_CBRT, M, DATA, UNIT, MATH, "cbrt", "cbrt", 1, WC, builtin_math_cbrt, NONE, 0, fast_math_cbrt, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_EXPM1, M, DATA, UNIT, MATH, "expm1", "expm1", 1, WC,
+    builtin_math_expm1, NONE, 0, fast_math_expm1, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_CLZ32, M, DATA, UNIT, MATH, "clz32", "clz32", 1, WC,
+    builtin_math_clz32, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_COS, M, DATA, UNIT, MATH, "cos", "cos", 1, WC, builtin_math_cos, NONE, 0, fast_math_cos, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_COSH, M, DATA, UNIT, MATH, "cosh", "cosh", 1, WC, builtin_math_cosh, NONE, 0, fast_math_cosh, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_EXP, M, DATA, UNIT, MATH, "exp", "exp", 1, WC, builtin_math_exp, NONE, 0, fast_math_exp, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_FLOOR, M, DATA, UNIT, MATH, "floor", "floor", 1, WC,
+    builtin_math_floor, NONE, 0, fast_math_floor, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_FROUND, M, DATA, UNIT, MATH, "fround", "fround", 1, WC,
+    builtin_math_fround, NONE, 0, fast_math_fround, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_HYPOT, M, DATA, UNIT, MATH, "hypot", "hypot", 2, WC,
+    builtin_math_hypot, NONE, 0, fast_math_hypot, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_IMUL, M, DATA, UNIT, MATH, "imul", "imul", 2, WC, builtin_math_imul, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_LOG, M, DATA, UNIT, MATH, "log", "log", 1, WC, builtin_math_log, NONE, 0, fast_math_log, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_LOG1P, M, DATA, UNIT, MATH, "log1p", "log1p", 1, WC,
+    builtin_math_log1p, NONE, 0, fast_math_log1p, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_LOG2, M, DATA, UNIT, MATH, "log2", "log2", 1, WC, builtin_math_log2, NONE, 0, fast_math_log2, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_LOG10, M, DATA, UNIT, MATH, "log10", "log10", 1, WC,
+    builtin_math_log10, NONE, 0, fast_math_log10, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_MAX, M, DATA, UNIT, MATH, "max", "max", 2, WC, builtin_math_max, NONE, 0, fast_math_max, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_MIN, M, DATA, UNIT, MATH, "min", "min", 2, WC, builtin_math_min, NONE, 0, fast_math_min, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_POW, M, DATA, UNIT, MATH, "pow", "pow", 2, WC, builtin_math_pow, NONE, 0, fast_math_pow, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_RANDOM, M, DATA, DIRECT, MATH, "random", "random", 0, WC,
+    builtin_kernel_math_random, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_ROUND, M, DATA, UNIT, MATH, "round", "round", 1, WC,
+    builtin_math_round, NONE, 0, fast_math_round, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_SIGN, M, DATA, UNIT, MATH, "sign", "sign", 1, WC, builtin_math_sign, NONE, 0, fast_math_sign, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_SIN, M, DATA, UNIT, MATH, "sin", "sin", 1, WC, builtin_math_sin, NONE, 0, fast_math_sin, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_SINH, M, DATA, UNIT, MATH, "sinh", "sinh", 1, WC, builtin_math_sinh, NONE, 0, fast_math_sinh, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_SQRT, M, DATA, UNIT, MATH, "sqrt", "sqrt", 1, WC, builtin_math_sqrt, NONE, 0, fast_math_sqrt, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_TAN, M, DATA, UNIT, MATH, "tan", "tan", 1, WC, builtin_math_tan, NONE, 0, fast_math_tan, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_TANH, M, DATA, UNIT, MATH, "tanh", "tanh", 1, WC, builtin_math_tanh, NONE, 0, fast_math_tanh, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_TRUNC, M, DATA, UNIT, MATH, "trunc", "trunc", 1, WC,
+    builtin_math_trunc, NONE, 0, fast_math_trunc, YES, NULL, NULL)
+GLECMA_VALUE(M, MATH, "E", NONE, NUMBER(2.718281828459045), NULL, NULL)
+GLECMA_VALUE(M, MATH, "LN10", NONE, NUMBER(2.302585092994046), NULL, NULL)
+GLECMA_VALUE(M, MATH, "LN2", NONE, NUMBER(0.6931471805599453), NULL, NULL)
+GLECMA_VALUE(M, MATH, "LOG10E", NONE, NUMBER(0.4342944819032518), NULL, NULL)
+GLECMA_VALUE(M, MATH, "LOG2E", NONE, NUMBER(1.4426950408889634), NULL, NULL)
+GLECMA_VALUE(M, MATH, "PI", NONE, NUMBER(3.141592653589793), NULL, NULL)
+GLECMA_VALUE(M, MATH, "SQRT1_2", NONE, NUMBER(0.7071067811865476), NULL, NULL)
+GLECMA_VALUE(M, MATH, "SQRT2", NONE, NUMBER(1.4142135623730951), NULL, NULL)
+GLECMA_FUNCTION(MATH_F16ROUND, M, DATA, UNIT, MATH, "f16round", "f16round", 1, WC,
+    builtin_math_f16round, NONE, 0, fast_math_f16round, YES, NULL, NULL)
+GLECMA_FUNCTION(MATH_SUM_PRECISE, M, DATA, UNIT, MATH, "sumPrecise", "sumPrecise", 1, WC,
+    builtin_math_sum_precise, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(M, MATH, "@@toStringTag", C, STRING("Math"), NULL, NULL)

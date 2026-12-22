@@ -32,6 +32,9 @@ P	GLOBAL	Infinity	---	num inf
 P	GLOBAL	Reflect	w-c	obj %Reflect%
 P	GLOBAL	Proxy	w-c	obj %Proxy%
 P	GLOBAL	Iterator	w-c	obj %Iterator%
+P	GLOBAL	parseFloat	w-c	obj %parseFloat%
+P	GLOBAL	parseInt	w-c	obj %parseInt%
+P	GLOBAL	Math	w-c	obj %Math%
 OBJ	%AggregateError%	proto=%Error%	callable=1	ctor=1
 P	%AggregateError%	length	--c	num 2
 P	%AggregateError%	name	--c	str AggregateError
@@ -89,8 +92,11 @@ OBJ	%BigInt%	proto=%Function.prototype%	callable=1	ctor=1
 P	%BigInt%	length	--c	num 1
 P	%BigInt%	name	--c	str BigInt
 P	%BigInt%	prototype	---	obj %BigInt.prototype%
+P	%BigInt%	asUintN	w-c	fn name=asUintN length=2 ctor=0
+P	%BigInt%	asIntN	w-c	fn name=asIntN length=2 ctor=0
 OBJ	%BigInt.prototype%	proto=%Object.prototype%	callable=0	ctor=0
 P	%BigInt.prototype%	constructor	w-c	obj %BigInt%
+P	%BigInt.prototype%	toLocaleString	w-c	fn name=toLocaleString length=0 ctor=0
 P	%BigInt.prototype%	toString	w-c	fn name=toString length=0 ctor=0
 P	%BigInt.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
 P	%BigInt.prototype%	@@Symbol.toStringTag	--c	str BigInt
@@ -176,14 +182,79 @@ OBJ	%IteratorHelperPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
 P	%IteratorHelperPrototype%	next	w-c	fn name=next length=0 ctor=0
 P	%IteratorHelperPrototype%	return	w-c	fn name=return length=0 ctor=0
 P	%IteratorHelperPrototype%	@@Symbol.toStringTag	--c	str Iterator Helper
+OBJ	%Math%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Math%	abs	w-c	fn name=abs length=1 ctor=0
+P	%Math%	acos	w-c	fn name=acos length=1 ctor=0
+P	%Math%	acosh	w-c	fn name=acosh length=1 ctor=0
+P	%Math%	asin	w-c	fn name=asin length=1 ctor=0
+P	%Math%	asinh	w-c	fn name=asinh length=1 ctor=0
+P	%Math%	atan	w-c	fn name=atan length=1 ctor=0
+P	%Math%	atanh	w-c	fn name=atanh length=1 ctor=0
+P	%Math%	atan2	w-c	fn name=atan2 length=2 ctor=0
+P	%Math%	ceil	w-c	fn name=ceil length=1 ctor=0
+P	%Math%	cbrt	w-c	fn name=cbrt length=1 ctor=0
+P	%Math%	expm1	w-c	fn name=expm1 length=1 ctor=0
+P	%Math%	clz32	w-c	fn name=clz32 length=1 ctor=0
+P	%Math%	cos	w-c	fn name=cos length=1 ctor=0
+P	%Math%	cosh	w-c	fn name=cosh length=1 ctor=0
+P	%Math%	exp	w-c	fn name=exp length=1 ctor=0
+P	%Math%	floor	w-c	fn name=floor length=1 ctor=0
+P	%Math%	fround	w-c	fn name=fround length=1 ctor=0
+P	%Math%	hypot	w-c	fn name=hypot length=2 ctor=0
+P	%Math%	imul	w-c	fn name=imul length=2 ctor=0
+P	%Math%	log	w-c	fn name=log length=1 ctor=0
+P	%Math%	log1p	w-c	fn name=log1p length=1 ctor=0
+P	%Math%	log2	w-c	fn name=log2 length=1 ctor=0
+P	%Math%	log10	w-c	fn name=log10 length=1 ctor=0
+P	%Math%	max	w-c	fn name=max length=2 ctor=0
+P	%Math%	min	w-c	fn name=min length=2 ctor=0
+P	%Math%	pow	w-c	fn name=pow length=2 ctor=0
+P	%Math%	random	w-c	fn name=random length=0 ctor=0
+P	%Math%	round	w-c	fn name=round length=1 ctor=0
+P	%Math%	sign	w-c	fn name=sign length=1 ctor=0
+P	%Math%	sin	w-c	fn name=sin length=1 ctor=0
+P	%Math%	sinh	w-c	fn name=sinh length=1 ctor=0
+P	%Math%	sqrt	w-c	fn name=sqrt length=1 ctor=0
+P	%Math%	tan	w-c	fn name=tan length=1 ctor=0
+P	%Math%	tanh	w-c	fn name=tanh length=1 ctor=0
+P	%Math%	trunc	w-c	fn name=trunc length=1 ctor=0
+P	%Math%	E	---	num 2.71828
+P	%Math%	LN10	---	num 2.30259
+P	%Math%	LN2	---	num 0.693147
+P	%Math%	LOG10E	---	num 0.434294
+P	%Math%	LOG2E	---	num 1.4427
+P	%Math%	PI	---	num 3.14159
+P	%Math%	SQRT1_2	---	num 0.707107
+P	%Math%	SQRT2	---	num 1.41421
+P	%Math%	f16round	w-c	fn name=f16round length=1 ctor=0
+P	%Math%	sumPrecise	w-c	fn name=sumPrecise length=1 ctor=0
+P	%Math%	@@Symbol.toStringTag	--c	str Math
 OBJ	%Number%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Number%	length	--c	num 1
 P	%Number%	name	--c	str Number
 P	%Number%	prototype	---	obj %Number.prototype%
+P	%Number%	isFinite	w-c	fn name=isFinite length=1 ctor=0
+P	%Number%	isInteger	w-c	fn name=isInteger length=1 ctor=0
+P	%Number%	isNaN	w-c	fn name=isNaN length=1 ctor=0
+P	%Number%	isSafeInteger	w-c	fn name=isSafeInteger length=1 ctor=0
+P	%Number%	parseFloat	w-c	obj %parseFloat%
+P	%Number%	parseInt	w-c	obj %parseInt%
+P	%Number%	MAX_VALUE	---	num 1.79769e+308
+P	%Number%	MIN_VALUE	---	num 4.94066e-324
+P	%Number%	NaN	---	num nan
+P	%Number%	NEGATIVE_INFINITY	---	num -inf
+P	%Number%	POSITIVE_INFINITY	---	num inf
+P	%Number%	MAX_SAFE_INTEGER	---	num 9.0072e+15
+P	%Number%	MIN_SAFE_INTEGER	---	num -9.0072e+15
+P	%Number%	EPSILON	---	num 2.22045e-16
 OBJ	%Number.prototype%	proto=%Object.prototype%	callable=0	ctor=0
 P	%Number.prototype%	constructor	w-c	obj %Number%
+P	%Number.prototype%	toExponential	w-c	fn name=toExponential length=1 ctor=0
+P	%Number.prototype%	toFixed	w-c	fn name=toFixed length=1 ctor=0
+P	%Number.prototype%	toPrecision	w-c	fn name=toPrecision length=1 ctor=0
 P	%Number.prototype%	toString	w-c	fn name=toString length=1 ctor=0
 P	%Number.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
+P	%Number.prototype%	toLocaleString	w-c	fn name=toLocaleString length=0 ctor=0
 OBJ	%Object%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Object%	length	--c	num 1
 P	%Object%	name	--c	str Object
@@ -350,3 +421,9 @@ P	%WrapForValidIteratorPrototype%	return	w-c	fn name=return length=0 ctor=0
 OBJ	%eval%	proto=%Function.prototype%	callable=1	ctor=0
 P	%eval%	length	--c	num 1
 P	%eval%	name	--c	str eval
+OBJ	%parseFloat%	proto=%Function.prototype%	callable=1	ctor=0
+P	%parseFloat%	length	--c	num 1
+P	%parseFloat%	name	--c	str parseFloat
+OBJ	%parseInt%	proto=%Function.prototype%	callable=1	ctor=0
+P	%parseInt%	length	--c	num 2
+P	%parseInt%	name	--c	str parseInt

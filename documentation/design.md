@@ -1580,6 +1580,20 @@ A program that reaches unbuilt work is counted apart and never counts as agreeme
 `edition` or `v8-defect` with its reason in `tests/data-node-builtins-differences.tsv`, or it fails. It needs a container
 engine, so it is not in `make test`; its generator and wrapper are checked offline by `check-node-selftest`.
 
+### The numbers differential
+
+`make check-node-numbers` (`tools/check-node-numbers.py`) writes about 86,000 expressions from a seed and compares the text of
+their values. Each case has one of two references. For what V8 computes exactly it is the pinned Node with full ICU, run for the
+root locale: `toFixed`, `toExponential` and `toPrecision` up to 100 digits over subnormals and ties, `toString` of integers and
+in the radices that are powers of two, decimal text read, and `toLocaleString`. For what V8 may approximate it is the program's
+own arithmetic, on integers, fractions and decimals of 80 digits or more: the elementary functions of `Math`, `parseInt` past 2^53,
+`Math.sumPrecise`, and BigInt arithmetic and text. This library must give the exact answer there. Node's answers to the same cases are
+counted: V8 is often a unit in the last place away, and one more than two away fails the run, because then the reference is in doubt.
+A Number that is no integer, in a radix that is no power of two, has no expected text, since V8 does not write the shortest digits;
+the text is read back exactly and must give the Number.
+
+It needs a container engine, so it is not in `make test`; its comparison is checked offline by `check-node-selftest`.
+
 ### The adversarial harness
 
 `tests/unit/test_adversarial.cpp` (`make check-adversarial`, also part of `make test`, and of both torture modes in `make test-full`) drives
@@ -4828,37 +4842,53 @@ can be checked against ECMA-262 rather than against this library's habits:
   ECMAScript" is distinct from ill-formed text (`GLECMA_ERR_CORRUPT`) and from
   a caller's mistake (`GLECMA_ERR_INVALID`).
 
-## The host API (the design)
+## Implementation-defined behavior
 
-The embedding API follows the specification's own structure, so that a host
-can be checked against ECMA-262 rather than against this library's habits:
+What the edition leaves to the implementation, and what this library chose.
 
-- **Agent** - one runtime-core context. An agent cluster (a page and its
-  workers, a server and its worker threads) is a context group.
-- **Realm** - a global object and its intrinsics. A host can create several
-  realms in one agent (iframes, a privileged shell realm beside a page).
-- **Script and module records** - parse, link and evaluate as separate steps,
-  so that a host can report early errors before running anything and load a
-  module graph asynchronously.
-- **Host hooks**, each one of the specification's host-defined operations:
-  enqueueing promise jobs (the host owns the event loop and decides when the
-  job queue drains), loading an imported module, tracking unhandled promise
-  rejections, deciding whether a string may be compiled (`eval` and
-  `Function` under a content security policy), `import.meta` properties,
-  `FinalizationRegistry` cleanup scheduling, and the clock and random source
-  (`Date.now`, `Math.random`), which the host supplies so that a run can be
-  deterministic and replayable.
-- **Values across the API** are handles in scopes that the collector sees,
-  never raw pointers into the heap.
-- **Results.** A failure of the API itself (a bad argument, an exhausted
-  allocator, an exceeded limit) is a `GLECMA_Result`. An exception thrown by
-  script is not a library failure and has no `GLECMA_Result` of its own: the run
-  answers runtime-core's `GRCORE_ERR_GUEST`, and the thrown value is available to
-  the host as a handle with the throw site in a failure record
-  (see "The interpreter"). A script's
-  syntax or early error is `GLECMA_ERR_SYNTAX`, so that "this is not valid
-  ECMAScript" is distinct from ill-formed text (`GLECMA_ERR_CORRUPT`) and from
-  a caller's mistake (`GLECMA_ERR_INVALID`).
+| Item | Clause | Choice |
+| --- | --- | --- |
+| The digits `toFixed` and `toExponential` accept | 21.1.3.3, 21.1.3.2 | 0 to 100. The 17th edition fixes the range; an implementation may no longer extend it |
+| The digits `toPrecision` accepts | 21.1.3.5 | 1 to 100, fixed by the edition as well |
+| `toString(radix)` of a Number that is no integer, radix not 10 | 6.1.6.1.20 | The fewest digits that read back as the Number |
+| `Number.prototype.toLocaleString`, `BigInt.prototype.toLocaleString` | 21.1.3.4, 21.2.3.2 | What ECMA-402 answers for the locale `und` and default options (see "Number, BigInt and Math") |
+| Text of more than 20 significant digits read as a Number (`Number`, `parseFloat`, `parseInt` in any radix) | 7.1.4.1.1, 19.2.4, 19.2.5 | Every digit counts, and the result is rounded once; the edition would allow the rest to be read as zeros, and an approximation in some radices |
+| The approximated functions of `Math` | 21.3.2 | Those of `math`, made to round correctly |
+| `Math.random` | 21.3.2.28 | xoshiro256++, one generator for each realm (see below) |
+
+## Number, BigInt and Math
+
+**Each function is two parts.** A function that takes an argument is a unit of the internal dialect, which checks the receiver
+and converts the arguments in the edition's order, and a kernel that is given primitives. The predicates
+(`Number.isFinite`, `isInteger`, `isNaN`, `isSafeInteger`), the two `valueOf` methods and `Math.random` run no script whatever they are given, so the
+kernel is bound directly.
+
+**Conversions.** Every digit read or written is `math`'s: the exact value of the double decides a tie in `toFixed`, `toExponential` and
+`toPrecision`, so `(1.005).toFixed(2)` is `1.00`. No conversion reads the C library's locale; the suite of the numbers runs
+again under a locale whose decimal separator is a comma (`make check-number-locale`).
+
+**`Math`.** `Math.pow` and `**` are one function of `src/interp/convert.c`, which answers NaN for a base of 1 or -1 where IEEE 754's
+`pow` answers 1. The elementary functions are those of `math`, which are made to return the double nearest the exact value; that is not proven for every
+argument of every function (`pow` and `atan2` among them), and `math`'s documentation says for which it is. `Math.f16round` rounds once, from binary64 to binary16.
+`Math.sumPrecise` and `Math.hypot` of more than two arguments add into an exact accumulator, one value at a time, which a progress
+object holds between two values. A 32-bit x86 build computes in SSE2 registers (`tools/check-arch-flags.sh`), because the x87's
+registers would round a sum or a product twice.
+
+**Fast paths.** A function of `Math` called with exactly the Numbers it takes, `isNaN` and `isFinite` of a Number, `toString` in radix 10 and
+`toFixed` of a Number, and `parseFloat` and `parseInt` of a string of at most 256 code units run their kernel at the call, with
+no dialect frame (`src/builtins/builtins.c`; the figures are in `documentation/benchmarks.md`). Any other call takes the unit.
+`testBuiltinfast` runs each program both ways and requires one answer.
+
+**`Math.random`.** The edition asks that the functions of two realms give distinct sequences. Each realm has a xoshiro256++ generator
+whose four words of state are in the realm's own cell. They are made at the realm's first call by SplitMix64 from draw 1 + r of the
+context's seed (runtime-core's `grcore_context_seed_draw`), r being the realm's ordinal, so the same master seed and the same order of realms give the
+same sequences, and draw 0 stays the hash seed's. No clock is read, there is no option that seeds one realm, and the generator is
+not for secrets.
+
+**`toLocaleString`.** The answer is ECMA-402's for the locale `und` with default options: the root locale's decimal pattern, groups of three and at most
+three digits of fraction. `locale` holds the root locale's pattern, symbols and digits, `math` has the formatter, and this library
+passes the first to the second; it formats nothing and holds no locale data. The arguments, which the edition reserves for
+ECMA-402, are ignored, and are not converted.
 
 ## Built-ins and the suite libraries they will use
 
@@ -4870,6 +4900,7 @@ it, not before:
 | Identifiers, `String.prototype.normalize`, case mapping | `unicode` | `ID_Start`/`ID_Continue`, normalization forms and case tables, from the Unicode version the edition names |
 | `RegExp` | `regex` | Its ECMAScript front end, legacy and Unicode modes |
 | `Number.prototype.toString`, `parseFloat`, numeric literals | `math` | Shortest round-tripping decimal and correctly rounded decimal-to-double |
+| `toLocaleString` of Number and BigInt | `locale` | The root locale's decimal pattern, symbols and digits, passed to `math`'s formatter |
 | `Math` | `math` | The elementary functions, with the bit-exactness rule above |
 | `Date` | `chron` | Calendar arithmetic and local time zone offsets |
 | Objects, strings, environments | `runtime-heap` | The collected heap |

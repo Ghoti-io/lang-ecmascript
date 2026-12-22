@@ -156,6 +156,19 @@ GLECMA_KernelStatus glecma_kernel_bigint_from_number(GLECMA_KernelCall * call) {
 /* The operators, by their place in the image's numbering. */
 enum { BOP_ADD, BOP_SUB, BOP_MUL, BOP_DIV, BOP_MOD, BOP_EXP, BOP_SHL, BOP_SHR, BOP_USHR, BOP_AND, BOP_OR, BOP_XOR };
 
+/* bigint_to_number(b): the Number nearest a BigInt, ties to even (clause 21.1.1.1 step 1.b.i). */
+GLECMA_KernelStatus glecma_kernel_bigint_to_number(GLECMA_KernelCall * call) {
+  if (call->argc != 1 || !glecma_value_is_bigint(operand(call, 0))) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  if (!glecma_kernel_work(call, ((uint64_t)glecma_bigint_value_limb_count(operand(call, 0)) + 1u) * GMATH_LIMB_BITS)) {
+    return GLECMA_KSTATUS_UNWIND;
+  }
+  double d = 0.0;
+  const GMATH_Result m = gmath_int_to_double(integer_of(operand(call, 0)), &d, NULL);
+  return m == GMATH_OK ? answer_value(call, glecma_number(d)) : arithmetic_failed(call, m);
+}
+
 /* The operator of a kernel's first operand, or UINT32_MAX. */
 static uint32_t operator_of(GLECMA_Value v) {
   return glecma_value_is_number(v) && glecma_number_value(v) >= 0.0 && glecma_number_value(v) <= (double)BOP_XOR

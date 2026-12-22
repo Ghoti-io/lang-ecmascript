@@ -91,3 +91,8 @@ GLECMA_ERROR(REDUCE_OF_NOTHING, "TypeError", "Reduce of a done iterator with no 
 GLECMA_ERROR(PROMISE_REQUIRES_NEW, "TypeError", "Promise constructor cannot be invoked without 'new'")
 GLECMA_ERROR(PROMISE_CAPABILITY_FUNCTIONS, "TypeError", "Promise resolve or reject function is not callable")
 GLECMA_ERROR(PROMISE_EXECUTOR_TWICE, "TypeError", "Promise executor has already been invoked with non-undefined arguments")
+GLECMA_ERROR(FRACTION_DIGITS_RANGE, "RangeError", "the count of fraction digits must be from 0 to 100")
+GLECMA_ERROR(PRECISION_RANGE, "RangeError", "the precision must be from 1 to 100")
+GLECMA_ERROR(INVALID_INDEX, "RangeError", "the value is not an integer from 0 to 9007199254740991")
+GLECMA_ERROR(SUM_NOT_NUMBERS, "TypeError", "Math.sumPrecise takes an iterable of numbers")
+GLECMA_ERROR(SUM_TOO_LONG, "RangeError", "Math.sumPrecise was given more than 9007199254740990 values")

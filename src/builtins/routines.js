@@ -1809,10 +1809,7 @@ function builtin_number(thisv, newTarget, callee, data, args, value) {
   let n = 0;
   if (%Ordinary("ListLength", args) !== 0) {
     const prim = %ToPrimitive(value, 1);
-    if (typeof prim === "bigint") {
-      %Unsupported();
-    }
-    n = +prim;
+    n = typeof prim === "bigint" ? %bigint_to_number(prim) : +prim;
   }
   if (newTarget === undefined) {
     return n;
@@ -1822,43 +1819,86 @@ function builtin_number(thisv, newTarget, callee, data, args, value) {
   return O;
 }
 
-// thisNumberValue (clause 21.1.3.7.1) and Number.prototype.valueOf.
-function builtin_number_value_of(thisv) {
-  if (typeof thisv === "number") {
-    return thisv;
+// The methods of Number.prototype that take a count convert it with ToIntegerOrInfinity (clause 7.1.5), after the
+// receiver and before anything else: `n - (n % 1)` is a NaN for an infinity, which every range below refuses, and the
+// texts of a NaN and the infinities come before the range where the clause puts them there.
+
+// Number.prototype.toString (clause 21.1.3.6).
+function builtin_number_to_string(thisv, newTarget, callee, data, args, radix) {
+  const x = %number_value_of(thisv);
+  if (radix === undefined) {
+    return `${x}`;
   }
-  if (thisv !== null && typeof thisv === "object") {
-    const n = %GetSlot(thisv, 7, 1);
-    if (n !== undefined) {
-      return n;
-    }
+  const n = +radix;
+  const r = n !== n ? 0 : n - (n % 1);
+  if (!(r >= 2 && r <= 36)) {
+    %Throw("INVALID_RADIX");
   }
-  %Throw("INCOMPATIBLE_RECEIVER");
+  if (r === 10 || x - x !== 0) {
+    return `${x}`;
+  }
+  return %number_to_radix(x, r);
 }
 
-// Number.prototype.toString (clause 21.1.3.6): radix 10 only; another radix needs the digit generation of M4's
-// number conversions, and ends the run as unsupported until then.
-function builtin_number_to_string(thisv, newTarget, callee, data, args, radix) {
-  let n = thisv;
-  if (typeof n !== "number") {
-    n = undefined;
-    if (thisv !== null && typeof thisv === "object") {
-      n = %GetSlot(thisv, 7, 1);
-    }
-    if (n === undefined) {
-      %Throw("INCOMPATIBLE_RECEIVER");
-    }
+// Number.prototype.toFixed (clause 21.1.3.3).
+function builtin_number_to_fixed(thisv, newTarget, callee, data, args, fractionDigits) {
+  const x = %number_value_of(thisv);
+  const n = +fractionDigits;
+  const f = n !== n ? 0 : n - (n % 1);
+  if (!(f >= 0 && f <= 100)) {
+    %Throw("FRACTION_DIGITS_RANGE");
   }
-  if (radix !== undefined) {
-    const r = +radix;
-    if (r !== 10) {
-      if (!(r >= 2 && r <= 36)) {
-        %Throw("INVALID_RADIX");
-      }
-      %Unsupported();
-    }
+  if (!(x > -1e21 && x < 1e21)) {
+    return `${x}`;
   }
-  return `${n}`;
+  return %number_to_fixed(x, f);
+}
+
+// Number.prototype.toExponential (clause 21.1.3.2).
+function builtin_number_to_exponential(thisv, newTarget, callee, data, args, fractionDigits) {
+  const x = %number_value_of(thisv);
+  const n = +fractionDigits;
+  const f = n !== n ? 0 : n - (n % 1);
+  if (x - x !== 0) {
+    return `${x}`;
+  }
+  if (!(f >= 0 && f <= 100)) {
+    %Throw("FRACTION_DIGITS_RANGE");
+  }
+  return %number_to_exponential(x, fractionDigits === undefined ? undefined : f);
+}
+
+// Number.prototype.toPrecision (clause 21.1.3.5).
+function builtin_number_to_precision(thisv, newTarget, callee, data, args, precision) {
+  const x = %number_value_of(thisv);
+  if (precision === undefined) {
+    return `${x}`;
+  }
+  const n = +precision;
+  const p = n !== n ? 0 : n - (n % 1);
+  if (x - x !== 0) {
+    return `${x}`;
+  }
+  if (!(p >= 1 && p <= 100)) {
+    %Throw("PRECISION_RANGE");
+  }
+  return %number_to_precision(x, p);
+}
+
+// Number.prototype.toLocaleString (clause 21.1.3.4): the form ECMA-402 gives the locale "und" with default options. The
+// two parameters that clause reserves are not read.
+function builtin_number_to_locale_string(thisv) {
+  return %number_format_pattern(%number_value_of(thisv));
+}
+
+// parseFloat and parseInt (clauses 19.2.4 and 19.2.5).
+function builtin_parse_float(thisv, newTarget, callee, data, args, string) {
+  return %number_parse_float(`${string}`);
+}
+
+function builtin_parse_int(thisv, newTarget, callee, data, args, string, radix) {
+  const inputString = `${string}`;
+  return %number_parse_int(inputString, radix | 0);
 }
 
 // The Symbol function (clause 20.4.1.1): not a constructor; the description is converted to a string.
@@ -2118,32 +2158,9 @@ function builtin_bigint(thisv, newTarget, callee, data, args, value) {
   %Throw("CANNOT_CONVERT_TO_BIGINT");
 }
 
-// thisBigIntValue (clause 21.2.3.4.1) and BigInt.prototype.valueOf.
-function builtin_bigint_value_of(thisv) {
-  if (typeof thisv === "bigint") {
-    return thisv;
-  }
-  if (thisv !== null && typeof thisv === "object") {
-    const n = %GetSlot(thisv, 7, 4);
-    if (n !== undefined) {
-      return n;
-    }
-  }
-  %Throw("INCOMPATIBLE_RECEIVER");
-}
-
 // BigInt.prototype.toString (clause 21.2.3.3): the radix is converted (and range checked) after the receiver.
 function builtin_bigint_to_string(thisv, newTarget, callee, data, args, radix) {
-  let x = thisv;
-  if (typeof x !== "bigint") {
-    x = undefined;
-    if (thisv !== null && typeof thisv === "object") {
-      x = %GetSlot(thisv, 7, 4);
-    }
-    if (x === undefined) {
-      %Throw("INCOMPATIBLE_RECEIVER");
-    }
-  }
+  const x = %bigint_value_of(thisv);
   let r = 10;
   if (radix !== undefined) {
     const n = +radix;
@@ -2153,6 +2170,253 @@ function builtin_bigint_to_string(thisv, newTarget, callee, data, args, radix) {
     }
   }
   return %bigint_to_string(x, r, undefined);
+}
+
+// BigInt.prototype.toLocaleString (clause 21.2.3.2), as Number.prototype.toLocaleString.
+function builtin_bigint_to_locale_string(thisv) {
+  return %bigint_format_pattern(%bigint_to_string(%bigint_value_of(thisv), 10, undefined));
+}
+
+// ToBigInt (clause 7.1.13): a Number is refused, where the BigInt function takes an integral one.
+function _routine_to_bigint(value) {
+  const prim = %ToPrimitive(value, 1);
+  if (typeof prim === "bigint") {
+    return prim;
+  }
+  if (typeof prim === "boolean") {
+    return prim ? 1n : 0n;
+  }
+  if (typeof prim === "string") {
+    const n = %bigint_from_string(prim, undefined);
+    if (n === undefined) {
+      %Throw("BIGINT_SYNTAX");
+    }
+    return n;
+  }
+  %Throw("CANNOT_CONVERT_TO_BIGINT");
+}
+
+// ToIndex (clause 7.1.22).
+function _routine_to_index(value) {
+  const n = +value;
+  const integer = n !== n ? 0 : n - (n % 1);
+  if (!(integer >= 0 && integer <= 9007199254740991)) {
+    %Throw("INVALID_INDEX");
+  }
+  return integer;
+}
+
+// BigInt.asIntN and BigInt.asUintN (clauses 21.2.2.1 and 21.2.2.2).
+function builtin_bigint_as_int_n(thisv, newTarget, callee, data, args, bits, bigint) {
+  const width = %Routine("to_index", bits);
+  return %bigint_as_int_n(width, %Routine("to_bigint", bigint));
+}
+
+function builtin_bigint_as_uint_n(thisv, newTarget, callee, data, args, bits, bigint) {
+  const width = %Routine("to_index", bits);
+  return %bigint_as_uint_n(width, %Routine("to_bigint", bigint));
+}
+
+// ---- Math (clause 21.3.2) -----------------------------------------------------------------------------------------
+//
+// Each function converts its argument with ToNumber, which can run script, and leaves the rest to a kernel over `math`.
+
+function builtin_math_abs(thisv, newTarget, callee, data, args, x) {
+  return %math_abs(+x);
+}
+
+function builtin_math_acos(thisv, newTarget, callee, data, args, x) {
+  return %math_acos(+x);
+}
+
+function builtin_math_acosh(thisv, newTarget, callee, data, args, x) {
+  return %math_acosh(+x);
+}
+
+function builtin_math_asin(thisv, newTarget, callee, data, args, x) {
+  return %math_asin(+x);
+}
+
+function builtin_math_asinh(thisv, newTarget, callee, data, args, x) {
+  return %math_asinh(+x);
+}
+
+function builtin_math_atan(thisv, newTarget, callee, data, args, x) {
+  return %math_atan(+x);
+}
+
+function builtin_math_atanh(thisv, newTarget, callee, data, args, x) {
+  return %math_atanh(+x);
+}
+
+function builtin_math_cbrt(thisv, newTarget, callee, data, args, x) {
+  return %math_cbrt(+x);
+}
+
+function builtin_math_ceil(thisv, newTarget, callee, data, args, x) {
+  return %math_ceil(+x);
+}
+
+function builtin_math_clz32(thisv, newTarget, callee, data, args, x) {
+  return %math_clz32(x >>> 0);
+}
+
+function builtin_math_cos(thisv, newTarget, callee, data, args, x) {
+  return %math_cos(+x);
+}
+
+function builtin_math_cosh(thisv, newTarget, callee, data, args, x) {
+  return %math_cosh(+x);
+}
+
+function builtin_math_exp(thisv, newTarget, callee, data, args, x) {
+  return %math_exp(+x);
+}
+
+function builtin_math_expm1(thisv, newTarget, callee, data, args, x) {
+  return %math_expm1(+x);
+}
+
+function builtin_math_floor(thisv, newTarget, callee, data, args, x) {
+  return %math_floor(+x);
+}
+
+function builtin_math_fround(thisv, newTarget, callee, data, args, x) {
+  return %math_fround(+x);
+}
+
+function builtin_math_f16round(thisv, newTarget, callee, data, args, x) {
+  return %math_f16round(+x);
+}
+
+function builtin_math_log(thisv, newTarget, callee, data, args, x) {
+  return %math_log(+x);
+}
+
+function builtin_math_log1p(thisv, newTarget, callee, data, args, x) {
+  return %math_log1p(+x);
+}
+
+function builtin_math_log10(thisv, newTarget, callee, data, args, x) {
+  return %math_log10(+x);
+}
+
+function builtin_math_log2(thisv, newTarget, callee, data, args, x) {
+  return %math_log2(+x);
+}
+
+function builtin_math_round(thisv, newTarget, callee, data, args, x) {
+  return %math_round(+x);
+}
+
+function builtin_math_sign(thisv, newTarget, callee, data, args, x) {
+  return %math_sign(+x);
+}
+
+function builtin_math_sin(thisv, newTarget, callee, data, args, x) {
+  return %math_sin(+x);
+}
+
+function builtin_math_sinh(thisv, newTarget, callee, data, args, x) {
+  return %math_sinh(+x);
+}
+
+function builtin_math_sqrt(thisv, newTarget, callee, data, args, x) {
+  return %math_sqrt(+x);
+}
+
+function builtin_math_tan(thisv, newTarget, callee, data, args, x) {
+  return %math_tan(+x);
+}
+
+function builtin_math_tanh(thisv, newTarget, callee, data, args, x) {
+  return %math_tanh(+x);
+}
+
+function builtin_math_trunc(thisv, newTarget, callee, data, args, x) {
+  return %math_trunc(+x);
+}
+
+function builtin_math_atan2(thisv, newTarget, callee, data, args, y, x) {
+  const ny = +y;
+  return %math_atan2(ny, +x);
+}
+
+function builtin_math_imul(thisv, newTarget, callee, data, args, x, y) {
+  const a = x >>> 0;
+  return %math_imul(a, y >>> 0);
+}
+
+// `**` and Math.pow have one Number::exponentiate (src/interp/convert.h).
+function builtin_math_pow(thisv, newTarget, callee, data, args, base, exponent) {
+  const b = +base;
+  return %math_pow(b, +exponent);
+}
+
+// Every argument is converted, whatever the ones before it decided: what an argument's conversion does is seen. The
+// numbers are folded as they come, which nothing can see.
+function builtin_math_max(thisv, newTarget, callee, data, args) {
+  let highest = -(1 / 0);
+  const n = %Ordinary("ListLength", args);
+  for (let i = 0; i < n; i++) {
+    highest = %math_max(highest, +%Ordinary("ListGet", args, i));
+  }
+  return highest;
+}
+
+function builtin_math_min(thisv, newTarget, callee, data, args) {
+  let lowest = 1 / 0;
+  const n = %Ordinary("ListLength", args);
+  for (let i = 0; i < n; i++) {
+    lowest = %math_min(lowest, +%Ordinary("ListGet", args, i));
+  }
+  return lowest;
+}
+
+function builtin_math_hypot(thisv, newTarget, callee, data, args, x, y) {
+  const n = %Ordinary("ListLength", args);
+  if (n <= 2) {
+    const a = n < 1 ? 0 : +x;
+    return %math_hypot(a, n < 2 ? 0 : +y);
+  }
+  let sum = undefined;
+  for (let i = 0; i < n; i++) {
+    sum = %math_hypot_step(sum, +%Ordinary("ListGet", args, i));
+  }
+  return %math_hypot_result(sum);
+}
+
+// Math.sumPrecise (clause 21.3.2.34): the exact sum, rounded once. A value that is no Number is a TypeError and is not
+// converted.
+function builtin_math_sum_precise(thisv, newTarget, callee, data, args, items) {
+  if (items === undefined || items === null) {
+    %ToObject(items);
+  }
+  const record = %Routine("get_iterator", items);
+  const iterator = %Ordinary("ListGet", record, 0);
+  const next = %Ordinary("ListGet", record, 1);
+  let sum = undefined;
+  let count = 0;
+  for (;;) {
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return %math_sum_result(sum);
+    }
+    const value = result.value;
+    if (count >= 9007199254740991) {
+      %Routine("iterator_close", iterator, true);
+      %Throw("SUM_TOO_LONG");
+    }
+    if (typeof value !== "number") {
+      %Routine("iterator_close", iterator, true);
+      %Throw("SUM_NOT_NUMBERS");
+    }
+    sum = %math_sum_step(sum, value);
+    count = count + 1;
+  }
 }
 
 // ---- Function.prototype.bind and toString (clauses 20.2.3.2 and 20.2.3.5) ---------------------------------------

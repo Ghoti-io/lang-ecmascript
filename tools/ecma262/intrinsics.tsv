@@ -69,11 +69,11 @@
 %JSON%	JSON	table	-	M4 s9
 %Map%	MAP	table	-	M4 s9
 %MapIteratorPrototype%	MAP_ITERATOR_PROTOTYPE	table	-	M4 s9
-%Math%	MATH	table	-	M4 s4
+%Math%	MATH	table	-	M4 s4 done
 %Number%	NUMBER	table	-	M2
 %Object%	OBJECT	table	-	M2
-%parseFloat%	PARSE_FLOAT	table	-	M4 s4
-%parseInt%	PARSE_INT	table	-	M4 s4
+%parseFloat%	PARSE_FLOAT	table	-	M4 s4 done
+%parseInt%	PARSE_INT	table	-	M4 s4 done
 %Promise%	PROMISE	table	-	M2
 %Proxy%	PROXY	table	-	M4 s3 done
 %RangeError%	RANGE_ERROR	table	-	M2

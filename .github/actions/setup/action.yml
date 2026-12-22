@@ -3,7 +3,7 @@
 # This library resolves its dependencies through pkg-config and nothing else:
 # there is deliberately no sibling-checkout fallback, because a second
 # resolution path that only in-tree builds exercise is one that silently rots.
-# So cutil, unicode, regex, security, math, runtime-core and runtime-heap are
+# So cutil, unicode, chron, locale, regex, security, math, runtime-core and runtime-heap are
 # built and installed into one prefix first, in the order
 # suite/libraries.txt gives, and every job then builds against that prefix the
 # way a consumer would.
@@ -35,7 +35,7 @@ runs:
     - name: Build and install the dependencies
       shell: bash
       run: |
-        for dep in cutil runtime-core security unicode math regex runtime-heap; do
+        for dep in cutil runtime-core security unicode chron locale math regex runtime-heap; do
           git clone --depth 1 "https://github.com/Ghoti-io/$dep.git" "deps/$dep"
           make -C "deps/$dep" -j"$(nproc)" PREFIX="$PREFIX"
           make -C "deps/$dep" install PREFIX="$PREFIX"

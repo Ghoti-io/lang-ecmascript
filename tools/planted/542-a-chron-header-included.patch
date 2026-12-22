@@ -1,0 +1,10 @@
+--- a/src/interp/kernel_number.c
++++ b/src/interp/kernel_number.c
+@@ -38,6 +38,7 @@
+ #include "string/str.h"
+ 
+ #include <ghoti.io/cutil/allocator.h>
++#include <ghoti.io/chron/chron.h>
+ #include <ghoti.io/locale/numbers.h>
+ #include <ghoti.io/math/basic.h>
+ #include <ghoti.io/math/decimal.h>

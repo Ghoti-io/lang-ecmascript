@@ -195,3 +195,6 @@ GLECMA_DELEGATE(ARRAY_FROM_ASYNC, "array_from_async", 4, "image:builtin_array_fr
 GLECMA_DELEGATE(BIGINT_CONTINUE, "bigint_continue", 4, "interp:Mul")
 GLECMA_DELEGATE(BIGINT_CONCAT, "bigint_concat", 4, "interp:Add")
 GLECMA_DELEGATE(BIGINT_COMPARE_STRING, "bigint_compare_string", 4, "interp:LessThan")
+/* What BigInt.asIntN and BigInt.asUintN convert their arguments with (clauses 7.1.13 and 7.1.22). */
+GLECMA_DELEGATE(TO_BIGINT, "to_bigint", 1, "image:builtin_bigint_as_int_n")
+GLECMA_DELEGATE(TO_INDEX, "to_index", 1, "image:builtin_bigint_as_int_n")

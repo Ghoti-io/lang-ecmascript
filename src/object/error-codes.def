@@ -149,3 +149,8 @@ GLECMA_ECODE(REDUCE_OF_NOTHING, 0x4E3, TYPE, "Reduce of a done iterator with no 
 GLECMA_ECODE(PROMISE_REQUIRES_NEW, 0x4E4, TYPE, "Promise constructor cannot be invoked without 'new'")
 GLECMA_ECODE(PROMISE_CAPABILITY_FUNCTIONS, 0x4E5, TYPE, "Promise resolve or reject function is not callable")
 GLECMA_ECODE(PROMISE_EXECUTOR_TWICE, 0x4E6, TYPE, "Promise executor has already been invoked with non-undefined arguments")
+GLECMA_ECODE(FRACTION_DIGITS_RANGE, 0x4E7, RANGE, "the count of fraction digits must be from 0 to 100")
+GLECMA_ECODE(PRECISION_RANGE, 0x4E8, RANGE, "the precision must be from 1 to 100")
+GLECMA_ECODE(INVALID_INDEX, 0x4E9, RANGE, "the value is not an integer from 0 to 9007199254740991")
+GLECMA_ECODE(SUM_NOT_NUMBERS, 0x4EA, TYPE, "Math.sumPrecise takes an iterable of numbers")
+GLECMA_ECODE(SUM_TOO_LONG, 0x4EB, RANGE, "Math.sumPrecise was given more than 9007199254740990 values")

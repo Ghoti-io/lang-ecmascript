@@ -158,9 +158,9 @@ int main(int argc, char ** argv) {
   if (!compile_source(text, size, &tree, &source, NULL)) {
     return 1;
   }
-  Function * fns = calloc(256, sizeof(Function));
-  size_t fn_count = 0;
   const GLECMA_Node * root = glecma_tree_root(tree);
+  Function * fns = calloc(glecma_node_child_count(root) + 1u, sizeof(Function));
+  size_t fn_count = 0;
   for (size_t i = 0; fns != NULL && i < glecma_node_child_count(root); i++) {
     const GLECMA_Node * n = glecma_node_child(root, i);
     if (glecma_node_kind(n) != GLECMA_NODE_FUNCTION_DECLARATION) {
@@ -169,8 +169,8 @@ int main(int argc, char ** argv) {
     const uint16_t * units;
     size_t length;
     const GLECMA_Node * id = glecma_node_child(n, 0);
-    if (id == NULL || !glecma_node_text(id, 0, &units, &length) || length >= sizeof(fns[0].name) || fn_count == 256) {
-      fprintf(stderr, "glecma-mkimage: a function with no name, or too many functions\n");
+    if (id == NULL || !glecma_node_text(id, 0, &units, &length) || length >= sizeof(fns[0].name)) {
+      fprintf(stderr, "glecma-mkimage: a function with no name, or too long a one\n");
       return 1;
     }
     for (size_t k = 0; k < length; k++) {

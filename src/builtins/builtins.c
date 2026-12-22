@@ -31,6 +31,7 @@
 #include "agent/agent_internal.h"
 #include "heap/heap.h"
 #include "interp/interp.h"
+#include "interp/convert.h"
 #include "interp/kernel.h"
 #include "key/key.h"
 #include "object/array.h"
@@ -83,6 +84,58 @@ static GLECMA_Result fast_object_has_own_property(GLECMA_Agent * agent, GLECMA_H
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 static GLECMA_Result fast_array_push(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_number_to_string(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_number_to_fixed(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_parse_float(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_parse_int(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+
+/* The kernels of numbers a fast path runs on arguments that are Numbers already: the kernel, and how many it takes. */
+#define NUMBER_KERNELS(X)                                                                                              \
+  X(math_abs, 1) \
+  X(math_acos, 1) \
+  X(math_acosh, 1) \
+  X(math_asin, 1) \
+  X(math_asinh, 1) \
+  X(math_atan, 1) \
+  X(math_atanh, 1) \
+  X(math_cbrt, 1) \
+  X(math_ceil, 1) \
+  X(math_cos, 1) \
+  X(math_cosh, 1) \
+  X(math_exp, 1) \
+  X(math_expm1, 1) \
+  X(math_floor, 1) \
+  X(math_fround, 1) \
+  X(math_f16round, 1) \
+  X(math_log, 1) \
+  X(math_log1p, 1) \
+  X(math_log10, 1) \
+  X(math_log2, 1) \
+  X(math_round, 1) \
+  X(math_sign, 1) \
+  X(math_sin, 1) \
+  X(math_sinh, 1) \
+  X(math_sqrt, 1) \
+  X(math_tan, 1) \
+  X(math_tanh, 1) \
+  X(math_trunc, 1) \
+  X(math_atan2, 2) \
+  X(math_hypot, 2) \
+  X(math_max, 2) \
+  X(math_min, 2) \
+  X(math_pow, 2) \
+  X(number_is_nan, 1) \
+  X(number_is_finite, 1)
+
+#define X(name, count)                                                                                                 \
+  static GLECMA_Result fast_##name(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,            \
+      GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+NUMBER_KERNELS(X)
+#undef X
 
 #define FN_UNIT(r) trampoline
 #define FN_CTOR(r) trampoline
@@ -97,6 +150,45 @@ static GLECMA_Result fast_array_push(GLECMA_Agent * agent, GLECMA_Handle this_va
 #define FASTPTR_NONE NULL
 #define FASTPTR_fast_object_has_own_property fast_object_has_own_property
 #define FASTPTR_fast_array_push fast_array_push
+#define FASTPTR_fast_number_to_string fast_number_to_string
+#define FASTPTR_fast_number_to_fixed fast_number_to_fixed
+#define FASTPTR_fast_parse_float fast_parse_float
+#define FASTPTR_fast_parse_int fast_parse_int
+#define FASTPTR_fast_math_abs fast_math_abs
+#define FASTPTR_fast_math_acos fast_math_acos
+#define FASTPTR_fast_math_acosh fast_math_acosh
+#define FASTPTR_fast_math_asin fast_math_asin
+#define FASTPTR_fast_math_asinh fast_math_asinh
+#define FASTPTR_fast_math_atan fast_math_atan
+#define FASTPTR_fast_math_atanh fast_math_atanh
+#define FASTPTR_fast_math_cbrt fast_math_cbrt
+#define FASTPTR_fast_math_ceil fast_math_ceil
+#define FASTPTR_fast_math_cos fast_math_cos
+#define FASTPTR_fast_math_cosh fast_math_cosh
+#define FASTPTR_fast_math_exp fast_math_exp
+#define FASTPTR_fast_math_expm1 fast_math_expm1
+#define FASTPTR_fast_math_floor fast_math_floor
+#define FASTPTR_fast_math_fround fast_math_fround
+#define FASTPTR_fast_math_f16round fast_math_f16round
+#define FASTPTR_fast_math_log fast_math_log
+#define FASTPTR_fast_math_log1p fast_math_log1p
+#define FASTPTR_fast_math_log10 fast_math_log10
+#define FASTPTR_fast_math_log2 fast_math_log2
+#define FASTPTR_fast_math_round fast_math_round
+#define FASTPTR_fast_math_sign fast_math_sign
+#define FASTPTR_fast_math_sin fast_math_sin
+#define FASTPTR_fast_math_sinh fast_math_sinh
+#define FASTPTR_fast_math_sqrt fast_math_sqrt
+#define FASTPTR_fast_math_tan fast_math_tan
+#define FASTPTR_fast_math_tanh fast_math_tanh
+#define FASTPTR_fast_math_trunc fast_math_trunc
+#define FASTPTR_fast_math_atan2 fast_math_atan2
+#define FASTPTR_fast_math_hypot fast_math_hypot
+#define FASTPTR_fast_math_max fast_math_max
+#define FASTPTR_fast_math_min fast_math_min
+#define FASTPTR_fast_math_pow fast_math_pow
+#define FASTPTR_fast_number_is_nan fast_number_is_nan
+#define FASTPTR_fast_number_is_finite fast_number_is_finite
 
 /* The entries of the function rows, by the row's place among them. */
 static const GLECMA_Native entries[] = {
@@ -505,6 +597,13 @@ DIRECT_BUILTIN(symbol_get_description, DIRECT_THIS)
 DIRECT_BUILTIN(symbol_key_for, DIRECT_ARGUMENT)
 DIRECT_BUILTIN(error_is_error, DIRECT_ARGUMENT)
 DIRECT_BUILTIN(function_throw_type_error, DIRECT_NONE)
+DIRECT_BUILTIN(number_is_finite, DIRECT_ARGUMENT)
+DIRECT_BUILTIN(number_is_integer, DIRECT_ARGUMENT)
+DIRECT_BUILTIN(number_is_nan, DIRECT_ARGUMENT)
+DIRECT_BUILTIN(number_is_safe_integer, DIRECT_ARGUMENT)
+DIRECT_BUILTIN(number_value_of, DIRECT_THIS)
+DIRECT_BUILTIN(bigint_value_of, DIRECT_THIS)
+DIRECT_BUILTIN(math_random, DIRECT_NONE)
 
 DIRECT_BUILTIN(proxy_revocable, DIRECT_PAIR)
 
@@ -725,6 +824,122 @@ static GLECMA_Result fast_object_has_own_property(GLECMA_Agent * agent, GLECMA_H
   }
   *taken = true;
   return glecma_done_value(agent, out, glecma_value_from_bool(has), failure);
+}
+
+// How many arguments a call gave.
+static uint32_t argument_count(const GLECMA_Agent * agent, GLECMA_Handle arguments) {
+  GLECMA_Value list = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, arguments, &list);
+  uint32_t n = 0;
+  if (glecma_value_is_object(list)) {
+    (void)glecma_slots_value_words(list, &n);
+  }
+  return n;
+}
+
+// A kernel on operands that are primitives already, as a call's whole work. Anything but its answer declines, and the
+// general path then meets a refusal in its own place: these kernels write nothing.
+static GLECMA_Result fast_kernel(GLECMA_Agent * agent, const GLECMA_Value * operands, uint32_t count, GLECMA_Outcome * out,
+    bool * taken, GLECMA_Failure * failure, GLECMA_KernelFn kernel) {
+  GLECMA_Handle handles[2] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  for (uint32_t i = 0; i < count; i++) {
+    if (glecma_handle_new(agent, operands[i], &handles[i], NULL) != GLECMA_OK) {
+      return GLECMA_OK;
+    }
+  }
+  GLECMA_KernelCall call = {agent, handles, count, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
+  if (kernel(&call) != GLECMA_KSTATUS_DONE) {
+    return GLECMA_OK;
+  }
+  GLECMA_Value result = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, call.result, &result);
+  *taken = true;
+  return glecma_done_value(agent, out, result, failure);
+}
+
+// A function of numbers called with exactly the Numbers it takes: nothing is converted.
+static GLECMA_Result fast_numbers(GLECMA_Agent * agent, GLECMA_Handle arguments, uint32_t count, GLECMA_Outcome * out,
+    bool * taken, GLECMA_Failure * failure, GLECMA_KernelFn kernel) {
+  const GLECMA_Value operands[2] = {argument_word(agent, arguments, 0), argument_word(agent, arguments, 1)};
+  if (argument_count(agent, arguments) != count || !glecma_value_is_number(operands[0]) ||
+      (count == 2u && !glecma_value_is_number(operands[1]))) {
+    return GLECMA_OK;
+  }
+  return fast_kernel(agent, operands, count, out, taken, failure, kernel);
+}
+
+#define X(name, count)                                                                                                 \
+  static GLECMA_Result fast_##name(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,            \
+      GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {                                                  \
+    (void)this_value;                                                                                                  \
+    return fast_numbers(agent, arguments, count, out, taken, failure, glecma_kernel_##name);                           \
+  }
+NUMBER_KERNELS(X)
+#undef X
+
+// Whether a word is an integral Number from `low` to `high`.
+static bool integral_between(GLECMA_Value v, double low, double high) {
+  return glecma_value_is_number(v) && glecma_number_value(v) >= low && glecma_number_value(v) <= high &&
+         glecma_number_value(v) == (double)(int32_t)glecma_number_value(v);
+}
+
+// Number.prototype.toString (clause 21.1.3.6) of a Number in radix 10, which is what no argument means.
+static GLECMA_Result fast_number_to_string(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  GLECMA_Value number = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, this_value, &number);
+  const GLECMA_Value radix = argument_word(agent, arguments, 0);
+  GLECMA_Handle text;
+  if (!glecma_value_is_number(number) || !(glecma_value_is_undefined(radix) || integral_between(radix, 10.0, 10.0)) ||
+      glecma_number_to_string(agent, glecma_number_value(number), &text, NULL) != GLECMA_OK) {
+    return GLECMA_OK;
+  }
+  (void)glecma_handle_get(agent, text, &number);
+  *taken = true;
+  return glecma_done_value(agent, out, number, failure);
+}
+
+// Number.prototype.toFixed (clause 21.1.3.3) of a Number to a count of digits in range, or to none.
+static GLECMA_Result fast_number_to_fixed(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  GLECMA_Value operands[2] = {GLECMA_UNDEFINED, argument_word(agent, arguments, 0)};
+  (void)glecma_handle_get(agent, this_value, &operands[0]);
+  if (glecma_value_is_undefined(operands[1])) {
+    operands[1] = glecma_number_from_int32(0);
+  }
+  if (!glecma_value_is_number(operands[0]) || !integral_between(operands[1], 0.0, 100.0)) {
+    return GLECMA_OK;
+  }
+  return fast_kernel(agent, operands, 2, out, taken, failure, glecma_kernel_number_to_fixed);
+}
+
+// The longest text a fast path parses. A shorter one than a poll interval reaches no poll, so nothing can unwind there.
+enum { FAST_TEXT = 256 };
+
+static bool is_short_text(GLECMA_Value v) {
+  return glecma_value_is_string(v) && glecma_string_value_length(v) <= FAST_TEXT;
+}
+
+// parseFloat (clause 19.2.4) of a short string.
+static GLECMA_Result fast_parse_float(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  (void)this_value;
+  const GLECMA_Value text = argument_word(agent, arguments, 0);
+  return is_short_text(text) ? fast_kernel(agent, &text, 1, out, taken, failure, glecma_kernel_number_parse_float) : GLECMA_OK;
+}
+
+// parseInt (clause 19.2.5) of a short string, with no radix or a radix that ToInt32 leaves as it is.
+static GLECMA_Result fast_parse_int(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  (void)this_value;
+  GLECMA_Value operands[2] = {argument_word(agent, arguments, 0), argument_word(agent, arguments, 1)};
+  if (glecma_value_is_undefined(operands[1])) {
+    operands[1] = glecma_number_from_int32(0);
+  }
+  if (!is_short_text(operands[0]) || !integral_between(operands[1], 0.0, 36.0)) {
+    return GLECMA_OK;
+  }
+  return fast_kernel(agent, operands, 2, out, taken, failure, glecma_kernel_number_parse_int);
 }
 
 // Array.prototype.push (clause 23.1.3.23) of one value onto an Array exotic object whose chain has no indexed property:

@@ -413,7 +413,12 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(64), static_cast<uint32_t>(GLECMA_ERROR_CODE_ITERATOR_REQUIRES_NEW));
   EXPECT_EQ(glecma_error_code_of_name(67), static_cast<uint32_t>(GLECMA_ERROR_CODE_REDUCE_OF_NOTHING));
   EXPECT_EQ(glecma_error_code_of_name(70), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROMISE_EXECUTOR_TWICE));
-  EXPECT_EQ(glecma_error_code_of_name(71), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(71), static_cast<uint32_t>(GLECMA_ERROR_CODE_FRACTION_DIGITS_RANGE));
+  EXPECT_EQ(glecma_error_code_of_name(72), static_cast<uint32_t>(GLECMA_ERROR_CODE_PRECISION_RANGE));
+  EXPECT_EQ(glecma_error_code_of_name(73), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_INDEX));
+  EXPECT_EQ(glecma_error_code_of_name(74), static_cast<uint32_t>(GLECMA_ERROR_CODE_SUM_NOT_NUMBERS));
+  EXPECT_EQ(glecma_error_code_of_name(75), static_cast<uint32_t>(GLECMA_ERROR_CODE_SUM_TOO_LONG));
+  EXPECT_EQ(glecma_error_code_of_name(76), 0u);
 }
 
 // IsIdentifierRef (clause 8.4.4) of a target in parentheses is false, so it names no function (clause 13.15.2, and

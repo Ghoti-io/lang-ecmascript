@@ -4116,15 +4116,7 @@ static GLECMA_Value number_binary(uint32_t opcode, double x, double y) {
     z = (isinf(y) && !isinf(x)) ? x : fmod(x, y);
     break;
   case GLECMA_OP_Exp:
-    if (isnan(y)) {
-      z = (double)NAN;
-    } else if (y == 0.0) {
-      z = 1.0;
-    } else if (isinf(y) && fabs(x) == 1.0) {
-      z = (double)NAN;
-    } else {
-      z = gmath_pow(x, y);
-    }
+    z = glecma_number_exponentiate(x, y);
     break;
   case GLECMA_OP_BitAnd: case GLECMA_OP_BitAndImm: z = (double)(to_int32(x) & to_int32(y)); break;
   case GLECMA_OP_BitOr: case GLECMA_OP_BitOrImm: z = (double)(to_int32(x) | to_int32(y)); break;

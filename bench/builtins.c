@@ -128,8 +128,12 @@ static void with_n(char * out, size_t cap, const char * body, int64_t n) {
 }
 
 static double empty_loop_ns = 0.0;
+static const char * only = NULL; // --match: the cases whose label holds this text, and the empty loops they are judged by
 
 static void report(const char * label, const char * body, int64_t n, bool general_only, int64_t units_per_iteration) {
+  if (only != NULL && strstr(label, only) == NULL && strncmp(label, "empty loop", 10) != 0) {
+    return;
+  }
   char text[1536];
   with_n(text, sizeof(text), body, n);
   uint64_t taken = 0;
@@ -146,19 +150,35 @@ static void report(const char * label, const char * body, int64_t n, bool genera
 }
 
 /* A case whose loop is inside a function, against the empty loop inside a function (the first call). */
-static void report_in(const char * label, const char * body, int64_t n) {
+static void report_in_as(const char * label, const char * body, int64_t n, bool general_only) {
   static double function_loop_ns = 0.0;
   const double global_loop_ns = empty_loop_ns;
   empty_loop_ns = function_loop_ns;
-  report(label, body, n, false, 1);
+  report(label, body, n, general_only, 1);
   function_loop_ns = empty_loop_ns;
   empty_loop_ns = global_loop_ns;
+}
+
+static void report_in(const char * label, const char * body, int64_t n) {
+  report_in_as(label, body, n, false);
+}
+
+/* One expression of `i` inside a function, with the fast paths and without. */
+static void report_both(const char * name, const char * setup, const char * expression, int64_t n) {
+  char label[80], body[512];
+  snprintf(body, sizeof(body), "function f() { %s var s = 0; for (var i = 0; i < N; i++) { s = %s; } return i; } f();", setup, expression);
+  snprintf(label, sizeof(label), "number: %s, fast path", name);
+  report_in_as(label, body, n, false);
+  snprintf(label, sizeof(label), "number: %s, general path", name);
+  report_in_as(label, body, n, true);
 }
 
 int main(int argc, char ** argv) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--smoke") == 0) {
       smoke = true;
+    } else if (strcmp(argv[i], "--match") == 0 && i + 1 < argc) {
+      only = argv[++i];
     } else {
       fprintf(stderr, "builtins: unknown argument '%s'\n", argv[i]);
       return 2;
@@ -231,6 +251,30 @@ int main(int argc, char ** argv) {
   report_in("Promise.all over that many promises", "function f() { var a = []; for (var i = 0; i < N; i++) { a[i] = Promise.resolve(i); }"
             " Promise.all(a); return i; } f();", m);
   report_in("an await loop", "async function g() { for (var i = 0; i < N; i++) { await i; } } function f() { g(); return N ; } f();", m);
+  /* Numbers: a function of numbers called with Numbers, the two common formats, and the four global functions. */
+  report_both("Math.abs", "", "Math.abs(i)", n);
+  report_both("Math.floor", "", "Math.floor(i + 0.5)", n);
+  report_both("Math.max of two", "", "Math.max(i, 7)", n);
+  report_both("Math.sqrt", "", "Math.sqrt(i)", n);
+  report_both("Math.sin", "", "Math.sin(i)", n);
+  report_both("Math.pow", "", "Math.pow(i, 0.7)", n);
+  report_both("toString of an integer", "", "i.toString()", n);
+  report_both("toString of a fraction", "", "(i / 7).toString()", n);
+  report_both("toFixed(2) of a fraction", "", "(i / 7).toFixed(2)", n);
+  report_both("parseInt of a short string", "var t = '12345';", "parseInt(t, 10)", n);
+  report_both("parseFloat of a short string", "var t = '123.45';", "parseFloat(t)", n);
+  report_both("isNaN", "", "isNaN(i)", n);
+  report_both("isFinite", "", "isFinite(i)", n);
+  /* BigInts of 1,000 and 1,000,000 bits, in increments the run polls between. */
+  const int64_t few = smoke ? 2 : 20;
+  report_in("multiply of BigInts of 1,000 bits", "function f() { var a = (1n << 1000n) / 7n, s; for (var i = 0; i < N; i++) { s = a * a; }"
+            " return i; } f();", m);
+  report_in("toString of a BigInt of 1,000 bits", "function f() { var a = (1n << 1000n) / 7n, s; for (var i = 0; i < N; i++) { s = a.toString(); }"
+            " return i; } f();", m);
+  report_in("multiply of BigInts of 1,000,000 bits", "function f() { var a = (1n << 1000000n) / 7n, s; for (var i = 0; i < N; i++) { s = a * a; }"
+            " return i; } f();", few);
+  report_in("toString of a BigInt of 1,000,000 bits", "function f() { var a = (1n << 1000000n) / 7n, s; for (var i = 0; i < N; i++) {"
+            " s = a.toString(); } return i; } f();", few);
   printf("(sink %llx)\n", (unsigned long long)sink);
   return 0;
 }

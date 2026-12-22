@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_math.c
++++ b/src/interp/kernel_math.c
+@@ -92,7 +92,7 @@
+ 
+ /* Math.f16round (clause 21.3.2.18): one rounding from binary64 to binary16, never by way of binary32. */
+ static double to_binary16(double x) {
+-  return gmath_binary16_to_double(gmath_binary16_from_double(x));
++  return gmath_binary16_to_double(gmath_binary16_from_double((double)(float)x));
+ }
+ 
+ /* Math.clz32 (clause 21.3.2.11) of a Number ToUint32 gave. */

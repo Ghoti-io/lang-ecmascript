@@ -554,4 +554,14 @@
 531|the-scripts-throw-site-is-lost|A run that ends with its script's exception after the jobs reports no place it was thrown|531-the-scripts-throw-site-is-lost.patch|test-quiet
 532|an-increment-does-the-whole-product|A call of the multiply kernel asks for the whole product, not for one increment, so no pause is honored inside it|532-an-increment-does-the-whole-product.patch|test-quiet
 533|a-progress-does-not-trace-its-source|The cell an unfinished operation reads is not traced from its progress object|533-a-progress-does-not-trace-its-source.patch|test-quiet
+534|math-pow-keeps-ieee-754|Math.pow is math's own pow, so 1 to the power NaN is 1 and Math.pow and ** disagree|534-math-pow-keeps-ieee-754.patch|test-quiet
+535|f16round-by-way-of-binary32|Math.f16round rounds to binary32 first, so a value near a tie rounds twice|535-f16round-by-way-of-binary32.patch|test-quiet
+536|realms-share-a-random-seed|Every realm seeds Math.random from the same draw, so the functions of two realms give one sequence|536-realms-share-a-random-seed.patch|test-quiet
+537|round-adds-a-half|Math.round takes the floor of x + 0.5, which rounds the greatest double below 0.5 up to 1|537-round-adds-a-half.patch|test-quiet
+538|digits-past-the-kept-are-lost|The digits of a numeral past the 800 kept are dropped, so a value just above a tie rounds as the tie|538-digits-past-the-kept-are-lost.patch|test-quiet
+539|the-empty-sum-is-plus-zero|Math.sumPrecise of nothing is +0|539-the-empty-sum-is-plus-zero.patch|test-quiet
+540|a-fast-path-drops-arguments|The fast path of a function of two numbers takes a call with three and ignores the last|540-a-fast-path-drops-arguments.patch|check-builtin-fast
+541|the-decimal-point-is-the-locales|The point of a number's text is the C locale's decimal separator|541-the-decimal-point-is-the-locales.patch|check-number-locale
+542|a-chron-header-included|A source includes a header of chron, which is linked for locale alone|542-a-chron-header-included.patch|check-edges
+543|any-difference-from-the-oracle-is-allowed|The numbers differential lets the oracle differ from the exact answer anywhere, so a wrong reference is not noticed|543-any-difference-from-the-oracle-is-allowed.patch|check-node-selftest
 546|a-parenthesized-target-names-its-function|An assignment to a name in parentheses gives an anonymous function that name|546-a-parenthesized-target-names-its-function.patch|test-quiet

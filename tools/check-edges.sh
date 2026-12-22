@@ -3,7 +3,7 @@
 # Fail on a dependency edge outside the declared ones, in either place it can
 # hide.
 #
-# lang-ecmascript depends on cutil, unicode, regex, security, math, runtime-core and
+# lang-ecmascript depends on cutil, unicode, regex, security, locale, math, runtime-core and
 # runtime-heap. The rule is checked twice
 # because the two checks see different things: a clean #include list can be
 # right while the shared object still links a forbidden library, and an
@@ -26,7 +26,10 @@ set -eu
 mode="${1:?usage: check-edges.sh --includes <root> | --links <dir>}"
 target="${2:?usage: check-edges.sh --includes <root> | --links <dir>}"
 
-ALLOWED='cutil|unicode|regex|security|math|runtime-core|runtime-heap|lang-ecmascript'
+ALLOWED='cutil|unicode|regex|security|locale|math|runtime-core|runtime-heap|lang-ecmascript'
+# Linked and never included: chron, which locale's pkg-config file names because locale's own interface needs it. This
+# library asks locale for number data alone, and a source that includes a chron header is an edge.
+LINKED_ONLY='chron'
 # What may follow an allowed name in a NEEDED entry: the BRANCH suffix of a
 # build that named one (cutil-dev). A different library whose name merely
 # begins with an allowed one (cutil-extra) is an edge, and is no longer
@@ -125,7 +128,7 @@ HITS
             # Exactly an allowed name, or one followed by a BRANCH suffix
             # (cutil-dev, cutil-0-debug); never a different library that
             # merely starts with one.
-            if ! printf '%s\n' "$lib" | grep -qE "^($ALLOWED)($SUFFIXES)?\$"; then
+            if ! printf '%s\n' "$lib" | grep -qE "^($ALLOWED|$LINKED_ONLY)($SUFFIXES)?\$"; then
               printf 'check-edges: forbidden edge lang-ecmascript -> %s: %s has NEEDED %s\n' \
                 "$lib" "$so" "$dep" >&2
               status=1

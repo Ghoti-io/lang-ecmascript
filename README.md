@@ -229,7 +229,7 @@ export PKG_CONFIG_PATH="<prefix>/share/pkgconfig"
 make test PREFIX=<prefix>
 ```
 
-`<prefix>` holds `cutil`, `runtime-core`, `security`, `unicode`, `regex`, `math` and `runtime-heap`, installed by the suite's
+`<prefix>` holds `cutil`, `runtime-core`, `security`, `unicode`, `chron`, `locale`, `regex`, `math` and `runtime-heap`, installed by the suite's
 `install.sh` or by each library's `make install PREFIX=<prefix>`. pkg-config
 is the only way the library finds them. Pass `PREFIX` on every make: it is
 also what gives the built programs their run path. Once installed, a program

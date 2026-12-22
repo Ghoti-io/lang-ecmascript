@@ -150,7 +150,9 @@ def main():
                 if not f['routine'].startswith('builtin_kernel_'):
                     bad('line %d: DIRECT routine %s is not named builtin_kernel_<id>' % (r.line, f['routine']))
             if f['fast'] != 'NONE':
-                if not f['fast'].startswith('fast_') or not re.search(r'static GLECMA_Result %s\(' % re.escape(f['fast']), c_source):
+                if not f['fast'].startswith('fast_') or not (
+                        re.search(r'static GLECMA_Result %s\(' % re.escape(f['fast']), c_source) or
+                        re.search(r'^  X\(%s, \d\)' % re.escape(f['fast'][len('fast_'):]), c_source, re.M)):
                     bad('line %d: fast path %s is not defined in src/builtins/builtins.c' % (r.line, f['fast']))
                 if f['fkind'] not in ('UNIT',):
                     bad('line %d: a fast path on a row that is not a UNIT' % r.line)
