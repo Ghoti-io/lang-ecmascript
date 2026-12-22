@@ -33,6 +33,7 @@ Usage: check-node-builtins.py --driver T262_EXEC --root T262_ROOT [--engine podm
        check-node-builtins.py --selftest
 """
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -58,6 +59,14 @@ PRELUDE = nb.PRELUDE
 def fail(message):
     print("check-node-builtins: %s" % message, file=sys.stderr)
     raise SystemExit(1)
+
+
+def program_id(text, seen):
+    """The id a row of the table names a program by: a digest of its text, so that a program added before it, which moves
+    its place among the generated files, does not leave the row to another one. A repeated program gets a suffix."""
+    ident = "builtins:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    seen[ident] = seen.get(ident, 0) + 1
+    return ident if seen[ident] == 1 else "%s-%d" % (ident, seen[ident])
 
 
 def ends_by_throwing(text):
@@ -108,6 +117,12 @@ def selftest():
     script = ours_script("var x = 1;\nx.then(a);\n", "tr")
     if "var __end = x.then(a)" not in script or '"tr"' not in script or "$DONE" not in script:
         fail("selftest: the wrapped program is %r" % script)
+    alone, after = {}, {}
+    program_id("var y;\n", after)
+    if program_id("var x;\n", alone) != program_id("var x;\n", after):
+        fail("selftest: a program's id depends on the programs before it")
+    if program_id("var x;\n", alone) == program_id("var x;\n", {}):
+        fail("selftest: a repeated program shares its id")
     with tempfile.TemporaryDirectory() as d:
         subprocess.run([sys.executable, os.path.join(HERE, "gen-builtins-behavior.py"), "--out", d, "--count", "5"],
                        check=True)
@@ -146,11 +161,11 @@ def main():
     names = sorted(name[:-3] for name in os.listdir(scratch + "/p") if name.endswith(".js"))
     paths = {n: "%s/p/%s.js" % (scratch, n) for n in names}
     banner, node = nb.run_node(args.engine, pin, [paths[n] for n in names])
-    programs, pairs, throwing, node_by_ident = [], [], [], {}
+    programs, pairs, throwing, node_by_ident, seen = [], [], [], {}, {}
     os.makedirs(scratch + "/o", exist_ok=True)
     for n in names:
-        ident = "builtins:" + n
         text = open(paths[n], encoding="utf-8").read()
+        ident = program_id(text, seen)
         expected = node.get(paths[n])
         programs.append((ident, text))
         if expected is None or expected.startswith("UNCAUGHT"):
