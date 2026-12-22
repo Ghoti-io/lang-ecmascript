@@ -1076,7 +1076,8 @@ TEST(Coroutines, APromiseNamesTheRealmItWasMadeIn) {
 // Every allocation of runs that suspend and resume refused in turn: the run pauses for memory and goes on to the right
 // answer, or ends with the memory unwind with nothing left on the stack and nothing a script could catch. Each refusal
 // makes a realm of its own, so this is one test a program and kind of refusal: the torture arms run them in shards.
-class SuspendingRefusals : public ::testing::TestWithParam<std::tuple<size_t, GLECMA_FaultKind>> {};
+// The refusals of one are shared out between two tests, every other one each.
+class SuspendingRefusals : public ::testing::TestWithParam<std::tuple<size_t, GLECMA_FaultKind, uint64_t>> {};
 
 TEST_P(SuspendingRefusals, EveryAllocationRefusedInTurn) {
   // Under the heap's collection torture every allocation collects, so a sweep of every one of them runs past the
@@ -1085,8 +1086,12 @@ TEST_P(SuspendingRefusals, EveryAllocationRefusedInTurn) {
   const uint64_t stride = tortured ? 13 : 1;
   const auto & program = suspending[std::get<0>(GetParam())];
   const GLECMA_FaultKind kind = std::get<1>(GetParam());
-  uint64_t unwound = 0, clean = 0, past = 0;
+  const uint64_t share = std::get<2>(GetParam());
+  uint64_t unwound = 0, clean = 0, past = 0, turn = 0;
   for (uint64_t n = 1; n <= 4000; n += n < 40 ? 1 : stride) {
+    if (turn++ % 2 != share) {
+      continue;
+    }
     WorldConfig c;
     c.reserve = 0;
     Machine m(c);
@@ -1113,7 +1118,11 @@ TEST_P(SuspendingRefusals, EveryAllocationRefusedInTurn) {
 
 INSTANTIATE_TEST_SUITE_P(Programs, SuspendingRefusals,
     ::testing::Combine(::testing::Range(size_t{0}, sizeof(suspending) / sizeof(suspending[0])),
-        ::testing::Values(GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM)));
+        ::testing::Values(GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM), ::testing::Values(uint64_t{0}, uint64_t{1})));
+
+// A sweep over the two kinds of refusal, a test each, so that neither fills a torture arm by itself.
+class RunRefusals : public ::testing::TestWithParam<GLECMA_FaultKind> {};
+INSTANTIATE_TEST_SUITE_P(Kinds, RunRefusals, ::testing::Values(GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM));
 
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
@@ -1162,34 +1171,33 @@ const char * const kTailForms[] = {
 
 // Tail calls through every way a frame is replaced, with every allocation refused in turn: the answer, or the memory
 // unwind with nothing left on the stack. A refusal before the old frame is dropped is retried from it.
-TEST(Run, EveryAllocationOfTailCallsRefusedInTurn) {
+TEST_P(RunRefusals, EveryAllocationOfTailCallsRefusedInTurn) {
   const std::string program =
       "'use strict'; function f(n, ...rest) { return n === 0 ? rest.length : f(...[n - 1, 'a', 'b']); } "
       "function g(n) { return n === 0 ? '' + f(3) : h.call({}, n - 1); } const h = g.bind(null); "
       "function t(s, n) { return n === undefined ? g(3) : t`${undefined}`; } t(0, 1) + [f(2)].length;";
   const bool tortured = under_torture();
   uint64_t unwound = 0, clean = 0;
-  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
-    uint64_t past = 0;
-    for (uint64_t n = 1; n <= 3000; n += n < 40 ? 1 : tortured ? 13 : 1) {
-      WorldConfig c;
-      c.reserve = 0;
-      Machine m(c);
-      Ran r = m.Run(program, false, kind, n);
-      if (r.result == GRCORE_OK) {
-        ASSERT_EQ(r.text, "21") << "kind " << kind << " n " << n;
-        clean++;
-        past = m.pauses == 0 ? past + 1 : 0;
-        if (past > (tortured ? 4u : 40u)) {
-          break;
-        }
-      } else {
-        past = 0;
-        ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
-        EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
-        ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
-        unwound++;
+  const GLECMA_FaultKind kind = GetParam();
+  uint64_t past = 0;
+  for (uint64_t n = 1; n <= 3000; n += n < 40 ? 1 : tortured ? 13 : 1) {
+    WorldConfig c;
+    c.reserve = 0;
+    Machine m(c);
+    Ran r = m.Run(program, false, kind, n);
+    if (r.result == GRCORE_OK) {
+      ASSERT_EQ(r.text, "21") << "kind " << kind << " n " << n;
+      clean++;
+      past = m.pauses == 0 ? past + 1 : 0;
+      if (past > (tortured ? 4u : 40u)) {
+        break;
       }
+    } else {
+      past = 0;
+      ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
+      EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
+      ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
+      unwound++;
     }
   }
   EXPECT_GT(unwound, 0u);
@@ -1214,30 +1222,29 @@ TEST(Run, AWithRunsItsObjectsOwnSteps) {
       "ReferenceError");
 }
 
-TEST(Run, EveryAllocationOfAWithRefusedInTurn) {
+TEST_P(RunRefusals, EveryAllocationOfAWithRefusedInTurn) {
   const bool tortured = under_torture();
   uint64_t unwound = 0, clean = 0;
-  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
-    uint64_t past = 0;
-    for (uint64_t n = 1; n <= 3000; n += n < 40 ? 1 : tortured ? 13 : 1) {
-      WorldConfig c;
-      c.reserve = 0;
-      Machine m(c);
-      Ran r = m.Run(kWith, false, kind, n);
-      if (r.result == GRCORE_OK) {
-        ASSERT_EQ(r.text, "3gundefined434true") << "kind " << kind << " n " << n;
-        clean++;
-        past = m.pauses == 0 ? past + 1 : 0;
-        if (past > (tortured ? 4u : 40u)) {
-          break;
-        }
-      } else {
-        past = 0;
-        ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
-        EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
-        ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
-        unwound++;
+  const GLECMA_FaultKind kind = GetParam();
+  uint64_t past = 0;
+  for (uint64_t n = 1; n <= 3000; n += n < 40 ? 1 : tortured ? 13 : 1) {
+    WorldConfig c;
+    c.reserve = 0;
+    Machine m(c);
+    Ran r = m.Run(kWith, false, kind, n);
+    if (r.result == GRCORE_OK) {
+      ASSERT_EQ(r.text, "3gundefined434true") << "kind " << kind << " n " << n;
+      clean++;
+      past = m.pauses == 0 ? past + 1 : 0;
+      if (past > (tortured ? 4u : 40u)) {
+        break;
       }
+    } else {
+      past = 0;
+      ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
+      EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
+      ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
+      unwound++;
     }
   }
   EXPECT_GT(unwound, 0u);
