@@ -328,6 +328,27 @@ void terminator_poll(GRCORE_Context * context, void * value, GRCORE_PollCall *) 
 const GRCORE_Key terminator_key = GRCORE_KEY_INIT("test terminator builtins", GRCORE_CARDINALITY_ONE, GRCORE_PHASE_DECIDE,
     nullptr, terminator_poll, nullptr, nullptr, nullptr, nullptr);
 
+// Runs `source` with a request to terminate made at its poll numbered `at`: the run ends there.
+void expect_ended_inside(Copies<Machine> & machines, const std::string & source, uint64_t at) {
+  const StepResult r = machines.step([&](Machine & m, StepResult & out) {
+    Terminator t;
+    t.at = at;
+    GRCORE_RequestKind kind;
+    GRCORE_Port * port = nullptr;
+    ASSERT_EQ(glecma_interp_setup(m.w.agent, nullptr), GLECMA_OK);
+    ASSERT_EQ(grcore_context_request_kind(m.w.ctx, &terminator_key, &kind), GRCORE_OK);
+    ASSERT_EQ(grcore_context_port(m.w.ctx, &port), GRCORE_OK);
+    ASSERT_EQ(grcore_context_register(m.w.ctx, &terminator_key, &t), GRCORE_OK);
+    ASSERT_EQ(grcore_port_post(port, kind), GRCORE_OK);
+    grcore_port_release(port);
+    const Ran ran = m.Run(source);
+    out.n[0] = ran.result == GRCORE_ERR_LIMIT;
+    out.n[1] = t.seen;
+  });
+  EXPECT_EQ(r.n[0], 1u) << source << " was not ended";
+  EXPECT_LE(r.n[1], at + 2) << source << " went on";
+}
+
 TEST_P(LongTextPolls, ATerminateRequestEndsItInside) {
   Copies<Machine> machines = machine_copies();
   // A Decide key is asked at every poll while its request stands, so the polls of the program are counted first.
@@ -337,23 +358,7 @@ TEST_P(LongTextPolls, ATerminateRequestEndsItInside) {
     const uint64_t all = run(machines, kLongText + row.operation, 1u << 30, false).polls;
     ASSERT_GE(all, before + kLongIntervals) << row.operation;
     const uint64_t at = all - kLongIntervals / 2; // half of the last operand's intervals are still to be read
-    const StepResult r = machines.step([&](Machine & m, StepResult & out) {
-      Terminator t;
-      t.at = at;
-      GRCORE_RequestKind kind;
-      GRCORE_Port * port = nullptr;
-      ASSERT_EQ(glecma_interp_setup(m.w.agent, nullptr), GLECMA_OK);
-      ASSERT_EQ(grcore_context_request_kind(m.w.ctx, &terminator_key, &kind), GRCORE_OK);
-      ASSERT_EQ(grcore_context_port(m.w.ctx, &port), GRCORE_OK);
-      ASSERT_EQ(grcore_context_register(m.w.ctx, &terminator_key, &t), GRCORE_OK);
-      ASSERT_EQ(grcore_port_post(port, kind), GRCORE_OK);
-      grcore_port_release(port);
-      const Ran ran = m.Run(kLongText + row.operation);
-      out.n[0] = ran.result == GRCORE_ERR_LIMIT;
-      out.n[1] = t.seen;
-    });
-    EXPECT_EQ(r.n[0], 1u) << row.operation << " was not ended";
-    EXPECT_LE(r.n[1], at + 2) << row.operation << " went on reading";
+    expect_ended_inside(machines, kLongText + row.operation, at);
   }
 }
 
@@ -371,6 +376,26 @@ TEST_P(BuiltinPauseEvery, ALongBuiltInLoopIsChargedAndResumesToTheSameResult) {
   EXPECT_EQ(paused.text, base.text);
   EXPECT_GT(paused.pauses, 0u);
   EXPECT_EQ(paused.fuel, base.fuel) << "the fuel charged does not depend on where the run paused";
+}
+
+// A run that is asked to end, or is left paused, has frames on its stack when its context is destroyed, and each holds its
+// unit: the copy of the machine counts what is left of its allocations as it goes.
+TEST(BuiltinPause, AContextDestroyedWithARunOnItsStackLeavesNothing) {
+  Copies<Machine> machines = machine_copies();
+  const std::string source = "(function f(n) { for (var i = 0; i < 9; i++) {} if (n > 0) { [1].join({toString() { return f(n - 1); }}); } })(3)";
+  for (uint64_t at : {1u, 5u, 20u, 40u}) {
+    expect_ended_inside(machines, source, at);
+  }
+  for (uint64_t every : {1u, 5u, 20u, 40u}) {
+    const StepResult r = machines.step([&](Machine & m, StepResult & out) {
+      Pauser p;
+      p.every = every;
+      install_pauser(m, p);
+      m.resume_pauses = false;
+      out.n[0] = m.Run(source).outcome == GRCORE_OUTCOME_PAUSED;
+    });
+    EXPECT_EQ(r.n[0], 1u) << every;
+  }
 }
 
 static WorldConfig with_depth(uint64_t depth) {

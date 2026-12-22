@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -180,7 +180,7 @@
+     .phase = GRCORE_PHASE_DECIDE, .destroy = NULL, .poll = guest_poll, .snapshot_identity = NULL);
+ static const GRCORE_Key limit_key = GRCORE_KEY_INIT(
+     .name = "lang-ecmascript engine limit", .cardinality = GRCORE_CARDINALITY_ONE,
+-    .phase = GRCORE_PHASE_DECIDE, .destroy = release_frames, .poll = limit_poll, .snapshot_identity = NULL);
++    .phase = GRCORE_PHASE_DECIDE, .destroy = NULL, .poll = limit_poll, .snapshot_identity = NULL);
+ 
+ GLECMA_Result glecma_interp_setup(GLECMA_Agent * agent, GLECMA_Failure * failure) {
+   GRCORE_Context * context = agent->context;

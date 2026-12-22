@@ -168,12 +168,19 @@ static void limit_poll(GRCORE_Context * context, void * value, GRCORE_PollCall *
   unwind_poll(context, value, call, agent->interp->limit_kind, GRCORE_ERR_LIMIT);
 }
 
+/* A context can be destroyed with frames on its stack: those a poll's unwind verdict left, or a paused run's. Each holds its
+ * unit. This key is registered after the stack is, so it is destroyed first. */
+static void release_frames(GRCORE_Context * context, void * value) {
+  (void)value;
+  (void)grcore_unwind_all(grcore_context_stack(context), NULL);
+}
+
 static const GRCORE_Key guest_key = GRCORE_KEY_INIT(
     .name = "lang-ecmascript uncaught exception", .cardinality = GRCORE_CARDINALITY_ONE,
     .phase = GRCORE_PHASE_DECIDE, .destroy = NULL, .poll = guest_poll, .snapshot_identity = NULL);
 static const GRCORE_Key limit_key = GRCORE_KEY_INIT(
     .name = "lang-ecmascript engine limit", .cardinality = GRCORE_CARDINALITY_ONE,
-    .phase = GRCORE_PHASE_DECIDE, .destroy = NULL, .poll = limit_poll, .snapshot_identity = NULL);
+    .phase = GRCORE_PHASE_DECIDE, .destroy = release_frames, .poll = limit_poll, .snapshot_identity = NULL);
 
 GLECMA_Result glecma_interp_setup(GLECMA_Agent * agent, GLECMA_Failure * failure) {
   GRCORE_Context * context = agent->context;

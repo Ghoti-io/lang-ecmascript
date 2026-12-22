@@ -584,3 +584,4 @@
 561|the-increment-asks-for-too-much|One call of a normalization or a case mapping does sixteen times the work its bound states|561-the-increment-asks-for-too-much.patch|test-quiet
 562|a-search-is-not-polled|The search for a pattern in a long string reports no work, so no terminate request is seen inside it|562-a-search-is-not-polled.patch|test-quiet
 563|a-scope-s-unwind-loses-its-result|A fuel scope that runs out inside a kernel ends the run in GRCORE_ERR_INTERNAL, because the frames are dropped before core reads the unwind|563-a-scope-s-unwind-loses-its-result.patch|test-quiet
+564|a-destroyed-context-keeps-its-units|A context destroyed with the frames of a run on its stack leaves the units they hold|564-a-destroyed-context-keeps-its-units.patch|test-quiet
