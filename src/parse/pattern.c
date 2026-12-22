@@ -62,7 +62,9 @@ PExpr parse_binding_identifier(Parser * p, uint32_t decl) {
   parser_note_binding(p, &p->tok);
   size_t start = p->tok.start.offset;
   size_t end = p->tok.end.offset;
-  parser_event(p, GLECMA_BEV_DECLARE, decl, &name, start, end);
+  if (decl != GLECMA_BDECL_NONE) {
+    parser_event(p, GLECMA_BEV_DECLARE, decl, &name, start, end);
+  }
   GLECMA_BNode node = parser_make_text(p, GLECMA_NODE_IDENTIFIER, 0, start, end,
       &name, NULL);
   parser_next(p);

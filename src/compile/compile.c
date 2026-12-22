@@ -7032,6 +7032,7 @@ static GLECMA_Result compile_tree(const GLECMA_Tree * tree, const GLECMA_Allocat
   GLECMA_IdentityOptions io;
   memset(&io, 0, sizeof(io));
   io.goal = goal;
+  io.kind = glecma_tree_source(tree)->dynamic_function;
   io.features = features;
   if (goal == GLECMA_PARSE_DIRECT_EVAL) {
     const GLECMA_EvalContext * context = glecma_tree_eval_context(tree);

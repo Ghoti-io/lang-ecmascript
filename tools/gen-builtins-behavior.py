@@ -205,21 +205,31 @@ def read_built(root):
     """(callables, data): the built functions as (source expression, key) and the built properties as (holder, key)."""
     holders = {"Global": "globalThis", "%StringIteratorPrototype%": "Object.getPrototypeOf(String.prototype[Symbol.iterator].call(''))",
                "%ArrayIteratorPrototype%": "Object.getPrototypeOf([][Symbol.iterator]())",
-               "Iterator.prototype": "Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()))"}
-    skip_owner = ("%AsyncIteratorPrototype%", "%AsyncFromSyncIteratorPrototype%", "%GeneratorPrototype%",
-                  "%AsyncGeneratorPrototype%", "GeneratorFunction.prototype.prototype", "AsyncGeneratorFunction.prototype.prototype",
-                  "GeneratorFunction.prototype", "AsyncGeneratorFunction.prototype", "AsyncFunction.prototype")
+               "%IteratorHelperPrototype%": "Object.getPrototypeOf([][Symbol.iterator]().take(1))",
+               "%WrapForValidIteratorPrototype%": "Object.getPrototypeOf(Iterator.from({next: 1}))",
+               "GeneratorFunction": "Object.getPrototypeOf(function* () {}).constructor",
+               "GeneratorFunction.prototype": "Object.getPrototypeOf(function* () {})",
+               "%GeneratorPrototype%": "Object.getPrototypeOf(function* () {}).prototype",
+               "AsyncGeneratorFunction": "Object.getPrototypeOf(async function* () {}).constructor",
+               "AsyncGeneratorFunction.prototype": "Object.getPrototypeOf(async function* () {})",
+               "%AsyncGeneratorPrototype%": "Object.getPrototypeOf(async function* () {}).prototype",
+               "%AsyncIteratorPrototype%": "Object.getPrototypeOf(Object.getPrototypeOf(async function* () {}).prototype)"}
+    # No program can reach the first; the second waits for its constructor.
+    skip_owner = ("%AsyncFromSyncIteratorPrototype%", "AsyncFunction.prototype")
     functions, data = [], []
     with open(os.path.join(root, "tests", "data-edition-properties.tsv"), encoding="utf-8") as handle:
         next(handle)
         for line in handle:
             clause, owner, key, role, attrs, length, group, status = line.rstrip("\n").split("\t")
-            if status != "built" or owner in skip_owner:
-                continue
+            if status != "built" or owner in skip_owner or (owner, key) == ("Iterator", "concat"):
+                continue  # Iterator.concat is the 17th edition's, and the pinned Node has none
             holder = holders.get(owner, owner)
             prop = "Symbol." + key[2:] if key.startswith("@@") else '"%s"' % key
             data.append((holder, prop))
-            if role == "DATA" and length != "-" and not (owner == "Global" and key in ("eval", "Function")):
+            # An async generator's methods answer a rejected promise for a bad receiver, which nobody would handle:
+            # ITERATOR_PROGRAMS calls them.
+            if role == "DATA" and length != "-" and owner != "%AsyncGeneratorPrototype%" and \
+                    not (owner == "Global" and key in ("eval", "Function")):
                 functions.append(("%s[%s]" % (holder, prop), owner, key))
     return functions, data
 
@@ -346,6 +356,8 @@ LEGACY_CALLS = (
     "new Error({toString: __cal})", "Symbol({toString: __cal})", "Array.prototype.push.call({length: {valueOf: __cal}}, 1)",
     "Array.prototype.join.call({length: 1, 0: {toString: __cal}})", "(() => __cal())()", "({m() { return __cal(); }}).m()",
     "(function* () { __cal(); })().next()", "(function () { 'use strict'; return __cal(); })()",
+    "[1][Symbol.iterator]().forEach(__cal)", "[1][Symbol.iterator]().map(__cal).next()", "[1][Symbol.iterator]().reduce(__cal, 1)",
+    "Iterator.from({next: __cal}).next()", "(function* () { yield* {[Symbol.iterator]: __cal}; })().next()",
     "(function () { 'use strict'; return __cal.call(null); })()", "(function () { 'use strict'; return (() => __cal())(); })()",
 )
 LEGACY_ARGUMENTS = (
@@ -376,6 +388,161 @@ LEGACY_ARGUMENTS = (
     "function a(x) { a.caller = 1; return [a.caller === null, delete a.caller]; } return a(1);",
     "function a() { Object.defineProperty(a, 'caller', {value: null}); return 1; } function b() { return a(); } return b();",
 )
+
+
+# The iterator helpers over an iterator that logs every question it is asked, and that misbehaves as `opts` says. `__t` of
+# a call is its value written out (an iterator result with its value) or what it threw.
+ITERATOR_PRELUDE = r'''
+function __it(values, opts) {
+  var i = 0;
+  var it = {
+    get next() {
+      __log("get next");
+      return function () {
+        __log("next" + arguments.length);
+        if (opts.nextThrows === i) throw "NT";
+        if (opts.notAnObject === i) return 1;
+        var j = i++;
+        if (j >= values.length) return {get done() { return true; }, get value() { __log("value of the end"); }};
+        return {get done() { __log("done"); if (opts.doneThrows === j) throw "DT"; return false; },
+          get value() { __log("value"); if (opts.valueThrows === j) throw "VT"; return values[j]; }};
+      };
+    },
+    get return() {
+      __log("get return");
+      return opts.noReturn ? undefined : function () {
+        __log("return" + arguments.length);
+        if (opts.returnThrows) throw "RT";
+        return opts.returnNotAnObject ? 1 : {};
+      };
+    }
+  };
+  Object.setPrototypeOf(it, opts.plain ? null : Iterator.prototype);
+  return it;
+}
+function __show(r) {
+  if (r === null || typeof r !== "object") return __fmt(r, 1);
+  var s = "";
+  if (Array.isArray(r)) { for (var k = 0; k < r.length; k++) s = s + __show(r[k]) + ","; return "[" + s + "]"; }
+  return "done" in r ? "{" + __show(r.value) + "," + r.done + "}" : Object.prototype.toString.call(r);
+}
+function __try(f) {
+  try { __log("= " + __show(f())); } catch (e) { __log("! " + (typeof e === "object" ? e.constructor.name : String(e))); }
+}
+'''
+ITERATOR_OPTIONS = ("{}", "{noReturn: 1}", "{returnThrows: 1}", "{returnNotAnObject: 1}", "{nextThrows: 1}", "{doneThrows: 1}",
+                    "{valueThrows: 1}", "{notAnObject: 1}")
+ITERATOR_CHAINS = ("map(x => x * 2)", "filter(x => x % 2)", "take(2)", "drop(1)", "flatMap(x => [x, x + 10])")
+ITERATOR_CALLBACKS = ("map", "filter", "flatMap", "some", "every", "find", "forEach", "reduce")
+ITERATOR_LIMITS = ("0", "-0", "1.9", "-0.5", "-1", "NaN", "undefined", "Infinity", "-Infinity", "'2'", "1n", "Symbol()", "null", "1e300",
+                   "{valueOf() { __log('valueOf'); return 1; }}", "{valueOf() { throw 'VO'; }}")
+ITERATOR_SOURCES = ("1", "'ab'", "null", "undefined", "new String('ab')", "{}", "[1, 2]", "__it([1, 2], {})",
+                    "__it([1, 2], {plain: 1})", "{next: 1}", "{[Symbol.iterator]: null, next() { return {done: true}; }}",
+                    "{[Symbol.iterator]: 1}", "{[Symbol.iterator]() { return 1; }}", "(function* () { yield 5; })()", "(() => 1)",
+                    "new Proxy({}, {getPrototypeOf() { __log('gpo'); return null; }, get(t, k) { __log(String(k)); }})")
+ITERATOR_SINGLES = (
+    # Entered again from its own callback, and across the kinds.
+    "var h = __it([1, 2], {}).map(() => h.next()); __try(() => h.next()); __try(() => h.next());",
+    "var h = __it([1, 2], {}).map(() => h.return()); __try(() => h.next()); __try(() => h.next());",
+    "var H = Object.getPrototypeOf(__it([], {}).map(x => x)), G = Object.getPrototypeOf(function* () {}).prototype;"
+    " var g = (function* () { yield 1; })(), h = __it([1], {}).map(x => x);"
+    " for (var m of ['next', 'return', 'throw']) { __try(() => G[m].call(h)); if (m in H) __try(() => H[m].call(g)); }",
+    "__try(() => Iterator()); __try(() => new Iterator()); __try(() => new (class A extends Iterator {})());"
+    " __try(() => Object.getPrototypeOf(Reflect.construct(Iterator, [], function () {}.bind())) === Iterator.prototype);",
+    "var P = Iterator.prototype, o = Object.create(P); __try(() => { 'use strict'; P.constructor = 1; }); o.constructor = 5;"
+    " __own(o, 'constructor'); o[Symbol.toStringTag] = 'X'; __own(o, Symbol.toStringTag); __try(() => P[Symbol.toStringTag]);",
+    # The constructors of generator functions.
+    "var G = Object.getPrototypeOf(function* () {}).constructor, g = G('a', 'b', 'yield a; yield b; return this === globalThis');"
+    " var i = g(1, 2); for (var k = 0; k < 4; k++) __try(() => i.next()); __log(g.name + g.length + String(g));"
+    " __try(() => new g()); __try(() => G('yield', '')); __try(() => G('a = yield', '')); __try(() => G('/*', '*/){'));"
+    " __try(() => G('return typeof anonymous')().next()); __try(() => Function('return typeof anonymous')());"
+    " class S extends G {} __try(() => new S('yield 1') instanceof S);",
+    "var A = Object.getPrototypeOf(async function* () {}).constructor, g = A('a', 'yield a; await a'); __log(g.name + g.length + String(g));"
+    " __try(() => A('await 1', '')); __try(() => A('a = await 1', '')); __try(() => new g());",
+    # An async generator's queue, and a bad receiver of each method.
+    "var P = Object.getPrototypeOf(async function* () {}).prototype; for (let m of ['next', 'return', 'throw'])"
+    " for (let r of [1, {}, (function* () {})()]) P[m].call(r).then(() => __log('no'), e => __log(m + e.constructor.name));",
+    "async function* g() { try { __log('start'); var x = yield 1; __log('x' + x); yield Promise.resolve(2); yield 3; }"
+    " finally { __log('fin'); await null; __log('fin2'); } } function see(n, p) { p.then(r => __log(n + __show(r)), e => __log(n + '!' + e)); }"
+    " var i = g(); see('a', i.next('p')); see('b', i.next('q')); see('c', i.return('R')); see('d', i.next()); see('e', i.throw('T'));"
+    " see('f', i.return(Promise.reject('J')));",
+    "function sync(v) { return {[Symbol.iterator]() { return {next() { return {value: v, done: false}; },"
+    " return() { __log('closed'); return {}; }}; }}; } (async function () { try { for await (var x of sync(Promise.reject('J'))) __log('never'); }"
+    " catch (e) { __log('caught' + e); } for await (var y of sync(1)) { __log('y' + y); break; } })();",
+)
+
+
+# Every run of three requests made at once of each of four async generators: the order in which the generator's own
+# lines and the answers are logged is the order of the jobs, tick for tick (the marks of a chain beside them are ticks). The
+# oracle awaits a program's last value when its text says __jobs.
+ASYNC_QUEUES = r'''
+var __bodies = [
+  async function* () { __log("s"); yield 1; __log("m"); yield 2; },
+  async function* () { try { yield Promise.resolve(1); yield 2; } finally { __log("f"); await null; __log("g"); } },
+  async function* () { try { yield 1; } catch (e) { __log("c" + e); yield 3; } return Promise.resolve(4); },
+  async function* () { yield* (async function* () { try { yield 1; yield 2; } finally { __log("i"); } })(); }
+];
+var __requests = [
+  function (g) { return g.next("n"); }, function (g) { return g.return("r"); }, function (g) { return g.throw("t"); },
+  function (g) { return g.return(Promise.resolve("p")); }, function (g) { return g.return(Promise.reject("j")); }
+];
+async function __jobs(body, first, requests) {
+  var a = __requests[first];
+  __requests.length = requests;
+  for (var b of __requests) for (var c of __requests) {
+    var g = __bodies[body](), n = 0;
+    for (var ask of [a, b, c]) (function (k) {
+      ask(g).then(r => __log(k + __show(r)), e => __log(k + "!" + e));
+    })(n++);
+    for (var tick = 0; tick < 24; tick++) { await null; __log("."); }
+    __log("|");
+  }
+  return __t;
+}
+'''
+
+
+def iterator_programs(pruned):
+    bodies = []
+    for opts in ITERATOR_OPTIONS:
+        lines = []
+        for chain in ITERATOR_CHAINS:
+            made = "var h = __it([1, 2, 3], %s).%s; " % (opts, chain)
+            for steps in ("nnnnrn", "rnr", "nrnr"):
+                lines.append(made + " ".join("__try(() => h.%s());" % {"n": "next", "r": "return"}[c] for c in steps))
+            lines.append("__try(() => { for (var v of __it([1, 2, 3], %s).%s) { __log('v' + v); break; } });" % (opts, chain))
+        for method in ITERATOR_CALLBACKS:
+            call = "var r = __it([1, 2, 3], %s).%s(" % (opts, method)
+            for callback in ("(...a) => { __log('cb' + __show(a)); throw 'CB'; }", "(...a) => { __log('cb' + __show(a)); return 1; }",
+                             "(...a) => { __log('cb' + __show(a)); return 0; }", "1", ""):
+                lines.append("__try(() => { %s%s); __log('made'); return typeof r === 'object' && r !== null ? r.next() : r; });" %
+                             (call, callback))
+        lines.append("__try(() => __it([1, 2, 3], %s).toArray());" % opts)
+        for initial in (", 100", ", undefined", ""):
+            lines.append("__try(() => __it([1, 2, 3], %s).reduce((a, b, c) => a + b + c%s));" % (opts, initial))
+        lines.append("__try(() => __it([], %s).reduce((a, b) => a + b));" % opts)
+        for outer in ("{}", "{returnThrows: 1}"):
+            lines.append("var h = __it([1, 2], %s).flatMap(() => __it([7, 8], %s)); __try(() => h.next()); __try(() => h.return());"
+                         " __try(() => h.next());" % (outer, opts))
+        bodies.append(lines)
+    bodies.append(["__try(() => { var h = __it([1, 2, 3], {}).%s(%s); __log('made'); return [h.next(), h.next()]; });" % (m, limit)
+                   for limit in ITERATOR_LIMITS for m in ("take", "drop")])
+    lines = []
+    for source in ITERATOR_SOURCES:
+        lines.append("__try(() => { var w = Iterator.from(%s); __log(w instanceof Iterator); return [w.next(), w.next()]; });" % source)
+        lines.append("__try(() => Iterator.from(%s).return());" % source)
+        lines.append("__try(() => { var h = __it([1, 2], {}).flatMap(() => (%s)); return [h.next(), h.next(), h.next()]; });" % source)
+    bodies.append(lines)
+    bodies.append(ITERATOR_SINGLES)
+    # The last statement leaves the jobs time to run before the log is read.
+    return [pruned + PRELUDE + ITERATOR_PRELUDE + "\n".join("(function () { %s })();" % line for line in lines) +
+            "\nvar __jobs = Promise.resolve();\nfor (var __i = 0; __i < 40; __i++) __jobs = __jobs.then(function () {});\n"
+            "__jobs.then(function () { return __t; });\n" for lines in bodies] + \
+        [pruned + PRELUDE + ITERATOR_PRELUDE + ASYNC_QUEUES + "__jobs(%d, %d, %d);\n" % run
+         for run in [(body, first, 5) for body in range(3) for first in range(5)] +
+         # The last request, a return of a promise that rejects, reaches a delegating generator in the last program alone:
+         # the other engine resumes the inner generator with `next` there (tests/data-node-builtins-differences.tsv).
+         [(3, first, 4) for first in range(4)] + [(3, 0, 5)]]
 
 
 def legacy_programs(pruned):
@@ -447,7 +614,8 @@ def main():
         rng = random.Random("%d:%d" % (args.seed, i))
         with open(os.path.join(args.out, "%06d.js" % i), "w", encoding="utf-8") as handle:
             handle.write(program(rng, functions, data, pruned))
-    for i, text in enumerate(fixed_programs(data, pruned, read_absent(args.root)) + legacy_programs(pruned), args.count):
+    for i, text in enumerate(fixed_programs(data, pruned, read_absent(args.root)) + legacy_programs(pruned) +
+                             iterator_programs(pruned), args.count):
         with open(os.path.join(args.out, "%06d.js" % i), "w", encoding="utf-8") as handle:
             handle.write(text)
 

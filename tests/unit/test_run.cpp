@@ -51,6 +51,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <tuple>
 
 #include "../script_machine.h"
 
@@ -392,7 +393,9 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(61), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_OWNKEYS_EXTRA));
   EXPECT_EQ(glecma_error_code_of_name(62), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_CONSTRUCT_RESULT));
   EXPECT_EQ(glecma_error_code_of_name(63), static_cast<uint32_t>(GLECMA_ERROR_CODE_PROXY_REQUIRES_NEW));
-  EXPECT_EQ(glecma_error_code_of_name(64), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(64), static_cast<uint32_t>(GLECMA_ERROR_CODE_ITERATOR_REQUIRES_NEW));
+  EXPECT_EQ(glecma_error_code_of_name(67), static_cast<uint32_t>(GLECMA_ERROR_CODE_REDUCE_OF_NOTHING));
+  EXPECT_EQ(glecma_error_code_of_name(68), 0u);
 }
 
 // A machine whose engine options hold the given caps (0: the default).
@@ -996,43 +999,46 @@ TEST(Coroutines, APromiseNamesTheRealmItWasMadeIn) {
 }
 
 // Every allocation of runs that suspend and resume refused in turn: the run pauses for memory and goes on to the right
-// answer, or ends with the memory unwind with nothing left on the stack and nothing a script could catch.
-TEST(Coroutines, EveryAllocationOfSuspendingRunsRefusedInTurn) {
+// answer, or ends with the memory unwind with nothing left on the stack and nothing a script could catch. Each refusal
+// makes a realm of its own, so this is one test a program and kind of refusal: the torture arms run them in shards.
+class SuspendingRefusals : public ::testing::TestWithParam<std::tuple<size_t, GLECMA_FaultKind>> {};
+
+TEST_P(SuspendingRefusals, EveryAllocationRefusedInTurn) {
   // Under the heap's collection torture every allocation collects, so a sweep of every one of them runs past the
   // binary's time limit: that arm refuses the first ones and then every thirteenth. The plain arm refuses them all.
   const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
   const uint64_t stride = tortured ? 13 : 1;
-  for (const auto & program : suspending) {
-    uint64_t unwound = 0, clean = 0;
-    for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
-      uint64_t past = 0;
-      for (uint64_t n = 1; n <= 4000; n += n < 40 ? 1 : stride) {
-        WorldConfig c;
-        c.reserve = 0;
-        Machine m(c);
-        Ran r = m.Run(program.source, false, kind, n);
-        if (r.result == GRCORE_OK) {
-          ASSERT_EQ(Eval(m, "out;"), program.expect) << "kind " << kind << " n " << n << ": " << program.source;
-          clean++;
-          past = m.pauses == 0 ? past + 1 : 0;
-          if (past > (tortured ? 4u : 40u)) {
-            break; // past the run's last allocation
-          }
-        } else {
-          past = 0;
-          ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY)
-              << "kind " << kind << " n " << n << " result " << r.result << " reason " << static_cast<int>(r.reason)
-              << ": " << program.source;
-          EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
-          ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
-          unwound++;
-        }
+  const auto & program = suspending[std::get<0>(GetParam())];
+  const GLECMA_FaultKind kind = std::get<1>(GetParam());
+  uint64_t unwound = 0, clean = 0, past = 0;
+  for (uint64_t n = 1; n <= 4000; n += n < 40 ? 1 : stride) {
+    WorldConfig c;
+    c.reserve = 0;
+    Machine m(c);
+    Ran r = m.Run(program.source, false, kind, n);
+    if (r.result == GRCORE_OK) {
+      ASSERT_EQ(Eval(m, "out;"), program.expect) << "n " << n << ": " << program.source;
+      clean++;
+      past = m.pauses == 0 ? past + 1 : 0;
+      if (past > (tortured ? 4u : 40u)) {
+        break; // past the run's last allocation
       }
+    } else {
+      past = 0;
+      ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY)
+          << "n " << n << " result " << r.result << " reason " << static_cast<int>(r.reason) << ": " << program.source;
+      EXPECT_TRUE(glecma_value_is_undefined(r.thrown)) << "n " << n;
+      ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
+      unwound++;
     }
-    EXPECT_GT(unwound, 0u) << program.source;
-    EXPECT_GT(clean, 0u) << program.source;
   }
+  EXPECT_GT(unwound, 0u) << program.source;
+  EXPECT_GT(clean, 0u) << program.source;
 }
+
+INSTANTIATE_TEST_SUITE_P(Programs, SuspendingRefusals,
+    ::testing::Combine(::testing::Range(size_t{0}, sizeof(suspending) / sizeof(suspending[0])),
+        ::testing::Values(GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM)));
 
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);

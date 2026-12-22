@@ -312,6 +312,10 @@ TEST(Builtins, EveryTableIsItsObjectsOwnPropertiesInOrder) {
       }
       expected.push_back(row);
     }
+    // OrdinaryOwnPropertyKeys (clause 10.1.11.1) puts the strings before the symbols, whichever row came first.
+    std::stable_partition(expected.begin(), expected.end(), [](const GLECMA_PropertyRow * row) {
+      return !(row->key[0] == '@' && row->key[1] == '@');
+    });
     // A function row whose own `length` and `name` are not the table's keys: they are the creation's.
     ASSERT_EQ(actual.size() - std::min(skip, actual.size()), expected.size()) << intrinsic;
     for (size_t k = 0; k < expected.size(); k++) {

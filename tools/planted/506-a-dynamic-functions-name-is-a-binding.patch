@@ -1,0 +1,11 @@
+--- a/src/parse/func.c
++++ b/src/parse/func.c
+@@ -270,7 +270,7 @@
+     p->flags = parser_function_flags(fn, saved);
+     // `anonymous`, the name CreateDynamicFunction writes, is no binding: the
+     // function of such a text begins after its opening parenthesis.
+-    const bool unbound = p->source->dynamic_function != 0 && start == 1u;
++    const bool unbound = p->source->dynamic_function != 0 && start == 0u;
+     id = parse_binding_identifier(p,
+         unbound ? GLECMA_BDECL_NONE : GLECMA_BDECL_FUNCTION_NAME).node;
+     p->flags = saved;

@@ -21,10 +21,8 @@
  * row whose test did not run and pass. A cell nobody invalidates is a wrong
  * answer, which is why its stores are written here, where it is declared.
  *
- * Rows are only appended. The cells a native function's entry and a global
- * binding not reassigned need are rows below; the cell for the initial state
- * of each built-in group's prototypes has no row, because no built-in group
- * exists in this library.
+ * Rows are only appended. A built-in group whose initial state a fast path
+ * may rely on has a cell of its own here, made when a realm is.
  */
 
 /* The prototype chain: nothing on the chain from the object that carries
@@ -91,3 +89,22 @@ GLECMA_CELL_STORE(GLOBAL_BINDING, PROPERTY_DELETED, "property_deleted",
     "GlobalCells.DeletingTheGlobalObjectsPropertyInvalidatesTheCell")
 GLECMA_CELL_STORE(GLOBAL_BINDING, PROPERTY_SET, "property_set",
     "GlobalCells.WritingTheGlobalObjectsPropertyInvalidatesTheCell")
+
+/* The initial state of the iterator protocol's own objects: an object that is
+ * an iterator helper, a wrapper of Iterator.from, a generator or an async
+ * generator is stepped, closed and iterated by the functions its realm was
+ * made with. The cell names `next`, `return`, `throw`, @@iterator and
+ * @@asyncIterator on %Iterator.prototype%, %AsyncIteratorPrototype%,
+ * %IteratorHelperPrototype%, %WrapForValidIteratorPrototype%,
+ * %GeneratorPrototype% and %AsyncGeneratorPrototype%, whether the object has
+ * the property or not, since one added is found before the one above it. */
+GLECMA_CELL(ITERATOR_PROTOTYPE_INITIAL, "iterator_prototype_initial",
+    "The iterator prototypes have the iteration methods, and the prototypes, that realm creation gave them")
+GLECMA_CELL_STORE(ITERATOR_PROTOTYPE_INITIAL, PROPERTY_DEFINED, "property_defined",
+    "IteratorCells.DefiningAnIterationMethodInvalidatesTheCell")
+GLECMA_CELL_STORE(ITERATOR_PROTOTYPE_INITIAL, PROPERTY_DELETED, "property_deleted",
+    "IteratorCells.DeletingAnIterationMethodInvalidatesTheCell")
+GLECMA_CELL_STORE(ITERATOR_PROTOTYPE_INITIAL, PROPERTY_SET, "property_set",
+    "IteratorCells.WritingAnIterationMethodInvalidatesTheCell")
+GLECMA_CELL_STORE(ITERATOR_PROTOTYPE_INITIAL, PROTOTYPE_CHANGED, "prototype_changed",
+    "IteratorCells.ChangingAPrototypesPrototypeInvalidatesTheCell")

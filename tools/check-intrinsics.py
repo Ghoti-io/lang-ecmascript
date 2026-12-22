@@ -32,6 +32,8 @@ FILLED = {'M2', 'M3'}
 M4_STORIES = {'M4 s1', 'M4 s1b'} | {'M4 s%d' % i for i in range(2, 15)}
 # A slot a story of milestone 4 has filled says so, and realm creation then populates it.
 FILLED |= {'%s done' % story for story in M4_STORIES}
+# A slot that stays empty by design: no program can reach the object, so nothing waits for a story.
+NEVER = {'never'}
 
 
 def fail(msg):
@@ -117,9 +119,9 @@ def main():
                 fail('%s: conditioned on %r, which features.def does not define' % (name, feature))
         elif source == 'test':
             fail('%s: a test row names its feature' % name)
-        if filled not in FILLED and filled not in M4_STORIES:
-            fail('%s: filled_by %r is neither M2, M3 nor a story of milestone 4' % (name, filled))
-    pending = sum(1 for r in rows if r[4] not in FILLED)
+        if filled not in FILLED | NEVER and filled not in M4_STORIES:
+            fail('%s: filled_by %r is neither M2, M3, never nor a story of milestone 4' % (name, filled))
+    pending = sum(1 for r in rows if r[4] not in FILLED | NEVER)
     want = None
     for line in open(os.path.join(root, 'tools/ecma262/intrinsics-pending.txt')):
         line = line.strip()

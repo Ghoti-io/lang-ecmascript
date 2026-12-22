@@ -31,6 +31,7 @@ P	GLOBAL	NaN	---	num nan
 P	GLOBAL	Infinity	---	num inf
 P	GLOBAL	Reflect	w-c	obj %Reflect%
 P	GLOBAL	Proxy	w-c	obj %Proxy%
+P	GLOBAL	Iterator	w-c	obj %Iterator%
 OBJ	%AggregateError%	proto=%Error%	callable=1	ctor=1
 P	%AggregateError%	length	--c	num 2
 P	%AggregateError%	name	--c	str AggregateError
@@ -62,14 +63,19 @@ P	%AsyncFromSyncIteratorPrototype%	return	w-c	fn name=return length=0 ctor=0
 P	%AsyncFromSyncIteratorPrototype%	throw	w-c	fn name=throw length=0 ctor=0
 OBJ	%AsyncFunction.prototype%	proto=%Function.prototype%	callable=0	ctor=0
 P	%AsyncFunction.prototype%	@@Symbol.toStringTag	--c	str AsyncFunction
+OBJ	%AsyncGeneratorFunction%	proto=%Function%	callable=1	ctor=1
+P	%AsyncGeneratorFunction%	length	--c	num 1
+P	%AsyncGeneratorFunction%	name	--c	str AsyncGeneratorFunction
+P	%AsyncGeneratorFunction%	prototype	---	obj %AsyncGeneratorFunction.prototype%
 OBJ	%AsyncGeneratorFunction.prototype%	proto=%Function.prototype%	callable=0	ctor=0
 P	%AsyncGeneratorFunction.prototype%	prototype	--c	obj %AsyncGeneratorPrototype%
+P	%AsyncGeneratorFunction.prototype%	constructor	--c	obj %AsyncGeneratorFunction%
 P	%AsyncGeneratorFunction.prototype%	@@Symbol.toStringTag	--c	str AsyncGeneratorFunction
 OBJ	%AsyncGeneratorPrototype%	proto=%AsyncIteratorPrototype%	callable=0	ctor=0
+P	%AsyncGeneratorPrototype%	constructor	--c	obj %AsyncGeneratorFunction.prototype%
 P	%AsyncGeneratorPrototype%	next	w-c	fn name=next length=1 ctor=0
 P	%AsyncGeneratorPrototype%	return	w-c	fn name=return length=1 ctor=0
 P	%AsyncGeneratorPrototype%	throw	w-c	fn name=throw length=1 ctor=0
-P	%AsyncGeneratorPrototype%	constructor	--c	obj %AsyncGeneratorFunction.prototype%
 P	%AsyncGeneratorPrototype%	@@Symbol.toStringTag	--c	str AsyncGenerator
 OBJ	%AsyncIteratorPrototype%	proto=%Object.prototype%	callable=0	ctor=0
 P	%AsyncIteratorPrototype%	@@Symbol.asyncIterator	w-c	fn name=[Symbol.asyncIterator] length=0 ctor=0
@@ -125,17 +131,45 @@ P	%Function.prototype%	bind	w-c	fn name=bind length=1 ctor=0
 P	%Function.prototype%	call	w-c	fn name=call length=1 ctor=0
 P	%Function.prototype%	toString	w-c	fn name=toString length=0 ctor=0
 P	%Function.prototype%	@@Symbol.hasInstance	---	fn name=[Symbol.hasInstance] length=1 ctor=0
+OBJ	%GeneratorFunction%	proto=%Function%	callable=1	ctor=1
+P	%GeneratorFunction%	length	--c	num 1
+P	%GeneratorFunction%	name	--c	str GeneratorFunction
+P	%GeneratorFunction%	prototype	---	obj %GeneratorFunction.prototype%
 OBJ	%GeneratorFunction.prototype%	proto=%Function.prototype%	callable=0	ctor=0
 P	%GeneratorFunction.prototype%	prototype	--c	obj %GeneratorPrototype%
+P	%GeneratorFunction.prototype%	constructor	--c	obj %GeneratorFunction%
 P	%GeneratorFunction.prototype%	@@Symbol.toStringTag	--c	str GeneratorFunction
 OBJ	%GeneratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
+P	%GeneratorPrototype%	constructor	--c	obj %GeneratorFunction.prototype%
 P	%GeneratorPrototype%	next	w-c	fn name=next length=1 ctor=0
 P	%GeneratorPrototype%	return	w-c	fn name=return length=1 ctor=0
 P	%GeneratorPrototype%	throw	w-c	fn name=throw length=1 ctor=0
-P	%GeneratorPrototype%	constructor	--c	obj %GeneratorFunction.prototype%
 P	%GeneratorPrototype%	@@Symbol.toStringTag	--c	str Generator
+OBJ	%Iterator%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Iterator%	length	--c	num 0
+P	%Iterator%	name	--c	str Iterator
+P	%Iterator%	prototype	---	obj %Iterator.prototype%
+P	%Iterator%	from	w-c	fn name=from length=1 ctor=0
+P	%Iterator%	concat	w-c	fn name=concat length=0 ctor=0
 OBJ	%Iterator.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Iterator.prototype%	constructor	--c	accessor
+P	%Iterator.prototype%	reduce	w-c	fn name=reduce length=1 ctor=0
+P	%Iterator.prototype%	toArray	w-c	fn name=toArray length=0 ctor=0
+P	%Iterator.prototype%	forEach	w-c	fn name=forEach length=1 ctor=0
+P	%Iterator.prototype%	some	w-c	fn name=some length=1 ctor=0
+P	%Iterator.prototype%	every	w-c	fn name=every length=1 ctor=0
+P	%Iterator.prototype%	find	w-c	fn name=find length=1 ctor=0
+P	%Iterator.prototype%	map	w-c	fn name=map length=1 ctor=0
+P	%Iterator.prototype%	filter	w-c	fn name=filter length=1 ctor=0
+P	%Iterator.prototype%	take	w-c	fn name=take length=1 ctor=0
+P	%Iterator.prototype%	drop	w-c	fn name=drop length=1 ctor=0
+P	%Iterator.prototype%	flatMap	w-c	fn name=flatMap length=1 ctor=0
 P	%Iterator.prototype%	@@Symbol.iterator	w-c	fn name=[Symbol.iterator] length=0 ctor=0
+P	%Iterator.prototype%	@@Symbol.toStringTag	--c	accessor
+OBJ	%IteratorHelperPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
+P	%IteratorHelperPrototype%	next	w-c	fn name=next length=0 ctor=0
+P	%IteratorHelperPrototype%	return	w-c	fn name=return length=0 ctor=0
+P	%IteratorHelperPrototype%	@@Symbol.toStringTag	--c	str Iterator Helper
 OBJ	%Number%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Number%	length	--c	num 1
 P	%Number%	name	--c	str Number
@@ -296,6 +330,9 @@ OBJ	%URIError.prototype%	proto=%Error.prototype%	callable=0	ctor=0
 P	%URIError.prototype%	constructor	w-c	obj %URIError%
 P	%URIError.prototype%	name	w-c	str URIError
 P	%URIError.prototype%	message	w-c	str 
+OBJ	%WrapForValidIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
+P	%WrapForValidIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
+P	%WrapForValidIteratorPrototype%	return	w-c	fn name=return length=0 ctor=0
 OBJ	%eval%	proto=%Function.prototype%	callable=1	ctor=0
 P	%eval%	length	--c	num 1
 P	%eval%	name	--c	str eval

@@ -734,6 +734,9 @@ static GLECMA_Result own_add(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_
   }
   (void)glecma_scope_close(agent);
   glecma_chain_changed(agent, glecma_hv(agent, object), GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_ADDED);
+  // A cell may name a property the object did not have (the iterator prototypes' does).
+  glecma_global_key_changed(agent, glecma_hv(agent, object), glecma_hv(agent, key),
+      GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
   return GLECMA_OK;
 }
 
@@ -1635,6 +1638,7 @@ GLECMA_Result glecma_object_set_prototype(GLECMA_Agent * agent, GLECMA_Handle ob
     return r;
   }
   glecma_chain_changed(agent, glecma_hv(agent, object), GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROTOTYPE_CHANGED);
+  glecma_named_prototype_changed(agent, glecma_hv(agent, object));
   return glecma_object_ok(failure);
 }
 

@@ -16,7 +16,9 @@
 #   filled_by   M2 or M3: the milestone that populated the slot (realm creation
 #               fills it); M4 sN: the pending ledger's
 #               entry, the story that fills the slot (M4 s1 takes the ledger
-#               over, M4 s14 empties it)
+#               over, M4 s14 empties it); never: the slot stays empty by design.
+#               The edition says no program can reach the object, and a for-in
+#               loop here steps over an enumeration of the engine's own
 #
 # Bindings a row carries beyond its object: %Object.prototype% is bound to
 # each realm's no-indexed-property validity cell at realm creation (cells.def,
@@ -32,7 +34,7 @@
 %ArrayIteratorPrototype%	ARRAY_ITERATOR_PROTOTYPE	table	-	M2
 %AsyncFromSyncIteratorPrototype%	ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE	table	-	M3
 %AsyncFunction%	ASYNC_FUNCTION	table	-	M4 s8
-%AsyncGeneratorFunction%	ASYNC_GENERATOR_FUNCTION	table	-	M4 s7
+%AsyncGeneratorFunction%	ASYNC_GENERATOR_FUNCTION	table	-	M4 s7 done
 %AsyncGeneratorPrototype%	ASYNC_GENERATOR_PROTOTYPE	table	-	M3
 %AsyncIteratorPrototype%	ASYNC_ITERATOR_PROTOTYPE	table	-	M2
 %Atomics%	ATOMICS	table	-	M4 s13
@@ -53,17 +55,17 @@
 %Float16Array%	FLOAT_16_ARRAY	table	-	M4 s11
 %Float32Array%	FLOAT_32_ARRAY	table	-	M4 s11
 %Float64Array%	FLOAT_64_ARRAY	table	-	M4 s11
-%ForInIteratorPrototype%	FOR_IN_ITERATOR_PROTOTYPE	table	-	M4 s7
+%ForInIteratorPrototype%	FOR_IN_ITERATOR_PROTOTYPE	table	-	never
 %Function%	FUNCTION	table	-	M2
-%GeneratorFunction%	GENERATOR_FUNCTION	table	-	M4 s7
+%GeneratorFunction%	GENERATOR_FUNCTION	table	-	M4 s7 done
 %GeneratorPrototype%	GENERATOR_PROTOTYPE	table	-	M3
 %Int8Array%	INT_8_ARRAY	table	-	M4 s11
 %Int16Array%	INT_16_ARRAY	table	-	M4 s11
 %Int32Array%	INT_32_ARRAY	table	-	M4 s11
 %isFinite%	IS_FINITE	table	-	M4 s2
 %isNaN%	IS_NA_N	table	-	M4 s2
-%Iterator%	ITERATOR	table	-	M4 s7
-%IteratorHelperPrototype%	ITERATOR_HELPER_PROTOTYPE	table	-	M4 s7
+%Iterator%	ITERATOR	table	-	M4 s7 done
+%IteratorHelperPrototype%	ITERATOR_HELPER_PROTOTYPE	table	-	M4 s7 done
 %JSON%	JSON	table	-	M4 s9
 %Map%	MAP	table	-	M4 s9
 %MapIteratorPrototype%	MAP_ITERATOR_PROTOTYPE	table	-	M4 s9
@@ -97,7 +99,7 @@
 %WeakMap%	WEAK_MAP	table	-	M4 s9
 %WeakRef%	WEAK_REF	table	-	M4 s9
 %WeakSet%	WEAK_SET	table	-	M4 s9
-%WrapForValidIteratorPrototype%	WRAP_FOR_VALID_ITERATOR_PROTOTYPE	table	-	M4 s7
+%WrapForValidIteratorPrototype%	WRAP_FOR_VALID_ITERATOR_PROTOTYPE	table	-	M4 s7 done
 %escape%	ESCAPE	table	-	M4 s2
 %unescape%	UNESCAPE	table	-	M4 s2
 %AggregateError.prototype%	AGGREGATE_ERROR_PROTOTYPE	named	-	M4 s2 done

@@ -521,4 +521,14 @@
 498|a-restart-clears-the-argument-list|A restarted frame loses the arguments past its parameters|498-a-restart-clears-the-argument-list.patch|test-quiet
 499|a-mapped-arguments-object-has-no-iterator|A mapped arguments object is made without its @@iterator|499-a-mapped-arguments-object-has-no-iterator.patch|test-quiet
 500|a-function-of-a-parameters-name-has-its-own-binding|A function declared under a parameter's name is not stored in the parameter's binding|500-a-function-of-a-parameters-name-has-its-own-binding.patch|test-quiet
+501|a-helper-left-by-return-keeps-its-iterator-open|An iterator helper that a program returns from does not close the underlying iterator|501-a-helper-left-by-return-keeps-its-iterator-open.patch|test-quiet
+502|a-helper-returned-before-its-start-closes-each-time|An iterator helper returned from before its first next is not completed, so a second return closes again|502-a-helper-returned-before-its-start-closes-each-time.patch|test-quiet
+503|a-helper-has-a-generators-brand|An iterator helper carries the brand of a script generator|503-a-helper-has-a-generators-brand.patch|test-quiet
+504|a-property-added-to-a-prototype-is-not-reported|A property added to an object is not reported to the cells that name its key|504-a-property-added-to-a-prototype-is-not-reported.patch|test-quiet
+505|the-iterator-cell-outlives-a-prototype-change|Changing the prototype of an iterator prototype leaves its cell valid|505-the-iterator-cell-outlives-a-prototype-change.patch|test-quiet
+506|a-dynamic-functions-name-is-a-binding|A function made from text binds its name, anonymous, inside itself|506-a-dynamic-functions-name-is-a-binding.patch|test-quiet
+507|a-slot-brand-unlisted|The brand of an iterator helper has no row in brands.def|507-a-slot-brand-unlisted.patch|check-brands
+508|flat-map-leaves-the-outer-iterator-open|flatMap closes only the inner iterator when it is left|508-flat-map-leaves-the-outer-iterator-open.patch|test-quiet
+509|a-generator-constructor-makes-a-plain-function|The GeneratorFunction constructor compiles its text as a plain function|509-a-generator-constructor-makes-a-plain-function.patch|test-quiet
+510|a-generator-of-the-dialect-that-is-no-helper|A routine of the dialect that computes no iterator helper is a generator|510-a-generator-of-the-dialect-that-is-no-helper.patch|check-selfhost
 511|makes-at-once-share-a-temporary-name|Two makes that write a flag stamp at once use one temporary name|511-makes-at-once-share-a-temporary-name.patch|check-stamps

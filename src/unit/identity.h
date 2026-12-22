@@ -48,7 +48,7 @@ extern "C" {
 typedef struct GLECMA_IdentityOptions {
   uint32_t goal;       ///< A ::GLECMA_PARSE_SCRIPT and the other goals.
   uint32_t context;    ///< The GLECMA_CONTEXT_ flags the code is compiled with: strictness among them.
-  uint32_t kind;       ///< A dynamic function's GLECMA_FNKIND_, else 0.
+  uint32_t kind;       ///< GLECMA_Source.dynamic_function: a dynamic function is not the script of the same text.
   uint32_t tool_flags; ///< GLECMA_TOOL_ bits.
   const GLECMA_FeatureSet * features; ///< Or NULL for none.
   uint32_t private_name_count;        ///< Names a direct eval sees.

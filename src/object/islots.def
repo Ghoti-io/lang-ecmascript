@@ -56,3 +56,5 @@ GLECMA_ISLOT(NAMESPACE_RECORD, 27, "the module record a namespace object reads i
 GLECMA_ISLOT(NAMESPACE_EXPORTS, 28, "[[Exports]]: the export names, sorted, as property keys")
 GLECMA_ISLOT(NAMESPACE_RESOLVER, 29, "the number of the binding resolver of the namespace object's record")
 GLECMA_ISLOT(IMMUTABLE_PROTOTYPE, 30, "true on %Object.prototype%, an immutable prototype exotic object (clause 10.4.7)")
+GLECMA_ISLOT(UNDERLYING_ITERATORS, 31, "[[UnderlyingIterators]] of an iterator helper: the iterator, or null for an empty list")
+GLECMA_ISLOT(ITERATED, 32, "[[Iterated]] of a wrapper Iterator.from makes: [iterator, next]")

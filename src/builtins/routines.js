@@ -2159,7 +2159,8 @@ function builtin_function_bind(thisv, newTarget, callee, data, args, thisArg) {
 
 // ---- Function and eval (clauses 20.2.1.1 and 19.2.1) ----------------------------------------------------------
 
-// The Function constructor: CreateDynamicFunction for a plain function. The parameters are joined with commas after
+// The Function constructor, and with it GeneratorFunction and AsyncGeneratorFunction (clauses 27.3.1.1 and 27.4.1.1):
+// CreateDynamicFunction, for the kind `data` says (0, 1 and 2 in that order). The parameters are joined with commas after
 // each argument's ToString, then the body's; the kernel reads each piece alone, assembles the function, and answers
 // the function that evaluates it.
 function builtin_function(thisv, newTarget, callee, data, args, a0) {
@@ -2173,9 +2174,11 @@ function builtin_function(thisv, newTarget, callee, data, args, a0) {
     }
     body = `${%Ordinary("ListGet", args, n - 1)}`;
   }
-  const F = %Call(%compile_source(1, P, body), undefined);
+  const F = %Call(%compile_source(data === 0 ? 1 : data === 1 ? 2 : 4, P, body), undefined);
   if (newTarget !== undefined && newTarget !== callee) {
-    %InternalMethod("SetPrototypeOf", F, %Routine("proto_from_ctor", newTarget, %Get("%Function.prototype%")));
+    const fallback = data === 0 ? %Get("%Function.prototype%") : data === 1 ? %Get("%GeneratorFunction.prototype%")
+        : %Get("%AsyncGeneratorFunction.prototype%");
+    %InternalMethod("SetPrototypeOf", F, %Routine("proto_from_ctor", newTarget, fallback));
   }
   return F;
 }
@@ -3330,4 +3333,530 @@ function _routine_bound_construct(target, list, newTarget) {
     %CreateDataPropertyOrThrow(args, i, %Ordinary("ListGet", list, i));
   }
   return %Construct(target, args, newTarget);
+}
+
+// ---- Iterator and the iterator helpers (clauses 27.1.2 to 27.1.4) -----------------------------------------------
+//
+// A helper is a generator of the dialect: `function*` below, called with %Routine by the method that validates the
+// arguments. The object it answers is an ordinary object over %IteratorHelperPrototype% with a suspended frame, as a
+// generator's is, and what a program may ask of it goes through the two methods of that prototype. Slot 31 is
+// [[UnderlyingIterators]], which only a helper has: the iterator, or null for Iterator.concat, whose list is empty.
+//
+// A `yield` below comes back by falling through (next) or as a return completion (return), never as a throw: no method
+// throws into a helper. What closes the underlying iterator when it is left is therefore a `finally` that the
+// fall-through passes by, and an error of that closing is the call's, as IteratorClose of a return completion has it.
+
+// Iterator (clause 27.1.3.1.1).
+function builtin_iterator(thisv, newTarget, callee, data, args) {
+  if (newTarget === undefined) {
+    %Throw("ITERATOR_REQUIRES_NEW");
+  }
+  if (newTarget === callee) {
+    %Throw("ITERATOR_ABSTRACT");
+  }
+  const O = {};
+  %InternalMethod("SetPrototypeOf", O, %Routine("proto_from_ctor", newTarget, %Get("%Iterator.prototype%")));
+  return O;
+}
+
+// GetIteratorFlattenable (clause 7.4.5) as the pair of the iterator and its next method; `strings` says that a
+// primitive string is iterated rather than refused.
+function _routine_get_iterator_flattenable(obj, strings) {
+  if ((typeof obj !== "object" || obj === null) && typeof obj !== "function" && !(strings && typeof obj === "string")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const method = %GetMethod(obj, %WellKnown("Symbol.iterator"));
+  const iterator = method === undefined ? obj : %Call(method, obj);
+  if ((typeof iterator !== "object" || iterator === null) && typeof iterator !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  return %Ordinary("ListPair", iterator, %InternalMethod("Get", iterator, "next", iterator));
+}
+
+// Iterator.from (clause 27.1.3.2.2). OrdinaryHasInstance of %Iterator% walks to its `prototype`, which cannot change.
+function builtin_iterator_from(thisv, newTarget, callee, data, args, O) {
+  const record = %Routine("get_iterator_flattenable", O, true);
+  const iterator = %Ordinary("ListGet", record, 0);
+  const home = %Get("%Iterator.prototype%");
+  let current = %InternalMethod("GetPrototypeOf", iterator);
+  while (current !== null) {
+    if (current === home) {
+      return iterator;
+    }
+    current = %InternalMethod("GetPrototypeOf", current);
+  }
+  const wrapper = {};
+  %InternalMethod("SetPrototypeOf", wrapper, %Get("%WrapForValidIteratorPrototype%"));
+  %SetSlot(wrapper, 7, 32, [iterator, %Ordinary("ListGet", record, 1)]);
+  return wrapper;
+}
+
+function builtin_wrap_iterator_next(thisv, newTarget, callee, data, args) {
+  const iterated = %GetSlot(thisv, 7, 32);
+  if (iterated === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  return %Call(iterated[1], iterated[0]);
+}
+
+function builtin_wrap_iterator_return(thisv, newTarget, callee, data, args) {
+  const iterated = %GetSlot(thisv, 7, 32);
+  if (iterated === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const iterator = iterated[0];
+  const closer = %GetMethod(iterator, "return");
+  if (closer === undefined) {
+    return {value: undefined, done: true};
+  }
+  return %Call(closer, iterator);
+}
+
+// SetterThatIgnoresPrototypeProperties (clause 7.3.37): `home` is the object whose property a program must
+// not be able to change by assigning to the property of an object that inherits from it.
+function _routine_set_ignoring_prototype(O, home, key, value) {
+  if ((typeof O !== "object" || O === null) && typeof O !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  if (O === home) {
+    %Throw("CANNOT_ASSIGN_READ_ONLY");
+  }
+  if (%InternalMethod("GetOwnProperty", O, key) === undefined) {
+    %CreateDataPropertyOrThrow(O, key, value);
+  } else {
+    O[key] = value;
+  }
+  return undefined;
+}
+
+function builtin_iterator_get_constructor(thisv, newTarget, callee, data, args) {
+  return %Get("%Iterator%");
+}
+
+function builtin_iterator_set_constructor(thisv, newTarget, callee, data, args, v) {
+  return %Routine("set_ignoring_prototype", thisv, %Get("%Iterator.prototype%"), "constructor", v);
+}
+
+function builtin_iterator_get_to_string_tag(thisv, newTarget, callee, data, args) {
+  return "Iterator";
+}
+
+function builtin_iterator_set_to_string_tag(thisv, newTarget, callee, data, args, v) {
+  return %Routine("set_ignoring_prototype", thisv, %Get("%Iterator.prototype%"), %WellKnown("Symbol.toStringTag"), v);
+}
+
+// What every method of the prototype asks of its receiver before its argument.
+function _routine_iterator_receiver(O) {
+  if ((typeof O !== "object" || O === null) && typeof O !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+}
+
+// The callback of a method, which closes the receiver when it is not callable.
+function _routine_iterator_callback(O, callback) {
+  %Routine("iterator_receiver", O);
+  if (typeof callback !== "function") {
+    %Routine("iterator_close", O, true);
+    %Throw("NOT_CALLABLE");
+  }
+}
+
+// The limit of take and drop as an integer or +Infinity, closing the receiver when it is not one.
+function _routine_iterator_limit(O, limit) {
+  %Routine("iterator_receiver", O);
+  let n;
+  try {
+    n = +%ToPrimitive(limit, 1);
+  } catch (e) {
+    %Routine("iterator_close", O, true);
+    throw e;
+  }
+  if (n !== n || n <= -1) {
+    %Routine("iterator_close", O, true);
+    %Throw("ITERATOR_LIMIT");
+  }
+  return n === 1 / 0 ? n : n - (n % 1);
+}
+
+function* _routine_iterator_helper_map(iterator, next, mapper) {
+  for (let counter = 0;; counter++) {
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return undefined;
+    }
+    const value = result.value;
+    let mapped;
+    try {
+      mapped = %Call(mapper, undefined, value, counter);
+    } catch (e) {
+      %Routine("iterator_close", iterator, true);
+      throw e;
+    }
+    let left = true;
+    try {
+      yield mapped;
+      left = false;
+    } finally {
+      if (left) {
+        %Routine("iterator_close", iterator, false);
+      }
+    }
+  }
+}
+
+function* _routine_iterator_helper_filter(iterator, next, predicate) {
+  for (let counter = 0;; counter++) {
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return undefined;
+    }
+    const value = result.value;
+    let selected;
+    try {
+      selected = %Call(predicate, undefined, value, counter);
+    } catch (e) {
+      %Routine("iterator_close", iterator, true);
+      throw e;
+    }
+    if (selected) {
+      let left = true;
+      try {
+        yield value;
+        left = false;
+      } finally {
+        if (left) {
+          %Routine("iterator_close", iterator, false);
+        }
+      }
+    }
+  }
+}
+
+function* _routine_iterator_helper_take(iterator, next, limit) {
+  for (let remaining = limit;; remaining--) {
+    if (remaining === 0) {
+      %Routine("iterator_close", iterator, false);
+      return undefined;
+    }
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return undefined;
+    }
+    const value = result.value;
+    let left = true;
+    try {
+      yield value;
+      left = false;
+    } finally {
+      if (left) {
+        %Routine("iterator_close", iterator, false);
+      }
+    }
+  }
+}
+
+function* _routine_iterator_helper_drop(iterator, next, limit) {
+  for (let remaining = limit; remaining > 0; remaining--) {
+    const skipped = %Call(next, iterator);
+    if ((typeof skipped !== "object" || skipped === null) && typeof skipped !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (skipped.done) {
+      return undefined;
+    }
+  }
+  for (;;) {
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return undefined;
+    }
+    const value = result.value;
+    let left = true;
+    try {
+      yield value;
+      left = false;
+    } finally {
+      if (left) {
+        %Routine("iterator_close", iterator, false);
+      }
+    }
+  }
+}
+
+// Closing the inner iterator and then the outer one for a return completion: an error of the first is the call's, and
+// the outer one is closed under it.
+function _routine_iterator_helper_close_both(inner, outer) {
+  try {
+    %Routine("iterator_close", inner, false);
+  } catch (e) {
+    %Routine("iterator_close", outer, true);
+    throw e;
+  }
+  %Routine("iterator_close", outer, false);
+}
+
+function* _routine_iterator_helper_flat_map(iterator, next, mapper) {
+  for (let counter = 0;; counter++) {
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return undefined;
+    }
+    const value = result.value;
+    let inner;
+    let innerNext;
+    try {
+      const record = %Routine("get_iterator_flattenable", %Call(mapper, undefined, value, counter), false);
+      inner = %Ordinary("ListGet", record, 0);
+      innerNext = %Ordinary("ListGet", record, 1);
+    } catch (e) {
+      %Routine("iterator_close", iterator, true);
+      throw e;
+    }
+    for (;;) {
+      let innerDone;
+      let innerValue;
+      try {
+        const step = %Call(innerNext, inner);
+        if ((typeof step !== "object" || step === null) && typeof step !== "function") {
+          %Throw("ITERATOR_RESULT_NOT_OBJECT");
+        }
+        innerDone = step.done ? true : false;
+        if (!innerDone) {
+          innerValue = step.value;
+        }
+      } catch (e) {
+        %Routine("iterator_close", iterator, true);
+        throw e;
+      }
+      if (innerDone) {
+        break;
+      }
+      let left = true;
+      try {
+        yield innerValue;
+        left = false;
+      } finally {
+        if (left) {
+          %Routine("iterator_helper_close_both", inner, iterator);
+        }
+      }
+    }
+  }
+}
+
+// `iterables` is the engine's own array of iterable and @@iterator method, two entries each.
+function* _routine_iterator_helper_concat(iterables, count) {
+  for (let i = 0; i < count; i = i + 2) {
+    const iterator = %Call(iterables[i + 1], iterables[i]);
+    if ((typeof iterator !== "object" || iterator === null) && typeof iterator !== "function") {
+      %Throw("NOT_AN_OBJECT");
+    }
+    const next = %InternalMethod("Get", iterator, "next", iterator);
+    for (;;) {
+      const result = %Call(next, iterator);
+      if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+        %Throw("ITERATOR_RESULT_NOT_OBJECT");
+      }
+      if (result.done) {
+        break;
+      }
+      const value = result.value;
+      let left = true;
+      try {
+        yield value;
+        left = false;
+      } finally {
+        if (left) {
+          %Routine("iterator_close", iterator, false);
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+function builtin_iterator_concat(thisv, newTarget, callee, data, args) {
+  const n = %Ordinary("ListLength", args);
+  const iterables = [];
+  for (let i = 0; i < n; i++) {
+    const item = %Ordinary("ListGet", args, i);
+    if ((typeof item !== "object" || item === null) && typeof item !== "function") {
+      %Throw("NOT_AN_OBJECT");
+    }
+    const method = %GetMethod(item, %WellKnown("Symbol.iterator"));
+    if (method === undefined) {
+      %Throw("NOT_ITERABLE");
+    }
+    %CreateDataPropertyOrThrow(iterables, 2 * i, item);
+    %CreateDataPropertyOrThrow(iterables, 2 * i + 1, method);
+  }
+  const helper = %Routine("iterator_helper_concat", iterables, 2 * n);
+  %SetSlot(helper, 7, 31, null);
+  return helper;
+}
+
+function builtin_iterator_map(thisv, newTarget, callee, data, args, mapper) {
+  %Routine("iterator_callback", thisv, mapper);
+  const helper = %Routine("iterator_helper_map", thisv, %InternalMethod("Get", thisv, "next", thisv), mapper);
+  %SetSlot(helper, 7, 31, thisv);
+  return helper;
+}
+
+function builtin_iterator_filter(thisv, newTarget, callee, data, args, predicate) {
+  %Routine("iterator_callback", thisv, predicate);
+  const helper = %Routine("iterator_helper_filter", thisv, %InternalMethod("Get", thisv, "next", thisv), predicate);
+  %SetSlot(helper, 7, 31, thisv);
+  return helper;
+}
+
+function builtin_iterator_flat_map(thisv, newTarget, callee, data, args, mapper) {
+  %Routine("iterator_callback", thisv, mapper);
+  const helper = %Routine("iterator_helper_flat_map", thisv, %InternalMethod("Get", thisv, "next", thisv), mapper);
+  %SetSlot(helper, 7, 31, thisv);
+  return helper;
+}
+
+function builtin_iterator_take(thisv, newTarget, callee, data, args, limit) {
+  const n = %Routine("iterator_limit", thisv, limit);
+  const helper = %Routine("iterator_helper_take", thisv, %InternalMethod("Get", thisv, "next", thisv), n);
+  %SetSlot(helper, 7, 31, thisv);
+  return helper;
+}
+
+function builtin_iterator_drop(thisv, newTarget, callee, data, args, limit) {
+  const n = %Routine("iterator_limit", thisv, limit);
+  const helper = %Routine("iterator_helper_drop", thisv, %InternalMethod("Get", thisv, "next", thisv), n);
+  %SetSlot(helper, 7, 31, thisv);
+  return helper;
+}
+
+// %IteratorHelperPrototype%.next (clause 27.1.2.1.1): GeneratorResume with the brand of a helper.
+function builtin_iterator_helper_next(thisv, newTarget, callee, data, args) {
+  const state = %coroutine_state(thisv, 3);
+  if (state === -1) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (state === 2) {
+    %Throw("GENERATOR_RUNNING");
+  }
+  if (state === 3) {
+    return {value: undefined, done: true};
+  }
+  return %ResumeGenerator(thisv, 0, undefined);
+}
+
+// %IteratorHelperPrototype%.return (clause 27.1.2.1.2). One that has not started is completed first, so that what
+// closing the underlying iterator runs finds it completed.
+function builtin_iterator_helper_return(thisv, newTarget, callee, data, args) {
+  const state = %coroutine_state(thisv, 3);
+  if (state === -1) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (state === 2) {
+    %Throw("GENERATOR_RUNNING");
+  }
+  if (state === 1) {
+    return %ResumeGenerator(thisv, 1, undefined);
+  }
+  if (state === 0) {
+    %coroutine_close(thisv);
+    const underlying = %GetSlot(thisv, 7, 31);
+    if (underlying !== null) {
+      %Routine("iterator_close", underlying, false);
+    }
+  }
+  return {value: undefined, done: true};
+}
+
+// The methods that consume the receiver. `data` tells some (0), every (1), find (2) and forEach (3) apart: they differ
+// only in what a callback's answer ends the walk with.
+function builtin_iterator_search(thisv, newTarget, callee, data, args, callback) {
+  %Routine("iterator_callback", thisv, callback);
+  const next = %InternalMethod("Get", thisv, "next", thisv);
+  for (let counter = 0;; counter++) {
+    const result = %Call(next, thisv);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return data === 0 ? false : data === 1 ? true : undefined;
+    }
+    const value = result.value;
+    let answer;
+    try {
+      answer = %Call(callback, undefined, value, counter);
+    } catch (e) {
+      %Routine("iterator_close", thisv, true);
+      throw e;
+    }
+    if (data !== 3 && (data === 1 ? !answer : answer)) {
+      %Routine("iterator_close", thisv, false);
+      return data === 0 ? true : data === 1 ? false : value;
+    }
+  }
+}
+
+function builtin_iterator_reduce(thisv, newTarget, callee, data, args, reducer, initialValue) {
+  %Routine("iterator_callback", thisv, reducer);
+  const next = %InternalMethod("Get", thisv, "next", thisv);
+  let accumulator = initialValue;
+  let counter = 0;
+  if (%Ordinary("ListLength", args) < 2) {
+    const first = %Call(next, thisv);
+    if ((typeof first !== "object" || first === null) && typeof first !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (first.done) {
+      %Throw("REDUCE_OF_NOTHING");
+    }
+    accumulator = first.value;
+    counter = 1;
+  }
+  for (;; counter++) {
+    const result = %Call(next, thisv);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return accumulator;
+    }
+    const value = result.value;
+    try {
+      accumulator = %Call(reducer, undefined, accumulator, value, counter);
+    } catch (e) {
+      %Routine("iterator_close", thisv, true);
+      throw e;
+    }
+  }
+}
+
+function builtin_iterator_to_array(thisv, newTarget, callee, data, args) {
+  %Routine("iterator_receiver", thisv);
+  const next = %InternalMethod("Get", thisv, "next", thisv);
+  const items = [];
+  for (let n = 0;; n++) {
+    const result = %Call(next, thisv);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return items;
+    }
+    %CreateDataPropertyOrThrow(items, n, result.value);
+  }
 }

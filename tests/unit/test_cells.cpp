@@ -33,7 +33,10 @@
 #include "../object_helpers.h"
 
 #include "call/call.h"
+#include "key/key.h"
 #include "object/function.h"
+#include "object/object_internal.h"
+#include "realm/realm.h"
 
 #include <functional>
 #include <map>
@@ -292,6 +295,7 @@ TEST(ProtoCells, TheCellsAreNamedByTheirRows) {
   EXPECT_EQ(per_cell[GLECMA_CELL_NO_INDEXED_PROTOTYPE], 3);
   EXPECT_EQ(per_cell[GLECMA_CELL_NATIVE_ENTRY], 1);
   EXPECT_EQ(per_cell[GLECMA_CELL_GLOBAL_BINDING], 5);
+  EXPECT_EQ(per_cell[GLECMA_CELL_ITERATOR_PROTOTYPE_INITIAL], 4);
   EXPECT_EQ(glecma_cell_store_cell(GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET), GLECMA_CELL_NO_INDEXED_PROTOTYPE);
   EXPECT_EQ(glecma_cell_store_name(GLECMA_CELL_STORE_COUNT), nullptr);
 }
@@ -967,6 +971,175 @@ TEST(GlobalCells, WritingTheGlobalObjectsPropertyInvalidatesTheCell) {
   }
 }
 
+
+/* ---- The iterator prototypes' cell ------------------------------------------------------ */
+
+namespace {
+
+// A realm with its cell held, and the objects and keys the cell names.
+struct Iterators {
+  World w;
+  Scope scope;
+  GLECMA_Agent * a;
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, held = GLECMA_NO_HANDLE;
+  Recipient recipient;
+  static constexpr GLECMA_Intrinsic objects[] = {GLECMA_INTRINSIC_ITERATOR_PROTOTYPE,
+      GLECMA_INTRINSIC_ASYNC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ITERATOR_HELPER_PROTOTYPE,
+      GLECMA_INTRINSIC_WRAP_FOR_VALID_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_GENERATOR_PROTOTYPE,
+      GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE};
+  static constexpr int kKeys = 5;
+  Iterators() : scope(w.agent), a(w.agent) {
+    EXPECT_EQ(glecma_realm_create(a, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_iterator_cell(a, realm, &held, nullptr), GLECMA_OK);
+    EXPECT_TRUE(valid());
+    recipient.cells = {held};
+    recipient.reports = {0};
+    recipient.install(a);
+  }
+  bool valid() { return glecma_cell_value_valid(a, get(a, held)); }
+  GLECMA_Handle object(GLECMA_Intrinsic which) {
+    GLECMA_Handle o = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_realm_intrinsic(a, realm, which, &o, nullptr, nullptr), GLECMA_OK);
+    return o;
+  }
+  GLECMA_Handle key(int i) {
+    static const char * const names[] = {"next", "return", "throw"};
+    if (i < 3) {
+      return name_key(a, names[i]);
+    }
+    GLECMA_Handle symbol = GLECMA_NO_HANDLE, k = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_symbol_well_known(a, i == 3 ? GLECMA_WELL_KNOWN_ITERATOR : GLECMA_WELL_KNOWN_ASYNC_ITERATOR, &symbol,
+                  nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_key_from_symbol(a, symbol, &k, nullptr), GLECMA_OK);
+    return k;
+  }
+  bool has(GLECMA_Handle o, GLECMA_Handle k) {
+    bool found = false;
+    GLECMA_PropertyDescriptor d{};
+    EXPECT_EQ(glecma_object_get_own_property(a, o, k, &found, &d, nullptr), GLECMA_OK);
+    return found;
+  }
+  // The store happened once, the cell is spent and its recipient heard of it once; a second store is not one.
+  void spent(GLECMA_CellStore store, uint64_t before, const std::string & what) {
+    EXPECT_FALSE(valid()) << what;
+    EXPECT_EQ(glecma_cell_store_count(store) - before, 1u) << what;
+    EXPECT_EQ(recipient.reports[0], 1) << what;
+  }
+};
+constexpr GLECMA_Intrinsic Iterators::objects[];
+
+}  // namespace
+
+// Every key on every object, present or absent: one added in front of an inherited method is found first, and one added
+// to an object that had none is found by what inherits from it.
+TEST(IteratorCells, DefiningAnIterationMethodInvalidatesTheCell) {
+  int present = 0;
+  for (GLECMA_Intrinsic which : Iterators::objects) {
+    for (int i = 0; i < Iterators::kKeys; i++) {
+      Iterators f;
+      GLECMA_Handle o = f.object(which), k = f.key(i);
+      std::string what = std::string(glecma_intrinsic_name(which)) + " key " + std::to_string(i);
+      present += f.has(o, k) ? 1 : 0;
+      uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DEFINED);
+      ASSERT_TRUE(put(f.a, o, k, 1)) << what;
+      f.spent(GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DEFINED, before, what);
+      ASSERT_TRUE(put(f.a, o, k, 2)) << what;
+      EXPECT_EQ(f.recipient.reports[0], 1) << what << ": a spent cell is not reported again";
+    }
+  }
+  // next, return and throw of the two generator prototypes, next and return of the helper and wrapper prototypes, and
+  // the @@iterator and @@asyncIterator of the two roots.
+  EXPECT_EQ(present, 12);
+}
+
+TEST(IteratorCells, DeletingAnIterationMethodInvalidatesTheCell) {
+  int deleted_count = 0;
+  for (GLECMA_Intrinsic which : Iterators::objects) {
+    for (int i = 0; i < Iterators::kKeys; i++) {
+      Iterators f;
+      GLECMA_Handle o = f.object(which), k = f.key(i);
+      std::string what = std::string(glecma_intrinsic_name(which)) + " key " + std::to_string(i);
+      const bool there = f.has(o, k);
+      uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DELETED);
+      bool deleted = false;
+      ASSERT_EQ(glecma_object_delete(f.a, o, k, &deleted, nullptr), GLECMA_OK) << what;
+      EXPECT_TRUE(deleted) << what;
+      if (there) {
+        deleted_count++;
+        f.spent(GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DELETED, before, what);
+      } else {
+        EXPECT_TRUE(f.valid()) << what << ": nothing was deleted";
+      }
+    }
+  }
+  EXPECT_EQ(deleted_count, 12);
+}
+
+TEST(IteratorCells, WritingAnIterationMethodInvalidatesTheCell) {
+  for (bool general : {false, true}) {
+    Iterators f;
+    GLECMA_Handle o = f.object(GLECMA_INTRINSIC_GENERATOR_PROTOTYPE);
+    uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_SET);
+    // A write of an instance does not reach the prototype.
+    GLECMA_Handle instance = new_object(f.a, o);
+    ASSERT_TRUE(put(f.a, instance, f.key(0), 1));
+    EXPECT_TRUE(f.valid());
+    glecma_agent_set_slow_paths_only(f.a, general);
+    ASSERT_TRUE(set_value(f.a, o, f.key(0), num(f.a, 2)));
+    glecma_agent_set_slow_paths_only(f.a, false);
+    f.spent(GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_SET, before, general ? "general" : "fast");
+  }
+}
+
+TEST(IteratorCells, ChangingAPrototypesPrototypeInvalidatesTheCell) {
+  for (GLECMA_Intrinsic which : Iterators::objects) {
+    Iterators f;
+    GLECMA_Handle o = f.object(which), other = new_object(f.a);
+    uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROTOTYPE_CHANGED);
+    bool ok = false;
+    // Another object's prototype is no business of the cell's.
+    ASSERT_EQ(glecma_object_set_prototype(f.a, other, o, &ok, nullptr), GLECMA_OK);
+    EXPECT_TRUE(f.valid());
+    ASSERT_EQ(glecma_object_set_prototype(f.a, o, new_object(f.a), &ok, nullptr), GLECMA_OK);
+    f.spent(GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROTOTYPE_CHANGED, before, glecma_intrinsic_name(which));
+  }
+}
+
+// A property of another name, a read, a collection and another realm's prototypes leave it; so does a global binding's
+// cell under one of its keys, which is a cell of its own kind on the same list.
+TEST(IteratorCells, WhatTheCellDoesNotNameLeavesItValid) {
+  Iterators f;
+  GLECMA_Handle root = f.object(GLECMA_INTRINSIC_ITERATOR_PROTOTYPE), next = f.key(0);
+  ASSERT_TRUE(put(f.a, root, name_key(f.a, "extra"), 1));
+  ASSERT_TRUE(set_value(f.a, root, name_key(f.a, "extra"), num(f.a, 2)));
+  bool deleted = false;
+  ASSERT_EQ(glecma_object_delete(f.a, root, name_key(f.a, "map"), &deleted, nullptr), GLECMA_OK);
+  EXPECT_TRUE(f.has(f.object(GLECMA_INTRINSIC_GENERATOR_PROTOTYPE), next));
+  collect(f.w);
+  EXPECT_TRUE(f.valid());
+
+  GLECMA_Handle second = GLECMA_NO_HANDLE, theirs = GLECMA_NO_HANDLE, o = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_realm_create(f.a, GLECMA_REALM_HOST_HELD, nullptr, &second, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_realm_iterator_cell(f.a, second, &theirs, nullptr), GLECMA_OK);
+  EXPECT_NE(get(f.a, theirs), get(f.a, f.held)) << "each realm has its own";
+  ASSERT_EQ(glecma_realm_intrinsic(f.a, second, GLECMA_INTRINSIC_ITERATOR_PROTOTYPE, &o, nullptr, nullptr), GLECMA_OK);
+  ASSERT_TRUE(put(f.a, o, next, 1));
+  EXPECT_FALSE(glecma_cell_value_valid(f.a, get(f.a, theirs)));
+  EXPECT_TRUE(f.valid());
+
+  GLECMA_Handle binding = GLECMA_NO_HANDLE, again = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_global_property_cell(f.a, root, next, &binding, nullptr), GLECMA_OK);
+  EXPECT_NE(get(f.a, binding), get(f.a, f.held)) << "the cell of one kind is not handed out as the other's";
+  ASSERT_EQ(glecma_global_property_cell(f.a, root, next, &again, nullptr), GLECMA_OK);
+  EXPECT_EQ(get(f.a, again), get(f.a, binding));
+  uint64_t ours = glecma_cell_store_count(GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DEFINED);
+  uint64_t global = glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
+  ASSERT_TRUE(put(f.a, root, next, 1));
+  EXPECT_FALSE(f.valid());
+  EXPECT_FALSE(glecma_cell_value_valid(f.a, get(f.a, binding)));
+  EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DEFINED) - ours, 1u);
+  EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED) - global, 1u);
+}
 
 /* ---- cells.def -------------------------------------------------------------------------- */
 

@@ -462,7 +462,7 @@ GLECMA_Result glecma_object_no_indexed_cell(GLECMA_Agent * agent, const GLECMA_H
   return glecma_object_ok(failure);
 }
 
-/* ---- Global-binding cells ------------------------------------------------------------ */
+/* ---- Cells of named properties: a global binding, the iterator prototypes ---------------- */
 
 bool glecma_object_has_global_cells(GLECMA_Value object) {
   const GLECMA_Object * o = glecma_cell_of(object);
@@ -470,29 +470,102 @@ bool glecma_object_has_global_cells(GLECMA_Value object) {
          glecma_value_is_object(((const GLECMA_ProtoInfo *)glecma_cell_of(o->info))->globals);
 }
 
-void glecma_global_key_changed(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, GLECMA_CellStore store) {
+/* The store row of the cell's own kind that a change of a named property, given as the global binding's row, is. */
+static GLECMA_CellStore store_of_kind(const GLECMA_ValidityCell * cell, GLECMA_CellStore store) {
+  if (cell->kind != GLECMA_CELL_ITERATOR_PROTOTYPE_INITIAL) {
+    return store;
+  }
+  return store == GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DELETED
+      ? GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DELETED
+      : store == GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_SET
+          ? GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_SET
+          : GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROPERTY_DEFINED;
+}
+
+/* The (key, cell) pairs registered with the object, or NULL. */
+static GLECMA_Value * key_cells(GLECMA_Value object, void ** out_holder, uint32_t * out_n) {
   const GLECMA_Object * o = glecma_cell_of(object);
   if (!glecma_value_is_object(o->info)) {
-    return;
+    return NULL;
   }
   const GLECMA_ProtoInfo * pi = glecma_cell_of(o->info);
   if (!glecma_value_is_object(pi->globals)) {
-    return;
+    return NULL;
   }
+  *out_holder = glecma_cell_of(pi->globals);
+  return glecma_slots_value_words(pi->globals, out_n);
+}
+
+void glecma_global_key_changed(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, GLECMA_CellStore store) {
   uint32_t n = 0;
-  GLECMA_Value * words = glecma_slots_value_words(pi->globals, &n);
-  for (uint32_t i = 0; i + 1u < n && words[i] != GLECMA_UNDEFINED; i += 2u) {
+  void * holder = NULL;
+  GLECMA_Value * words = key_cells(object, &holder, &n);
+  for (uint32_t i = 0; words != NULL && i + 1u < n && words[i] != GLECMA_UNDEFINED; i += 2u) {
     if (words[i] == key) {
       GLECMA_Value cell = words[i + 1u];
-      if (cell_cell(agent, cell) != NULL) {
-        invalidate(agent, cell, store);
+      const GLECMA_ValidityCell * c = cell_cell(agent, cell);
+      if (c != NULL) {
+        invalidate(agent, cell, store_of_kind(c, store));
       }
       // Unregistered: the pair is given back to the next request, and the
       // slot-array words are written through the store entry.
-      void * holder = glecma_cell_of(pi->globals);
       glecma_store(agent, holder, &words[i + 1u], GLECMA_UNDEFINED);
     }
   }
+}
+
+void glecma_named_prototype_changed(GLECMA_Agent * agent, GLECMA_Value object) {
+  uint32_t n = 0;
+  void * holder = NULL;
+  GLECMA_Value * words = key_cells(object, &holder, &n);
+  for (uint32_t i = 0; words != NULL && i + 1u < n && words[i] != GLECMA_UNDEFINED; i += 2u) {
+    const GLECMA_ValidityCell * c = cell_cell(agent, words[i + 1u]);
+    if (c != NULL && c->kind == GLECMA_CELL_ITERATOR_PROTOTYPE_INITIAL) {
+      invalidate(agent, words[i + 1u], GLECMA_CELL_STORE_ITERATOR_PROTOTYPE_INITIAL_PROTOTYPE_CHANGED);
+      glecma_store(agent, holder, &words[i + 1u], GLECMA_UNDEFINED);
+    }
+  }
+}
+
+/* Registers the cell under the key with the object, whose info exists. A GC point. */
+static GLECMA_Result register_key_cell(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key, GLECMA_Handle cell,
+    GLECMA_Failure * failure) {
+  uint32_t len = 0, at = UINT32_MAX;
+  void * holder = NULL;
+  GLECMA_Value * words = key_cells(glecma_hv(agent, object), &holder, &len);
+  for (uint32_t i = 0; words != NULL && i + 1u < len; i += 2u) {
+    // A free pair: never used, or whose cell was spent.
+    if (words[i] == GLECMA_UNDEFINED || !glecma_cell_value_valid(agent, words[i + 1u])) {
+      at = i;
+      break;
+    }
+  }
+  if (at == UINT32_MAX) {
+    uint32_t grown = len == 0 ? 8u : len * 2u;
+    GLECMA_Handle array = GLECMA_NO_HANDLE;
+    GLECMA_Result r;
+    if (len == 0) {
+      r = glecma_slots_new(agent, grown, &array, failure);
+    } else {
+      GLECMA_Handle old;
+      const GLECMA_Object * o = glecma_cell_of(glecma_hv(agent, object));
+      r = glecma_handle_new(agent, ((const GLECMA_ProtoInfo *)glecma_cell_of(o->info))->globals, &old, failure);
+      if (r == GLECMA_OK) {
+        r = glecma_slots_resize(agent, old, grown, &array, failure);
+      }
+    }
+    if (r != GLECMA_OK) {
+      return r;
+    }
+    const GLECMA_Object * o = glecma_cell_of(glecma_hv(agent, object));
+    GLECMA_ProtoInfo * pi = glecma_cell_of(o->info);
+    glecma_store(agent, pi, &pi->globals, glecma_hv(agent, array));
+    at = len;
+    words = key_cells(glecma_hv(agent, object), &holder, &len);
+  }
+  glecma_store(agent, holder, &words[at], glecma_hv(agent, key));
+  glecma_store(agent, holder, &words[at + 1u], glecma_hv(agent, cell));
+  return GLECMA_OK;
 }
 
 GLECMA_Result glecma_global_property_cell(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,
@@ -502,63 +575,49 @@ GLECMA_Result glecma_global_property_cell(GLECMA_Agent * agent, GLECMA_Handle ob
     return r;
   }
   // An existing valid cell for the key is reused (a name has one cell).
-  {
-    const GLECMA_Object * o = glecma_cell_of(glecma_hv(agent, object));
-    const GLECMA_ProtoInfo * pi = glecma_cell_of(o->info);
-    if (glecma_value_is_object(pi->globals)) {
-      uint32_t n = 0;
-      GLECMA_Value * words = glecma_slots_value_words(pi->globals, &n);
-      for (uint32_t i = 0; i + 1u < n && words[i] != GLECMA_UNDEFINED; i += 2u) {
-        if (words[i] == glecma_hv(agent, key) && glecma_cell_value_valid(agent, words[i + 1u])) {
-          return glecma_handle_new(agent, words[i + 1u], out_cell, failure);
-        }
-      }
+  uint32_t n = 0;
+  void * holder = NULL;
+  const GLECMA_Value * words = key_cells(glecma_hv(agent, object), &holder, &n);
+  for (uint32_t i = 0; words != NULL && i + 1u < n && words[i] != GLECMA_UNDEFINED; i += 2u) {
+    if (words[i] == glecma_hv(agent, key) && glecma_cell_value_valid(agent, words[i + 1u]) &&
+        cell_cell(agent, words[i + 1u])->kind == GLECMA_CELL_GLOBAL_BINDING) {
+      return glecma_handle_new(agent, words[i + 1u], out_cell, failure);
     }
   }
   GLECMA_Handle cell;
   r = glecma_cell_new(agent, GLECMA_CELL_GLOBAL_BINDING, &cell, failure);
+  if (r == GLECMA_OK) {
+    r = register_key_cell(agent, object, key, cell, failure);
+  }
+  if (r == GLECMA_OK) {
+    *out_cell = cell;
+  }
+  return r;
+}
+
+/* ---- The iterator prototypes' cell -------------------------------------------------- */
+
+GLECMA_Result glecma_object_iterator_cell(GLECMA_Agent * agent, const GLECMA_Handle * objects, uint32_t n,
+    const GLECMA_Handle * keys, uint32_t key_count, GLECMA_Handle * out_cell, GLECMA_Failure * failure) {
+  GLECMA_Handle cell;
+  GLECMA_Result r = glecma_cell_new(agent, GLECMA_CELL_ITERATOR_PROTOTYPE_INITIAL, &cell, failure);
   if (r != GLECMA_OK) {
     return r;
   }
-  const GLECMA_Object * o = glecma_cell_of(glecma_hv(agent, object));
-  GLECMA_ProtoInfo * pi = glecma_cell_of(o->info);
-  GLECMA_Handle array = GLECMA_NO_HANDLE;
-  uint32_t len = 0, at = UINT32_MAX;
-  if (glecma_value_is_object(pi->globals)) {
-    GLECMA_Value * words = glecma_slots_value_words(pi->globals, &len);
-    for (uint32_t i = 0; i + 1u < len; i += 2u) {
-      // A free pair: never used, or whose cell was spent.
-      if (words[i] == GLECMA_UNDEFINED || !glecma_cell_value_valid(agent, words[i + 1u])) {
-        at = i;
-        break;
-      }
+  r = glecma_scope_open(agent, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  // A refusal part way leaves it registered with some: harmless, since nothing holds it.
+  for (uint32_t i = 0; r == GLECMA_OK && i < n; i++) {
+    r = glecma_proto_info_ensure(agent, objects[i], failure);
+    for (uint32_t k = 0; r == GLECMA_OK && k < key_count; k++) {
+      r = register_key_cell(agent, objects[i], keys[k], cell, failure);
     }
   }
-  if (at == UINT32_MAX) {
-    uint32_t grown = len == 0 ? 8u : len * 2u;
-    if (len == 0) {
-      r = glecma_slots_new(agent, grown, &array, failure);
-    } else {
-      GLECMA_Handle old;
-      o = glecma_cell_of(glecma_hv(agent, object));
-      r = glecma_handle_new(agent, ((const GLECMA_ProtoInfo *)glecma_cell_of(o->info))->globals, &old, failure);
-      if (r == GLECMA_OK) {
-        r = glecma_slots_resize(agent, old, grown, &array, failure);
-      }
-    }
-    if (r != GLECMA_OK) {
-      return r;
-    }
-    o = glecma_cell_of(glecma_hv(agent, object));
-    pi = glecma_cell_of(o->info);
-    glecma_store(agent, pi, &pi->globals, glecma_hv(agent, array));
-    at = len;
+  (void)glecma_scope_close(agent);
+  if (r == GLECMA_OK) {
+    *out_cell = cell;
   }
-  uint32_t n2 = 0;
-  GLECMA_Value * words = glecma_slots_value_words(pi->globals, &n2);
-  void * holder = glecma_cell_of(pi->globals);
-  glecma_store(agent, holder, &words[at], glecma_hv(agent, key));
-  glecma_store(agent, holder, &words[at + 1u], glecma_hv(agent, cell));
-  *out_cell = cell;
-  return GLECMA_OK;
+  return r;
 }

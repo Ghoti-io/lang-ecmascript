@@ -543,6 +543,17 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_object_chain_cell(GLECMA_Agent * agent,
 GLECMA_INTERNAL_API GLECMA_Result glecma_object_no_indexed_cell(GLECMA_Agent * agent, const GLECMA_Handle * objects,
     uint32_t n, GLECMA_Handle * out_cell, GLECMA_Failure * failure);
 
+/**
+ * @brief A cell of kind ITERATOR_PROTOTYPE_INITIAL, valid now and while none
+ *   of the `n` objects has an own property of any of the `key_count` keys
+ *   defined, set or deleted (one that is absent stays absent) and none has its
+ *   prototype changed. A handle in the top scope; a GC point.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_LIMIT naming `handles` or `memory`;
+ *   ::GLECMA_ERR_OOM.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_iterator_cell(GLECMA_Agent * agent, const GLECMA_Handle * objects,
+    uint32_t n, const GLECMA_Handle * keys, uint32_t key_count, GLECMA_Handle * out_cell, GLECMA_Failure * failure);
+
 /* ---- The watch bits -------------------------------------------------------------------------- */
 
 /**

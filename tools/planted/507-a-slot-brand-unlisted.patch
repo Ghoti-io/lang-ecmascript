@@ -1,0 +1,10 @@
+--- a/src/object/brands.def
++++ b/src/object/brands.def
+@@ -49,7 +49,6 @@
+ GLECMA_SLOT_BRAND(SYMBOL_WRAPPER, "Symbol object", SYMBOL_DATA, 0, 2)
+ GLECMA_SLOT_BRAND(GENERATOR, "generator", COROUTINE, 1, 7)
+ GLECMA_SLOT_BRAND(ASYNC_GENERATOR, "async generator", COROUTINE, 2, 7)
+-GLECMA_SLOT_BRAND(ITERATOR_HELPER, "iterator helper", COROUTINE, 3, 7)
+ GLECMA_SLOT_BRAND(WRAP_FOR_VALID_ITERATOR, "wrapper made by Iterator.from", ITERATED, 0, 7)
+ 
+ #undef GLECMA_SLOT_BRAND

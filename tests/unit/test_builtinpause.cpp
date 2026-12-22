@@ -92,6 +92,10 @@ Outcome run(const std::string & source, uint64_t every, bool general, const Worl
   out.polls = p.seen;
   out.fuel = grcore_context_fuel_used(m.w.ctx) - fuel_before;
   out.stats = glecma_interp_stats(m.w.agent);
+  // What the jobs the run drained left in AFTER is part of the answer.
+  if (r.result == GRCORE_OK && source.find("AFTER") != std::string::npos) {
+    out.text += " after " + m.Run("AFTER.join();").text;
+  }
   return out;
 }
 
@@ -118,6 +122,20 @@ const char * const programs[] = {
     " log.push('sync'); Promise.resolve().then(function () { log.push('c'); }); log.join();",
     // error construction and toString
     "var e = new TypeError('m'); e.toString() + '/' + (e instanceof Error) + '/' + Object.prototype.toString.call(e);",
+    // a chain of iterator helpers over a generator, left early: every callback runs once a value and the generator is
+    // closed once, before the answer is read
+    "var log = []; function* g() { try { for (var i = 0; ; i++) { log.push('g' + i); yield i; } } finally { log.push('closed'); } }"
+    " var h = g().map(function (x) { log.push('m' + x); return x * 2; }).filter(function (x) { log.push('f' + x); return x % 3; })"
+    ".flatMap(function (x) { return [x, -x]; }).drop(1).take(3); var s = 0; for (var x of h) { s += x; } s + '/' + log.join('');",
+    // the consumers, a callback that throws, concat and a wrapper
+    "var log = []; function it(n) { var i = 0; return Iterator.from({next: function () { return {value: i, done: i++ >= n}; },"
+    " return: function () { log.push('r'); return {}; }}); } try { it(3).map(function (x) { if (x == 1) throw 'T'; return x; }).toArray(); }"
+    " catch (e) { log.push(e); } log.push(it(4).reduce(function (a, b) { return a + b; }), it(4).find(function (x) { return x == 2; }),"
+    " Iterator.concat([1, 2], it(2)).toArray().join('')); log.join();",
+    // an async generator with requests queued while it runs, closed by a return
+    "var AFTER = [], log = AFTER; async function* g() { try { yield 1; yield 2; } finally { await null; log.push('fin'); } } var i = g();"
+    " function see(p) { p.then(function (r) { log.push(r.value + ':' + r.done); }); } see(i.next()); see(i.next()); see(i.return(9)); see(i.next());"
+    " log.push('sync'); log.join();",
 };
 
 // One program for each of the thirteen traps: the trap counts itself, logs what it was handed and forwards, so the

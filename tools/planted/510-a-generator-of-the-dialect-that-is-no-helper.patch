@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -3597,7 +3597,7 @@
+ 
+ // Closing the inner iterator and then the outer one for a return completion: an error of the first is the call's, and
+ // the outer one is closed under it.
+-function _routine_iterator_helper_close_both(inner, outer) {
++function* _routine_iterator_close_both(inner, outer) {
+   try {
+     %Routine("iterator_close", inner, false);
+   } catch (e) {

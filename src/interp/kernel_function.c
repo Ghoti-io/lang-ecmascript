@@ -263,12 +263,13 @@ static GLECMA_FeatureSet run_time_features(GLECMA_Agent * agent) {
 }
 
 /* compile_source(kind, a, b): the code of a string as a function that runs it, in the current realm. Kind 0 is indirect
- * eval code (clause 19.2.1.1): `a` is the code, read as a Script of the eval goal; kind 1 is CreateDynamicFunction
- * (clause 20.2.1.1.1) for a plain function: `a` is the parameters' text and `b` the body, each read alone and then the
- * function they make, which is the completion of a script of its own text in parentheses. The closure it answers is of
- * the script's top unit; it takes the global object as its `this` and runs in the global environment; calling it
- * runs the code and answers the completion value (eval) or the function (Function). A SyntaxError is thrown for
- * text that is no code. Total over operands: anything but those answers `undefined`. */
+ * eval code (clause 19.2.1.1): `a` is the code, read as a Script of the eval goal; kind 1 and above is
+ * CreateDynamicFunction (clause 20.2.1.1.1) for the function kind GLECMA_DYNFN_* that is one less: `a` is the
+ * parameters' text and `b` the body, each read alone and then the function they make, which is the completion of a
+ * script of its own text in parentheses. The closure it answers is of the script's top unit; it takes the global
+ * object as its `this` and runs in the global environment; calling it runs the code and answers the completion value
+ * (eval) or the function (Function). A SyntaxError is thrown for text that is no code. Total over operands: anything
+ * but those answers `undefined`. */
 GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
   GLECMA_Agent * agent = call->agent;
   GLECMA_Value kv = GLECMA_UNDEFINED, av = GLECMA_UNDEFINED, bv = GLECMA_UNDEFINED;
@@ -277,7 +278,8 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
       glecma_handle_get(agent, call->args[2], &bv) != GLECMA_OK) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
-  bool function = glecma_value_is_number(kv) && glecma_number_value(kv) == 1.0;
+  const double kind = glecma_value_is_number(kv) ? glecma_number_value(kv) : 0.0;
+  bool function = kind >= 1.0 && kind <= 1.0 + (double)GLECMA_DYNFN_ASYNC_GENERATOR;
   if (!glecma_value_is_string(av) || (function && !glecma_value_is_string(bv))) {
     call->failure = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, NULL);
     return call->failure == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;
@@ -317,6 +319,7 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
   if (function) {
     r = glecma_source_create_utf16(units_b, nb, &limits, allocator, &f, &second);
     GLECMA_DynamicFunction df = GLECMA_DYNAMIC_FUNCTION_INIT;
+    df.kind = (uint32_t)kind - 1u;
     df.parameters = first;
     df.body = second;
     if (r == GLECMA_OK) {
@@ -349,6 +352,9 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
     }
     wrapper[n++] = ')';
     r = glecma_source_create_utf16(wrapper, n, &limits, allocator, &f, &wrapped);
+    if (r == GLECMA_OK) {
+      wrapped->dynamic_function = (uint32_t)kind;
+    }
     options.goal = GLECMA_PARSE_SCRIPT;
   } else {
     wrapped = first;
@@ -652,8 +658,8 @@ GLECMA_KernelStatus glecma_kernel_bound_unwrap(GLECMA_KernelCall * call) {
   return GLECMA_KSTATUS_DONE;
 }
 
-/* coroutine_state(object, brand): the state of the generator `object` is (interp/coroutine.h), brand 1 a generator and
- * 2 an async generator; -1 for anything else, which is what their methods refuse. */
+/* coroutine_state(object, brand): the state of the generator `object` is (interp/coroutine.h), brand 1 a generator,
+ * 2 an async generator and 3 an iterator helper; -1 for anything else, which is what their methods refuse. */
 GLECMA_KernelStatus glecma_kernel_coroutine_state(GLECMA_KernelCall * call) {
   GLECMA_Agent * agent = call->agent;
   GLECMA_Value object = GLECMA_UNDEFINED, brand = GLECMA_UNDEFINED, cv = GLECMA_UNDEFINED;
@@ -663,6 +669,7 @@ GLECMA_KernelStatus glecma_kernel_coroutine_state(GLECMA_KernelCall * call) {
   }
   double state = -1;
   const uint32_t flags = glecma_number_value(brand) == 2.0 ? GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC
+      : glecma_number_value(brand) == 3.0 ? GLECMA_UNIT_GENERATOR | GLECMA_COROUTINE_HELPER
       : GLECMA_UNIT_GENERATOR;
   if (glecma_value_is_object(object) && glecma_islot_get(agent, object, GLECMA_ISLOT_COROUTINE, &cv)) {
     const GLECMA_Coroutine * cell = glecma_coroutine_of(agent, cv);

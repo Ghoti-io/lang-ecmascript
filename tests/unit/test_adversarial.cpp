@@ -385,16 +385,31 @@ std::vector<std::string> sweep_programs(const GLECMA_PropertyRow * row) {
       call_program(row, "({a: 1})", "({b: 'c'})")};
 }
 
+// The allocation sweeps make a realm for every step of every row, so they grow with the tables. Each runs a block of the
+// rows, every row in one, and the torture arms run the blocks in shards.
+constexpr size_t SWEEP_BLOCKS = 8;
+
+std::vector<const GLECMA_PropertyRow *> block_rows(size_t block) {
+  const std::vector<const GLECMA_PropertyRow *> rows = function_rows();
+  std::vector<const GLECMA_PropertyRow *> out;
+  for (size_t i = block; i < rows.size(); i += SWEEP_BLOCKS) {
+    out.push_back(rows[i]);
+  }
+  return out;
+}
+
+class AdversarialSweep : public ::testing::TestWithParam<size_t> {};
+
 }  // namespace
 
 // The room a run is given past what its prepared script holds grows from nothing, so the first allocation that does not
 // fit moves through the run one step at a time. A refused step pauses for memory; the host raises the budget, resumes and
 // compares. A refusal outside a step (nothing can be retried there) ends the run with the memory unwind, nothing left.
-TEST(Adversarial, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAnswer) {
-  size_t paused = 0, retried = 0;
+TEST_P(AdversarialSweep, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAnswer) {
+  size_t paused = 0, retried = 0, swept = 0;
   WorldConfig config;
   config.reserve = 0;  // nothing behind the budget, so its refusal is a refusal
-  for (const GLECMA_PropertyRow * row : function_rows()) {
+  for (const GLECMA_PropertyRow * row : block_rows(GetParam())) {
     for (const std::string & program : sweep_programs(row)) {
       if (under_torture() && program != sweep_programs(row)[0]) {
         break;
@@ -407,6 +422,7 @@ TEST(Adversarial, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAnswer) {
         }
         expected = answer_of(r.m.Run(program));
       }
+      swept++;
       for (uint64_t room = 0;; room += (room < 4096 ? 64 : room / 8) * (under_torture() ? 11 : 1)) {
         ASSERT_LT(room, 64u * 1024u * 1024u) << label(row) << ": " << program;
         RowMachine r(row, config);
@@ -432,13 +448,15 @@ TEST(Adversarial, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAnswer) {
       }
     }
   }
-  EXPECT_GT(paused, under_torture() ? 0u : 100u);
-  EXPECT_GT(retried, under_torture() ? 0u : 100u);
+  // A block of the torture arms' sample may hold no row a program reaches.
+  EXPECT_TRUE(swept > 0 || under_torture());
+  EXPECT_GE(paused, swept == 0 ? 0u : under_torture() ? 1u : 100u);
+  EXPECT_GE(retried, swept == 0 ? 0u : under_torture() ? 1u : 100u);
 }
 
-TEST(Adversarial, EveryAllocationFailingInTurnEndsInTheLimitResultAndTheAgentStillRuns) {
-  size_t failures = 0;
-  for (const GLECMA_PropertyRow * row : function_rows()) {
+TEST_P(AdversarialSweep, EveryAllocationFailingInTurnEndsInTheLimitResultAndTheAgentStillRuns) {
+  size_t failures = 0, swept = 0;
+  for (const GLECMA_PropertyRow * row : block_rows(GetParam())) {
     const std::string program = sweep_programs(row)[0];
     std::string expected;
     {
@@ -448,6 +466,7 @@ TEST(Adversarial, EveryAllocationFailingInTurnEndsInTheLimitResultAndTheAgentSti
       }
       expected = answer_of(r.m.Run(program));
     }
+    swept++;
     for (uint64_t at = 1; at < 4000; at += under_torture() ? 101 : 1) {
       RowMachine r(row);
       Ran ran = r.m.Run(program, false, GLECMA_FAULT_OOM, at);
@@ -461,8 +480,11 @@ TEST(Adversarial, EveryAllocationFailingInTurnEndsInTheLimitResultAndTheAgentSti
       expect_usable(again.m, label(row));
     }
   }
-  EXPECT_GT(failures, under_torture() ? 0u : 100u);
+  EXPECT_TRUE(swept > 0 || under_torture());
+  EXPECT_GE(failures, swept == 0 ? 0u : under_torture() ? 1u : 100u);
 }
+
+INSTANTIATE_TEST_SUITE_P(Rows, AdversarialSweep, ::testing::Range(size_t{0}, SWEEP_BLOCKS));
 
 namespace {
 

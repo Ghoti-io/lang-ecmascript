@@ -223,7 +223,7 @@ typedef struct {
   GLECMA_Value initial;
   GLECMA_Value indexed;
   GLECMA_Value privates;
-  GLECMA_Value globals; ///< A slot array of (key, cell) pairs, undefined-padded: the global-binding cells naming this object's properties; strong.
+  GLECMA_Value globals; ///< A slot array of (key, cell) pairs, undefined-padded: the cells that name this object's properties; strong.
 } GLECMA_ProtoInfo;
 
 typedef struct {
@@ -401,12 +401,16 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_cell_new(GLECMA_Agent * agent, GLECMA_C
 GLECMA_INTERNAL_API GLECMA_Result glecma_global_property_cell(GLECMA_Agent * agent, GLECMA_Handle object,
     GLECMA_Handle key, GLECMA_Handle * out_cell, GLECMA_Failure * failure);
 /** @brief Reports a change of the own property `key` of `object` to the
- *  global-binding cells that name it: each is invalidated, counted against
- *  `store`, and unregistered. Plain C, no GC point; cheap when the object has
+ *  cells that name it (a global binding's, the iterator prototypes'): each is
+ *  invalidated, counted against `store` (or the row of the cell's own kind
+ *  for the same store), and unregistered. Plain C, no GC point; cheap when the object has
  *  none (one test of its info word). */
 GLECMA_INTERNAL_API void glecma_global_key_changed(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
     GLECMA_CellStore store);
-/** @brief Whether the object has global-binding cells registered. */
+/** @brief Reports a change of the object's prototype to the iterator cell that
+ *  names it. Plain C, no GC point. */
+GLECMA_INTERNAL_API void glecma_named_prototype_changed(GLECMA_Agent * agent, GLECMA_Value object);
+/** @brief Whether the object has cells of named properties registered. */
 GLECMA_INTERNAL_API bool glecma_object_has_global_cells(GLECMA_Value object);
 /** @brief Invalidates a valid cell, counts it against `store` and reports
  *  it; an invalid one is passed over. Plain C: no GC point. */

@@ -54,8 +54,7 @@ def check(root, dialect):
     if len(set(names)) != len(names) or len(set(ids)) != len(ids):
         raise Failure("delegates.def names an id or a name twice")
     text = open(dialect).read()
-    dialect_text = text
-    functions = set(re.findall(r'^function\s+(\w+)\s*\(', text, re.M))
+    functions = set(re.findall(r'^function\*?\s+(\w+)\s*\(', text, re.M))
     problems = []
     for _, name, _, _ in table:
         if "_routine_" + name not in functions:
@@ -72,7 +71,7 @@ def check(root, dialect):
         for producer in producers:
             if producer.startswith("image:"):
                 # Reached only from a routine of the image (%Routine): the producer is that routine's name.
-                if "function " + producer[len("image:"):] + "(" not in dialect_text:
+                if producer[len("image:"):] not in functions:
                     problems.append("%s: %s is no function of the image" % (name, producer))
                 continue
             if producer.startswith("array:"):

@@ -25,6 +25,7 @@
 #include "builtins/builtins.h"
 #include "env/env.h"
 #include "heap/heap.h"
+#include "key/key.h"
 #include "object/islots.h"
 #include "object/object_internal.h"
 
@@ -83,10 +84,11 @@ typedef struct {
   GLECMA_Value intrinsics;
   GLECMA_Value units;
   GLECMA_Value no_indexed_cell;
+  GLECMA_Value iterator_cell;
   GLECMA_Value host_defined;
 } RealmCell;
 
-#define REALM_WORDS 6u
+#define REALM_WORDS 7u
 
 static void realm_trace(GRHEAP_Tracer * tracer, void * payload) {
   RealmCell * c = payload;
@@ -482,6 +484,39 @@ static GLECMA_Result get_intrinsic(GLECMA_Agent * agent, GLECMA_Handle array, GL
   return glecma_handle_new(agent, v, out, failure);
 }
 
+/* The iterator-prototypes cell (object/cells.def, ITERATOR_PROTOTYPE_INITIAL), once the tables have filled the objects. */
+static GLECMA_Result bind_iterator_cell(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
+  static const GLECMA_Intrinsic named[] = {GLECMA_INTRINSIC_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_ASYNC_ITERATOR_PROTOTYPE,
+    GLECMA_INTRINSIC_ITERATOR_HELPER_PROTOTYPE, GLECMA_INTRINSIC_WRAP_FOR_VALID_ITERATOR_PROTOTYPE,
+    GLECMA_INTRINSIC_GENERATOR_PROTOTYPE, GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE};
+  static const char * const names[] = {"next", "return", "throw"};
+  static const GLECMA_WellKnown symbols[] = {GLECMA_WELL_KNOWN_ITERATOR, GLECMA_WELL_KNOWN_ASYNC_ITERATOR};
+  enum { OBJECTS = sizeof(named) / sizeof(named[0]), NAMES = 3, SYMBOLS = 2 };
+  GLECMA_Handle objects[OBJECTS], keys[NAMES + SYMBOLS], cell = GLECMA_NO_HANDLE;
+  GLECMA_Result r = GLECMA_OK;
+  for (size_t i = 0; r == GLECMA_OK && i < OBJECTS; i++) {
+    r = glecma_realm_intrinsic(agent, realm, named[i], &objects[i], NULL, failure);
+  }
+  for (size_t i = 0; r == GLECMA_OK && i < NAMES; i++) {
+    r = glecma_key_from_latin1(agent, (const uint8_t *)names[i], strlen(names[i]), &keys[i], failure);
+  }
+  for (size_t i = 0; r == GLECMA_OK && i < SYMBOLS; i++) {
+    GLECMA_Handle symbol = GLECMA_NO_HANDLE;
+    r = glecma_symbol_well_known(agent, symbols[i], &symbol, failure);
+    if (r == GLECMA_OK) {
+      r = glecma_key_from_symbol(agent, symbol, &keys[NAMES + i], failure);
+    }
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_object_iterator_cell(agent, objects, OBJECTS, keys, NAMES + SYMBOLS, &cell, failure);
+  }
+  if (r == GLECMA_OK) {
+    RealmCell * rc = realm_h(agent, realm);
+    glecma_store(agent, rc, &rc->iterator_cell, glecma_hv(agent, cell));
+  }
+  return r;
+}
+
 static GLECMA_Result build(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
   GLECMA_Result r;
   GLECMA_Handle array, units, object_proto, function_proto, global, genv, cell;
@@ -576,7 +611,7 @@ static GLECMA_Result build(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Fai
     rc = realm_h(agent, realm);
     glecma_store(agent, rc, &rc->no_indexed_cell, glecma_hv(agent, cell));
   }
-  return GLECMA_OK;
+  return bind_iterator_cell(agent, realm, failure);
 }
 
 GLECMA_Result glecma_realm_create(GLECMA_Agent * agent, GLECMA_RealmKind kind, const GLECMA_FeatureSet * features,
@@ -773,6 +808,7 @@ REALM_WORD_ACCESSOR(global_object, global_object)
 REALM_WORD_ACCESSOR(global_env, global_env)
 REALM_WORD_ACCESSOR(units, units)
 REALM_WORD_ACCESSOR(no_indexed_cell, no_indexed_cell)
+REALM_WORD_ACCESSOR(iterator_cell, iterator_cell)
 REALM_WORD_ACCESSOR(host_defined, host_defined)
 
 GLECMA_Result glecma_realm_set_host_defined(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle value,

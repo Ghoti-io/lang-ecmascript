@@ -1,0 +1,10 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -1638,7 +1638,6 @@
+     return r;
+   }
+   glecma_chain_changed(agent, glecma_hv(agent, object), GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROTOTYPE_CHANGED);
+-  glecma_named_prototype_changed(agent, glecma_hv(agent, object));
+   return glecma_object_ok(failure);
+ }
+ 

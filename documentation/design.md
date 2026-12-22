@@ -1570,7 +1570,10 @@ are seen to fail it.
 functions the property tables hold over operands that log what is asked of them, reads the descriptors and the enumerable keys
 of what comes back, and orders jobs, in the pinned Node and in the test host. Node has more built-ins than the tables, so the
 program first deletes from Node's intrinsics every property the tables lack: a conversion that falls back on a method then takes
-the same path in both. A program that reaches unbuilt work is counted apart and never counts as agreement. A difference is
+the same path in both. Fixed programs follow the random ones; among them, every run of three requests (`next`, `return` and
+`throw`, of a value and of a promise) made at once of each of four async generators, with a tick logged beside each answer,
+so the order of the queue is compared job by job.
+A program that reaches unbuilt work is counted apart and never counts as agreement. A difference is
 `edition` or `v8-defect` with its reason in `tests/data-node-builtins-differences.tsv`, or it fails. It needs a container
 engine, so it is not in `make test`; its generator and wrapper are checked offline by `check-node-selftest`.
 
@@ -3669,8 +3672,9 @@ type is listed as waiting: a row says which test exercises the type under the
 torture modes, and the all-types image names every one.
 
 **The list of brands.** `src/object/brands.def` lists one row per brand an
-object of this engine can carry: its name, the heap type that carries it, and
-the stage that added it. `check-brands` fails a brand the sources define that
+object of this engine can carry: its name, the heap type that carries it (or
+the internal slot, for an ordinary object that is told apart by one), and the
+stage that added it. `check-brands` fails a brand the sources define that
 the list lacks and a row no source defines (the list is the one a class table
 for a serializer is built on, so none may be missed).
 
@@ -3916,6 +3920,31 @@ rejects its promise.
 queue (arrays in the generator object's internal slots) and the steps of clause 27.6.3; the reactions that resume a
 frame after an await; and the async-from-sync iterator of clause 27.1.5. A return to a generator that has not started,
 or has finished, runs no frame.
+
+**Iterator helpers** are generators of the dialect, as clause 27.1.2 has them: `map`, `filter`, `take`, `drop`, `flatMap`
+and `Iterator.concat` each validate their arguments in a plain routine and then call a `function*` of the image, whose
+suspended frame is all the state there is, so a chain waiting between two `next` calls holds no C frame and no guest
+frame. `InitialYield` of a privileged unit makes the object over `%IteratorHelperPrototype%` and marks the frame's cell
+(`GLECMA_COROUTINE_HELPER`), so that the methods of a helper refuse a generator and a generator's refuse a helper. The
+underlying iterator is closed once, by whichever ends the helper first: a `finally` that only a return completion of the
+`yield` enters, a callback's throw, or, when the helper never started, its `return`, which completes the frame before it
+closes. *Rejected:* a state machine in C for each helper, which would need its own trace, its own pause points and its own
+re-entry rule, all of which a frame has. A helper that is running refuses `next` and `return` with a TypeError, which is
+the edition's rule; V8 13.6 instead answers a finished result to a `return` made while an earlier `return` is closing the
+iterator.
+
+**The constructors** `GeneratorFunction` and `AsyncGeneratorFunction` are the `Function` constructor's routine with another
+data word (see "The text `eval` and `Function` compile").
+
+**The brands.** Boolean and Symbol objects, generators, async generators, helpers and the wrapper of `Iterator.from` are
+ordinary objects that an internal slot gives their brand: the second list of `brands.def`, `GLECMA_SLOT_BRAND`.
+`check-brands` holds it to the slots, and to every coroutine brand the dialect tests.
+
+**The validity cell** `iterator_prototype_initial` says that `next`, `return`, `throw`, `@@iterator` and `@@asyncIterator` are
+what realm creation left on the six iterator and generator prototypes, present or absent, and that no prototype of
+theirs was changed. Each realm makes one when its tables are in (`glecma_realm_iterator_cell`); a property added counts as
+defined, because one added in front of an inherited method is found first. No fast path reads it yet: a compiled tier
+that inlines a step of a helper or a generator needs it.
 
 **Jobs** are the run's (see "The internal dialect"): each is a bottom frame the run pushes, so a pause inside one
 returns from the run and resuming goes on with the same drain, and no C frame is held under a job. An exception that
@@ -4216,13 +4245,17 @@ instructions eval code needs for that copy and for a `super()` whose `this` belo
 
 ### The text `eval` and `Function` compile
 
-Indirect `eval` and the `Function` constructor hand their text to one kernel, `compile_source`, and direct eval to
+Indirect `eval` and the constructors `Function`, `GeneratorFunction` and `AsyncGeneratorFunction`
+hand their text to one kernel, `compile_source`, and direct eval to
 `direct_eval_source`; both read and compile it inside the run. It charges one work unit for each code unit of the text before it reads it, so the fuel is a function
 of the text's length and not of the outcome, and the functions written in the text are compiled at their first calls,
 which charge nothing. Each call makes its own evaluation record, so one text evaluated twice has two sets of template
 objects. The text is held to the agent's copy of `GLECMA_Limits`, with `native_stack_bytes` replaced by what the
 context's native limit word leaves when it has one, as a first-call compile is. It is read and compiled under the
-current realm's feature set.
+current realm's feature set. The text a constructor assembles names its function `anonymous`, and that name is no
+binding inside it (clause 20.2.1.1.1 binds none): the source records that it is such a text, the parser reads the name
+without declaring it, on the first parse and on every parse of the function again, and the record is part of the source
+identity, since the same text given to `eval` does bind the name.
 
 **A host sets these caps** with `glecma_engine_set_run_time_limits` on the options a context is made with; they are read
 once, at attach, like every engine option. The caps are `GLECMA_Limits` under its ordinary rules: size-first, any value
@@ -4332,7 +4365,9 @@ script: it delegates, and the interpreter's loop performs the call as a frame.
 
 **Built-in mode.** The compiler has a mode in which the tokenizer's IntrinsicName token (`%Name`) is legal; the image
 tool `glecma-mkimage` is the only caller of the internal tokenizer entry, and `make check-selfhost` fails an image source
-that reaches the entry any other way and a source file of the engine that names it. User source cannot spell an
+that reaches the entry any other way and a source file of the engine that names it. The dialect has no `eval`, no
+`Function`, no class, no closure and no async function, and its only generators are the routines that compute an iterator
+helper, which is what a generator of the image answers; the same gate holds it to that. User source cannot spell an
 intrinsic: the token is an early error outside the mode (the test parses `%Call` as a script, a module and a function
 body). `%Name(args)` lowers to one privileged instruction through the `intrinsic_forms` table of the compiler (`W` a
 destination, `v` a value, `i` an id, `f` flags, `*` a range of registers); privileged instructions (opcodes 192 to 221)
@@ -4469,7 +4504,7 @@ the function rows is its routine id. A constructor is a native function with a s
 dialect bytecode, and the image holds it.
 
 Internal slots of the wrapper, promise, bound-function and iterator objects are private elements keyed by agent-wide
-private names (`src/object/islots.def`), so no brand or heap type is needed for each. The dialect reads and writes them
+private names (`src/object/islots.def`), so no heap type is needed for each. The dialect reads and writes them
 with the slot instructions under the internal-slot brand. A slot holding `undefined` is absent.
 
 The decisions that a reader may overrule:
@@ -4753,9 +4788,11 @@ suites again under the collector's instruments (`test-torture`, `test-mark-tortu
 the time; it runs when a group of changes is finished, and before that whenever a change touches allocation, a barrier, a
 root or the layout of an object. It needs `RELOCATE_PREFIX`, as `test-torture` does. Nothing is in the short form only, and
 nothing left the full one. Measured on a 32-thread x86-64 host with other work on it (32 jobs, the build included):
-`make test` 270 s, `make test-full` 1,737 s over 490 arms, the longest 1,221 s. A long suite is cut into shards
+`make test` 270 to 323 s; `make test-full` 1,868 s without the marking arms, which took 101 s on their own; 623 arms, the
+longest 1,110 s. A long suite is cut into shards
 (`TORTURE_SHARDS_<suite>` in the Makefile), each arm prints its seconds, and an arm has 1,800 s before it is stopped
-as a hang; the suite of that longest arm (`testRun`) was cut in sixteen instead of eight after the measurement.
+as a hang. A shard is a share of the tests, so a sweep that makes a realm for each of its steps is written as one test for
+each block of its work: its cost under torture grows faster than the realm does.
 
 ## Implementation rule
 

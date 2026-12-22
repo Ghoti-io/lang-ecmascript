@@ -1,0 +1,10 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -3774,7 +3774,6 @@
+     return %ResumeGenerator(thisv, 1, undefined);
+   }
+   if (state === 0) {
+-    %coroutine_close(thisv);
+     const underlying = %GetSlot(thisv, 7, 31);
+     if (underlying !== null) {
+       %Routine("iterator_close", underlying, false);

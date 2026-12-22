@@ -8,7 +8,7 @@
 # on a tree that does not compile as surely as on the defect, so for those the
 # planted tree must first build (make test-build): a plant that does not
 # compile is refused, not counted. Each test binary is bounded by
-# PLANT_TEST_TIMEOUT seconds (default 600; passed on as GTEST_FULL_TIMEOUT):
+# PLANT_TEST_TIMEOUT seconds (default 1800; passed on as GTEST_FULL_TIMEOUT):
 # a plant that makes a binary hang is stopped and reported as caught by the
 # time limit, rather than blocking the run forever.
 #
@@ -27,7 +27,7 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/glecma-planted.XXXXXX") || fail "no scratch
 trap 'rm -r "$scratch"' EXIT
 # A signal ends the run: an interrupted gate is never recorded as a catch.
 trap 'exit 130' INT TERM
-GTEST_FULL_TIMEOUT=${PLANT_TEST_TIMEOUT:-600}
+GTEST_FULL_TIMEOUT=${PLANT_TEST_TIMEOUT:-1800}
 export GTEST_FULL_TIMEOUT
 
 fresh_copy() {

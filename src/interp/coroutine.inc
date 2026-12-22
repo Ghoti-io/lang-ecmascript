@@ -67,7 +67,8 @@ static GLECMA_Result coroutine_attach(Run * r, GLECMA_Handle proto, GLECMA_Handl
 }
 
 /* InitialYield (clause 27.5.3.1): the generator object is made, with the function's "prototype" (a data property, so
- * reading it runs nothing), the frame is saved before its body, and the object is what the call answers. */
+ * reading it runs nothing), the frame is saved before its body, and the object is what the call answers. A generator
+ * of the built-in dialect has no function: its object is an iterator helper (clause 27.1.2). */
 static Flow initial_yield(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Agent * agent = r->agent;
   uint64_t refusals_before = grcore_context_memory_refusals(r->context);
@@ -99,7 +100,8 @@ static Flow initial_yield(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   }
   if (s == GLECMA_OK && proto == GLECMA_NO_HANDLE) {
     refresh(r);
-    s = realm_intrinsic(r, (r->unit->flags & GLECMA_UNIT_ASYNC) != 0 ? GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE
+    s = realm_intrinsic(r, r->unit->privileged != 0 ? GLECMA_INTRINSIC_ITERATOR_HELPER_PROTOTYPE
+        : (r->unit->flags & GLECMA_UNIT_ASYNC) != 0 ? GLECMA_INTRINSIC_ASYNC_GENERATOR_PROTOTYPE
         : GLECMA_INTRINSIC_GENERATOR_PROTOTYPE, &proto);
   }
   refresh(r);

@@ -999,6 +999,29 @@ Every operation on a proxy runs a routine of the image; there is no fast path. A
 costs more than one with a trap because the forwarded [[Set]] keeps the proxy as the receiver, so the target's
 [[Set]] asks the proxy for its property and defines it, two more routines.
 
+A generator walked by a loop, through a chain of iterator helpers, and through the same work written by hand in the loop,
+the best of three full runs of the same program in the same image on a loaded shared host (spread 13 to 58 percent, so
+the figures show ratios only; the empty loop 4,568 ns an iteration in the best run). An iteration is one value the
+generator yields:
+
+| Case | ns an iteration | instructions an iteration |
+| --- | --- | --- |
+| `for-of` over a generator | 7,807 | 62 |
+| `map`, `filter` and `take` written by hand in the loop | 10,245 | 76 |
+| `.map(f).filter(g).take(n)` | 21,156 | 240 |
+
+A chain of three helpers costs about twice the loop written by hand: each value crosses three more suspended frames and
+two calls of a callback, and each crossing makes a result object. This is what a compiled tier that inlines a helper's
+step is judged against.
+
+The iterator and generator properties, and the validity cell over their prototypes, make a realm larger
+(`bench/realms.c`, 1,000 realms, one run before and one after on the same loaded host):
+
+| Build | ns to create one | heap bytes each | objects each |
+| --- | --- | --- | --- |
+| before | 503,536 | 85,595 | 899 |
+| with them | 543,999 | 103,174 | 1,089 |
+
 ### `caller` and `arguments` of sloppy functions (before and after)
 
 `bench/builtins.c` and `bench/interp.c`, release build in the pinned build image, before and after plain sloppy

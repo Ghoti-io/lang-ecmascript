@@ -80,6 +80,12 @@ struct GLECMA_Source {
                                          ///< boundary at or after
                                          ///< `i * interval`.
   size_t checkpoint_count;    ///< Entries in `checkpoints`.
+  uint32_t dynamic_function;  ///< 0, or one more than the GLECMA_DYNFN_ kind of
+                              ///< the function CreateDynamicFunction made this
+                              ///< text for: `(`, the function expression, `)`.
+                              ///< Its name is not bound inside it (clause
+                              ///< 20.2.1.1.1 binds none). Set once, before the
+                              ///< first parse.
 };
 
 /**

@@ -1,2 +1,3 @@
 # Disagreements of tools/check-node-builtins.py that are not defects of this library: program id, class (edition or v8-defect), reason.
 # A defect is fixed with a test, never listed; a row that classifies nothing fails.
+builtins:000905	v8-defect	AsyncGeneratorUnwrapYieldResumption: a return of a promise that rejects resumes `yield*` with a throw; V8 13.6 calls the inner next instead (SpiderMonkey 158 and JavaScriptCore 2.54 answer as this library does)

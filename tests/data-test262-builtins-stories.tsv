@@ -63,7 +63,7 @@ test/built-ins/Function/prototype/apply/this-not-callable-realm.js	10	holds a re
 test/built-ins/Object/getOwnPropertyDescriptors/order-after-define-property.js	10	holds a regular expression literal
 test/built-ins/Error/isError/non-error-objects-other-realm.js	10	holds a regular expression literal
 test/built-ins/Function/prototype/bind/get-fn-realm.js	12	constructs a Date
-test/built-ins/Object/prototype/toString/symbol-tag-non-str-proxy-function.js	7	needs GeneratorFunction.prototype @@toStringTag
+test/built-ins/Object/prototype/toString/symbol-tag-non-str-proxy-function.js	8	needs the AsyncFunction constructor
 test/built-ins/Proxy/deleteProperty/trap-is-null-target-is-proxy.js	10	holds a regular expression literal
 test/built-ins/Proxy/get/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
 test/built-ins/Proxy/has/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
@@ -72,3 +72,10 @@ test/built-ins/Proxy/isExtensible/trap-is-missing-target-is-proxy.js	10	holds a 
 test/built-ins/Proxy/set/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
 test/built-ins/Proxy/property-order.js	6	calls Array.prototype.indexOf
 test/built-ins/Proxy/revocable/revocation-function-property-order.js	6	calls Array.prototype.indexOf
+test/built-ins/GeneratorFunction/is-a-constructor.js	6	its harness file calls Array.prototype.forEach
+test/built-ins/AsyncGeneratorFunction/is-a-constructor.js	6	its harness file calls Array.prototype.forEach
+test/built-ins/Iterator/concat/many-arguments.js	6	calls Array.prototype.concat
+test/built-ins/Iterator/prototype/drop/limit-tonumber.js	6	converts an array to a number
+test/built-ins/Iterator/from/get-return-method-when-call-return.js	10	its harness file holds a regular expression literal
+test/built-ins/Iterator/from/return-method-calls-base-return-method.js	10	its harness file holds a regular expression literal
+test/built-ins/Iterator/from/return-method-throws-for-invalid-this.js	10	its harness file holds a regular expression literal

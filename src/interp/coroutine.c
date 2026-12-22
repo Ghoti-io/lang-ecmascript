@@ -100,7 +100,8 @@ GLECMA_Result glecma_coroutine_new(GLECMA_Agent * agent, GLECMA_Unit * unit, GLE
   }
   GLECMA_Coroutine * c = cell;
   c->state = GLECMA_COROUTINE_RUNNING;
-  c->flags = unit->flags & (GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC);
+  c->flags = (unit->flags & (GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) |
+      (unit->privileged != 0 ? GLECMA_COROUTINE_HELPER : 0u);
   c->count = count;
   c->reserved = 0;
   GLECMA_Value o = GLECMA_UNDEFINED;

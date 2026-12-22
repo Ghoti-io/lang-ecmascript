@@ -142,3 +142,7 @@ GLECMA_ECODE(PROXY_OWNKEYS_MISSING, 0x4DC, TYPE, "proxy ownKeys trap result lack
 GLECMA_ECODE(PROXY_OWNKEYS_EXTRA, 0x4DD, TYPE, "proxy ownKeys trap result has a key a non-extensible target lacks")
 GLECMA_ECODE(PROXY_CONSTRUCT_RESULT, 0x4DE, TYPE, "proxy construct trap returned a value that is not an object")
 GLECMA_ECODE(PROXY_REQUIRES_NEW, 0x4DF, TYPE, "Constructor Proxy requires 'new'")
+GLECMA_ECODE(ITERATOR_REQUIRES_NEW, 0x4E0, TYPE, "Constructor Iterator requires 'new'")
+GLECMA_ECODE(ITERATOR_ABSTRACT, 0x4E1, TYPE, "Abstract class Iterator not directly constructable")
+GLECMA_ECODE(ITERATOR_LIMIT, 0x4E2, RANGE, "the limit of an iterator helper must be a number that is not negative")
+GLECMA_ECODE(REDUCE_OF_NOTHING, 0x4E3, TYPE, "Reduce of a done iterator with no initial value")

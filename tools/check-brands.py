@@ -13,6 +13,11 @@ reference, whose type a host makes with GLECMA_FOREIGN_REF_TYPE
 (src/object/host.h). Each must have a row, and each row must name one of them,
 under the heap type's own name. A row's story is a number.
 
+A brand carried by an internal slot is a GLECMA_SLOT_BRAND row. It must name a
+slot of src/object/islots.def, no two rows may name one brand (the slot and,
+for a suspended frame, the coroutine brand), and every coroutine brand the
+dialect asks the kernel coroutine_state for must have a row.
+
 Usage: check-brands.py [root]
 """
 import re
@@ -94,9 +99,29 @@ for d in disjuncts:
 if "GLECMA_FOREIGN_REF_TYPE" in read(root + "/src/object/host.h"):
     defined.add(FOREIGN)
 
+# The brands an internal slot carries.
+slot_rows = re.findall(r"GLECMA_SLOT_BRAND\(\s*([A-Z0-9_]+)\s*,\s*\"[^\"]+\"\s*,\s*([A-Z0-9_]+)\s*,\s*(\d+)\s*,\s*\d+\s*\)", defs)
+if not slot_rows or len(re.findall(r"^GLECMA_SLOT_BRAND\(", defs, flags=re.M)) != len(slot_rows):
+    fail("a slot row is malformed or the list holds none")
+slots = set(re.findall(r"^GLECMA_ISLOT\((\w+),", read(root + "/src/object/islots.def"), flags=re.M))
+for name, slot, coroutine in slot_rows:
+    if slot not in slots:
+        fail("row %s names the slot %s, which src/object/islots.def lacks" % (name, slot))
+    if (slot == "COROUTINE") != (coroutine != "0"):
+        fail("row %s: a coroutine brand goes with the slot COROUTINE and with no other" % name)
+if len(set(r[0] for r in slot_rows) | set(r[0] for r in rows)) != len(slot_rows) + len(rows):
+    fail("a brand appears in two rows")
+if len(set((r[1], r[2]) for r in slot_rows)) != len(slot_rows):
+    fail("two rows name one slot and coroutine brand")
+asked = set(re.findall(r"%coroutine_state\(\w+, (\d+)\)", read(root + "/src/builtins/routines.js")))
+if not asked:
+    fail("the dialect asks for no coroutine brand; the pattern has rotted")
+for n in sorted(asked - set(r[2] for r in slot_rows)):
+    fail("the dialect tests the coroutine brand %s and src/object/brands.def has no row for it" % n)
+
 listed = set(r[1] for r in rows)
 for name in sorted(defined - listed):
     fail("the sources define the brand of heap type '%s' and src/object/brands.def has no row for it" % name)
 for name in sorted(listed - defined):
     fail("src/object/brands.def has a row for '%s' and no source defines it" % name)
-print("check-brands: %d brands, each listed and each defined" % len(rows))
+print("check-brands: %d brands of a heap type and %d of an internal slot, each listed and each defined" % (len(rows), len(slot_rows)))

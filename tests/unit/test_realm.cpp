@@ -73,12 +73,14 @@ TEST(Intrinsics, TheEnumIsTheListAndEveryRowIsNamed) {
     EXPECT_TRUE(names.insert(n).second) << n << " twice";
     if (glecma_intrinsic_filled_by(which) == nullptr) {
       populated++;
+    } else if (which == GLECMA_INTRINSIC_FOR_IN_ITERATOR_PROTOTYPE) {
+      EXPECT_STREQ(glecma_intrinsic_filled_by(which), "never") << "no program can reach the object";
     } else {
       EXPECT_EQ(std::string(glecma_intrinsic_filled_by(which)).substr(0, 3), "M4 ") << n << " is pending for M4";
     }
   }
   EXPECT_EQ(names.size(), static_cast<size_t>(GLECMA_INTRINSIC_COUNT));
-  EXPECT_EQ(populated, 50) << "what realm creation populates: M2's, M3's and the fundamental objects'";
+  EXPECT_EQ(populated, 55) << "what realm creation populates: M2's, M3's and the fundamental objects'";
   EXPECT_EQ(glecma_intrinsic_name(GLECMA_INTRINSIC_COUNT), nullptr);
   EXPECT_STREQ(glecma_intrinsic_name(GLECMA_INTRINSIC_OBJECT_PROTOTYPE), "%Object.prototype%");
   EXPECT_STREQ(glecma_intrinsic_feature(GLECMA_INTRINSIC_INTRINSICS_TEST_ONLY), "intrinsics-test-only");

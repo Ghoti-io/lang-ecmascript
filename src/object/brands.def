@@ -22,7 +22,18 @@
  *
  * The foreign reference is the one brand whose heap type is the host's: its
  * name is the host's, and the row says so.
+ *
+ * A brand an ordinary object carries by an internal slot rather than by its
+ * heap type is a row of the second list: GLECMA_SLOT_BRAND(id, "what the
+ * object is", slot of islots.def, coroutine brand, story). Objects whose slot
+ * is COROUTINE differ by what the suspended frame computes: the number is the
+ * second argument of the kernel coroutine_state, 0 for any other slot. An
+ * includer that reads only the heap types leaves the macro undefined.
  */
+
+#ifndef GLECMA_SLOT_BRAND
+#define GLECMA_SLOT_BRAND(id, what, slot, coroutine, story)
+#endif
 
 GLECMA_BRAND(ORDINARY_OBJECT, "lang-ecmascript ordinary object", 4)
 GLECMA_BRAND(NATIVE_FUNCTION, "lang-ecmascript native function", 6)
@@ -33,3 +44,12 @@ GLECMA_BRAND(HOST_OBJECT, "lang-ecmascript host object", 6)
 GLECMA_BRAND(FOREIGN_REFERENCE, "(named by the host: GLECMA_FOREIGN_REF_TYPE)", 6)
 GLECMA_BRAND(PROXY, "lang-ecmascript proxy", 3)
 GLECMA_BRAND(NAMESPACE, "lang-ecmascript module namespace", 1)
+
+GLECMA_SLOT_BRAND(BOOLEAN_WRAPPER, "Boolean object", BOOLEAN_DATA, 0, 2)
+GLECMA_SLOT_BRAND(SYMBOL_WRAPPER, "Symbol object", SYMBOL_DATA, 0, 2)
+GLECMA_SLOT_BRAND(GENERATOR, "generator", COROUTINE, 1, 7)
+GLECMA_SLOT_BRAND(ASYNC_GENERATOR, "async generator", COROUTINE, 2, 7)
+GLECMA_SLOT_BRAND(ITERATOR_HELPER, "iterator helper", COROUTINE, 3, 7)
+GLECMA_SLOT_BRAND(WRAP_FOR_VALID_ITERATOR, "wrapper made by Iterator.from", ITERATED, 0, 7)
+
+#undef GLECMA_SLOT_BRAND

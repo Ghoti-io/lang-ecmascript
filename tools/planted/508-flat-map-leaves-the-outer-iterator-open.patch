@@ -1,0 +1,10 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -3604,7 +3604,6 @@
+     %Routine("iterator_close", outer, true);
+     throw e;
+   }
+-  %Routine("iterator_close", outer, false);
+ }
+ 
+ function* _routine_iterator_helper_flat_map(iterator, next, mapper) {

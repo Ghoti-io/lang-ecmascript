@@ -135,6 +135,7 @@ typedef struct GLECMA_BSpec {
 #define GLECMA_BDECL_CATCH_PARAM 7u
 #define GLECMA_BDECL_FUNCTION_NAME 8u ///< A function expression's own name, inside its scope.
 #define GLECMA_BDECL_CLASS_NAME 9u    ///< A class's inner name binding, inside its scope.
+#define GLECMA_BDECL_NONE 0u          ///< Never in an event: a name that is read and binds nothing.
 #define GLECMA_BDECL_IMPORT 10u       ///< The local name an import declaration binds.
 #define GLECMA_BDECL_CATCH_PATTERN_PARAM 11u ///< A name bound by a catch parameter that is a pattern: no var may redeclare it (Annex B.3.4).
 ///@}

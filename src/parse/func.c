@@ -268,7 +268,11 @@ PExpr parse_function_expression(Parser * p, size_t start, bool is_async) {
     // A function expression's name is read as the function's own code reads it.
     const uint32_t saved = p->flags;
     p->flags = parser_function_flags(fn, saved);
-    id = parse_binding_identifier(p, GLECMA_BDECL_FUNCTION_NAME).node;
+    // `anonymous`, the name CreateDynamicFunction writes, is no binding: the
+    // function of such a text begins after its opening parenthesis.
+    const bool unbound = p->source->dynamic_function != 0 && start == 1u;
+    id = parse_binding_identifier(p,
+        unbound ? GLECMA_BDECL_NONE : GLECMA_BDECL_FUNCTION_NAME).node;
     p->flags = saved;
   }
   PExpr function = function_rest(p, start, fn, id,

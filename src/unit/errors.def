@@ -84,3 +84,7 @@ GLECMA_ERROR(PROXY_OWNKEYS_MISSING, "TypeError", "proxy ownKeys trap result lack
 GLECMA_ERROR(PROXY_OWNKEYS_EXTRA, "TypeError", "proxy ownKeys trap result has a key a non-extensible target lacks")
 GLECMA_ERROR(PROXY_CONSTRUCT_RESULT, "TypeError", "proxy construct trap returned a value that is not an object")
 GLECMA_ERROR(PROXY_REQUIRES_NEW, "TypeError", "Constructor Proxy requires 'new'")
+GLECMA_ERROR(ITERATOR_REQUIRES_NEW, "TypeError", "Constructor Iterator requires 'new'")
+GLECMA_ERROR(ITERATOR_ABSTRACT, "TypeError", "Abstract class Iterator not directly constructable")
+GLECMA_ERROR(ITERATOR_LIMIT, "RangeError", "the limit of an iterator helper must be a number that is not negative")
+GLECMA_ERROR(REDUCE_OF_NOTHING, "TypeError", "Reduce of a done iterator with no initial value")

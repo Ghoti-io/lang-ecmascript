@@ -13,9 +13,9 @@ I	BigInt	21.2	BigInt	started		4
 M	Math (incl. f16round, sumPrecise)	21.3	Math	pending		4
 T	String, string iterator, Annex B substr, trimLeft/trimRight, HTML methods	22.1, B.2.2	String, StringIteratorPrototype; annexB: String	started		5
 A	Array, array iterator (incl. by-copy methods, fromAsync in story 8)	23.1 (no Annex B section)	Array, ArrayIteratorPrototype; annexB: Array	started	array_is_array	6 (fromAsync: 8)
-IT	%IteratorPrototype%, Iterator, helpers, Iterator.concat, %AsyncIteratorPrototype%, async-from-sync	27.1	Iterator, AsyncIteratorPrototype, AsyncFromSyncIteratorPrototype	started		7
-GN	GeneratorFunction, generator objects	27.3, 27.5	GeneratorFunction, GeneratorPrototype	started		7
-AG	AsyncGeneratorFunction, async generator objects	27.4, 27.6	AsyncGeneratorFunction, AsyncGeneratorPrototype	started		7
+IT	%IteratorPrototype%, Iterator, helpers, Iterator.concat, %AsyncIteratorPrototype%, async-from-sync	27.1	Iterator, AsyncIteratorPrototype, AsyncFromSyncIteratorPrototype	done		7
+GN	GeneratorFunction, generator objects	27.3, 27.5	GeneratorFunction, GeneratorPrototype	done		7
+AG	AsyncGeneratorFunction, async generator objects	27.4, 27.6	AsyncGeneratorFunction, AsyncGeneratorPrototype	done		7
 PR	Promise (incl. try, withResolvers) and promise jobs	27.2, 9.5	Promise	started		8
 AF	AsyncFunction	27.7	AsyncFunction	started		8
 J	JSON (source text access, rawJSON)	25.5	JSON	pending		9

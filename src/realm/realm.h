@@ -203,7 +203,8 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_realm_set_intrinsic(GLECMA_Agent * agen
     GLECMA_Intrinsic which, GLECMA_Handle value);
 
 /** @brief The realm's global object, global environment, unit-record table,
- *  and no-indexed-property cell, each in a new handle. */
+ *  no-indexed-property cell and iterator-prototypes cell, each in a new
+ *  handle. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_global_object(GLECMA_Agent * agent, GLECMA_Handle realm,
     GLECMA_Handle * out, GLECMA_Failure * failure);
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_global_env(GLECMA_Agent * agent, GLECMA_Handle realm,
@@ -211,6 +212,8 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_realm_global_env(GLECMA_Agent * agent, 
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_units(GLECMA_Agent * agent, GLECMA_Handle realm,
     GLECMA_Handle * out, GLECMA_Failure * failure);
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_no_indexed_cell(GLECMA_Agent * agent, GLECMA_Handle realm,
+    GLECMA_Handle * out, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_iterator_cell(GLECMA_Agent * agent, GLECMA_Handle realm,
     GLECMA_Handle * out, GLECMA_Failure * failure);
 
 /** @brief The realm's [[HostDefined]] word (undefined at first) and its

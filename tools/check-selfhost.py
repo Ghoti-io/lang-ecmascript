@@ -7,7 +7,9 @@
     engine that names either is a way for a source that is not the image's to reach the dialect.
   * The dialect source holds only what the dialect has: every `%Name(` it writes is an instruction of the privileged
     set or a kernel of src/interp/kernels.def; it has no eval, no Function constructor, no import, no with, no
-    class, no generator and no closure (the compiler refuses them as well; this says it before a build).
+    class and no closure (the compiler refuses them as well; this says it before a build).
+  * A generator of the dialect answers an iterator helper (interp/coroutine.h), so only the routines
+    `_routine_iterator_helper_<name>` are generators, and `yield` appears in no other function.
   * Every instruction of the privileged set that the dialect can spell (a form in the compiler's table) is the
     catalog's, and every privileged instruction has a form or is listed as one the dialect does not spell.
 
@@ -61,6 +63,7 @@ def main():
     for name in sorted(used):
         if name not in forms and name not in kernels:
             problems.append("the dialect spells %%%s, which is no instruction form and no kernel" % name)
+    code = re.sub(r'^function\* _routine_iterator_helper_\w+\(.*?^}\n', '', code, flags=re.M | re.S)
     for word in ("eval", "Function", "import", "with", "class", "yield", "async", "await", "function*", "=>"):
         if re.search(r'(?<![\w$])%s(?![\w$])' % re.escape(word), code) and word not in ("=>",):
             problems.append("the dialect uses `%s`" % word)

@@ -155,7 +155,9 @@ def main():
                 if f['fkind'] not in ('UNIT',):
                     bad('line %d: a fast path on a row that is not a UNIT' % r.line)
             if f['role'] != 'DATA':
-                want = ('get ' if f['role'] == 'GETTER' else 'set ') + key
+                # SetFunctionName (clause 10.2.9) gives a symbol's description in brackets.
+                named = re.sub(r'^@@(\w+)$', r'[Symbol.\1]', key)
+                want = ('get ' if f['role'] == 'GETTER' else 'set ') + named
                 if bt.unquote(f['name']) != want:
                     bad('line %d: accessor half %s is named %r, not %r' % (r.line, f['row'], bt.unquote(f['name']), want))
                 if f['role'] == 'SETTER' and not (previous and previous.kind == 'FUNCTION' and previous.f['role'] == 'GETTER' and

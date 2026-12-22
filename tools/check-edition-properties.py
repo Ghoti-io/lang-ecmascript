@@ -378,6 +378,9 @@ def build_inventory(root, spec_rows, catalog):
             (r["owner"] == "Global" and r["length"] == "" and r["key"] in ("globalThis", "Infinity", "NaN", "undefined",
                                                                            "Atomics", "JSON", "Math", "Reflect")) else r["role"]
         slot = (owner, r["key"], role_class)
+        if r["key"] == "constructor" and slot not in props:
+            # A constructor that is no global has its function row here, on its prototype object.
+            slot = (owner, r["key"], r["role"])
         tp = props.get(slot)
         seen.add(slot)
         status = "built" if tp else "pending"

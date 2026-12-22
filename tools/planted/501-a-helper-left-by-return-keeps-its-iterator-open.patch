@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -3495,7 +3495,7 @@
+       %Routine("iterator_close", iterator, true);
+       throw e;
+     }
+-    let left = true;
++    let left = false;
+     try {
+       yield mapped;
+       left = false;

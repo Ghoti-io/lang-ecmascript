@@ -25,7 +25,8 @@
  * scalar built-in with its layer-1 fast path, the same call with the agent forced to the general path (the dialect's
  * steps), the same call to a built-in that is a kernel bound directly, and a callback-heavy built-in (a join over
  * objects whose toString is script). A second group reads and writes a property through a proxy, with and without a
- * trap, beside the same on the object. Each case is a script of one loop compiled and run in a realm with the built-ins,
+ * trap, beside the same on the object, and a third walks a generator through a chain of iterator helpers and through the
+ * same work written by hand. Each case is a script of one loop compiled and run in a realm with the built-ins,
  * timed from the run's start to its end, and reported as nanoseconds an iteration; the empty loop is measured first, and
  * the call's own cost is the case's figure less the empty loop's.
  *
@@ -115,7 +116,7 @@ static MeasureFigure measure_script(const char * text, int64_t n, bool general_o
 static void with_n(char * out, size_t cap, const char * body, int64_t n) {
   char * o = out;
   for (const char * c = body; *c != '\0' && o < out + cap - 24; c++) {
-    if (c[0] == 'N' && (c[1] == ';' || c[1] == ' ' || c[1] == ')') && (c == body || c[-1] == ' ' || c[-1] == '<')) {
+    if (c[0] == 'N' && (c[1] == ';' || c[1] == ' ' || c[1] == ')') && (c == body || c[-1] == ' ' || c[-1] == '<' || c[-1] == '(')) {
       o += snprintf(o, 24, "%lld", (long long)n);
     } else {
       *o++ = *c;
@@ -200,6 +201,17 @@ int main(int argc, char ** argv) {
          " s = i;", m, false, 1);
   report("set through a proxy with a set trap", "var p = new Proxy({a: 1}, {set: function (t, k, v) { t[k] = v; return true; }});"
          " var s = 0; for (var i = 0; i < N; i++) { p.a = i; } s = i;", m, false, 1);
+  /* A chain of iterator helpers over a generator, beside the same work as one loop written by hand over the same generator
+   * and beside the bare walk of it: an iteration is one value the generator yields. */
+  const char * gen = "function* g(n) { for (var i = 0; i < n; i++) yield i; } var s = 0; ";
+  char body[1024];
+  snprintf(body, sizeof(body), "%sfor (var x of g(N )) { s += x; } s = N ;", gen);
+  report("for-of over a generator", body, n, false, 1);
+  snprintf(body, sizeof(body), "%svar c = 0; for (var x of g(N )) { var y = x * 2; if (y %% 3 !== 0) { if (c++ >= N ) break; s += y; } } s = N ;", gen);
+  report("map, filter and take by hand over a generator", body, n, false, 1);
+  snprintf(body, sizeof(body), "%sfor (var y of g(N ).map(function (x) { return x * 2; }).filter(function (y) { return y %% 3 !== 0; })"
+           ".take(N )) { s += y; } s = N ;", gen);
+  report("map, filter and take of a generator's helpers", body, n, false, 1);
   printf("(sink %llx)\n", (unsigned long long)sink);
   return 0;
 }

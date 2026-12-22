@@ -55,11 +55,16 @@ extern "C" {
 #define GLECMA_COROUTINE_AWAIT 4u   ///< Suspended at an `await`.
 ///@}
 
+/** @brief A bit of GLECMA_Coroutine.flags: a generator of the built-in dialect, which an iterator helper is (clause
+ *   27.1.2). Its [[GeneratorBrand]] is not a script generator's, so neither prototype's methods take the other's. */
+#define GLECMA_COROUTINE_HELPER 0x80000000u
+
 /** @brief The cell. */
 typedef struct GLECMA_Coroutine {
   GLECMA_Unit * unit;  ///< Counted; NULL once completed (and in a cell not yet filled).
   uint32_t state;      ///< One of GLECMA_COROUTINE_*.
-  uint32_t flags;      ///< The unit's GLECMA_UNIT_GENERATOR and GLECMA_UNIT_ASYNC bits, kept after completion.
+  uint32_t flags;      ///< The brand: the unit's GLECMA_UNIT_GENERATOR and GLECMA_UNIT_ASYNC bits, and
+                       ///< GLECMA_COROUTINE_HELPER; kept after completion.
   uint32_t count;      ///< The frame's words.
   uint32_t reserved;
   GLECMA_Value owner;  ///< The object that names the cell.
