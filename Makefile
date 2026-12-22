@@ -440,7 +440,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-edition-properties check-test262-exec check-test262-builtins check-test262-builtins-whole check-limit-names check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
 .PHONY: check-node-builtins check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
-.PHONY: all install test test-full test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
+.PHONY: all install test test-full test-units test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
 check-aliasing: ## Fail if -Wstrict-aliasing is not armed at level 1
@@ -769,15 +769,18 @@ check-planted-patches: ## Fail if a registered planted defect's patch no longer 
 	@tools/check-planted-patches.sh --selftest
 	@tools/check-planted-patches.sh .
 
-check-gtest-full: ## Prove full-suite selection, zero-test rejection and the per-binary time limit
+check-gtest-full: ## Prove full-suite selection, zero-test rejection, the per-binary time limit, and that a failing arm is reported and counted
 	@tools/run-gtest-full.sh --selftest
+	@tools/check-arms.sh --selftest $(BUILD_DIR)/arms
 
-test: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TIMING_EXECUTABLES) $(TEST_GATES) ## Build and run the tests and every gate but the torture gates; what every change passes (the timing suites are built, not run)
-	@for test_exe in $(TEST_EXECUTABLES); do \
-		test_name=$$(basename $$test_exe $(EXE_EXTENSION)); \
-		printf '\n### Running %s ###\n\n' "$$test_name"; \
-		LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $$test_exe || exit 1; \
-	done
+test: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TIMING_EXECUTABLES) $(TEST_GATES) test-units ## Build and run the tests and every gate but the torture gates; what every change passes (the timing suites are built, not run)
+
+# Every unit suite is an arm (see "The torture gates"), so the suites run beside each other. The sub-make keeps going
+# past a failing arm: every suite that fails prints its log, and the status is the failure's. Then the arms are
+# counted: the tests they completed are the tests the binaries list.
+test-units: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run every unit suite, many at once; the log of each one that fails is printed whole
+	+@$(MAKE) --no-print-directory -k $(TORTURE_PARALLEL) unit-arms ARM_RUN=$(ARM_RUN)
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-arms.sh $(ARM_DIR) unit $(TEST_EXECUTABLES)
 
 test-full: test $(TORTURE_GATES) ## Everything `make test` runs, and the torture gates (needs RELOCATE_PREFIX)
 
@@ -790,15 +793,9 @@ test-timing: $(APP_DIR)/$(TARGET) $(TIMING_EXECUTABLES) ## Run the wall-clock ra
 		LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $$test_exe || exit 1; \
 	done
 
-test-quiet: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run tests, one line per suite
-	@for test_exe in $(TEST_EXECUTABLES); do \
-		output=$$(LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh $$test_exe 2>&1); \
-		rc=$$?; \
-		if [ $$rc -ne 0 ]; then printf '%s\n' "$$output"; exit $$rc; fi; \
-		summary=$$(printf '%s\n' "$$output" | grep '^run-gtest-full: completed ' | tail -1); \
-		if [ -z "$$summary" ]; then printf '%s\n' "$$output"; exit 2; fi; \
-		printf '%s: %s\n' "$$(basename $$test_exe $(EXE_EXTENSION))" "$$summary"; \
-	done
+test-quiet: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run every unit suite, many at once, starting no other once one has failed
+	+@$(MAKE) --no-print-directory $(TORTURE_PARALLEL) unit-arms ARM_RUN=$(ARM_RUN)
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-arms.sh $(ARM_DIR) unit $(TEST_EXECUTABLES)
 
 test-valgrind: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run the tests under Valgrind
 ifeq ($(OS_NAME), Linux)
@@ -898,10 +895,20 @@ arm-weak-$(1)-$(2): $(APP_DIR)/$(1)$(EXE_EXTENSION)
 
 endef
 
+# $(1) suite, $(2) shard number: the suite as `make test` runs it, with none of the heap's instruments.
+define UNIT_ARM
+.PHONY: arm-unit-$(1)-$(2)
+arm-unit-$(1)-$(2): $(APP_DIR)/$(1)$(EXE_EXTENSION)
+	@LD_LIBRARY_PATH="$$(TEST_LD_PATH)" tools/run-arm.sh $$(ARM_DIR)/unit-$(1)-$(2).log $(call arm-shard-word,$(1),$(2)) $$<
+
+endef
+
+$(foreach t,$(TEST_NAMES),$(foreach i,$(call arm-shards,$(t)),$(eval $(call UNIT_ARM,$(t),$(i)))))
 $(foreach m,torture mark,$(foreach g,$(TORTURE_GRANULES),$(foreach t,$(TORTURE_SUITES),$(foreach i,$(call arm-shards,$(t)),$(eval $(call GRANULE_ARM,$(m),$(g),$(t),$(i)))))$(eval $(call GRANULE_CHECK,$(m),$(g)))))
 $(foreach t,$(TORTURE_SUITES),$(foreach i,$(call arm-shards,$(t)),$(eval $(call WEAK_ARM,$(t),$(i)))))
 
-.PHONY: torture-arms mark-arms weak-arms
+.PHONY: torture-arms mark-arms weak-arms unit-arms
+unit-arms: $(foreach t,$(TEST_NAMES),$(foreach i,$(call arm-shards,$(t)),arm-unit-$(t)-$(i)))
 torture-arms: $(foreach g,$(TORTURE_GRANULES),granule-torture-$(g))
 mark-arms: $(foreach g,$(TORTURE_GRANULES),granule-mark-$(g))
 weak-arms: $(foreach t,$(TORTURE_SUITES),$(foreach i,$(call arm-shards,$(t)),arm-weak-$(t)-$(i)))

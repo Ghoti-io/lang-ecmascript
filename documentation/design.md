@@ -4787,8 +4787,12 @@ table gates, test262 and the fuzz replay. `make test-full` is `make test` and th
 suites again under the collector's instruments (`test-torture`, `test-mark-torture`, `test-weak-poison`), which are most of
 the time; it runs when a group of changes is finished, and before that whenever a change touches allocation, a barrier, a
 root or the layout of an object. It needs `RELOCATE_PREFIX`, as `test-torture` does. Nothing is in the short form only, and
-nothing left the full one. Measured on a 32-thread x86-64 host with other work on it (32 jobs, the build included):
-`make test` 270 to 323 s; `make test-full` 1,868 s without the marking arms, which took 101 s on their own; 623 arms, the
+nothing left the full one. Each unit suite is an arm of `test-units`, as each suite is of a torture gate, so the suites run
+beside each other: an arm keeps its own log and prints it whole when the suite fails, the others still run, and the exit
+status is the failure's; then `tools/check-arms.sh` compares the tests the arms completed with the tests the binaries
+list, so a shard nobody ran is a failure too. Its selftest plants an arm that fails, crashes, hangs, runs nothing or is
+missing. Measured on a 32-thread x86-64 host with other work on it (32 jobs, the build included):
+`make test` 423 s, of which the unit suites are about 100 (454 s when they ran one after another); `make test-full` 1,868 s without the marking arms, which took 101 s on their own; 623 arms, the
 longest 1,110 s. A long suite is cut into shards
 (`TORTURE_SHARDS_<suite>` in the Makefile), each arm prints its seconds, and an arm has 1,800 s before it is stopped
 as a hang. A shard is a share of the tests, so a sweep that makes a realm for each of its steps is written as one test for

@@ -248,7 +248,7 @@ dictionary. `make bench` reports the throughput of the source decoder, the token
 Module goal included) and the function re-parse over small seed files, and, over the real-world corpus,
 the decoder, tokenizer, parser and tree destruction with each case's peak memory.
 
-`make test` is what every change passes. `make test-full RELOCATE_PREFIX=<prefix2>` runs all of it and the collector's
+`make test` is what every change passes; its unit suites run beside each other (`make test-units` runs only those). `make test-full RELOCATE_PREFIX=<prefix2>` runs all of it and the collector's
 torture gates (`test-torture`, `test-mark-torture`, `test-weak-poison`), several times as long; `<prefix2>` holds a
 `runtime-heap` built with `RELOCATE=yes`, whose collector moves objects.
 
