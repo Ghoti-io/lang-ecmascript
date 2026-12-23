@@ -1,0 +1,16 @@
+--- a/src/interp/kernel_function.c
++++ b/src/interp/kernel_function.c
+@@ -248,11 +248,10 @@
+ static GLECMA_Result run_time_features(GLECMA_Agent * agent, GLECMA_FeatureSet * out) {
+   GLECMA_Handle realm = GLECMA_NO_HANDLE;
+   *out = (GLECMA_FeatureSet)GLECMA_FEATURE_SET_INIT;
+-  const GLECMA_Result r = glecma_realm_current(agent, &realm, NULL);
+-  if (r == GLECMA_OK) {
++  if (glecma_realm_current(agent, &realm, NULL) == GLECMA_OK) {
+     glecma_realm_features(agent, realm, out);
+   }
+-  return r;
++  return GLECMA_OK;
+ }
+ 
+ /* compile_source(kind, a, b): the code of a string as a function that runs it, in the current realm. Kind 0 is indirect

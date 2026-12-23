@@ -309,7 +309,7 @@ LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-buffers check-storage check-calls check-aliasing check-stamps check-fp-contract check-arch-flags check-labels check-edges check-libm check-number-locale check-bench check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-host check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-ucd-strings check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-buffers check-storage check-calls check-aliasing check-stamps check-fp-contract check-arch-flags check-labels check-edges check-libm check-number-locale check-bench check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-host check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-ucd-strings check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-refusals check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
 # What `make test-full` runs beyond `make test`: the collector's torture gates, whose arms are most of the time.
 TORTURE_GATES := test-torture test-mark-torture test-weak-poison
 
@@ -464,7 +464,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-elements check-buffers check-storage check-calls check-stamps check-aliasing check-labels check-edges
 .PHONY: check-libm check-fp-contract check-arch-flags check-gtest-full check-install examples bench check-bench
 .PHONY: check-edition-properties check-test262-host check-test262-exec check-test262-builtins check-test262-builtins-whole check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
-.PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
+.PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-refusals check-lazy check-result-mixing
 .PHONY: check-node-builtins check-node-numbers check-node-strings check-node-arrays check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
 .PHONY: all install test test-full test-units test-quiet test-build test-refusals-dense test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
@@ -706,6 +706,9 @@ check-result-mixing: ## Fail unless a GLECMA_Result and a GRCORE_Result cannot b
 
 check-reentry: ## Fail if the dispatch loop is reached from anywhere but the run entry and the nested-activation entry
 	@python3 tools/check-reentry.py
+
+check-refusals: ## Fail if a kernel, instruction, internal operation or hook has no verdict for refused memory, or a refusal is read as an answer
+	@python3 tools/check-refusals.py
 
 check-lazy: $(APP_DIR)/testLazy$(EXE_EXTENSION) ## Fail if the eager and the lazy compile disagree, a cap is not a RangeError, or a compile is not polled
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLazy$(EXE_EXTENSION) >/dev/null || { LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLazy$(EXE_EXTENSION) 2>&1 | tail -40; exit 1; }

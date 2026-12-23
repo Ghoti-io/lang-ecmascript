@@ -1,0 +1,403 @@
+# What each kernel, instruction, internal operation and hook has done when it is refused memory, by name:
+# `kind name<TAB>verdict<TAB>reason`. tools/check-refusals.py fails when a name has no row or a row no name.
+# documentation/design.md, "What a refused step may have done", gives the rule. The verdicts:
+#
+#   pure     It has done nothing: it reads, and makes its answer. Run again, it answers the same.
+#   fresh    It has written only what it made in the same step, which nothing else holds yet.
+#   last     Everything that can be refused comes before its one effect.
+#   same     Its effect made again leaves the same state and gives the same answer, and nothing saw the first.
+#   resumes  Its progress is in a record of its own, from which it goes on.
+#   ends     Once its effect has begun, a refusal ends the run; nothing runs again.
+#   host     A function of the host's may be asked again; its header says when.
+#   see      It is an entry to other rows, which have the verdicts.
+#
+# `pure` says nothing of script the step calls: a call's frame is pushed last, so a refusal comes before it, and the
+# step is finished with the value the frame answers and not run again.
+kernel string_concat	same	a rope made flat in place reads the same
+kernel string_compare	same	a rope made flat in place reads the same
+kernel string_equal	same	a rope made flat in place reads the same
+kernel error_create	fresh	writes only what it made itself, which nothing else holds yet
+kernel symbol_new	fresh	writes only what it made itself, which nothing else holds yet
+kernel string_create	fresh	writes only what it made itself, which nothing else holds yet
+kernel string_code_point_at	pure	reads its operands and makes one result
+kernel symbol_descriptive_string	pure	reads its operands and makes one result
+kernel args_from_array	fresh	writes only what it made itself, which nothing else holds yet
+kernel rest_array	fresh	writes only what it made itself, which nothing else holds yet
+kernel bigint_from_number	pure	reads its operands and makes one result
+kernel bigint_from_string	resumes	the scan state is in the kernel's record; the answer for a text that is no BigInt is made before the record is let go
+kernel bigint_arith	resumes	the limbs or the text so far are in the kernel's record
+kernel bigint_unary	resumes	the limbs or the text so far are in the kernel's record
+kernel bigint_compare	pure	reads its operands and makes one result
+kernel bigint_to_string	resumes	the limbs or the text so far are in the kernel's record
+kernel function_to_string	fresh	writes only what it made itself, which nothing else holds yet
+kernel bound_function_create	fresh	writes only what it made itself, which nothing else holds yet
+kernel bound_unwrap	pure	reads its operands and makes one result
+kernel compile_source	fresh	writes only what it made itself, which nothing else holds yet
+kernel direct_eval_source	fresh	writes only what it made itself, which nothing else holds yet
+kernel hidden_function	fresh	writes only what it made itself, which nothing else holds yet
+kernel coroutine_state	same	a coroutine that is closed closes to the same state
+kernel coroutine_close	same	a coroutine that is closed closes to the same state
+kernel uri_encode	fresh	the output buffer is the call's own
+kernel uri_decode	fresh	the output buffer is the call's own
+kernel global_escape	fresh	the output buffer is the call's own
+kernel global_unescape	fresh	the output buffer is the call's own
+kernel boolean_value_of	pure	reads its operands and makes one result
+kernel boolean_to_string	pure	reads its operands and makes one result
+kernel symbol_value_of	pure	reads its operands and makes one result
+kernel symbol_to_primitive	pure	reads its operands and makes one result
+kernel symbol_to_string	pure	reads its operands and makes one result
+kernel symbol_get_description	pure	reads its operands and makes one result
+kernel symbol_key_for	pure	reads its operands and makes one result
+kernel symbol_for	last	the registry entry is written after the symbol is made; asked again, the entry is found
+kernel error_is_error	pure	reads its operands and makes one result
+kernel error_capture	fresh	writes only what it made itself, which nothing else holds yet
+kernel error_stack	host	a stack formatter may be asked again for the same error (object/error_stack.h)
+kernel function_throw_type_error	pure	reads its operands and makes one result
+kernel object_is	pure	reads its operands and makes one result
+kernel proxy_construct	fresh	writes only what it made itself, which nothing else holds yet
+kernel proxy_revocable	fresh	writes only what it made itself, which nothing else holds yet
+kernel proxy_revoke	same	a revoke of a revoked proxy answers the same
+kernel bigint_linear	resumes	the limbs or the text so far are in the kernel's record
+kernel bigint_as_int_n	resumes	the limbs or the text so far are in the kernel's record
+kernel bigint_as_uint_n	resumes	the limbs or the text so far are in the kernel's record
+kernel bigint_to_number	pure	reads its operands and makes one result
+kernel number_parse_float	pure	reads its operands and makes one result
+kernel number_parse_int	pure	reads its operands and makes one result
+kernel number_to_radix	pure	reads its operands and makes one result
+kernel number_to_fixed	pure	reads its operands and makes one result
+kernel number_to_exponential	pure	reads its operands and makes one result
+kernel number_to_precision	pure	reads its operands and makes one result
+kernel number_format_pattern	pure	reads its operands and makes one result
+kernel bigint_format_pattern	pure	reads its operands and makes one result
+kernel number_is_finite	pure	reads its operands and makes one result
+kernel number_is_integer	pure	reads its operands and makes one result
+kernel number_is_nan	pure	reads its operands and makes one result
+kernel number_is_safe_integer	pure	reads its operands and makes one result
+kernel number_value_of	pure	reads its operands and makes one result
+kernel bigint_value_of	pure	reads its operands and makes one result
+kernel math_abs	pure	reads its operands and makes one result
+kernel math_acos	pure	reads its operands and makes one result
+kernel math_acosh	pure	reads its operands and makes one result
+kernel math_asin	pure	reads its operands and makes one result
+kernel math_asinh	pure	reads its operands and makes one result
+kernel math_atan	pure	reads its operands and makes one result
+kernel math_atanh	pure	reads its operands and makes one result
+kernel math_cbrt	pure	reads its operands and makes one result
+kernel math_ceil	pure	reads its operands and makes one result
+kernel math_clz32	pure	reads its operands and makes one result
+kernel math_cos	pure	reads its operands and makes one result
+kernel math_cosh	pure	reads its operands and makes one result
+kernel math_exp	pure	reads its operands and makes one result
+kernel math_expm1	pure	reads its operands and makes one result
+kernel math_floor	pure	reads its operands and makes one result
+kernel math_fround	pure	reads its operands and makes one result
+kernel math_f16round	pure	reads its operands and makes one result
+kernel math_log	pure	reads its operands and makes one result
+kernel math_log1p	pure	reads its operands and makes one result
+kernel math_log10	pure	reads its operands and makes one result
+kernel math_log2	pure	reads its operands and makes one result
+kernel math_round	pure	reads its operands and makes one result
+kernel math_sign	pure	reads its operands and makes one result
+kernel math_sin	pure	reads its operands and makes one result
+kernel math_sinh	pure	reads its operands and makes one result
+kernel math_sqrt	pure	reads its operands and makes one result
+kernel math_tan	pure	reads its operands and makes one result
+kernel math_tanh	pure	reads its operands and makes one result
+kernel math_trunc	pure	reads its operands and makes one result
+kernel math_atan2	pure	reads its operands and makes one result
+kernel math_hypot	pure	reads its operands and makes one result
+kernel math_imul	pure	reads its operands and makes one result
+kernel math_max	pure	reads its operands and makes one result
+kernel math_min	pure	reads its operands and makes one result
+kernel math_pow	pure	reads its operands and makes one result
+kernel math_sum_step	last	the answer's handle is made before the accumulator is added to
+kernel math_sum_result	pure	reads its operands and makes one result
+kernel math_hypot_step	last	the answer's handle is made before the accumulator is added to
+kernel math_hypot_result	pure	reads its operands and makes one result
+kernel math_random	last	the answer's handle is made before the generator is drawn from
+kernel string_to_number	pure	reads its operands and makes one result
+kernel string_to_key	same	an atom that was interned is found
+kernel array_truncate	same	asked again it finds nothing above the length and answers the same
+kernel own_property_keys	fresh	writes only what it made itself, which nothing else holds yet
+kernel string_substring	pure	reads its operands and makes one result
+kernel string_unit_at	pure	reads its operands and makes one result
+kernel string_search	pure	reads its operands and makes one result
+kernel string_is_well_formed	pure	reads its operands and makes one result
+kernel string_to_well_formed	pure	reads its operands and makes one result
+kernel string_trim	pure	reads its operands and makes one result
+kernel string_repeat	pure	reads its operands and makes one result
+kernel string_pad	pure	reads its operands and makes one result
+kernel string_substitute	pure	reads its operands and makes one result
+kernel string_html	pure	reads its operands and makes one result
+kernel string_from_units	fresh	writes only what it made itself, which nothing else holds yet
+kernel string_split	fresh	writes only what it made itself, which nothing else holds yet
+kernel string_iterator_next	last	the iterator moves after the answer is made
+kernel string_normalize	resumes	the output so far is in the kernel's record
+kernel string_case_map	resumes	the output so far is in the kernel's record
+kernel string_collate	resumes	the output so far is in the kernel's record
+kernel string_units_cap	pure	reads its operands and makes one result
+kernel array_is_array	pure	reads its operands and makes one result
+kernel array_next_index	same	the walk's cache is keyed by the map it was made of and its count of additions
+kernel array_previous_index	same	the walk's cache is keyed by the map it was made of and its count of additions
+kernel array_join_enter	last	the cycle list grows before the object is put on it
+kernel array_join_copy	pure	reads its operands and makes one result
+kernel array_compare_default	pure	reads its operands and makes one result
+kernel array_copy_run	last	storage grows, and the answer is made, before the first element is written
+kernel array_fill_run	last	storage grows, and the answer is made, before the first element is written
+kernel arraybuffer_is_view	pure	reads its operands and makes one result
+kernel arraybuffer_get_byte_length	pure	reads its operands and makes one result
+kernel arraybuffer_get_max_byte_length	pure	reads its operands and makes one result
+kernel arraybuffer_get_resizable	pure	reads its operands and makes one result
+kernel arraybuffer_get_detached	pure	reads its operands and makes one result
+kernel arraybuffer_length	pure	reads its operands and makes one result
+kernel arraybuffer_max_length	pure	reads its operands and makes one result
+kernel arraybuffer_allocate	fresh	a new block or buffer that nothing else holds yet; bytes refused are the RangeError
+kernel arraybuffer_resize	last	the answer's handle is made before the length changes; bytes refused are the RangeError
+kernel arraybuffer_transfer	last	the new buffer is made before the bytes are taken from the old one
+kernel arraybuffer_copy	fresh	a new block or buffer that nothing else holds yet; bytes refused are the RangeError
+kernel typedarray_is_big	pure	reads its operands and makes one result
+kernel typedarray_set	last	the element is written after the answer is made
+instruction Break	pure	registers only, or one result
+instruction Mov	pure	registers only, or one result
+instruction LoadUndefined	pure	registers only, or one result
+instruction LoadNull	pure	registers only, or one result
+instruction LoadTrue	pure	registers only, or one result
+instruction LoadFalse	pure	registers only, or one result
+instruction LoadInt	pure	registers only, or one result
+instruction LoadConst	fresh	what it makes is the step's own until the last act
+instruction LoadThis	pure	registers only, or one result
+instruction LoadNewTarget	pure	registers only, or one result
+instruction LoadHomeObject	pure	registers only, or one result
+instruction LoadCallee	pure	registers only, or one result
+instruction LoadUninitialized	pure	registers only, or one result
+instruction LoadRaw	pure	registers only, or one result
+instruction CheckTdz	pure	registers only, or one result
+instruction BindThis	last	one environment made, or one binding written, last
+instruction PushScope	last	one environment made, or one binding written, last
+instruction PopScope	last	one environment made, or one binding written, last
+instruction CopyScope	last	one environment made, or one binding written, last
+instruction LoadEnv	pure	registers only, or one result
+instruction LoadEnvChecked	pure	registers only, or one result
+instruction StoreEnv	last	one environment made, or one binding written, last
+instruction StoreEnvChecked	last	one environment made, or one binding written, last
+instruction InitEnv	last	one environment made, or one binding written, last
+instruction DeclareGlobals	last	the lexical names are bound all at once, after every other allocation; a function or a var made again on the global object is the same property
+instruction LoadGlobal	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction LoadGlobalForTypeof	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction StoreGlobal	last	one write, after every allocation; a setter's frame is the last act; a host object's method may be asked again only where object/host.h says so
+instruction DeleteGlobal	last	the answer is written into a handle made before the property went
+instruction LoadName	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction LoadNameForTypeof	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction LoadNameForCall	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction ResolveName	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction StoreResolved	last	one write, after every allocation; a setter's frame is the last act; a host object's method may be asked again only where object/host.h says so
+instruction DeleteName	last	the answer is written into a handle made before the property went
+instruction EnterWith	last	one environment made, or one binding written, last
+instruction Add	pure	registers only, or one result
+instruction Sub	pure	registers only, or one result
+instruction Mul	pure	registers only, or one result
+instruction Div	pure	registers only, or one result
+instruction Mod	pure	registers only, or one result
+instruction Exp	pure	registers only, or one result
+instruction ShiftLeft	pure	registers only, or one result
+instruction ShiftRight	pure	registers only, or one result
+instruction ShiftRightUnsigned	pure	registers only, or one result
+instruction BitAnd	pure	registers only, or one result
+instruction BitOr	pure	registers only, or one result
+instruction BitXor	pure	registers only, or one result
+instruction AddImm	pure	registers only, or one result
+instruction SubImm	pure	registers only, or one result
+instruction MulImm	pure	registers only, or one result
+instruction BitAndImm	pure	registers only, or one result
+instruction BitOrImm	pure	registers only, or one result
+instruction ShiftLeftImm	pure	registers only, or one result
+instruction ShiftRightImm	pure	registers only, or one result
+instruction LessThan	pure	registers only, or one result
+instruction GreaterThan	pure	registers only, or one result
+instruction LessEqual	pure	registers only, or one result
+instruction GreaterEqual	pure	registers only, or one result
+instruction InstanceOf	pure	registers only, or one result
+instruction In	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction Equal	pure	registers only, or one result
+instruction NotEqual	pure	registers only, or one result
+instruction StrictEqual	pure	registers only, or one result
+instruction StrictNotEqual	pure	registers only, or one result
+instruction LessThanImm	pure	registers only, or one result
+instruction StrictEqualImm	pure	registers only, or one result
+instruction Negate	pure	registers only, or one result
+instruction BitNot	pure	registers only, or one result
+instruction Increment	pure	registers only, or one result
+instruction Decrement	pure	registers only, or one result
+instruction LogicalNot	pure	registers only, or one result
+instruction TypeOf	pure	registers only, or one result
+instruction ToNumber	pure	registers only, or one result
+instruction ToNumeric	pure	registers only, or one result
+instruction ToString	pure	registers only, or one result
+instruction ToPropertyKey	pure	registers only, or one result
+instruction ToObject	fresh	what it makes is the step's own until the last act
+instruction RequireObjectCoercible	pure	registers only, or one result
+instruction GetNamed	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction SetNamed	last	one write, after every allocation; a setter's frame is the last act; a host object's method may be asked again only where object/host.h says so
+instruction GetKeyed	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction SetKeyed	last	one write, after every allocation; a setter's frame is the last act; a host object's method may be asked again only where object/host.h says so
+instruction DeleteNamed	last	the answer is written into a handle made before the property went
+instruction DeleteKeyed	last	the answer is written into a handle made before the property went
+instruction DefineNamed	last	one definition, after every allocation
+instruction DefineKeyed	last	one definition, after every allocation
+instruction DefineMethod	last	one definition, after every allocation
+instruction GetSuperNamed	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction GetSuperKeyed	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction SetSuperNamed	last	one write, after every allocation; a setter's frame is the last act; a host object's method may be asked again only where object/host.h says so
+instruction SetSuperKeyed	last	one write, after every allocation; a setter's frame is the last act; a host object's method may be asked again only where object/host.h says so
+instruction SetPrototype	last	one definition, after every allocation
+instruction NewPrivateName	fresh	what it makes is the step's own until the last act
+instruction GetPrivate	pure	registers only, or one result
+instruction SetPrivate	last	the element is added after its storage has grown
+instruction HasPrivate	pure	registers only, or one result
+instruction AddPrivateField	last	the element is added after its storage has grown
+instruction AddPrivateMethod	last	the element is added after its storage has grown
+instruction AddPrivateAccessor	last	the element is added after its storage has grown
+instruction NewObject	fresh	the object is the step's own
+instruction NewArray	fresh	the object is the step's own
+instruction ArrayPush	last	an append happens whole or not at all
+instruction ArrayHole	last	an append happens whole or not at all
+instruction ArraySpread	last	an append happens whole or not at all
+instruction CopyDataProperties	same	the target is the literal's own; a property copied by the first try is defined again to the same value, no getter having run
+instruction CreateClosure	fresh	what it makes is the step's own until the last act
+instruction CreateClass	fresh	what it makes is the step's own until the last act
+instruction SetHomeObject	last	one definition, after every allocation
+instruction SetFunctionName	last	one definition, after every allocation
+instruction GetTemplateObject	fresh	what it makes is the step's own until the last act
+instruction CreateMappedArguments	fresh	what it makes is the step's own until the last act
+instruction CreateUnmappedArguments	fresh	what it makes is the step's own until the last act
+instruction CreateRestArray	fresh	what it makes is the step's own until the last act
+instruction RegExpLiteral	fresh	what it makes is the step's own until the last act
+instruction Call	ends	a script callee's frame is the last act; a refusal once a native has been entered ends the run, a call request's frame included
+instruction CallWithThis	ends	a script callee's frame is the last act; a refusal once a native has been entered ends the run, a call request's frame included
+instruction Construct	ends	a script constructor's frame is the last act; a refusal once a native or a host object's [[Construct]] has been entered ends the run
+instruction SuperCall	ends	a script constructor's frame is the last act; a refusal once a native or a host object's [[Construct]] has been entered ends the run
+instruction CallSpread	ends	a script callee's frame is the last act; a refusal once a native has been entered ends the run, a call request's frame included
+instruction ConstructSpread	ends	a script constructor's frame is the last act; a refusal once a native or a host object's [[Construct]] has been entered ends the run
+instruction SuperCallSpread	ends	a script constructor's frame is the last act; a refusal once a native or a host object's [[Construct]] has been entered ends the run
+instruction CallEval	ends	the frame is replaced or pushed as the last act; as for Call once a native has been entered
+instruction TailCall	ends	the frame is replaced or pushed as the last act; as for Call once a native has been entered
+instruction TailCallWithThis	ends	the frame is replaced or pushed as the last act; as for Call once a native has been entered
+instruction TailCallSpread	ends	the frame is replaced or pushed as the last act; as for Call once a native has been entered
+instruction ImportCall	pure	not built: the run ends as unsupported
+instruction ImportMeta	pure	not built: the run ends as unsupported
+instruction Entry	pure	registers only, or one result
+instruction Jump	pure	registers only, or one result
+instruction JumpLoop	pure	registers only, or one result
+instruction JumpIfTrue	pure	registers only, or one result
+instruction JumpIfFalse	pure	registers only, or one result
+instruction JumpIfNullish	pure	registers only, or one result
+instruction JumpIfNotNullish	pure	registers only, or one result
+instruction JumpIfUndefined	pure	registers only, or one result
+instruction JumpIfNotUndefined	pure	registers only, or one result
+instruction Switch	pure	registers only, or one result
+instruction Return	pure	registers only, or one result
+instruction Throw	last	the handler's frame is entered after everything is made
+instruction Rethrow	last	the handler's frame is entered after everything is made
+instruction ThrowError	last	the handler's frame is entered after everything is made
+instruction GetIterator	last	a frame pushed, or the engine's cursor moved, is the last act
+instruction GetAsyncIterator	last	a frame pushed, or the engine's cursor moved, is the last act
+instruction IteratorStep	last	a frame pushed, or the engine's cursor moved, is the last act
+instruction IteratorClose	last	a frame pushed, or the engine's cursor moved, is the last act
+instruction ForInPrepare	last	a frame pushed, or the engine's cursor moved, is the last act
+instruction ForInNext	last	a frame pushed, or the engine's cursor moved, is the last act
+instruction InitialYield	last	the switch of frames is the last act
+instruction Yield	last	the switch of frames is the last act
+instruction YieldDelegate	last	the switch of frames is the last act
+instruction Await	last	the switch of frames is the last act
+instruction GeneratorReturn	last	the switch of frames is the last act
+instruction Debugger	pure	registers only, or one result
+instruction IntrinsicToObject	fresh	what it makes is the step's own until the last act
+instruction IntrinsicToLength	pure	registers only, or one result
+instruction IntrinsicToPropertyKey	pure	registers only, or one result
+instruction IntrinsicToPrimitive	pure	registers only, or one result
+instruction IntrinsicGetMethod	pure	registers only, or one result
+instruction IntrinsicCreateDataPropertyOrThrow	last	one definition, after every allocation
+instruction IntrinsicDefinePropertyOrThrow	last	one definition, after every allocation
+instruction IntrinsicDeletePropertyOrThrow	last	the answer is written into a handle made before the property went
+instruction IntrinsicHasProperty	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction IntrinsicOwnKeys	fresh	what it makes is the step's own until the last act
+instruction IntrinsicHasBrand	pure	registers only, or one result
+instruction IntrinsicGetSlot	pure	registers only, or one result
+instruction IntrinsicSetSlot	last	one word
+instruction IntrinsicCall	ends	a script callee's frame is the last act; a refusal once a native has been entered ends the run, a call request's frame included
+instruction IntrinsicConstruct	ends	a script constructor's frame is the last act; a refusal once a native or a host object's [[Construct]] has been entered ends the run
+instruction IntrinsicTailCall	ends	the frame is replaced or pushed as the last act; as for Call once a native has been entered
+instruction IntrinsicGet	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction IntrinsicCurrentRealm	pure	registers only, or one result
+instruction IntrinsicFunctionRealm	pure	registers only, or one result
+instruction IntrinsicResumeGenerator	last	the switch of frames is the last act
+instruction IntrinsicEnqueueJob	last	the answer's handle is made before the job is queued
+instruction IntrinsicCallHook	ends	a script callee's frame is the last act; a refusal once a native has been entered ends the run, a call request's frame included
+instruction IntrinsicThrow	last	the handler's frame is entered after everything is made
+instruction CallHostOperation	ends	a script callee's frame is the last act; a refusal once a native has been entered ends the run, a call request's frame included
+instruction KernelCall	see	the kernels above
+instruction InitGlobal	last	one write into a binding that exists
+instruction IntrinsicWellKnown	pure	registers only, or one result
+instruction IntrinsicInternalMethod	see	the internal operations below
+instruction IntrinsicOrdinary	see	the internal operations below
+instruction IntrinsicRoutine	ends	the frame is replaced or pushed as the last act; as for Call once a native has been entered
+instruction IntrinsicUnsupported	pure	not built: the run ends as unsupported
+instruction CheckGlobalBinding	pure	registers only, or one result
+instruction DerivedReturn	last	one environment made, or one binding written, last
+instruction CheckHeritage	fresh	the object is the step's own
+instruction LoadEnvRaw	pure	registers only, or one result
+instruction SetInstanceElements	last	one definition, after every allocation
+instruction InitializeInstanceElements	last	the element is added after its storage has grown
+instruction IntrinsicAddPrivateField	last	the element is added after its storage has grown
+instruction IntrinsicAddPrivateMethod	last	the element is added after its storage has grown
+instruction IntrinsicAddPrivateAccessor	last	the element is added after its storage has grown
+instruction IteratorDone	last	a frame pushed, or the engine's cursor moved, is the last act
+instruction AsyncSettle	last	the switch of frames is the last act
+instruction LoadResolved	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
+instruction JumpIfNotEval	pure	registers only, or one result
+instruction DirectEval	ends	the frame is replaced or pushed as the last act; as for Call once a native has been entered
+instruction DeclareEval	same	a name bound by the first try and not yet initialized is found and initialized
+instruction VarEnv	pure	registers only, or one result
+instruction BindThisByName	last	one environment made, or one binding written, last
+instruction IntrinsicTypeOf	pure	registers only, or one result
+instruction IntrinsicIsArray	pure	registers only, or one result
+instruction IntrinsicConstructWithPrototype	ends	a script constructor's frame is the last act; a refusal once a native or a host object's [[Construct]] has been entered ends the run
+operation GET_PROTOTYPE_OF	pure	a read
+operation SET_PROTOTYPE_OF	last	one write; the answer is written into a handle made before it
+operation IS_EXTENSIBLE	pure	a read
+operation PREVENT_EXTENSIONS	last	one write; the answer is written into a handle made before it
+operation GET_OWN_PROPERTY	pure	a read
+operation DEFINE_OWN_PROPERTY	last	one definition; an array's element and its length are written with nothing refused between them
+operation HAS_PROPERTY	pure	a read
+operation GET	pure	a read
+operation SET	last	one write; the answer is written into a handle made before it
+operation DELETE	last	the answer's handle is made before the property or the binding goes
+operation OWN_PROPERTY_KEYS	pure	a read
+operation VALIDATE_AND_APPLY	last	one write; the answer is written into a handle made before it
+operation REMOVE_OWN_PROPERTY	last	the answer's handle is made before the property or the binding goes
+operation LIST_LENGTH	pure	a read
+operation LIST_GET	pure	a read
+operation DESCRIPTOR	pure	a read
+operation IS_ORDINARY_OBJECT	pure	a read
+operation ENV_BINDING_OBJECT	pure	a read
+operation ENV_IS_WITH	pure	a read
+operation ENV_KIND	pure	a read
+operation ENV_OUTER	pure	a read
+operation ENV_HAS_LOCAL	pure	a read
+operation ENV_GET	pure	a read
+operation ENV_SET	last	one write; the answer is written into a handle made before it
+operation ENV_DELETE	last	the answer's handle is made before the property or the binding goes
+operation ENV_GLOBAL_OBJECT	pure	a read
+operation LIST_PAIR	pure	a read
+operation UNINITIALIZED	pure	a read
+operation REALM_INTRINSIC	pure	a read
+operation PROXY_TARGET	pure	a read
+operation PROXY_HANDLER	pure	a read
+operation IS_COMPATIBLE_DESCRIPTOR	pure	a read
+operation IS_CONSTRUCTOR	pure	a read
+operation KEY_LIST	pure	a read
+operation LIST_SET	last	one write; the answer is written into a handle made before it
+hook MAKE_JOB_CALLBACK	last	the host is asked after the answer's handle is made
+hook JOB_CALLBACK_ENTER	last	the host is asked after the answer's handle is made
+hook JOB_CALLBACK_LEAVE	last	the host is asked after the answer's handle is made
+hook PROMISE_REJECTION_TRACKER	last	the host is asked after the answer's handle is made

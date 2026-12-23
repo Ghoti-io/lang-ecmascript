@@ -1,0 +1,16 @@
+# The calls that can be refused and whose result is only compared or thrown away, each with why the refusal is not read
+# as an answer: `file function callee<TAB>reason`. tools/check-refusals.py fails for a site with no row and a row with no
+# site.
+src/agent/agent.c attach glecma_engine_check_versions	the failure it filled is what the caller is given
+src/builtins/builtins.c fast_kernel glecma_handle_new	the fast path declines with nothing done, and the general path meets the refusal
+src/builtins/builtins.c fast_number_to_string glecma_number_to_string	the fast path declines with nothing done, and the general path meets the refusal
+src/builtins/builtins.c fast_object_has_own_property glecma_handle_new	the fast path declines with nothing done, and the general path meets the refusal
+src/compile/compile.c default_constructor_attempt glecma_unit_new	it has one failure, no memory, and the attempt ends as that
+src/compile/compile.c function_attempt glecma_unit_new	it has one failure, no memory, and the attempt ends as that
+src/compile/compile.c member_unit_attempt glecma_unit_new	it has one failure, no memory, and the attempt ends as that
+src/compile/compile.c script_attempt glecma_unit_new	it has one failure, no memory, and the attempt ends as that
+src/engine/debug.c breakable_locations glecma_realm_current	answered to the debugger as out of memory
+src/engine/debug.c breakable_locations glecma_scope_open	answered to the debugger as out of memory
+src/engine/debug.c collect_unit glecma_unit_record_find	answered to the debugger as out of memory
+src/object/elements.c glecma_elements_add map_to_vector	the elements stay in the map, which holds them as well
+src/string/str.c concat_shared glecma_alloc	the text is not shared, and the general concatenation meets the refusal

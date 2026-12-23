@@ -650,5 +650,7 @@
 772|element-before-length|an element past the end is defined before what its new length needs, and a run ended there leaves it past `length`|772-element-before-length.patch|test-quiet
 773|stack-text-past-the-cap|the stack of an error with the longest message there is ends the run at the string cap|773-stack-text-past-the-cap.patch|test-quiet
 774|refused-job-is-lost|a job that was refused before it began is gone from the queue|774-refused-job-is-lost.patch|test-quiet
+775|kernel-without-a-verdict|a kernel has no row in the list of what a refused step has done|775-kernel-without-a-verdict.patch|check-refusals
 776|refused-length-is-no-arguments|a spread call whose length cannot be read for want of memory passes no arguments|776-refused-length-is-no-arguments.patch|test-quiet
+777|refusal-read-as-an-answer|text compiled at run time takes the default features when the realm cannot be read for want of memory|777-refusal-read-as-an-answer.patch|check-refusals
 778|draw-before-the-handle|Math.random draws and then makes its answer, so a refusal leaves a number out of the sequence|778-draw-before-the-handle.patch|test-quiet

@@ -1,0 +1,10 @@
+--- a/tools/refusal-verdicts.txt
++++ b/tools/refusal-verdicts.txt
+@@ -117,7 +117,6 @@
+ kernel math_random	last	the answer's handle is made before the generator is drawn from
+ kernel string_to_number	pure	reads its operands and makes one result
+ kernel string_to_key	same	an atom that was interned is found
+-kernel array_truncate	same	asked again it finds nothing above the length and answers the same
+ kernel own_property_keys	fresh	writes only what it made itself, which nothing else holds yet
+ kernel string_substring	pure	reads its operands and makes one result
+ kernel string_unit_at	pure	reads its operands and makes one result

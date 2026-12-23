@@ -311,7 +311,9 @@ or scope, refused by the budget and by the allocator, and compares the answer, h
 reason a run ended with those of a run that nothing refused. A budget sweep in which no run paused fails, because its fault
 did not work. `make test` refuses each of a program's first 1200 to the budget, which is all of them for most programs, and
 strides past those; `make test-refusals-dense`, in `make test-full`, takes the rest. The same file gives large operands to
-ordinary budgets.
+ordinary budgets. `tools/refusal-verdicts.txt` has a verdict for every kernel, instruction, internal operation and hook by
+name, and `make check-refusals` fails for one without; it fails too for a call that can be refused whose result is only
+compared or thrown away, unless `tools/refusal-ignored.txt` gives the reason.
 
 ## Source text
 
