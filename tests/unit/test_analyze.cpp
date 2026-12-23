@@ -266,6 +266,22 @@ TEST(Analyze, AFunctionDeclaredInABlockIsLexicalThereAndAnnexBGivesItAVar) {
   EXPECT_TRUE(var);
 }
 
+// Annex B.3.2 is of FunctionDeclaration: a generator or an async function declared in a block is of the block alone.
+TEST(Analyze, AnnexBIsOfPlainFunctionsOnly) {
+  for (const char * h : {"function* h() {}", "async function h() {}", "async function* h() {}"}) {
+    Analyzed a(Parse(std::string("function f() { { ") + h + " } switch (0) { default: " + h + " } }"));
+    uint32_t seen = 0;
+    for (uint32_t i = 0; i < a.analysis->decl_count; i++) {
+      if (name_of(a.analysis, a.analysis->decls[i].symbol) == "h") {
+        seen++;
+        EXPECT_NE(a.analysis->decls[i].flags & GLECMA_DF_BLOCK_FUNCTION, 0u) << h;
+        EXPECT_EQ(a.analysis->decls[i].flags & (GLECMA_DF_ANNEX_B | GLECMA_DF_ANNEX_B_VAR), 0u) << h;
+      }
+    }
+    EXPECT_EQ(seen, 2u) << h;
+  }
+}
+
 TEST(Analyze, AnnexBIsRefusedWhereAVarWouldBeAnEarlyError) {
   Analyzed a(Parse("function f() { let h; { function h() {} } } function g(h) { { function h() {} } }"));
   for (uint32_t i = 0; i < a.analysis->decl_count; i++) {

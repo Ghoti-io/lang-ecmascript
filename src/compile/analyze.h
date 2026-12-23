@@ -63,6 +63,7 @@ extern "C" {
 #define GLECMA_DF_ANNEX_B_VAR 0x20u   ///< A var binding made only for an Annex B function; absent in strict code.
 #define GLECMA_DF_PARAM 0x40u         ///< Also a parameter.
 #define GLECMA_DF_CATCH_PATTERN 0x100u ///< A catch parameter name bound by a pattern: a block function of the name is not hoisted past it (B.3.4).
+#define GLECMA_DF_BLOCK_ONLY 0x200u    ///< A generator or an async function declared in a block: Annex B.3.2 is of plain functions, so no var goes with it.
 #define GLECMA_DF_ASSIGNED 0x80u      ///< Written after its declaration (a reference with the write flag, or a second declaration).
 ///@}
 

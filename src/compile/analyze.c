@@ -424,7 +424,7 @@ static void annex_b(State * s) {
   uint32_t count = a->decl_count; /* declarations made here are var bindings, never block functions */
   for (uint32_t i = 0; i < count; i++) {
     GLECMA_Decl d = a->decls[i];
-    if ((d.flags & GLECMA_DF_BLOCK_FUNCTION) == 0) {
+    if ((d.flags & GLECMA_DF_BLOCK_FUNCTION) == 0 || (d.flags & GLECMA_DF_BLOCK_ONLY) != 0) {
       continue;
     }
     uint32_t fs = a->scopes[d.scope].var_scope;
@@ -595,10 +595,12 @@ GLECMA_Result glecma_analyze_function(const GLECMA_Tree * tree, const GLECMA_All
         flags = GLECMA_DF_VAR_SCOPED;
         break;
       case GLECMA_BDECL_FUNCTION:
+      case GLECMA_BDECL_FUNCTION_OTHER:
+        e_what = GLECMA_BDECL_FUNCTION;
         if (is_var_scope_kind(a->scopes[cur].kind)) {
           flags = GLECMA_DF_VAR_SCOPED | GLECMA_DF_FUNCTION_VALUE;
         } else {
-          flags = GLECMA_DF_BLOCK_FUNCTION;
+          flags = GLECMA_DF_BLOCK_FUNCTION | (e->what == GLECMA_BDECL_FUNCTION_OTHER ? GLECMA_DF_BLOCK_ONLY : 0u);
         }
         break;
       case GLECMA_BDECL_PARAM:

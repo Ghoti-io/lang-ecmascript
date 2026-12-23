@@ -241,9 +241,7 @@ PExpr parse_function_declaration(Parser * p, size_t start, bool is_async,
   if (allow_anonymous && p->tok.kind == GLECMA_TOK_LPAREN) {
     id.node = NULL;
   } else {
-    p->decl_flags = fn == 0 ? DF_PLAIN_FUNCTION : 0u;
-    id = parse_binding_identifier(p, GLECMA_BDECL_FUNCTION);
-    p->decl_flags = 0;
+    id = parse_binding_identifier(p, fn == 0 ? GLECMA_BDECL_FUNCTION : GLECMA_BDECL_FUNCTION_OTHER);
   }
   parser_event(p, GLECMA_BEV_SCOPE_ENTER, GLECMA_BSCOPE_FUNCTION, NULL, start,
       start);

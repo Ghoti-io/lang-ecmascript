@@ -683,3 +683,4 @@
 753|a-length-of-its-own-is-not-seen|the length of a typed array that has a length of its own is still the array's|753-a-length-of-its-own-is-not-seen.patch|test-quiet
 754|a-length-past-another-prototype|the length of a typed array with another prototype is answered as if it had the realm's|754-a-length-past-another-prototype.patch|test-quiet
 755|a-nearer-length-is-not-seen|a length given to the prototype of one typed-array type leaves the cell that answers for the getter|755-a-nearer-length-is-not-seen.patch|test-quiet
+759|a-blocks-generator-has-a-var|a generator or an async function declared in a block of sloppy code also gets a var of its name|759-a-blocks-generator-has-a-var.patch|test-quiet

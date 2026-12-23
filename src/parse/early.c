@@ -633,9 +633,8 @@ void early_declare(Parser * p, uint32_t what, const GLECMA_BText * name,
     case GLECMA_BDECL_CONST:
     case GLECMA_BDECL_IMPORT:
     case GLECMA_BDECL_CLASS: kind = SR_LEX; break;
-    case GLECMA_BDECL_FUNCTION:
-      kind = (p->decl_flags & DF_PLAIN_FUNCTION) != 0 ? SR_FUNC : SR_FUNC_OTHER;
-      break;
+    case GLECMA_BDECL_FUNCTION: kind = SR_FUNC; break;
+    case GLECMA_BDECL_FUNCTION_OTHER: kind = SR_FUNC_OTHER; break;
     case GLECMA_BDECL_PARAM: kind = SR_PARAM; break;
     case GLECMA_BDECL_CATCH_PARAM:
     case GLECMA_BDECL_CATCH_PATTERN_PARAM:

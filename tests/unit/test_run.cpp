@@ -564,6 +564,17 @@ TEST(Run, ABigIntLiteralNamesAProperty) {
       "one,default,3,q");
 }
 
+// The name of a generator or an async function declared in a block ends with the block (Annex B.3.2 is of plain functions);
+// also where eval declares, and where the function around it is compiled later.
+TEST(Run, ABlocksGeneratorOrAsyncFunctionHasNoVar) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "{ function* g() {} } { async function a() {} } { async function* ag() {} } { function p() {} } switch (0) { default: function* sg() {} }"
+                    " [typeof g, typeof a, typeof ag, typeof p, typeof sg, 'g' in globalThis, 'p' in globalThis].join();"),
+      "undefined,undefined,undefined,function,undefined,false,true");
+  EXPECT_EQ(Eval(m, "function f() { eval('{ function* x() {} } { function y() {} }'); { async function z() {} typeof z === 'function' || bad; } return [typeof x, typeof y, typeof z].join(); } f();"),
+      "undefined,function,undefined");
+}
+
 // A machine whose engine options hold the given caps (0: the default).
 static WorldConfig WithCaps(uint64_t depth, uint64_t bytes, uint64_t host_guest_depth = 0) {
   WorldConfig c;

@@ -1,0 +1,11 @@
+--- a/src/compile/analyze.c
++++ b/src/compile/analyze.c
+@@ -424,7 +424,7 @@
+   uint32_t count = a->decl_count; /* declarations made here are var bindings, never block functions */
+   for (uint32_t i = 0; i < count; i++) {
+     GLECMA_Decl d = a->decls[i];
+-    if ((d.flags & GLECMA_DF_BLOCK_FUNCTION) == 0 || (d.flags & GLECMA_DF_BLOCK_ONLY) != 0) {
++    if ((d.flags & GLECMA_DF_BLOCK_FUNCTION) == 0) {
+       continue;
+     }
+     uint32_t fs = a->scopes[d.scope].var_scope;

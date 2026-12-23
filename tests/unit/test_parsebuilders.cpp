@@ -58,6 +58,7 @@ const char * DeclName(uint32_t what) {
     case GLECMA_BDECL_LET: return "let";
     case GLECMA_BDECL_CONST: return "const";
     case GLECMA_BDECL_FUNCTION: return "function";
+    case GLECMA_BDECL_FUNCTION_OTHER: return "function-other";
     case GLECMA_BDECL_CLASS: return "class";
     case GLECMA_BDECL_PARAM: return "param";
     case GLECMA_BDECL_CATCH_PARAM: return "catch";

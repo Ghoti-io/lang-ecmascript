@@ -129,7 +129,7 @@ typedef struct GLECMA_BSpec {
 #define GLECMA_BDECL_VAR 1u
 #define GLECMA_BDECL_LET 2u
 #define GLECMA_BDECL_CONST 3u
-#define GLECMA_BDECL_FUNCTION 4u      ///< A function declaration's name.
+#define GLECMA_BDECL_FUNCTION 4u      ///< The name of a function declaration that is no generator and not async.
 #define GLECMA_BDECL_CLASS 5u         ///< A class declaration's name.
 #define GLECMA_BDECL_PARAM 6u
 #define GLECMA_BDECL_CATCH_PARAM 7u
@@ -138,6 +138,7 @@ typedef struct GLECMA_BSpec {
 #define GLECMA_BDECL_NONE 0u          ///< Never in an event: a name that is read and binds nothing.
 #define GLECMA_BDECL_IMPORT 10u       ///< The local name an import declaration binds.
 #define GLECMA_BDECL_CATCH_PATTERN_PARAM 11u ///< A name bound by a catch parameter that is a pattern: no var may redeclare it (Annex B.3.4).
+#define GLECMA_BDECL_FUNCTION_OTHER 12u ///< The name of a generator's or an async function's declaration: Annex B.3.2 gives it no var.
 ///@}
 
 /** @name Reference flags (`what` of a reference event) */

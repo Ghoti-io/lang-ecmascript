@@ -203,7 +203,6 @@ typedef struct Retro {
 
 /** @name What a declaration event needs to know that it does not carry (Parser::decl_flags) */
 ///@{
-#define DF_PLAIN_FUNCTION 0x1u ///< The function being declared is no generator and not async.
 #define DF_SIMPLE_CATCH 0x2u   ///< The catch parameter is a plain identifier.
 ///@}
 

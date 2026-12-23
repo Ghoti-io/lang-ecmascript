@@ -4803,6 +4803,10 @@ instruction runs again on primitives. Multiplication, division, remainder and po
 `bigint_arith` (see "Incremental kernels"); addition, shifts and the bitwise operations are polled; `bigint_compare` compares a BigInt exactly with a BigInt or a Number. Mixing a BigInt with another
 type, `>>>`, division or remainder by zero, a negative exponent and a result over the size cap are errors.
 
+**Annex B.3.2.** In sloppy code a plain function declared in a block also has a var of its name, assigned when the
+declaration is reached. A generator's or an async function's declaration has none: the name ends with its block. The parser
+says which it is in the declaration's event (`GLECMA_BDECL_FUNCTION_OTHER`).
+
 **Annex B.3.4.** A catch parameter that is a pattern does not let a block-level function of the same name hoist past it.
 
 **Assignment to an unresolvable name** in strict code resolves the reference (`CheckGlobalBinding`, which answers whether
