@@ -634,3 +634,4 @@
 743|numeric-key-reaches-the-prototype|a numeric key that names no element of a typed array is looked for on its prototype|743-numeric-key-reaches-the-prototype.patch|test-quiet
 744|view-does-not-trace-its-buffer|a view does not keep its buffer alive|744-view-does-not-trace-its-buffer.patch|test-quiet
 751|a-typed-arrays-routine-without-a-test|a routine is said to be returned by a typed array's method and no test drives it|751-a-typed-arrays-routine-without-a-test.patch|test-quiet
+745|accessor-function-changed-silently|an accessor given another function does not invalidate the cell that names it|745-accessor-function-changed-silently.patch|test-quiet

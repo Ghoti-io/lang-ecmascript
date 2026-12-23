@@ -3504,8 +3504,11 @@ is applied, an integrity level that changes its attributes included), its
 delete (`property_deleted`) and a write by any route
 (`property_set`; a data property's value is what a compiled read returns)
 invalidate it, and the object's value store declines the in-place fast path
-while a cell is registered. An accessor property gets no cell. Each store has
-a test named in `cells.def`.
+while a cell is registered. An accessor property gets no such cell; a cell of
+an intrinsic's named properties may name one (@@species), and an accessor
+given another function is a define like the rest, though its attributes and the
+pair that holds its functions stay as they were. Each store has a test named in
+`cells.def`.
 
 The `environment_bindings` default is 2^20, read against `bench/realms.c`,
 which makes a name's key, creates a binding, initializes it and reads it back

@@ -1171,6 +1171,8 @@ static GLECMA_Result apply(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Ha
       }
       if (info == w.info) {
         glecma_chain_changed(agent, ow2, GLECMA_CELL_STORE_PROTOTYPE_CHAIN_PROPERTY_RECONFIGURED);
+        // The pair is the same, so nothing above has told a cell that names the property.
+        glecma_global_key_changed(agent, ow2, glecma_hv(agent, key), GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
       }
     }
     if (r == GLECMA_OK && watched) {

@@ -1224,6 +1224,30 @@ TEST(PromiseCells, DefiningANamedPropertyInvalidatesTheCell) {
   }
 }
 
+// An accessor given another function keeps its attributes and its pair: only the function in the pair changes.
+TEST(PromiseCells, AnotherFunctionInANamedAccessorInvalidatesTheCell) {
+  for (uint32_t field : {GLECMA_DESC_GET, GLECMA_DESC_SET}) {
+    Promises f;
+    GLECMA_Handle ctor = f.object(GLECMA_INTRINSIC_PROMISE), key = f.key("@species");
+    GLECMA_PropertyDescriptor d = {};
+    bool present = false, ok = false;
+    ASSERT_EQ(glecma_object_get_own_property(f.a, ctor, key, &present, &d, nullptr), GLECMA_OK);
+    ASSERT_TRUE(present && (d.fields & GLECMA_DESC_GET) != 0);
+    d.fields = GLECMA_DESC_GET;
+    ASSERT_EQ(glecma_object_define_own_property(f.a, ctor, key, &d, &ok, nullptr), GLECMA_OK);
+    EXPECT_TRUE(ok && f.valid(Promises::SPECIES)) << "the function it has already changes nothing";
+    GLECMA_PropertyDescriptor other = {};
+    other.fields = field;
+    (field == GLECMA_DESC_GET ? other.get : other.set) = f.object(GLECMA_INTRINSIC_PROMISE);
+    const uint64_t before = glecma_cell_store_count(GLECMA_CELL_STORE_PROMISE_SPECIES_PROPERTY_DEFINED);
+    ASSERT_EQ(glecma_object_define_own_property(f.a, ctor, key, &other, &ok, nullptr), GLECMA_OK);
+    EXPECT_TRUE(ok);
+    EXPECT_FALSE(f.valid(Promises::SPECIES)) << field;
+    EXPECT_TRUE(f.valid(Promises::PROTOTYPE)) << field;
+    EXPECT_EQ(glecma_cell_store_count(GLECMA_CELL_STORE_PROMISE_SPECIES_PROPERTY_DEFINED) - before, 1u) << field;
+  }
+}
+
 TEST(PromiseCells, DeletingANamedPropertyInvalidatesTheCell) {
   const GLECMA_CellStore stores[2] = {GLECMA_CELL_STORE_PROMISE_PROTOTYPE_INITIAL_PROPERTY_DELETED,
       GLECMA_CELL_STORE_PROMISE_SPECIES_PROPERTY_DELETED};
