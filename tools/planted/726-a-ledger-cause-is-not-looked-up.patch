@@ -1,0 +1,11 @@
+--- a/tools/check-test262.py
++++ b/tools/check-test262.py
+@@ -989,7 +989,7 @@
+                          for f in sorted(files) if f.endswith(".js") and "_FIXTURE" not in f]
+             for name in names:
+                 text = test_text(root, name)
+-                if not any(w in text for w in words) and not (or_module and MODULE_FLAG.search(text)):
++                if not text and not (or_module and MODULE_FLAG.search(text)):
+                     out.append((number, name))
+     return out
+ 

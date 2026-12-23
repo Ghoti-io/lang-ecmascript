@@ -1775,6 +1775,13 @@ counted and allowed), and a sample of the passing pairs (every fortieth) is run 
 must still pass. `check-test262.py execute --update-ledger` rewrites the ledger from what was observed; the change is reviewed
 like any other.
 
+The host decides two of the pending causes, `import()` and a `$262` member, by looking for the words in the test's text, so what it
+looks at has to be that text and nothing else. `make check-test262-host` holds it to that: the host's `--leftover` fills the memory a
+file is read into with a given text before the read, and tests without the words must then still run, at every length that
+matters to the memory, while tests that have them (at their very end, or after a NUL) must be found. It also holds every ledger
+row and exclusion with one of these causes against its files: one whose file has none of the words fails. Planted defects 725 and
+726 are a host that searches past the text and a check that does not look.
+
 ### The built-ins score
 
 `make check-test262-builtins` (`tools/check-test262-builtins.py`) runs the pairs of `test/built-ins/`,

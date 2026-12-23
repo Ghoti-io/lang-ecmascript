@@ -1,0 +1,25 @@
+--- a/tests/t262/t262_exec.c
++++ b/tests/t262/t262_exec.c
+@@ -587,20 +587,14 @@
+     }
+   }
+   fclose(f);
+-  b[used] = '\0';
+   *length = used;
+   return b;
+ }
+ 
+ /* Whether the text has the word, inside its length. */
+ static bool mentions(const char * text, size_t length, const char * word) {
+-  const size_t n = strlen(word);
+-  for (size_t i = 0; i + n <= length; i++) {
+-    if (memcmp(text + i, word, n) == 0) {
+-      return true;
+-    }
+-  }
+-  return false;
++  (void)length;
++  return strstr(text, word) != NULL;
+ }
+ 
+ typedef struct {

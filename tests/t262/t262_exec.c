@@ -552,6 +552,20 @@ static bool pause_install(GLECMA_Agent * agent, GRCORE_Context * context) {
 
 // ---- One pair ---------------------------------------------------------------------------------------------------
 
+/* --leftover: what the memory a file is read into holds before the read, over and over. Memory from the allocator holds
+ * what was freed there, so a search that runs past the end of a text finds words of another file by chance; with this it
+ * finds them each time. NULL leaves the memory as the allocator gave it. */
+static const char * leftover;
+
+static void fill_leftover(char * room, size_t n) {
+  const size_t period = leftover != NULL ? strlen(leftover) : 0;
+  for (size_t i = 0; period != 0 && i < n; i++) {
+    room[i] = leftover[i % period];
+  }
+}
+
+/* The bytes of a file, with a NUL after them that the length does not count. A text may hold NULs of its own, so it is
+ * searched by its length (`mentions`). */
 static char * read_file(const char * path, size_t * length) {
   FILE * f = fopen(path, "rb");
   if (f == NULL) {
@@ -559,20 +573,34 @@ static char * read_file(const char * path, size_t * length) {
   }
   size_t cap = 1 << 16, used = 0;
   char * b = malloc(cap);
+  fill_leftover(b, cap);
   for (;;) {
-    if (used == cap) {
+    if (used + 1 == cap) {
       cap *= 2;
       b = realloc(b, cap);
+      fill_leftover(b + used, cap - used);
     }
-    size_t got = fread(b + used, 1, cap - used, f);
+    size_t got = fread(b + used, 1, cap - used - 1, f);
     used += got;
     if (got == 0) {
       break;
     }
   }
   fclose(f);
+  b[used] = '\0';
   *length = used;
   return b;
+}
+
+/* Whether the text has the word, inside its length. */
+static bool mentions(const char * text, size_t length, const char * word) {
+  const size_t n = strlen(word);
+  for (size_t i = 0; i + n <= length; i++) {
+    if (memcmp(text + i, word, n) == 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 typedef struct {
@@ -608,10 +636,10 @@ static void answer(const char * kind, const char * detail) {
 }
 
 // The host members a test names that this host does not provide: the pair is pending on them, never run.
-static const char * missing_host_member(const char * text) {
+static const char * missing_host_member(const char * text, size_t length) {
   static const char * const members[] = {"$262.agent"};
   for (size_t i = 0; i < sizeof(members) / sizeof(members[0]); i++) {
-    if (strstr(text, members[i]) != NULL) {
+    if (mentions(text, length, members[i])) {
       return members[i];
     }
   }
@@ -642,7 +670,7 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
     free(test);
     return;
   }
-  const char * host_member = missing_host_member(test);
+  const char * host_member = missing_host_member(test, length);
   if (host_member != NULL) {
     char cause[120];
     snprintf(cause, sizeof(cause), "host: %s", host_member);
@@ -650,7 +678,7 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
     free(test);
     return;
   }
-  if (strstr(test, "import(") != NULL || strstr(test, "import.meta") != NULL) {
+  if (mentions(test, length, "import(") || mentions(test, length, "import.meta")) {
     answer("PENDING", "import() and import.meta (M5)");
     free(test);
     return;
@@ -827,6 +855,8 @@ int main(int argc, char ** argv) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--torture") == 0) {
       torture = true;
+    } else if (strcmp(argv[i], "--leftover") == 0 && i + 1 < argc) {
+      leftover = argv[++i];
     } else if (strcmp(argv[i], "--extensions") == 0 && i + 1 < argc &&
                (strcmp(argv[i + 1], "on") == 0 || strcmp(argv[i + 1], "off") == 0)) {
       extensions_on = strcmp(argv[++i], "on") == 0;

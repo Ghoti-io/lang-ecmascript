@@ -944,6 +944,106 @@ def run_exec_driver(driver, lines, env_extra=None, extra_args=()):
     return answers
 
 
+def selftest_host(driver):
+    """The test host reads a text to its end and no further. Its --leftover fills the memory a file is read into before the
+    read, so what a search past the end would find is there each time and not by the chance of what was freed."""
+    import_cause, agent_cause = "PENDING import() and import.meta (M5)", "PENDING host: $262.agent"
+    full = b"//" + b"x" * ((1 << 16) - 3) + b"\n"
+    cases = [("import( ", b"1 == 1;\n", "PASS"), ("import.meta ", b"1 == 1;\n", "PASS"), ("$262.agent ", b"1 == 1;\n", "PASS"),
+             ("(", b"1 == 1; // import", "PASS"), ("import( ", b"", "PASS"),
+             # as long as the memory first asked for, one byte less, and past it
+             ("import( ", full, "PASS"), ("import( ", full[:2] + full[3:], "PASS"), ("import( ", full + b"1 == 1;\n", "PASS"),
+             # and a text that has the word is found to have it: at its very end, after a NUL, past the first memory
+             ("x", b"1 == 1; // import(", import_cause), ("x", b"/*\0*/ import('x');\n", import_cause),
+             ("x", full + b"import.meta", import_cause), ("x", b"/*\0*/ $262.agent;\n", agent_cause)]
+    with tempfile.TemporaryDirectory() as d:
+        for i, (left, text, want) in enumerate(cases):
+            path = os.path.join(d, "t%d.js" % i)
+            with open(path, "wb") as f:
+                f.write(text)
+            got = run_exec_driver(driver, ["\t".join(("sloppy", path, "-", "-", "-"))], None, ("--leftover", left))
+            if got != [want]:
+                fail("the test host answered %r for %r%s with %r left in its memory, which should be %r" % (
+                    got, text[:24], "..." if len(text) > 24 else "", left, want))
+    return len(cases)
+
+
+# The causes that say what a test's own text names: a row with one is false for a file that does not have the text.
+TEXT_CAUSES = (("import() and import.meta", ("import(", "import.meta"), False), ("host: $262.agent", ("$262.agent",), False),
+               ("M4 s13 ($262.agent)", ("$262.agent",), False), ("M5 s3 (module loading", ("import(", "import.meta"), True),
+               ("needs module loading or import()", ("import(", "import.meta"), True))
+MODULE_FLAG = re.compile(r"^\s*flags:.*\bmodule\b", re.M)
+
+
+def unfounded_rows(root, rows, scored):
+    """The (row number, file) of every ledger row whose cause names a text that a file it covers does not have. `rows` are
+    (number, selector, cause); a directory covers the files of it that are in `scored`, the ones the scores run."""
+    out = []
+    for number, selector, cause in rows:
+        for prefix, words, or_module in TEXT_CAUSES:
+            if not cause.startswith(prefix):
+                continue
+            names = [selector]
+            if selector.endswith("/"):
+                names = sorted(n for n in scored if n.startswith(selector))
+            for name in names:
+                text = test_text(root, name)
+                if not any(w in text for w in words) and not (or_module and MODULE_FLAG.search(text)):
+                    out.append((number, name))
+    return out
+
+
+def selftest_unfounded():
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "t"))
+        for name, text in (("a.js", "import('x');"), ("b.js", "import.meta;"), ("c.js", "1 == 1;"), ("m.js", "/*---\nflags: [module]\n---*/"),
+                           ("g.js", "$262.agent;"), ("unscored.js", "")):
+            with open(os.path.join(d, "t", name), "w") as f:
+                f.write(text)
+        late, agent, module = "import() and import.meta (M5)", "host: $262.agent", "M5 s3 (module loading and import())"
+        rows = [(1, "t/a.js", late), (2, "t/b.js", late), (3, "t/c.js", late), (4, "t/", late), (5, "t/g.js", agent), (6, "t/a.js", agent),
+                (7, "t/m.js", module), (8, "t/c.js", module), (9, "t/c.js", "not built: RegExpLiteral"), (10, "t/gone.js", late)]
+        want = [(3, "t/c.js"), (4, "t/c.js"), (4, "t/g.js"), (4, "t/m.js"), (6, "t/a.js"), (8, "t/c.js"), (10, "t/gone.js")]
+        got = unfounded_rows(d, rows, {"t/%s.js" % n for n in "abcmg"})
+        if got != want:
+            fail("the check of the causes a text shows answered %r, which should be %r" % (got, want))
+
+
+def host(args):
+    """What the scores rest on: the host reads a test and no more, and no ledger blames a text its file does not have."""
+    selftest_unfounded()
+    cases = selftest_host(args.exec_driver)
+    _in, _skips, pairs, problems, _tags = survey(args.root, integrity(args.root, args.sums),
+                                                 Classifier(args.classification, args.unicode_version), load_tags(args.tags), set())
+    if problems:
+        fail("%d problem(s) in the classification or the tag table" % len(problems))
+    # A fixture has no metadata: it is parsed, and no score runs it.
+    scored = {pair[0] for pair in pairs if survey.meta.get(pair[0]) is not None}
+    rows = 0
+    bad = []
+    for path in args.ledgers.split(","):
+        # An exclusion gives its reason before its cause.
+        table = [(number, selector, fields[1] if fields[0] == "facility" else fields[0])
+                 for number, (selector, _mode, *fields) in read_ledger_rows(path)]
+        rows += len(table)
+        bad.extend((path, number, name) for number, name in unfounded_rows(args.root, table, scored))
+    if bad:
+        print("check-test262: %d file(s) are in a ledger for a text they do not have, for example:" % len(bad), file=sys.stderr)
+        for path, number, name in bad[:None if args.show_all else 8]:
+            print("  %s row %d: %s" % (path, number, name), file=sys.stderr)
+        raise SystemExit(1)
+    print("check-test262: host ok (%d texts, %d ledger rows)" % (cases, rows))
+
+
+def read_ledger_rows(path):
+    """(number, fields) of each row of a ledger or of the exclusions."""
+    with open(path, encoding="utf-8") as handle:
+        for number, line in enumerate(handle, 1):
+            fields = line.rstrip("\n").split("\t")
+            if line.strip() and not line.startswith("#"):
+                yield number, fields
+
+
 def read_exec_ledger(path):
     rows = []
     if not os.path.exists(path):
@@ -1201,9 +1301,10 @@ def clear_milestone(cause):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("command", choices=("check", "integrity", "sums", "execute"))
+    parser.add_argument("command", choices=("check", "integrity", "sums", "execute", "host"))
     parser.add_argument("--exec-driver", help="the execution host (execute)")
     parser.add_argument("--exec-pending", help="the execution ledger (execute)")
+    parser.add_argument("--ledgers", help="the execution ledgers, comma separated (host)")
     parser.add_argument("--update-ledger", action="store_true", help="rewrite the execution ledger from what was observed")
     parser.add_argument("--torture-stride", type=int, default=0,
                         help="run every Nth passing pair again with the collector at every allocation (execute)")
@@ -1225,6 +1326,11 @@ def main():
         write_sums(args.root, args.sums)
     elif args.command == "integrity":
         integrity(args.root, args.sums)
+    elif args.command == "host":
+        for needed in ("classification", "tags", "exec_driver", "ledgers"):
+            if getattr(args, needed) is None:
+                fail("host needs --%s" % needed.replace("_", "-"))
+        host(args)
     elif args.command == "execute":
         for needed in ("classification", "tags", "exec_driver", "exec_pending"):
             if getattr(args, needed) is None:

@@ -608,3 +608,5 @@
 585|a-join-does-not-look-for-its-object|join does not ask whether the object's join is under way: an array that holds itself runs into the call depth|585-a-join-does-not-look-for-its-object.patch|test-quiet
 586|an-ended-call-leaves-its-joins|the frames a budget of a nested call unwinds leave their joins on the list: the array is the empty String to the next join|586-an-ended-call-leaves-its-joins.patch|test-quiet
 587|a-sort-writes-a-single-element|sort of an array of one element reads and writes it, so a frozen one is a TypeError|587-a-sort-writes-a-single-element.patch|test-quiet
+725|the-host-searches-past-the-text|The test host reads a file without ending it and searches it with strstr, so it finds import( in what the memory held before and leaves the test out|725-the-host-searches-past-the-text.patch|check-test262-host
+726|a-ledger-cause-is-not-looked-up|A ledger row that blames import() or $262.agent is not held against the text of its file|726-a-ledger-cause-is-not-looked-up.patch|check-test262-host
