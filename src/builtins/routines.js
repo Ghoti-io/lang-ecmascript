@@ -3728,6 +3728,14 @@ function _routine_to_bigint(value) {
   %Throw("CANNOT_CONVERT_TO_BIGINT");
 }
 
+// TypedArraySetElement (clause 10.4.5.17): the value is converted whether or not the index is valid, and the index is
+// looked at after.
+function _routine_typed_array_set_element(O, index, value) {
+  const v = %typedarray_is_big(O) ? %Routine("to_bigint", value) : +value;
+  %typedarray_set(O, index, v);
+  return true;
+}
+
 // ToIndex (clause 7.1.22).
 function _routine_to_index(value) {
   const n = +value;

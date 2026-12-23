@@ -1,0 +1,11 @@
+--- a/src/object/view_object.c
++++ b/src/object/view_object.c
+@@ -301,7 +301,7 @@
+ static GLECMA_Result typed_get(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key, GLECMA_Handle receiver,
+     GLECMA_Outcome * out, GLECMA_Failure * failure) {
+   uint64_t index;
+-  if (!glecma_key_numeric(glecma_hv(agent, key), &index)) {
++  if (!glecma_key_numeric(glecma_hv(agent, key), &index) || !is_valid(agent, object, index)) {
+     return glecma_ordinary_get(agent, object, key, receiver, out, failure);
+   }
+   GLECMA_Handle value;

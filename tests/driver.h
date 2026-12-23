@@ -60,11 +60,18 @@ struct RoutineRow {
 
 // The routines a C routine returns: delegates.def's rows, less the ones an instruction of the interpreter returns
 // (those are tested with the interpreter).
+// A routine a typed array's own internal methods return, which no other object does: the image's alone, with no stand-in in C.
+// tests/unit/test_views.cpp (EveryRoutineOfATypedArrayIsReturnedAndPerformed) drives each one, and fails for one it does not.
+inline bool from_a_typed_array(const std::string & producers) {
+  return producers.rfind("typed_", 0) == 0;
+}
+
 // A routine a built-in function's C code returns, which no object operation does.
 // The Proxy exotic object's routines are excluded too: they are the image's alone, with no stand-in in C to drive
-// them against (tests/unit/test_proxy.cpp performs each one).
+// them against (tests/unit/test_proxy.cpp performs each one), and so are a typed array's.
 inline bool from_a_builtin(const std::string & producers) {
-  return producers.rfind("builtin_", 0) == 0 || producers.rfind("bound_", 0) == 0 || producers.rfind("proxy_", 0) == 0;
+  return producers.rfind("builtin_", 0) == 0 || producers.rfind("bound_", 0) == 0 || producers.rfind("proxy_", 0) == 0 ||
+      from_a_typed_array(producers);
 }
 
 inline const std::vector<RoutineRow> & routine_table() {

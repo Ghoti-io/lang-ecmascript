@@ -38,6 +38,7 @@
 #include "key/key.h"
 #include "key/key_internal.h"
 #include "object/buffer_object.h"
+#include "object/view_object.h"
 #include "object/elements.h"
 #include "object/host.h"
 #include "object/object.h"
@@ -130,6 +131,8 @@ static const TypeFn type_fns[] = {
     glecma_proxy_heap_type,
     glecma_namespace_heap_type,
     glecma_array_buffer_heap_type,
+    glecma_typed_array_heap_type,
+    glecma_data_view_heap_type,
 };
 
 size_t glecma_heap_type_count(void) {

@@ -31,9 +31,9 @@
 
 #include "agent/agent_internal.h"
 #include "object/array.h"
+#include "object/function.h"
 #include "object/methods.h"
 #include "object/object.h"
-#include "object/string_object.h"
 #include "value/value.h"
 
 static bool element_work(void * context, uint64_t units) {
@@ -73,16 +73,25 @@ GLECMA_KernelStatus glecma_kernel_array_truncate(GLECMA_KernelCall * call) {
   return ended(call, r, &poll);
 }
 
-/* own_property_keys(object): [[OwnPropertyKeys]] of an ordinary object, an array or a String object, as an engine's
- * list. */
+/* own_property_keys(object): [[OwnPropertyKeys]] of an ordinary object, an array, a String object or a typed array, as an
+ * engine's list. A typed array with more elements than a list holds is a RangeError. */
 GLECMA_KernelStatus glecma_kernel_own_property_keys(GLECMA_KernelCall * call) {
   if (call->argc != 1 || !glecma_value_is_object(operand(call, 0)) ||
       !glecma_value_lists_own_keys(call->agent, operand(call, 0))) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
   GLECMA_WorkPoll poll = {element_work, call, false};
-  const GLECMA_Result r = glecma_value_is_string_object(call->agent, operand(call, 0))
-      ? glecma_string_object_own_keys_polled(call->agent, call->args[0], &call->result, &poll, NULL)
-      : glecma_object_own_keys_polled(call->agent, call->args[0], &call->result, &poll, NULL);
+  bool listed;
+  GLECMA_Result r = glecma_value_own_keys_polled(call->agent, call->args[0], &listed, &call->result, &poll, NULL);
+  if (r == GLECMA_OK && !listed) {
+    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+    r = glecma_outcome_prepare(call->agent, &o, NULL);
+    if (r == GLECMA_OK) {
+      r = glecma_throw_code(call->agent, &o, GLECMA_ERROR_CODE_INVALID_ARRAY_LENGTH, NULL, NULL);
+    }
+    if (r == GLECMA_OK) {
+      return GLECMA_KSTATUS_THREW;
+    }
+  }
   return ended(call, r, &poll);
 }

@@ -129,71 +129,9 @@ static GLECMA_Result string_define_own_property(GLECMA_Agent * agent, GLECMA_Han
   return glecma_done_boolean(out, compatible, failure);
 }
 
-// [[OwnPropertyKeys]] (clause 10.4.3.3): the indices of the string, then the object's own keys in the ordinary order
-// (its integer indices past the string, ascending, then its strings, then its symbols).
-GLECMA_Result glecma_string_object_own_keys_polled(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle * out_keys,
-    GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
+uint32_t glecma_string_object_length(const GLECMA_Agent * agent, GLECMA_Value object) {
   GLECMA_Value s = GLECMA_UNDEFINED;
-  if (!data_of(agent, glecma_hv(agent, object), &s)) {
-    return glecma_object_own_keys_polled(agent, object, out_keys, poll, failure);
-  }
-  const uint32_t length = glecma_string_value_length(s);
-  GLECMA_Handle list = GLECMA_NO_HANDLE;
-  GLECMA_Result r = glecma_handle_new(agent, GLECMA_UNDEFINED, &list, failure);
-  if (r != GLECMA_OK) {
-    return r;
-  }
-  r = glecma_scope_open(agent, failure);
-  if (r != GLECMA_OK) {
-    glecma_handle_drop_last(agent);
-    return r;
-  }
-  GLECMA_Handle ordinary = GLECMA_NO_HANDLE, made = GLECMA_NO_HANDLE;
-  r = glecma_object_own_keys_polled(agent, object, &ordinary, poll, failure);
-  uint32_t extra = 0;
-  if (r == GLECMA_OK) {
-    (void)glecma_slots_value_words(glecma_hv(agent, ordinary), &extra);
-    r = glecma_slots_new(agent, length + extra, &made, failure);
-  }
-  bool going = true;
-  for (uint32_t i = 0; r == GLECMA_OK && going && i < length + extra;) {
-    const uint32_t from = i, end = length + extra - i > GLECMA_WORK_CHUNK ? i + GLECMA_WORK_CHUNK : length + extra;
-    for (; i < end; i++) {
-      GLECMA_Value k = i < length ? glecma_key_of_index(i)
-                                  : glecma_slots_value_words(glecma_hv(agent, ordinary), &extra)[i - length];
-      (void)glecma_slots_set(agent, made, i, k);
-    }
-    going = glecma_work_report(poll, end - from);
-  }
-  if (r == GLECMA_OK && !going) {
-    glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
-    r = GLECMA_ERR_LIMIT;
-  }
-  if (r == GLECMA_OK) {
-    (void)glecma_handle_set(agent, list, glecma_hv(agent, made));
-    *out_keys = list;
-  }
-  (void)glecma_scope_close(agent);
-  if (r != GLECMA_OK) {
-    glecma_handle_drop_last(agent);
-  }
-  return r;
-}
-
-uint32_t glecma_string_object_own_key_count(const GLECMA_Agent * agent, GLECMA_Value object) {
-  GLECMA_Value s = GLECMA_UNDEFINED;
-  return glecma_object_own_key_count(object) + (data_of(agent, object, &s) ? glecma_string_value_length(s) : 0u);
-}
-
-static GLECMA_Result string_own_property_keys(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Outcome * out,
-    GLECMA_Failure * failure) {
-  GLECMA_Handle keys = GLECMA_NO_HANDLE;
-  GLECMA_Result r = glecma_string_object_own_keys_polled(agent, object, &keys, NULL, failure);
-  if (r == GLECMA_OK) {
-    r = glecma_done_value(agent, out, glecma_hv(agent, keys), failure);
-    glecma_handle_drop_last(agent);
-  }
-  return r;
+  return data_of(agent, object, &s) ? glecma_string_value_length(s) : 0u;
 }
 
 static const GLECMA_ObjectMethods string_methods = {
@@ -209,7 +147,7 @@ static const GLECMA_ObjectMethods string_methods = {
     glecma_ordinary_get,
     glecma_ordinary_set,
     glecma_ordinary_delete_property,
-    string_own_property_keys,
+    glecma_indexed_own_property_keys,
     NULL,
     NULL,
 };

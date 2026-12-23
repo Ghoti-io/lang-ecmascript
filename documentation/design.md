@@ -126,6 +126,7 @@ documentation and tested as a choice.
 | Element measurement | `bench/elements.c` | Index masking's cost per element read in two contexts of one group, and each element form's bytes and fill time per element (see "Indexed elements") |
 | Data blocks | `src/buffer/block.c` (internal) | The memory under a buffer: a counted block outside the heap whose bytes are charged to exactly one payer, which may outlive its context and be freed on any thread; the `buffer_bytes` option; the pressure external memory puts on the collector (see "Data blocks") |
 | Buffers and their bytes | `src/object/buffer_object.c`, `src/buffer/element.h`, `src/buffer/convert.h` (internal), `make check-buffers` | The ArrayBuffer brand with its image, detachment and its key; the one layer that turns a position in a buffer into an address, masked, tearing where the edition allows it and race-free on a shared block; every element type's bits to a value and back (see "ArrayBuffer objects and their bytes") |
+| Views of a buffer | `src/object/view_object.c` (internal) | The typed array and DataView brands, the one read that answers a view's bounds and length, and the internal methods of clause 10.4.5 (see "Views: typed arrays and DataView") |
 | Internal methods | `src/object/methods.c`, `src/call/`, `src/object/invariants.c` (internal), `make check-calls` | The per-type method table, the three-way result and the routine ids, the call seam with its one-field native entry, minimal errors, and the invariant checker (see "Internal methods and the call seam") |
 | Host types and foreign references | `src/object/host.c` (internal) | The host-object heap type over runtime-heap's host instances, the one fill of a descriptor's method table, and the foreign reference over another engine's codec (see "Host object types", "Foreign references") |
 | Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
@@ -4864,7 +4865,7 @@ leaves the atom there, and goes on as for any key. `Symbol.for` interns its key 
 that a computed key gives a function is built by `string_concat` when it is long. A name written in the source is not covered: it is
 hashed in one step each time it is used, and `literal_length` bounds it.
 
-**Operations that walk an object.** `[[OwnPropertyKeys]]` of an ordinary object, an array or a String object with more than 4096 keys is
+**Operations that walk an object.** `[[OwnPropertyKeys]]` of an ordinary object, an array, a String object or a typed array with more than 4096 keys is
 the kernel `own_property_keys`, whose sort of a map's indices is by their bytes and so has a bound on each step. Lowering an array's
 `length` past more than 4096 elements is the kernel `array_truncate`; the elements go before `length` is lowered, so a run that is
 ended inside has an array with elements missing at its end and never one with an element past its `length`. What still takes one step
@@ -5157,6 +5158,32 @@ routine forgot is an engine failure that a test sees, and never an address outsi
   cap or the address space, or the allocator or the budget has no room for them after a collection. No pause asks the host for more.
   The object, the block's header and the error itself are allocations like any other, whose refusal no script sees.
 - *Work* is counted when it is done: a megabyte zeroed, copied or moved costs the fuel of a megabyte, and a refused one nothing.
+
+## Views: typed arrays and DataView
+
+The twelve typed arrays are one brand and DataView is another (`src/object/view_object.h`). A view holds its buffer object, the byte
+it starts at, and its length, or that it tracks the buffer's. It keeps no address, no length of the buffer and no mark that the
+buffer was detached.
+
+**One read answers everything.** `glecma_witness_of_view` is IsTypedArrayOutOfBounds, TypedArrayLength, IsViewOutOfBounds and
+GetViewByteLength (clauses 10.4.5 and 25.3.1) in one function. It reads the length of the buffer once and derives the rest, so no
+two answers about a view come from two lengths. A detached buffer puts its views out of bounds. A tracking view does not count a last
+element that is there in part. The bounds are compared by division, so that no length wraps into a small one.
+
+**The internal methods** (clause 10.4.5) differ from the ordinary ones for a *numeric* key: an index, or a string that is the text a
+Number has ("-0", "1.5", "Infinity"; not "1.0"). The test allocates nothing: the first unit rules out almost every name, and the rest
+are converted to a Number and back. A numeric key never reaches the prototype, whether or not the element is there. A write to an
+element that is not there answers true and does nothing.
+
+**A value is converted before the index is looked at**, and also when the index was never valid. A value whose conversion can run a
+program's code is therefore the work of a routine, `typed_array_set_element`: it converts, and then a kernel looks at the view
+afresh. Script that detached or shrank the buffer in the conversion turns the write into nothing.
+
+**Keyed access by a Number** (`ta[i]`) is answered before the Number is made a property key, which would make an atom of every index
+from 2^32 - 1 on. Whatever is not an element that is there takes the general path.
+
+**The keys** are the indices of one read of the length, then the object's own. A list of keys has at most 2^32 - 1 members; a view
+with more elements is a RangeError, before anything is allocated.
 
 ## Built-ins and the suite libraries they will use
 

@@ -55,6 +55,7 @@
 #include "object/islots.h"
 #include "object/proxy.h"
 #include "object/private.h"
+#include "object/view_object.h"
 #include "object/wrapper.h"
 #include "object/object_internal.h"
 #include "object/methods.h"
@@ -4600,6 +4601,36 @@ static bool receiver_object(GLECMA_Value v) {
   return glecma_value_is_object(v);
 }
 
+/* GetKeyed or SetKeyed of an element of a typed array by a Number, before the Number is made a property key: an index past
+ * the array indices would become an atom. False with nothing done for anything else: an index not valid now, a value whose
+ * conversion runs script or throws. A scope is open. */
+static bool typed_element(Run * r, bool get, GLECMA_Value object, GLECMA_Value key, GLECMA_Value stored,
+    GLECMA_Handle * value, Performed * p, GLECMA_Result * result) {
+  GLECMA_Agent * agent = r->agent;
+  if (agent->slow_paths_only || !glecma_value_is_number(key) || !glecma_value_is_typed_array(agent, object)) {
+    return false;
+  }
+  const double d = glecma_number_value(key);
+  const double length = (double)glecma_witness_of_view(agent, object, GLECMA_LENGTH_UNORDERED).length;
+  if (!(d >= 0.0 && d < length) || d != (double)(uint64_t)d) {
+    return false;
+  }
+  *p = P_DONE;
+  if (get) {
+    *result = glecma_typed_array_get(agent, object, (uint64_t)d, value, NULL);
+    if (*result != GLECMA_OK) {
+      *p = P_REFUSED;
+    }
+    return true;
+  }
+  GLECMA_Value converted;
+  if (!glecma_element_convert(glecma_typed_array_kind(agent, object), stored, &converted)) {
+    return false;
+  }
+  glecma_typed_array_set(agent, object, (uint64_t)d, converted);
+  return true;
+}
+
 static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Agent * agent = r->agent;
   uint64_t refusals_before = grcore_context_memory_refusals(r->context);
@@ -4636,6 +4667,12 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     GLECMA_Value bv = SLOT(r, in->operands[has_dst ? 1 : 0]);
     GLECMA_Value kv = SLOT(r, in->operands[has_dst ? 2 : 1]);
     GLECMA_Handle primitive = GLECMA_NO_HANDLE; // the receiver of a read of a primitive's property
+    if ((op == GLECMA_OP_GetKeyed || op == GLECMA_OP_SetKeyed) &&
+        typed_element(r, op == GLECMA_OP_GetKeyed, bv, kv, op == GLECMA_OP_SetKeyed ? SLOT(r, in->operands[2]) : GLECMA_UNDEFINED,
+            &value, &p, &result)) {
+      dst = op == GLECMA_OP_GetKeyed ? (uint32_t)in->operands[0] : UINT32_MAX;
+      break;
+    }
     if (!receiver_object(bv)) {
       if (op == GLECMA_OP_DefineKeyed && !glecma_value_is_undefined(bv) && !glecma_value_is_null(bv)) {
         return decline(r); // no program defines a property on a primitive

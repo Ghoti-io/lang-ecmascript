@@ -1,0 +1,11 @@
+--- a/src/object/view_object.c
++++ b/src/object/view_object.c
+@@ -135,7 +135,7 @@
+   // The division, and not a product, so that no length however large passes for a small one.
+   const size_t fits = (w.buffer_length - w.start) / w.width;
+   if (t->length == GLECMA_VIEW_TRACKS) {
+-    w.length = fits; // a last element that is there in part is not counted
++    w.length = fits + ((w.buffer_length - w.start) % w.width != 0 ? 1u : 0u);
+   } else if (t->length <= fits) {
+     w.length = (size_t)t->length;
+   } else {

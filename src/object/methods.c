@@ -37,6 +37,7 @@
 #include "object/methods.h"
 #include "object/object_internal.h"
 #include "object/string_object.h"
+#include "object/view_object.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -463,15 +464,48 @@ GLECMA_Result glecma_obj_own_property_keys(GLECMA_Agent * agent, GLECMA_Handle o
   return r == GLECMA_OK ? m->own_property_keys(agent, object, out, failure) : r;
 }
 
+static GLECMA_Value word_or_undefined(const GLECMA_Agent * agent, GLECMA_Handle h);
+
 bool glecma_value_lists_own_keys(const GLECMA_Agent * agent, GLECMA_Value object) {
-  return glecma_methods_of(agent, object)->own_property_keys == glecma_ordinary_own_property_keys ||
-      glecma_value_is_string_object(agent, object);
+  const GLECMA_OwnPropertyKeysFn keys = glecma_methods_of(agent, object)->own_property_keys;
+  return keys == glecma_ordinary_own_property_keys || keys == glecma_indexed_own_property_keys;
+}
+
+// The indices an object has beside its storage: a String object's units, a typed array's elements.
+static uint64_t indices_of(const GLECMA_Agent * agent, GLECMA_Value object) {
+  if (glecma_value_is_typed_array(agent, object)) {
+    return glecma_witness_of_view(agent, object, GLECMA_LENGTH_SEQ_CST).length;
+  }
+  return glecma_value_is_string_object(agent, object) ? glecma_string_object_length(agent, object) : 0u;
 }
 
 bool glecma_value_has_many_keys(const GLECMA_Agent * agent, GLECMA_Value object) {
-  const uint32_t n = glecma_value_is_string_object(agent, object) ? glecma_string_object_own_key_count(agent, object)
-                                                                  : glecma_object_own_key_count(object);
-  return n > GLECMA_WORK_CHUNK && glecma_value_lists_own_keys(agent, object);
+  return glecma_value_lists_own_keys(agent, object) &&
+      indices_of(agent, object) + glecma_object_own_key_count(object) > GLECMA_WORK_CHUNK;
+}
+
+GLECMA_Result glecma_value_own_keys_polled(GLECMA_Agent * agent, GLECMA_Handle object, bool * out_listed,
+    GLECMA_Handle * out_keys, GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
+  const GLECMA_Value o = word_or_undefined(agent, object);
+  const uint64_t indices = indices_of(agent, o);
+  *out_listed = indices < UINT32_MAX - (uint64_t)glecma_object_own_key_count(o);
+  return *out_listed ? glecma_object_own_keys_after_polled(agent, object, (uint32_t)indices, out_keys, poll, failure) : GLECMA_OK;
+}
+
+GLECMA_Result glecma_indexed_own_property_keys(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Outcome * out,
+    GLECMA_Failure * failure) {
+  GLECMA_Handle keys = GLECMA_NO_HANDLE;
+  bool listed;
+  GLECMA_Result r = glecma_value_own_keys_polled(agent, object, &listed, &keys, NULL, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  if (!listed) {
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_INVALID_ARRAY_LENGTH, NULL, failure);
+  }
+  r = glecma_done_value(agent, out, word_or_undefined(agent, keys), failure);
+  glecma_handle_drop_last(agent);
+  return r;
 }
 
 /* ---- Descriptors (clause 6.2.6) ------------------------------------------------------------------- */

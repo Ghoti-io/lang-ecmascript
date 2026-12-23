@@ -43,7 +43,7 @@ POLLS = ('glecma_kernel_work(', 'glecma_charge_and_poll(', '_polled(')
 INFRA = {'glecma_kernel_work', 'glecma_charge_and_poll', 'charge_and_poll', 'string_work',
          # The unpolled wrappers of the polled operations pass no poll.
          'glecma_string_concat', 'glecma_string_equal', 'glecma_string_compare', 'glecma_string_equal_polled',
-         'glecma_string_substring', 'glecma_object_own_keys', 'string_own_property_keys'}
+         'glecma_string_substring', 'glecma_object_own_keys', 'glecma_indexed_own_property_keys'}
 # Bodies several entries share, by file: each polls, and only the entries of that file call it. An entry that calls one
 # reports its work through it.
 SHARED = {'kernel_array.c': {'array_work', 'seek', 'run_of', 'put'},

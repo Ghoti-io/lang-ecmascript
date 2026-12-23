@@ -191,6 +191,8 @@ struct GLECMA_Agent {
   } binding_resolvers[8]; ///< What namespace objects read bindings through (object/namespace.h).
   uint32_t binding_resolver_count;
   uint32_t array_buffer_type;       ///< An ArrayBuffer object (object/buffer_object.h).
+  uint32_t typed_array_type;        ///< A TypedArray exotic object (clause 10.4.5; object/view_object.h).
+  uint32_t data_view_type;          ///< A DataView object (object/view_object.h).
   uint32_t script_function_type;
   uint32_t arguments_type;
   uint32_t error_type;

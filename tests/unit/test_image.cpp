@@ -46,6 +46,7 @@
 #include "key/key.h"
 #include "object/function.h"
 #include "object/buffer_object.h"
+#include "object/view_object.h"
 #include "object/host.h"
 #include "realm/realm.h"
 #include "env/env.h"
@@ -327,7 +328,7 @@ enum Anchor : uint32_t {
   A_LATIN1, A_UTF16, A_SYMBOL, A_REGISTERED, A_BIGINT, A_ATOM, A_PRIVATE_NAME, A_ENV_DECL, A_ENV_FUNCTION,
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
   A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_PROGRESS, A_VIEW, A_PART,
-  A_BUFFER, A_BUFFER_EMPTY, A_BUFFER_RESIZABLE, A_BUFFER_DETACHED, A_BUFFER_LARGE, A_COUNT
+  A_BUFFER, A_BUFFER_EMPTY, A_BUFFER_RESIZABLE, A_BUFFER_DETACHED, A_BUFFER_LARGE, A_VIEW_FIXED, A_VIEW_TRACKING, A_DATA_VIEW, A_COUNT
 };
 
 GLECMA_Handle slot_at(GLECMA_Agent * a, GLECMA_Handle table, uint32_t i) {
@@ -520,6 +521,14 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
     }
     put_at(row.at, h);
   }
+  // Three views, two of them of one buffer.
+  GLECMA_Handle viewed = slot_at(a, table, A_BUFFER_RESIZABLE);
+  ASSERT_EQ(glecma_typed_array_create(a, none, GLECMA_KIND_UINT16, viewed, 10, 6, &h, nullptr), GLECMA_OK);
+  put_at(A_VIEW_FIXED, h);
+  ASSERT_EQ(glecma_typed_array_create(a, none, GLECMA_KIND_UINT8, viewed, 3, GLECMA_VIEW_TRACKS, &h, nullptr), GLECMA_OK);
+  put_at(A_VIEW_TRACKING, h);
+  ASSERT_EQ(glecma_data_view_create(a, none, slot_at(a, table, A_BUFFER), 1, 12, &h, nullptr), GLECMA_OK);
+  put_at(A_DATA_VIEW, h);
   GLECMA_Outcome detached = GLECMA_OUTCOME_INIT;
   ASSERT_EQ(glecma_buffer_detach(a, slot_at(a, table, A_BUFFER_DETACHED), nullptr, &detached, nullptr), GLECMA_OK);
   *out_anchor = table;
@@ -687,7 +696,16 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   ASSERT_TRUE(glecma_value_is_array_buffer(a, get(a, at(A_BUFFER_DETACHED))));
   EXPECT_EQ(glecma_buffer_block(a, get(a, at(A_BUFFER_DETACHED))), nullptr) << "a detached buffer came back alive";
   EXPECT_EQ(glecma_buffer_max_length(a, get(a, at(A_BUFFER_DETACHED))), 70u);
+  // The views are of the buffers they were of, and go on following them.
+  EXPECT_EQ(glecma_view_buffer(a, get(a, at(A_VIEW_FIXED))), get(a, at(A_BUFFER_RESIZABLE)));
+  EXPECT_EQ(glecma_view_buffer(a, get(a, at(A_VIEW_TRACKING))), get(a, at(A_BUFFER_RESIZABLE)));
+  EXPECT_EQ(glecma_view_buffer(a, get(a, at(A_DATA_VIEW))), get(a, at(A_BUFFER)));
+  EXPECT_EQ(glecma_typed_array_kind(a, get(a, at(A_VIEW_FIXED))), GLECMA_KIND_UINT16);
+  EXPECT_EQ(glecma_witness_of_view(a, get(a, at(A_VIEW_FIXED)), GLECMA_LENGTH_SEQ_CST).length, 6u);
+  EXPECT_EQ(glecma_witness_of_view(a, get(a, at(A_VIEW_TRACKING)), GLECMA_LENGTH_SEQ_CST).length, 97u);
+  EXPECT_EQ(glecma_witness_of_view(a, get(a, at(A_DATA_VIEW)), GLECMA_LENGTH_SEQ_CST).length, 12u);
   EXPECT_EQ(glecma_buffer_resize(a, at(A_BUFFER_RESIZABLE), 5000, nullptr, nullptr), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(glecma_witness_of_view(a, get(a, at(A_VIEW_TRACKING)), GLECMA_LENGTH_SEQ_CST).length, 4997u);
   // The restored heap goes on: it allocates, collects and keeps what it holds.
   GLECMA_Handle more = new_object(a, at(A_CHILD));
   EXPECT_TRUE(put(a, more, name_key(a, "z"), 9));

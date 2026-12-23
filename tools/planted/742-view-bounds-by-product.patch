@@ -1,0 +1,11 @@
+--- a/src/object/view_object.c
++++ b/src/object/view_object.c
+@@ -136,7 +136,7 @@
+   const size_t fits = (w.buffer_length - w.start) / w.width;
+   if (t->length == GLECMA_VIEW_TRACKS) {
+     w.length = fits; // a last element that is there in part is not counted
+-  } else if (t->length <= fits) {
++  } else if (t->byte_offset + t->length * w.width <= w.buffer_length) {
+     w.length = (size_t)t->length;
+   } else {
+     w.out_of_bounds = true;

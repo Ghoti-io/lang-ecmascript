@@ -52,6 +52,8 @@ GLECMA_BRAND(FOREIGN_REFERENCE, "(named by the host: GLECMA_FOREIGN_REF_TYPE)", 
 GLECMA_BRAND(PROXY, "lang-ecmascript proxy", 3)
 GLECMA_BRAND(NAMESPACE, "lang-ecmascript module namespace", 1)
 GLECMA_BRAND(ARRAY_BUFFER, "lang-ecmascript array buffer", 11)
+GLECMA_BRAND(TYPED_ARRAY, "lang-ecmascript typed array", 11)
+GLECMA_BRAND(DATA_VIEW, "lang-ecmascript data view", 11)
 
 GLECMA_SLOT_BRAND(BOOLEAN_WRAPPER, "Boolean object", BOOLEAN_DATA, 0, 2)
 GLECMA_SLOT_BRAND(SYMBOL_WRAPPER, "Symbol object", SYMBOL_DATA, 0, 2)

@@ -1,5 +1,4 @@
 # Atoms, symbols, BigInt, keys and the value identities register 169 on. Append only.
-# id|name|the defect|patch (in this directory)|gate (a make target) that must fail with it applied
 # Milestone 3 story 1 (bytecode, verifier, unit records) registers 273 onward.
 # Milestone 3 story 2 (interpreter, polls, runs) registers 324 onward.
 # Milestone 3 story 3a (builtins) registers 339 onward.
@@ -628,3 +627,10 @@
 738|an-adoption-counts-no-pressure|the bytes of an adopted block are not counted, so buffers received in a loop are never collected|738-an-adoption-counts-no-pressure.patch|test-quiet
 608|the-detach-key-is-not-compared|a buffer is detached by any key at all, so a script takes memory its host still uses|608-the-detach-key-is-not-compared.patch|test-quiet
 740|buffer-slice-measures-once|ArrayBuffer.prototype.slice copies by the length it read before the species constructor ran|740-buffer-slice-measures-once.patch|test-quiet
+603|typed-set-looks-before-it-converts|a write of an object to a typed array looks at the index before the conversion has run|603-typed-set-looks-before-it-converts.patch|test-quiet
+594|partial-last-element-counts|a tracking view counts a last element that is there in part|594-partial-last-element-counts.patch|test-quiet
+741|minus-zero-is-a-name|the string -0 is an ordinary key of a typed array|741-minus-zero-is-a-name.patch|test-quiet
+742|view-bounds-by-product|the bounds of a view are a product that wraps|742-view-bounds-by-product.patch|test-quiet
+743|numeric-key-reaches-the-prototype|a numeric key that names no element of a typed array is looked for on its prototype|743-numeric-key-reaches-the-prototype.patch|test-quiet
+744|view-does-not-trace-its-buffer|a view does not keep its buffer alive|744-view-does-not-trace-its-buffer.patch|test-quiet
+751|a-typed-arrays-routine-without-a-test|a routine is said to be returned by a typed array's method and no test drives it|751-a-typed-arrays-routine-without-a-test.patch|test-quiet

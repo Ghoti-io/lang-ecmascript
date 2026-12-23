@@ -391,6 +391,11 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_object_own_keys(GLECMA_Agent * agent, G
 GLECMA_INTERNAL_API GLECMA_Result glecma_object_own_keys_polled(GLECMA_Agent * agent, GLECMA_Handle object,
     GLECMA_Handle * out_keys, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
 
+/** @brief As ::glecma_object_own_keys_polled, after the first `length` integer indices, which an exotic object has beside its
+ *  storage (clauses 10.4.3.3 and 10.4.5.8). Their sum with the object's own keys fits in 32 bits. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_own_keys_after_polled(GLECMA_Agent * agent, GLECMA_Handle object, uint32_t length,
+    GLECMA_Handle * out_keys, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
+
 /** @brief The integer index past the array indices (2^32 - 1 to 2^53 - 1), a named property of the object, that is the
  *  lowest in `from` to `to`, or the highest with `backward`. False when there is none, or `poll` stopped the walk. */
 GLECMA_INTERNAL_API bool glecma_object_seek_integer_name(GLECMA_Agent * agent, GLECMA_Handle object, uint64_t from,

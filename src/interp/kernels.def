@@ -179,7 +179,7 @@ GLECMA_KERNEL(string_to_key, glecma_kernel_string_to_key, POLLED, STRING_CODE_UN
 
 /* ---- The operations of an object that walk all of its elements or keys ----------------------------------- */
 GLECMA_KERNEL(array_truncate, glecma_kernel_array_truncate, POLLED, ELEMENTS, 3, ALLOC, OBJECT, OBJECT)
-GLECMA_KERNEL(own_property_keys, glecma_kernel_own_property_keys, POLLED, ELEMENTS, 1, ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(own_property_keys, glecma_kernel_own_property_keys, POLLED, ELEMENTS, 1, THROW | ALLOC, OBJECT, NONE)
 
 /* ---- String (clauses 22.1 and B.2.2) --------------------------------------------------------------------- */
 GLECMA_KERNEL(string_substring, glecma_kernel_string_substring, POLLED, STRING_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
@@ -222,3 +222,7 @@ GLECMA_KERNEL(arraybuffer_allocate, glecma_kernel_arraybuffer_allocate, POLLED, 
 GLECMA_KERNEL(arraybuffer_resize, glecma_kernel_arraybuffer_resize, POLLED, BYTES, 2, THROW | ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(arraybuffer_transfer, glecma_kernel_arraybuffer_transfer, POLLED, BYTES, 4, THROW | ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(arraybuffer_copy, glecma_kernel_arraybuffer_copy, POLLED, BYTES, 6, ALLOC, OBJECT, OBJECT)
+
+/* ---- Typed arrays (clause 23.2) ------------------------------------------------------------------------------- */
+GLECMA_KERNEL(typedarray_is_big, glecma_kernel_typedarray_is_big, BOUNDED, NONE, 1, ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(typedarray_set, glecma_kernel_typedarray_set, BOUNDED, NONE, 3, ALLOC, OBJECT, OBJECT)

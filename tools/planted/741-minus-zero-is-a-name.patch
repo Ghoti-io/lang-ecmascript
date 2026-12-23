@@ -1,0 +1,11 @@
+--- a/src/object/view_object.c
++++ b/src/object/view_object.c
+@@ -165,7 +165,7 @@
+     return false;
+   }
+   if (length == 2 && first == '-' && glecma_string_value_unit_at(key, 1) == '0') {
+-    return true;
++    return false;
+   }
+   double d;
+   char text[GLECMA_NUMBER_TEXT_MAX];

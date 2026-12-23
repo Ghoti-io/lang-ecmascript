@@ -46,6 +46,7 @@
 #include "key/key_internal.h"
 #include "object/array.h"
 #include "object/buffer_object.h"
+#include "object/view_object.h"
 #include "object/elements.h"
 #include "object/host.h"
 #include "object/methods.h"
@@ -136,7 +137,8 @@ const GRHEAP_Type * glecma_accessor_pair_type(void) {
 bool glecma_heap_type_is_object(const GRHEAP_Type * type) {
   return type == &object_type || type == glecma_native_function_heap_type() || type == glecma_script_function_heap_type() || type == glecma_error_heap_type() || type == glecma_arguments_heap_type() || type == glecma_namespace_heap_type() ||
          type == glecma_host_object_heap_type() || type == glecma_proxy_heap_type() ||
-         type == glecma_array_buffer_heap_type();
+         type == glecma_array_buffer_heap_type() || type == glecma_typed_array_heap_type() ||
+         type == glecma_data_view_heap_type();
 }
 
 bool glecma_value_is_ordinary_object(const GLECMA_Agent * agent, GLECMA_Value v) {
@@ -1527,6 +1529,53 @@ static uint32_t key_span(const GLECMA_Object * o) {
 GLECMA_Result glecma_object_own_keys(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle * out_keys,
     GLECMA_Failure * failure) {
   return glecma_object_own_keys_polled(agent, object, out_keys, NULL, failure);
+}
+
+GLECMA_Result glecma_object_own_keys_after_polled(GLECMA_Agent * agent, GLECMA_Handle object, uint32_t length,
+    GLECMA_Handle * out_keys, GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
+  if (length == 0) {
+    return glecma_object_own_keys_polled(agent, object, out_keys, poll, failure);
+  }
+  GLECMA_Handle list = GLECMA_NO_HANDLE;
+  GLECMA_Result r = glecma_handle_new(agent, GLECMA_UNDEFINED, &list, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  r = glecma_scope_open(agent, failure);
+  if (r != GLECMA_OK) {
+    glecma_handle_drop_last(agent);
+    return r;
+  }
+  GLECMA_Handle ordinary = GLECMA_NO_HANDLE, made = GLECMA_NO_HANDLE;
+  r = glecma_object_own_keys_polled(agent, object, &ordinary, poll, failure);
+  uint32_t extra = 0;
+  if (r == GLECMA_OK) {
+    (void)glecma_slots_value_words(glecma_hv(agent, ordinary), &extra);
+    r = glecma_slots_new(agent, length + extra, &made, failure);
+  }
+  bool going = true;
+  for (uint32_t i = 0; r == GLECMA_OK && going && i < length + extra;) {
+    const uint32_t from = i, end = length + extra - i > GLECMA_WORK_CHUNK ? i + GLECMA_WORK_CHUNK : length + extra;
+    for (; i < end; i++) {
+      GLECMA_Value k = i < length ? glecma_key_of_index(i)
+                                  : glecma_slots_value_words(glecma_hv(agent, ordinary), &extra)[i - length];
+      (void)glecma_slots_set(agent, made, i, k);
+    }
+    going = glecma_work_report(poll, end - from);
+  }
+  if (r == GLECMA_OK && !going) {
+    glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
+    r = GLECMA_ERR_LIMIT;
+  }
+  if (r == GLECMA_OK) {
+    (void)glecma_handle_set(agent, list, glecma_hv(agent, made));
+    *out_keys = list;
+  }
+  (void)glecma_scope_close(agent);
+  if (r != GLECMA_OK) {
+    glecma_handle_drop_last(agent);
+  }
+  return r;
 }
 
 uint32_t glecma_object_own_key_count(GLECMA_Value object) {

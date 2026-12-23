@@ -41,6 +41,7 @@
 #include "object/buffer_object.h"
 #include "object/function.h"
 #include "object/methods.h"
+#include "object/view_object.h"
 #include "value/value.h"
 
 static bool buffer_work(void * context, uint64_t units) {
@@ -106,7 +107,9 @@ static GLECMA_KernelStatus not_had(GLECMA_KernelCall * call, GLECMA_BlockAnswer 
 /* ---- What the getters read (clauses 25.1.6.1 and 25.1.6.3 to 25.1.6.5) ------------------------------------------- */
 
 GLECMA_KernelStatus glecma_kernel_arraybuffer_is_view(GLECMA_KernelCall * call) {
-  return done(call, GLECMA_FALSE); // no object of this engine is a view yet
+  const GLECMA_Value v = operand(call, 0);
+  return done(call,
+      glecma_value_from_bool(glecma_value_is_typed_array(call->agent, v) || glecma_value_is_data_view(call->agent, v)));
 }
 
 GLECMA_KernelStatus glecma_kernel_arraybuffer_get_byte_length(GLECMA_KernelCall * call) {
@@ -328,4 +331,30 @@ GLECMA_KernelStatus glecma_kernel_arraybuffer_copy(GLECMA_KernelCall * call) {
       return GLECMA_KSTATUS_UNWIND;
     }
   }
+}
+
+/* ---- Typed arrays (clause 23.2) ------------------------------------------------------------------------------- */
+
+/* typedarray_is_big(value): whether the elements of a typed array are BigInts; undefined for any other value. */
+GLECMA_KernelStatus glecma_kernel_typedarray_is_big(GLECMA_KernelCall * call) {
+  const GLECMA_ElementKind kind = glecma_typed_array_kind(call->agent, operand(call, 0));
+  return done(call, kind == GLECMA_KIND_COUNT ? GLECMA_UNDEFINED : glecma_value_from_bool(glecma_kind_is_big(kind)));
+}
+
+/* typedarray_set(view, index, value): TypedArraySetElement (clause 10.4.5.17) of a Number or a BigInt, as the view's
+ * elements are. An index that is not valid now is passed over: the conversion, which is before this, may have run
+ * script. */
+GLECMA_KernelStatus glecma_kernel_typedarray_set(GLECMA_KernelCall * call) {
+  const GLECMA_ElementKind kind = glecma_typed_array_kind(call->agent, operand(call, 0));
+  const GLECMA_Value v = operand(call, 2);
+  if (kind == GLECMA_KIND_COUNT ||
+      !(glecma_kind_is_big(kind) ? glecma_value_is_bigint(v) : glecma_value_is_number(v))) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  const GLECMA_KernelStatus status = done(call, GLECMA_UNDEFINED);
+  uint64_t index;
+  if (status == GLECMA_KSTATUS_DONE && whole(operand(call, 1), &index)) {
+    glecma_typed_array_set(call->agent, operand(call, 0), index, v);
+  }
+  return status;
 }

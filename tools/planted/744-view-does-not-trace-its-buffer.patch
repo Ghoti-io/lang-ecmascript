@@ -1,0 +1,12 @@
+--- a/src/object/view_object.c
++++ b/src/object/view_object.c
+@@ -50,8 +50,7 @@
+ 
+ static void view_trace(GRHEAP_Tracer * tracer, void * payload) {
+   glecma_object_trace_common(tracer, payload);
+-  ViewTail * t = glecma_object_tail(payload);
+-  grheap_trace_word(tracer, &t->buffer);
++  (void)tracer;
+ }
+ 
+ // A view has no pointer of its own: an image holds it as it is.

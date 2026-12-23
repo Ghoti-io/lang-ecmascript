@@ -147,3 +147,5 @@ arraybuffer_allocate	bytes_allocate	1000000	200
 arraybuffer_resize	bytes_resize	1000000	200
 arraybuffer_transfer	bytes_transfer	1000000	200
 arraybuffer_copy	bytes_copy	1000000	200
+typedarray_is_big	string_pair	1000	200
+typedarray_set	string_pair	1000	200

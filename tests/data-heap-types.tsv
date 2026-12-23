@@ -54,3 +54,5 @@ lang-ecmascript mapped arguments	Run.ArgumentsObjects
 lang-ecmascript suspended frame	Coroutines.SuspendedFramesSurviveCollectionAndRelocation
 lang-ecmascript kernel progress	Bignum.AProgressSurvivesCollectionAndRelocation
 lang-ecmascript array buffer	Buffers.CollectingABufferFreesItsBlock
+lang-ecmascript typed array	Views.AViewKeepsItsBufferAliveAndIsCollectedWithIt
+lang-ecmascript data view	Views.AViewKeepsItsBufferAliveAndIsCollectedWithIt

@@ -43,6 +43,7 @@
 #include "object/object_internal.h"
 #include "object/namespace.h"
 #include "object/buffer_object.h"
+#include "object/view_object.h"
 #include "object/string_object.h"
 #include "string/str.h"
 
@@ -269,6 +270,7 @@ GLECMA_Result glecma_function_types_register(GLECMA_Agent * agent, GLECMA_Failur
   r = r == GLECMA_OK ? glecma_array_type_register(agent, failure) : r;
   r = r == GLECMA_OK ? glecma_string_object_type_register(agent, failure) : r;
   r = r == GLECMA_OK ? glecma_buffer_type_register(agent, failure) : r;
+  r = r == GLECMA_OK ? glecma_view_types_register(agent, failure) : r;
   r = r == GLECMA_OK ? glecma_namespace_type_register(agent, failure) : r;
   return r == GLECMA_OK ? glecma_proxy_types_register(agent, failure) : r;
 }
