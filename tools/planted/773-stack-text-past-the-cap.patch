@@ -1,0 +1,12 @@
+--- a/src/object/error_stack.c
++++ b/src/object/error_stack.c
+@@ -427,9 +427,6 @@
+ static GLECMA_Result append_string(GLECMA_Agent * agent, GLECMA_Handle * text, GLECMA_Handle more,
+     GLECMA_Failure * failure) {
+   GLECMA_Handle joined;
+-  if ((uint64_t)length_of(agent, *text) + length_of(agent, more) > agent->options[GLECMA_OPTION_STRING_UNITS]) {
+-    return GLECMA_OK;
+-  }
+   GLECMA_Result r = glecma_string_concat(agent, *text, more, &joined, failure);
+   if (r == GLECMA_OK) {
+     *text = joined;

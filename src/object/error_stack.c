@@ -417,10 +417,19 @@ GLECMA_Result glecma_trace_field(GLECMA_Agent * agent, GLECMA_Handle trace, uint
 
 /* ---- The string ------------------------------------------------------------------------------------------------ */
 
-/* `*text` followed by the string `more`. */
+static uint32_t length_of(const GLECMA_Agent * agent, GLECMA_Handle s) {
+  uint32_t n = 0;
+  return glecma_string_length(agent, s, &n) == GLECMA_OK ? n : 0u;
+}
+
+/* `*text` followed by the string `more`. A part that would make the text longer than the `string_units` cap is left out: a
+ * program may make an error with the longest message there is, and what the engine adds to it is no failure of its own. */
 static GLECMA_Result append_string(GLECMA_Agent * agent, GLECMA_Handle * text, GLECMA_Handle more,
     GLECMA_Failure * failure) {
   GLECMA_Handle joined;
+  if ((uint64_t)length_of(agent, *text) + length_of(agent, more) > agent->options[GLECMA_OPTION_STRING_UNITS]) {
+    return GLECMA_OK;
+  }
   GLECMA_Result r = glecma_string_concat(agent, *text, more, &joined, failure);
   if (r == GLECMA_OK) {
     *text = joined;
@@ -432,11 +441,6 @@ static GLECMA_Result append(GLECMA_Agent * agent, GLECMA_Handle * text, const ch
   GLECMA_Handle h;
   GLECMA_Result r = glecma_string_from_latin1(agent, (const uint8_t *)more, strlen(more), &h, failure);
   return r == GLECMA_OK ? append_string(agent, text, h, failure) : r;
-}
-
-static uint32_t length_of(const GLECMA_Agent * agent, GLECMA_Handle s) {
-  uint32_t n = 0;
-  return glecma_string_length(agent, s, &n) == GLECMA_OK ? n : 0u;
 }
 
 static double field_number(GLECMA_Agent * agent, GLECMA_Handle trace, uint32_t frame, GLECMA_TraceField field) {

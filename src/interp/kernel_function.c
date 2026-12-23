@@ -62,13 +62,7 @@ GLECMA_KernelStatus glecma_kernel_function_to_string(GLECMA_KernelCall * call) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
   if (!glecma_is_callable(agent, v)) {
-    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-    if (glecma_outcome_prepare(agent, &o, NULL) == GLECMA_OK &&
-        glecma_throw_code(agent, &o, GLECMA_ERROR_CODE_NOT_CALLABLE, "Function.prototype.toString", NULL) == GLECMA_OK) {
-      return GLECMA_KSTATUS_THREW;
-    }
-    call->failure = GLECMA_ERR_OOM;
-    return GLECMA_KSTATUS_RETRY_MEMORY;
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_NOT_CALLABLE, "Function.prototype.toString");
   }
   // A function of script code answers the characters of its source range, as the program wrote them.
   do {
@@ -188,14 +182,7 @@ static bool too_long(GLECMA_Value v, const GLECMA_Limits * limits, GLECMA_Failur
 
 /* A refusal of a syntax error: the exception is the program's. */
 static GLECMA_KernelStatus throw_syntax(GLECMA_KernelCall * call, const char * message) {
-  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-  if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
-      glecma_throw_code(call->agent, &o, GLECMA_ERROR_CODE_DYNAMIC_SYNTAX, message != NULL ? message : "invalid code",
-          NULL) == GLECMA_OK) {
-    return GLECMA_KSTATUS_THREW;
-  }
-  call->failure = GLECMA_ERR_OOM;
-  return GLECMA_KSTATUS_RETRY_MEMORY;
+  return glecma_kernel_throw(call, GLECMA_ERROR_CODE_DYNAMIC_SYNTAX, message != NULL ? message : "invalid code");
 }
 
 /* A syntax message the failure holds, as plain text the error row prints. */
@@ -209,12 +196,7 @@ static GLECMA_KernelStatus refuse_compile(GLECMA_KernelCall * call, GLECMA_Resul
     return GLECMA_KSTATUS_RETRY_MEMORY;
   }
   if (r == GLECMA_ERR_LIMIT && f->limit != NULL && glecma_compiler_cap_of_limit(f->limit) != GLECMA_CAP_NONE) {
-    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-    if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
-        glecma_throw_code(call->agent, &o, GLECMA_ERROR_CODE_CAP_BASE + glecma_compiler_cap_of_limit(f->limit), NULL,
-            NULL) == GLECMA_OK) {
-      return GLECMA_KSTATUS_THREW;
-    }
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_CAP_BASE + glecma_compiler_cap_of_limit(f->limit), NULL);
   }
   call->failure = r == GLECMA_OK ? GLECMA_ERR_INTERNAL : r;
   return GLECMA_KSTATUS_RETRY_MEMORY;

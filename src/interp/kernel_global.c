@@ -322,13 +322,7 @@ static GLECMA_KernelStatus transform(GLECMA_KernelCall * call, Transform run) {
   if (answer == ANSWER_UNWIND || (answer == ANSWER_OK && !transform_work(call, n, &reported, true))) {
     status = GLECMA_KSTATUS_UNWIND;
   } else if (answer == ANSWER_MALFORMED) {
-    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-    if (glecma_outcome_prepare(agent, &o, NULL) == GLECMA_OK &&
-        glecma_throw_code(agent, &o, GLECMA_ERROR_CODE_URI_MALFORMED, NULL, NULL) == GLECMA_OK) {
-      status = GLECMA_KSTATUS_THREW;
-    } else {
-      call->failure = GLECMA_ERR_OOM;
-    }
+    status = glecma_kernel_throw(call, GLECMA_ERROR_CODE_URI_MALFORMED, NULL);
   } else if (out.refused) {
     call->failure = GLECMA_ERR_OOM;
   } else {
@@ -337,14 +331,8 @@ static GLECMA_KernelStatus transform(GLECMA_KernelCall * call, Transform run) {
     GLECMA_Result r = glecma_string_from_utf16(agent, out.data != NULL ? out.data : none, out.length, &call->result, &f);
     if (r == GLECMA_OK) {
       status = GLECMA_KSTATUS_DONE;
-    } else if (r == GLECMA_ERR_LIMIT && f.limit != NULL) {
-      GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-      if (glecma_outcome_prepare(agent, &o, NULL) == GLECMA_OK &&
-          glecma_throw_code(agent, &o, GLECMA_ERROR_CODE_STRING_LENGTH, NULL, NULL) == GLECMA_OK) {
-        status = GLECMA_KSTATUS_THREW;
-      } else {
-        call->failure = r;
-      }
+    } else if (glecma_kernel_cap(r, &f)) {
+      status = glecma_kernel_throw(call, GLECMA_ERROR_CODE_STRING_LENGTH, NULL);
     } else {
       call->failure = r;
     }

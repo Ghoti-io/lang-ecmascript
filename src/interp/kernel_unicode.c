@@ -83,12 +83,7 @@ static GLECMA_KernelStatus refused(GLECMA_KernelCall * call, GLECMA_Result r) {
 }
 
 static GLECMA_KernelStatus too_long(GLECMA_KernelCall * call) {
-  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-  if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
-      glecma_throw_code(call->agent, &o, GLECMA_ERROR_CODE_STRING_LENGTH, NULL, NULL) == GLECMA_OK) {
-    return GLECMA_KSTATUS_THREW;
-  }
-  return refused(call, GLECMA_ERR_OOM);
+  return glecma_kernel_throw(call, GLECMA_ERROR_CODE_STRING_LENGTH, NULL);
 }
 
 /* ---- The progress ----------------------------------------------------------------------------------------------- */

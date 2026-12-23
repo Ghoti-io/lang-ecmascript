@@ -60,13 +60,7 @@ static GLECMA_KernelStatus done(GLECMA_KernelCall * call, GLECMA_Value v) {
 }
 
 static GLECMA_KernelStatus throw_code(GLECMA_KernelCall * call, uint32_t code) {
-  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-  if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
-      glecma_throw_code(call->agent, &o, code, NULL, NULL) == GLECMA_OK) {
-    return GLECMA_KSTATUS_THREW;
-  }
-  call->failure = GLECMA_ERR_OOM;
-  return GLECMA_KSTATUS_RETRY_MEMORY;
+  return glecma_kernel_throw(call, code, NULL);
 }
 
 static bool is_finite(double x) {
@@ -520,9 +514,10 @@ GLECMA_KernelStatus glecma_kernel_bigint_format_pattern(GLECMA_KernelCall * call
       break;
     }
     if (pass == 1) {
-      call->failure = glecma_string_new_space(agent, (size_t)total, wide, &call->result, NULL);
+      GLECMA_Failure refusal = GLECMA_FAILURE_INIT;
+      call->failure = glecma_string_new_space(agent, (size_t)total, wide, &call->result, &refusal);
       if (call->failure != GLECMA_OK) {
-        status = call->failure == GLECMA_ERR_LIMIT ? throw_code(call, GLECMA_ERROR_CODE_STRING_LENGTH)
+        status = glecma_kernel_cap(call->failure, &refusal) ? throw_code(call, GLECMA_ERROR_CODE_STRING_LENGTH)
                                                    : GLECMA_KSTATUS_RETRY_MEMORY;
         break;
       }

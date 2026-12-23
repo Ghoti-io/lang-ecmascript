@@ -122,6 +122,12 @@ const GLECMA_KernelInfo * glecma_kernel_lookup(const GLECMA_Agent * agent, uint3
   return glecma_interp_test_kernel(agent, number);
 }
 
+GLECMA_Result glecma_kernel_raise(GLECMA_Agent * agent, uint32_t code, const char * detail) {
+  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+  const GLECMA_Result r = glecma_outcome_prepare(agent, &o, NULL);
+  return r == GLECMA_OK ? glecma_throw_code(agent, &o, code, detail, NULL) : r;
+}
+
 /* ---- The work callback of a string operation ------------------------------------------------------------ */
 
 static bool string_work(void * context, uint64_t units) {
@@ -134,12 +140,8 @@ static GLECMA_KernelStatus string_failure(GLECMA_KernelCall * call, GLECMA_Resul
   if (poll->aborted) {
     return GLECMA_KSTATUS_UNWIND;
   }
-  if (r == GLECMA_ERR_LIMIT && f->limit != NULL) {
-    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-    if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
-        glecma_throw_code(call->agent, &o, GLECMA_ERROR_CODE_STRING_LENGTH, NULL, NULL) == GLECMA_OK) {
-      return GLECMA_KSTATUS_THREW;
-    }
+  if (glecma_kernel_cap(r, f)) {
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_STRING_LENGTH, NULL);
   }
   call->failure = r;
   return GLECMA_KSTATUS_RETRY_MEMORY;
@@ -319,6 +321,9 @@ GLECMA_KernelStatus glecma_kernel_symbol_descriptive_string(GLECMA_KernelCall * 
   }
   if (r == GLECMA_OK) {
     r = glecma_string_concat(agent, head, tail, &call->result, &f);
+  }
+  if (glecma_kernel_cap(r, &f)) {
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_STRING_LENGTH, NULL);
   }
   call->failure = r;
   return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_RETRY_MEMORY;

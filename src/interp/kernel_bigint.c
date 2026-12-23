@@ -72,12 +72,7 @@ static GLECMA_KernelStatus answer_undefined(GLECMA_KernelCall * call) {
 
 /* The error of a code, raised; a refusal to raise it is the kernel's refusal. */
 static GLECMA_KernelStatus raise(GLECMA_KernelCall * call, uint32_t code) {
-  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-  if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
-      glecma_throw_code(call->agent, &o, code, NULL, NULL) == GLECMA_OK) {
-    return GLECMA_KSTATUS_THREW;
-  }
-  return refused(call, GLECMA_ERR_OOM);
+  return glecma_kernel_throw(call, code, NULL);
 }
 
 /* A failure of the arithmetic: past the cap is the RangeError, and anything else is a defect of this file. */
@@ -90,7 +85,7 @@ static GLECMA_KernelStatus answer_bigint(GLECMA_KernelCall * call, bool negative
     size_t count) {
   GLECMA_Failure f = GLECMA_FAILURE_INIT;
   GLECMA_Result r = glecma_bigint_from_limbs(call->agent, negative, limbs, count, &call->result, &f);
-  if (r == GLECMA_ERR_LIMIT && f.limit != NULL) {
+  if (glecma_kernel_cap(r, &f)) {
     return raise(call, GLECMA_ERROR_CODE_BIGINT_TOO_LARGE);
   }
   call->failure = r;
@@ -100,7 +95,7 @@ static GLECMA_KernelStatus answer_bigint(GLECMA_KernelCall * call, bool negative
 static GLECMA_KernelStatus answer_text(GLECMA_KernelCall * call, const char * text, size_t length) {
   GLECMA_Failure f = GLECMA_FAILURE_INIT;
   GLECMA_Result r = glecma_string_from_latin1(call->agent, (const uint8_t *)text, length, &call->result, &f);
-  if (r == GLECMA_ERR_LIMIT) {
+  if (glecma_kernel_cap(r, &f)) {
     return raise(call, GLECMA_ERROR_CODE_STRING_LENGTH);
   }
   call->failure = r;
@@ -627,9 +622,10 @@ static GLECMA_KernelStatus to_string_increment(GLECMA_KernelCall * call, uint64_
     if (!glecma_value_is_string(p->out)) {
       GLECMA_Handle h = GLECMA_NO_HANDLE;
       GLECMA_Value v = GLECMA_UNDEFINED;
-      GLECMA_Result r = glecma_string_new_space(agent, (size_t)p->end, false, &h, NULL);
+      GLECMA_Failure f = GLECMA_FAILURE_INIT;
+      GLECMA_Result r = glecma_string_new_space(agent, (size_t)p->end, false, &h, &f);
       if (r != GLECMA_OK) {
-        return r == GLECMA_ERR_LIMIT ? raise(call, GLECMA_ERROR_CODE_STRING_LENGTH) : refused(call, r);
+        return glecma_kernel_cap(r, &f) ? raise(call, GLECMA_ERROR_CODE_STRING_LENGTH) : refused(call, r);
       }
       (void)glecma_handle_get(agent, h, &v);
       p = progress_result(call);

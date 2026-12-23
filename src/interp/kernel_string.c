@@ -71,12 +71,7 @@ static GLECMA_KernelStatus refused(GLECMA_KernelCall * call, GLECMA_Result r) {
 }
 
 static GLECMA_KernelStatus too_long(GLECMA_KernelCall * call) {
-  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-  if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
-      glecma_throw_code(call->agent, &o, GLECMA_ERROR_CODE_STRING_LENGTH, NULL, NULL) == GLECMA_OK) {
-    return GLECMA_KSTATUS_THREW;
-  }
-  return refused(call, GLECMA_ERR_OOM);
+  return glecma_kernel_throw(call, GLECMA_ERROR_CODE_STRING_LENGTH, NULL);
 }
 
 /* A Number operand as an index of a string of `n` units: held to 0 and `n`; any other operand is 0. */
@@ -1095,12 +1090,7 @@ GLECMA_KernelStatus glecma_kernel_string_iterator_next(GLECMA_KernelCall * call)
   }
   if (!glecma_value_is_object(iterator) || !glecma_islot_get(agent, iterator, GLECMA_ISLOT_ITERATED_OBJECT, &s) ||
       !glecma_value_is_string(s) || !glecma_islot_get(agent, iterator, GLECMA_ISLOT_ITERATOR_NEXT_INDEX, &next)) {
-    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-    if (glecma_outcome_prepare(agent, &o, NULL) == GLECMA_OK &&
-        glecma_throw_code(agent, &o, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL, NULL) == GLECMA_OK) {
-      return GLECMA_KSTATUS_THREW;
-    }
-    return refused(call, GLECMA_ERR_OOM);
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
   }
   const Units u = units_of(s);
   const uint32_t at = (uint32_t)glecma_number_value(next);

@@ -1,0 +1,11 @@
+--- a/src/interp/kernel.h
++++ b/src/interp/kernel.h
+@@ -163,7 +163,7 @@
+ /** @brief Whether a failure is a cap of the engine's own, which a kernel answers with its RangeError. A refused budget is
+  *  ::GLECMA_ERR_LIMIT too, naming `memory`: that is a refusal, retried or the end of the run, and never catchable. */
+ static inline bool glecma_kernel_cap(GLECMA_Result r, const GLECMA_Failure * f) {
+-  return r == GLECMA_ERR_LIMIT && f->limit != NULL && strcmp(f->limit, "memory") != 0;
++  return r == GLECMA_ERR_LIMIT && f->limit != NULL;
+ }
+ 
+ /** @brief Throws error code `code` from a kernel, `detail` as ::glecma_throw_code has it. When the error itself cannot be

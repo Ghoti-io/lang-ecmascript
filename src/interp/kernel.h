@@ -160,6 +160,26 @@ GLECMA_INTERNAL_API uint64_t glecma_kernel_fuel_for(uint64_t units);
 #include "interp/kernels.def"
 #undef GLECMA_KERNEL
 
+/** @brief Whether a failure is a cap of the engine's own, which a kernel answers with its RangeError. A refused budget is
+ *  ::GLECMA_ERR_LIMIT too, naming `memory`: that is a refusal, retried or the end of the run, and never catchable. */
+static inline bool glecma_kernel_cap(GLECMA_Result r, const GLECMA_Failure * f) {
+  return r == GLECMA_ERR_LIMIT && f->limit != NULL && strcmp(f->limit, "memory") != 0;
+}
+
+/** @brief Makes the error of code `code` the agent's exception, `detail` as ::glecma_throw_code has it. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_kernel_raise(GLECMA_Agent * agent, uint32_t code, const char * detail);
+
+/** @brief Throws error code `code` from a kernel. When the error itself cannot be made, the refusal is that call's own, so
+ *  a budget's pauses the run and an allocator's ends it. */
+static inline GLECMA_KernelStatus glecma_kernel_throw(GLECMA_KernelCall * call, uint32_t code, const char * detail) {
+  const GLECMA_Result r = glecma_kernel_raise(call->agent, code, detail);
+  if (r == GLECMA_OK) {
+    return GLECMA_KSTATUS_THREW;
+  }
+  call->failure = r;
+  return GLECMA_KSTATUS_RETRY_MEMORY;
+}
+
 #ifdef __cplusplus
 }
 #endif

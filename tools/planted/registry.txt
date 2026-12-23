@@ -635,3 +635,5 @@
 744|view-does-not-trace-its-buffer|a view does not keep its buffer alive|744-view-does-not-trace-its-buffer.patch|test-quiet
 751|a-typed-arrays-routine-without-a-test|a routine is said to be returned by a typed array's method and no test drives it|751-a-typed-arrays-routine-without-a-test.patch|test-quiet
 745|accessor-function-changed-silently|an accessor given another function does not invalidate the cell that names it|745-accessor-function-changed-silently.patch|test-quiet
+767|refusal-taken-for-a-cap|a kernel reads a refused budget as a cap of the engine and throws a RangeError|767-refusal-taken-for-a-cap.patch|test-quiet
+773|stack-text-past-the-cap|the stack of an error with the longest message there is ends the run at the string cap|773-stack-text-past-the-cap.patch|test-quiet

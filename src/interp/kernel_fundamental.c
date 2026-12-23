@@ -51,13 +51,7 @@ static GLECMA_KernelStatus done(GLECMA_KernelCall * call, GLECMA_Value v) {
 }
 
 static GLECMA_KernelStatus throw_code(GLECMA_KernelCall * call, uint32_t code) {
-  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-  if (glecma_outcome_prepare(call->agent, &o, NULL) == GLECMA_OK &&
-      glecma_throw_code(call->agent, &o, code, NULL, NULL) == GLECMA_OK) {
-    return GLECMA_KSTATUS_THREW;
-  }
-  call->failure = GLECMA_ERR_OOM;
-  return GLECMA_KSTATUS_RETRY_MEMORY;
+  return glecma_kernel_throw(call, code, NULL);
 }
 
 /* ThisBooleanValue (clause 20.3.3.3.1): the value itself or the [[BooleanData]] of a Boolean object. */
