@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_array.c
++++ b/src/interp/kernel_array.c
+@@ -351,7 +351,7 @@
+       }
+       *at += m;
+       i += m;
+-      if (!glecma_kernel_work(call, m)) {
++      if (m == 0 && !glecma_kernel_work(call, m)) {
+         return false;
+       }
+     }

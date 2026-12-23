@@ -154,6 +154,17 @@ const char * const programs[] = {
     "var log = []; function c(x) { return {toString() { log.push(x); return x; }}; } var r = [String.prototype.replaceAll.call(c('abab'), c('b'),"
     " function (m, i) { log.push(i); return c('<' + i + '>'); }), 'a-b'.split({[Symbol.split](s, n) { log.push(s); return n; }}, 3), String.raw({raw: [c('p'), c('q')]}, c('z')),"
     " ''.concat(c('x'), c('y')), 'q'.padStart(4, c('ab'))]; r.join() + '/' + log.join();",
+    // Array: the callback of every method that takes one runs once an element, whatever is paused, and what it answers is kept
+    "var log = [], a = [3, , 1, 2]; function f(x, i) { log.push(x + ':' + i); return x > 1; } var r = [a.every(f), a.some(f), a.filter(f), a.map(f), a.find(f),"
+    " a.findIndex(f), a.findLast(f), a.findLastIndex(f), a.flatMap(f), a.reduce(function (s, x) { log.push(s + x); return s + x; }), a.reduceRight(function (s, x) { log.push(s + x); return s + x; }, '')];"
+    " a.forEach(f); Array.from(a, f); r.join('/') + '|' + log.join();",
+    // a comparator that is script, in the run, insertion and merge parts of the sort, over a receiver whose steps are logged
+    "var n = 0, log = [], a = []; for (var i = 0; i < 40; i++) a.push((i * 7) % 13); function c(x, y) { n++; return x - y; } a.sort(c); var m = n; a.toSorted(c);"
+    " var p = new Proxy([2, 3, 1], {set: function (t, k, v) { log.push(k); t[k] = v; return true; }}); p.sort(c); a.join('') + '/' + m + '/' + n + '/' + log.join();",
+    // the elements moved, copied, filled, joined and deleted, alone and in runs, with a species and a conversion that are script
+    "var log = []; class A extends Array { static get [Symbol.species]() { log.push('s'); return A; } } var a = A.from({length: 20}, function (x, i) { return i; }); delete a[3];"
+    " var r = [a.slice(2, 9), a.splice(1, 4, 'x'), a.concat(a.slice(18), 7), a.shift(), a.unshift(8, 9), a.copyWithin(0, 5, 9).length, a.fill('f', 4, 9).length, a.reverse().length, a.flat().length, a.pop()];"
+    " a.push({toString: function () { log.push('t'); return 'T'; }}); r.push(a.toSpliced(1, 2, 3), a.with(0, 1), a.toReversed()); r.join('|') + '/' + log.join('');",
     // the operations in steps, each of several: what one step leaves is taken up after a pause
     "var a = 'e\\u0301'.repeat(5000), s = '\\u0391\\u03a3' + '\\u0301'.repeat(9000), n = a.normalize(), l = s.toLowerCase();"
     " [n.length, n === '\\u00e9'.repeat(5000), a.localeCompare(n), a.localeCompare(n + 'x'), escape(l[1]), '\\u00df'.repeat(9000).toUpperCase().length].join();",
@@ -376,6 +387,7 @@ TEST_P(LongTextPolls, ATerminateRequestEndsItInside) {
 
 // The operations of an object that walk all of its elements or keys in one step of a program: each reports the work, keeps
 // a pause for the next guest poll and ends inside when it is asked to.
+// The sizes are two or three intervals and no more: the torture arms collect at every allocation of the setup.
 struct LongWalk {
   const char * setup;
   const char * operation;
@@ -383,29 +395,41 @@ struct LongWalk {
   uint64_t intervals; ///< The poll intervals the walk is at least.
 };
 const LongWalk long_walks[] = {
-    {"var a = s.slice(0, 20000).split('');", "a.length = 0; a.length + '/' + (0 in a)", "0/false", 4},
-    {"var a = s.slice(0, 20000).split('');", "a.length = 5; a.join('') + a[5]", "11111undefined", 4},
-    {"var a = s.slice(0, 20000).split(''); a[4000000000] = 1;", "a.length = 3; a.join()", "1,1,1", 8},
-    {"var a = s.slice(0, 20000).split(''); Object.defineProperty(a, 20, {value: 'x', configurable: false});",
+    {"var a = s.slice(0, 9000).split('');", "a.length = 0; a.length + '/' + (0 in a)", "0/false", 2},
+    {"var a = s.slice(0, 9000).split('');", "a.length = 5; a.join('') + a[5]", "11111undefined", 2},
+    {"var a = s.slice(0, 9000).split(''); a[4000000000] = 1;", "a.length = 3; a.join()", "1,1,1", 4},
+    {"var a = s.slice(0, 9000).split(''); Object.defineProperty(a, 20, {value: 'x', configurable: false});",
         "(function () { 'use strict'; try { a.length = 7; } catch (e) { return e.constructor.name + a.length + a[20] + (21 in a); } })()",
-        "TypeError21xfalse", 4},
-    {"var a = s.slice(0, 20000).split(''); Object.defineProperty(a, 20, {value: 'x', configurable: false});",
+        "TypeError21xfalse", 2},
+    {"var a = s.slice(0, 9000).split(''); Object.defineProperty(a, 20, {value: 'x', configurable: false});",
         "[Reflect.defineProperty(a, 'length', {value: 7, writable: false}), a.length,"
-        " Object.getOwnPropertyDescriptor(a, 'length').writable].join()", "false,21,false", 4},
-    {"var a = s.slice(0, 20000).split('');",
+        " Object.getOwnPropertyDescriptor(a, 'length').writable].join()", "false,21,false", 2},
+    {"var a = s.slice(0, 9000).split('');",
         "[Reflect.defineProperty(a, 'length', {value: 7, writable: false}), a.length,"
-        " Object.getOwnPropertyDescriptor(a, 'length').writable].join()", "true,7,false", 4},
-    {"var a = s.slice(0, 20000).split(''), n = 0;", "a.length = {valueOf() { n++; return 2; }}; a.length + '/' + n", "2/2", 4},
-    {"var a = s.slice(0, 10000).split('');", "Reflect.ownKeys(a).length", "10001", 4},
+        " Object.getOwnPropertyDescriptor(a, 'length').writable].join()", "true,7,false", 2},
+    {"var a = s.slice(0, 9000).split(''), n = 0;", "a.length = {valueOf() { n++; return 2; }}; a.length + '/' + n", "2/2", 2},
+    {"var a = s.slice(0, 5000).split('');", "Reflect.ownKeys(a).length", "5001", 2},
     // Indices added out of order, which are sorted.
-    {"var a = {}; for (var i = 5000; i > 0; i--) { a[i * 700000] = i; } a.z = 1; a[Symbol.iterator] = 1; a[4294967295] = 1;",
-        "var k = Reflect.ownKeys(a); for (var i = 0; i < 5000 && k[i] === String((i + 1) * 700000); i++) {}"
-        " i + '/' + k.length + '/' + k[5000] + '/' + k[5001] + '/' + typeof k[5002]",
-        "5000/5003/z/4294967295/symbol", 7},
-    {"var a = {}; for (var i = 0; i < 5000; i++) { a['k' + i] = i; }", "var k = Reflect.ownKeys(a); k.length + k[0] + k[4999]",
-        "5000k0k4999", 1},
-    {"var a = new String(s.slice(0, 10000)); a.z = 1;", "var k = Reflect.ownKeys(a); k.length + k[9999] + k[10000] + k[10001]",
-        "100029999lengthz", 2},
+    {"var a = {}; for (var i = 4200; i > 0; i--) { a[i * 700000] = i; } a.z = 1; a[Symbol.iterator] = 1; a[4294967295] = 1;",
+        "var k = Reflect.ownKeys(a); for (var i = 0; i < 4200 && k[i] === String((i + 1) * 700000); i++) {}"
+        " i + '/' + k.length + '/' + k[4200] + '/' + k[4201] + '/' + typeof k[4202]",
+        "4200/4203/z/4294967295/symbol", 2},
+    {"var a = {}; for (var i = 0; i < 4200; i++) { a['k' + i] = i; }", "var k = Reflect.ownKeys(a); k.length + k[0] + k[4199]",
+        "4200k0k4199", 1},
+    // The runs of elements a method moves, copies or fills in one step, and the pieces join puts together.
+    {"var a = s.slice(0, 9000).split('');", "a.shift() + a.length", "18999", 2},
+    {"var a = s.slice(0, 9000).split('');", "a.unshift(2) + a[0] + a[9000]", "90031", 2},
+    {"var a = s.slice(0, 9000).split('');", "var b = a.slice(1); b.length + b[8998]", "89991", 2},
+    {"var a = s.slice(0, 9000).split('');", "a.concat(5).length", "9001", 2},
+    {"var a = s.slice(0, 9000).split('');", "a.fill(3)[8999]", "3", 2},
+    {"var a = s.slice(0, 9000).split('');", "a.copyWithin(5, 0).length", "9000", 2},
+    {"var a = [s, t, s, t];", "a.join(s).length", "917504", 200},
+    {"var a = [s + 'b', t + 'a'];", "a.sort()[0] === t + 'a'", "true", 30},
+    // Those of a sparse array, whose indices are put in order.
+    {"var a = [], n = 0; for (var i = 4500; i > 0; i--) { a[i * 400000] = i; } delete a[400000];", "a.indexOf(4500)", "1800000000", 1},
+    {"var a = [], n = 0; for (var i = 4500; i > 0; i--) { a[i * 400000] = i; } delete a[400000];", "a.lastIndexOf(2)", "800000", 1},
+    {"var a = new String(s.slice(0, 5000)); a.z = 1;", "var k = Reflect.ownKeys(a); k.length + k[4999] + k[5000] + k[5001]",
+        "50024999lengthz", 1},
 };
 
 class LongWalkPolls : public ::testing::TestWithParam<size_t> {};

@@ -125,6 +125,11 @@ static GLECMA_Result array_set_length(GLECMA_Agent * agent, GLECMA_Handle array,
     return glecma_done_boolean(out, false, failure);
   }
   const bool freeze = has_writable && !desc->writable;
+  uint32_t few = 0;
+  if (glecma_elements_truncate_few(agent, glecma_hv(agent, array), (uint32_t)old_length, (uint32_t)new_length, &few)) {
+    r = define_length(agent, array, (double)few, true, freeze, false, out, failure);
+    return r == GLECMA_OK ? glecma_done_boolean(out, (double)few == new_length, failure) : r;
+  }
   if (glecma_elements_truncate_work(glecma_hv(agent, array), (uint64_t)new_length) > GLECMA_WORK_CHUNK) {
     // More than one interval's work: the routine's kernel does it, reporting as it goes.
     const GLECMA_Handle args[3] = {array, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
@@ -232,6 +237,11 @@ bool glecma_value_is_array(const GLECMA_Agent * agent, GLECMA_Value v) {
   return glecma_value_is_object(v) && glecma_methods_of(agent, v) == &array_methods;
 }
 
+bool glecma_array_is_plain(const GLECMA_Agent * agent, GLECMA_Value v) {
+  return !agent->slow_paths_only && glecma_value_is_array(agent, v) &&
+      (glecma_shape_of_object(v)->flags & GLECMA_SHAPE_WATCH_MASK) == 0;
+}
+
 GLECMA_Result glecma_array_create(GLECMA_Agent * agent, uint32_t length, GLECMA_Handle proto, GLECMA_Handle * out,
     GLECMA_Failure * failure) {
   GLECMA_Result r = glecma_object_new(agent, agent->array_type, proto, out, failure);
@@ -309,6 +319,81 @@ GLECMA_Result glecma_array_fast_push(GLECMA_Agent * agent, GLECMA_Handle array, 
   r = glecma_array_append(agent, array, value, false, out, failure);
   if (r == GLECMA_OK && out->completion == GLECMA_DONE) {
     r = glecma_done_value(agent, out, glecma_number(length + 1.0), failure);
+  }
+  return r;
+}
+
+/* ---- Runs of elements ---------------------------------------------------------------------------------------------- */
+
+/* The array's `length` as its own data property, with no handle but the key's. False when it is not writable. */
+static bool plain_length(GLECMA_Agent * agent, GLECMA_Value array, GLECMA_Value key, uint32_t * out) {
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  bool writable = false;
+  if (!glecma_object_own_data(agent, array, key, &v, &writable) || !writable || !glecma_value_is_number(v)) {
+    return false;
+  }
+  *out = (uint32_t)glecma_number_value(v);
+  return true;
+}
+
+GLECMA_Result glecma_array_overwrite_run(GLECMA_Agent * agent, GLECMA_Handle target, uint32_t to, GLECMA_Handle source,
+    uint32_t from, GLECMA_Handle value, uint32_t count, bool backward, uint32_t * out_done) {
+  const GLECMA_Value t = glecma_hv(agent, target), s = source == GLECMA_NO_HANDLE ? GLECMA_UNDEFINED : glecma_hv(agent, source);
+  *out_done = 0;
+  if (glecma_array_is_plain(agent, t) && (source == GLECMA_NO_HANDLE || glecma_array_is_plain(agent, s))) {
+    *out_done = glecma_elements_overwrite_run(agent, t, to, s, from,
+        value == GLECMA_NO_HANDLE ? GLECMA_UNDEFINED : glecma_hv(agent, value), count, backward);
+  }
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_array_append_run(GLECMA_Agent * agent, GLECMA_Handle target, uint32_t to, GLECMA_Handle source,
+    uint32_t from, GLECMA_Handle value, uint32_t count, uint32_t want, uint32_t * out_done, GLECMA_Failure * failure) {
+  *out_done = 0;
+  const GLECMA_Value t = glecma_hv(agent, target);
+  if (to == 0 || !glecma_value_is_array(agent, t) || !glecma_object_fast_append_ok(agent, t) ||
+      glecma_elements_stats(t).length != to || (source != GLECMA_NO_HANDLE && !glecma_array_is_plain(agent, glecma_hv(agent, source)))) {
+    return GLECMA_OK;
+  }
+  GLECMA_Handle key;
+  uint32_t length = 0;
+  GLECMA_Result r = length_key(agent, &key, failure);
+  if (r != GLECMA_OK || !plain_length(agent, glecma_hv(agent, target), glecma_hv(agent, key), &length)) {
+    return r;
+  }
+  r = glecma_elements_append_run(agent, target, source, from, value, count, want, out_done, failure);
+  // No cell has to hear of a `length` stored by its slot, here or in the fast pop: the one that names a `length`
+  // (array_prototype_initial) ended when the array's first element was added, which changed the length by a definition.
+  if (r == GLECMA_OK && to + *out_done > length) {
+    glecma_object_store_own_data(agent, glecma_hv(agent, target), glecma_hv(agent, key), glecma_number((double)(to + *out_done)));
+  }
+  return r;
+}
+
+/* The fast path of Array.prototype.pop: the last element is there and plain, so Get, DeletePropertyOrThrow and Set of the
+ * length run nothing and cannot fail. */
+GLECMA_Result glecma_array_fast_pop(GLECMA_Agent * agent, GLECMA_Handle array, bool * taken, GLECMA_Outcome * out,
+    GLECMA_Failure * failure) {
+  *taken = false;
+  GLECMA_Handle key;
+  GLECMA_Result r = length_key(agent, &key, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  const GLECMA_Value a = glecma_hv(agent, array), k = glecma_hv(agent, key);
+  uint32_t length = 0;
+  if (!glecma_array_is_plain(agent, a) || !plain_length(agent, a, k, &length) || length == 0) {
+    return GLECMA_OK;
+  }
+  const GLECMA_ElementFound f = glecma_elements_find(agent, a, length - 1u);
+  if (!f.found || f.sparse) {
+    return GLECMA_OK;
+  }
+  r = glecma_done_value(agent, out, glecma_elements_value(a, &f), failure);
+  if (r == GLECMA_OK) {
+    *taken = true;
+    glecma_elements_remove(agent, a, &f);
+    glecma_object_store_own_data(agent, a, k, glecma_number((double)(length - 1u)));
   }
   return r;
 }

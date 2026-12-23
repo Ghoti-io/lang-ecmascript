@@ -1,12 +1,11 @@
 --- a/src/object/object.c
 +++ b/src/object/object.c
-@@ -373,8 +373,7 @@
+@@ -386,7 +386,7 @@
      GLECMA_Value receiver) {
    // Only an own writable data property of the receiver itself: a chain walk, a
    // new property, a setter and every refusal are the slow path's.
 -  if (agent->slow_paths_only || receiver != object || !OWN_ORDINARY(agent, object, get_own_property) ||
--      !OWN_ORDINARY(agent, object, define_own_property) ||
-+  if (agent->slow_paths_only || receiver != object || !OWN_ORDINARY(agent, object, define_own_property) ||
++  if (agent->slow_paths_only || receiver != object ||
+       !defines_plainly(agent, object, key) ||
        (shape_of(glecma_cell_of(object))->flags & GLECMA_SHAPE_WATCH_MASK) != 0) {
      return false;
-   }

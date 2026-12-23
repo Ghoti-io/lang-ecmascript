@@ -58,6 +58,23 @@ const Program programs[] = {
         "var r = '', t = 'abcabc', p = [0, 1, 3, 6, 7, -1, 1.9, NaN, Infinity, -Infinity, undefined, '4', null], q = ['a', 'c', '', 'bc', 'abcabcd', 1, undefined];"
         " for (var i = 0; i < p.length; i++) for (var j = 0; j < q.length; j++) r += t.indexOf(q[j], p[i]) + ','; r + 'undefined'.indexOf() + ('x'.repeat(300) + 'y').indexOf('y');",
         true},
+    // Array.prototype.pop: a hole, an accessor, a prototype's element, an array that refuses and one that is not a plain one
+    // decline. The runs of elements that a method moves in one step are not taken on the general path.
+    {"array-pop",
+        "var r = '', a = [1, , 3], s = [1, 2]; s[4000000000] = 5; r += [a.pop(), a.length, a.pop(), a.length, a.pop(), a.pop(), a.length, s.pop(), s.length].join() + '/';"
+        " s.length = 2; r += [s.pop(), s.length] + '/'; var g = [1, 2]; Object.defineProperty(g, 1, {get: function () { r += 'g'; return 9; }, configurable: true}); r += g.pop() + g.length + '/';"
+        " [Object.freeze([1]), Object.seal([1]), Object.defineProperty([1], 'length', {writable: false}), Object.preventExtensions([1])].forEach(function (x) { try { r += x.pop() + x.length; } catch (e) { r += e.name + x.length; } });"
+        " Array.prototype[1] = 'p'; r += '/' + [1, , ].pop() + [].pop(); delete Array.prototype[1]; class A extends Array {} r += '/' + A.of(4, 5).pop() + Array.prototype.pop.call({length: 1, 0: 'o'}); r;",
+        true},
+    {"array-runs",
+        "var r = '', a = []; for (var i = 0; i < 60; i++) a.push(i); a.copyWithin(3, 0); r += a.join(); a.copyWithin(0, 3); r += '/' + a.join(); a.shift(); a.unshift('u', 'v'); a.splice(5, 3, 'w'); a.splice(9, 1, 1, 2, 3); r += '/' + a.join();"
+        " a.fill('f', 20, 50); delete a[30]; r += '/' + a.slice(5).join() + '/' + a.concat(a).length; Array.prototype[30] = 'P'; r += '/' + a.slice(3).join(); a.shift(); r += '/' + a.join(); delete Array.prototype[30];"
+        " var z = Object.freeze(a.slice()); try { z.fill(0); } catch (e) { r += '/' + e.name; } Object.defineProperty(a, 40, {writable: false, value: 'ro'}); try { a.fill(1); } catch (e) { r += '/' + e.name + a.join(); } r + a.pop();",
+        true},
+    {"array-element-stores",
+        "var r = '', a = [1, 2, , 4]; for (var i = 0; i < 6; i++) { a[i] = i * 2; } r += a.join() + a.length; var o = Object.freeze([1, 2]); o[0] = 5; r += o[0]; Object.defineProperty(a, 1, {set: function (v) { r += 's' + v; }}); a[1] = 7;"
+        " a.length = 3; a[3] = 'x'; r += a.length; var t = [1, 2]; Object.defineProperty(t, 'length', {writable: false}); t[1] = 9; t[2] = 9; r += t.join() + t.length; r + a.pop() + [3].pop();",
+        true},
     // Object.prototype.hasOwnProperty
     {"has-own-string-key",
         "var o = {a: 1, b: undefined}; [o.hasOwnProperty('a'), o.hasOwnProperty('b'), o.hasOwnProperty('c'),"

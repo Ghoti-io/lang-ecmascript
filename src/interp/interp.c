@@ -414,6 +414,21 @@ static void frame_realm_restore(GLECMA_Agent * agent, GRCORE_Stack * stack) {
   glecma_realm_switch(agent, glecma_agent_root(agent, GLECMA_ROOT_ENTRY_REALM));
 }
 
+/* Frames were popped, by a return, an exception or an unwind: what they had made the agent's goes with them. That is the
+ * realm, and the objects whose join they were (array_join_enter): each names its frame, so one whose frame is above the
+ * stack's top is over, however it ended. */
+static void frames_left(GLECMA_Agent * agent, GRCORE_Stack * stack) {
+  GLECMA_Value joining = agent->roots[GLECMA_ROOT_JOINING];
+  if (__builtin_expect(!glecma_value_is_undefined(joining), 0)) {
+    const size_t top = grcore_stack_frame_count(stack) == 0 ? 0 : grcore_stack_top(stack).offset;
+    while (!glecma_value_is_undefined(joining) && glecma_joining_frame(joining) > top) {
+      joining = glecma_joining_outer(joining);
+    }
+    (void)glecma_agent_set_root(agent, GLECMA_ROOT_JOINING, joining);
+  }
+  frame_realm_restore(agent, stack);
+}
+
 /* Before the first frame of a run: the realm to come back to when its frames are gone. */
 static void note_entry_realm(GLECMA_Agent * agent) {
   if (grcore_stack_frame_count(grcore_context_stack(agent->context)) == 0) {
@@ -493,7 +508,7 @@ static void pop_frame(GLECMA_Agent * agent, GRCORE_Stack * stack, GRCORE_FrameRe
     glecma_seam_side_truncate(agent->seam, (uint32_t)grcore_stack_frame_count(stack) - 1u); // the frame's copy goes with it
   }
   (void)grcore_stack_pop(stack);
-  frame_realm_restore(agent, stack);
+  frames_left(agent, stack);
 }
 
 static GLECMA_Result bad_prepare(GLECMA_Failure * failure, const char * why) {
@@ -504,7 +519,7 @@ static GLECMA_Result bad_prepare(GLECMA_Failure * failure, const char * why) {
 /* Drops the frames of a run that ended unwound by a poll's verdict (glecma_agent_entry). */
 static void drop_dead_frames(GLECMA_Agent * agent) {
   (void)grcore_unwind_all(grcore_context_stack(agent->context), NULL);
-  frame_realm_restore(agent, grcore_context_stack(agent->context));
+  frames_left(agent, grcore_context_stack(agent->context));
   agent->interp->dead_frames = false;
 }
 
@@ -1133,7 +1148,7 @@ static Flow end_unwound(Run * r) {
   flush_fuel(r);
   if (r->nested) {
     (void)grcore_unwind_to_activation(r->stack, r->activation, NULL);
-    frame_realm_restore(r->agent, r->stack);
+    frames_left(r->agent, r->stack);
     mark_unwinding(r->in, r->context);
     return F_UNWIND;
   }
@@ -1143,7 +1158,7 @@ static Flow end_unwound(Run * r) {
   // comes next to drop, as a poll's unwind verdict leaves them (`dead_frames`).
   if (grcore_context_fuel_scope_unwinding(r->context) == 0) {
     (void)grcore_unwind_all(r->stack, NULL);
-    frame_realm_restore(r->agent, r->stack);
+    frames_left(r->agent, r->stack);
   }
   r->in->unwinding = false;
   r->in->scope_unwind = false;
@@ -6616,7 +6631,7 @@ GLECMA_Result glecma_interp_reenter(GLECMA_Agent * agent, GLECMA_Handle callee, 
   flush_fuel(&r);
   if (f == F_UNWIND || f == F_PAUSE) {
     (void)grcore_unwind_to_activation(r.stack, r.activation, NULL);
-    frame_realm_restore(r.agent, r.stack);
+    frames_left(r.agent, r.stack);
     mark_unwinding(in, agent->context);
     answer = GLECMA_ERR_LIMIT;
   } else if (f == F_THROWN) {

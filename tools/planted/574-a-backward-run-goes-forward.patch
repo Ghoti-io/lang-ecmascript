@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_array.c
++++ b/src/interp/kernel_array.c
+@@ -251,7 +251,7 @@
+     return GLECMA_KSTATUS_NOT_APPLICABLE;
+   }
+   return run_of(call, call->args[0], glecma_number_value(to), call->args[2], glecma_number_value(from), GLECMA_NO_HANDLE,
+-      glecma_number_value(count), operand(call, 5) == GLECMA_TRUE);
++      glecma_number_value(count), operand(call, 5) == GLECMA_ABSENT);
+ }
+ 
+ /* array_fill_run(target, to, value, count): the same of `target[to + i] = value`. */

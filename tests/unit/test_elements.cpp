@@ -36,6 +36,7 @@
 #include <ghoti.io/runtime-heap/heap.h>
 
 #include <string>
+#include <set>
 #include <vector>
 
 using namespace glecma_test;
@@ -568,6 +569,34 @@ TEST(ElementTruncate, EachFormTruncatesAndClearsWhatItDrops) {
   }
 }
 
+// The few indices that go are asked for one at a time, only where the elements are a map and they are few: the answers are
+// the walk's, and a vector or a longer range is left alone.
+TEST(ElementTruncate, AMapThatLosesAFewIndicesIsNotWalked) {
+  World w;
+  Scope scope(w.agent);
+  GLECMA_Handle o = new_object(w.agent), v = new_object(w.agent);
+  for (uint64_t i : {0u, 5u, 1000000u, 1000010u}) {
+    ASSERT_TRUE(put(w.agent, o, index_key(w.agent, i), 1));
+  }
+  ASSERT_TRUE(put(w.agent, v, index_key(w.agent, 0), 1));
+  uint32_t length = 7;
+  EXPECT_FALSE(glecma_elements_truncate_few(w.agent, get(w.agent, v), 1, 0, &length)) << "a vector";
+  EXPECT_FALSE(glecma_elements_truncate_few(w.agent, get(w.agent, o), 1000011, 1000011 - GLECMA_TRUNCATE_FEW - 1, &length)) << "one too many";
+  EXPECT_EQ(length, 7u);
+  EXPECT_EQ(stats_of(w.agent, o).count, 4u);
+  EXPECT_TRUE(glecma_elements_truncate_few(w.agent, get(w.agent, o), 1000011, 1000011 - GLECMA_TRUNCATE_FEW, &length));
+  EXPECT_EQ(length, 1000011u - GLECMA_TRUNCATE_FEW);
+  EXPECT_EQ(stats_of(w.agent, o).count, 2u);
+  ASSERT_TRUE(define(w.agent, o, index_key(w.agent, 9), data_desc(num(w.agent, 2), true, true, false)));
+  ASSERT_TRUE(put(w.agent, o, index_key(w.agent, 11), 1));
+  EXPECT_TRUE(glecma_elements_truncate_few(w.agent, get(w.agent, o), 12, 3, &length));
+  EXPECT_EQ(length, 10u) << "just past the element that cannot be deleted";
+  EXPECT_FALSE(has_own(w.agent, o, index_key(w.agent, 11)));
+  EXPECT_TRUE(has_own(w.agent, o, index_key(w.agent, 5)));
+  collect(w);
+  EXPECT_EQ(stats_of(w.agent, o).count, 3u);
+}
+
 // A weak read (an atom found again) and a range clear (a truncation of an element
 // store) are not GC points of any kind: the heap's counts of points seen and
 // acted on, and of collections and mark steps, do not move across them. The
@@ -602,6 +631,129 @@ TEST(ElementTruncate, AWeakReadAndARangeClearAreNotGcPoints) {
   GLECMA_Handle fresh;
   ASSERT_EQ(glecma_slots_new(w.agent, 1, &fresh, nullptr), GLECMA_OK);
   EXPECT_NE(counts(), before) << "the control: an allocation is a GC point";
+}
+
+/* ---- Walks and runs ------------------------------------------------------------------- */
+
+// The nearest present index from either end, in every form, with a walk's list and without one, against the list of what is
+// there; and elements added ahead of a walk, or deleted, are seen by it.
+TEST(ElementWalks, SeekFindsWhatIsThereInEveryForm) {
+  for (int kind = 0; kind < 4; kind++) { // none, a packed vector, a holey one, a map
+    World w;
+    Scope scope(w.agent);
+    GLECMA_Handle o = new_object(w.agent);
+    std::set<uint32_t> there;
+    const uint64_t step = kind == 1 ? 1 : kind == 2 ? 3 : 700001;
+    for (uint64_t i = 20; kind != 0 && i > 0; i--) {
+      const uint64_t at = kind == 3 ? (i * 7 % 20) * step : (20 - i) * step;
+      ASSERT_TRUE(put(w.agent, o, index_key(w.agent, at), 1));
+      there.insert(static_cast<uint32_t>(at));
+    }
+    if (kind == 3) {
+      ASSERT_TRUE(put(w.agent, o, index_key(w.agent, 4294967294u), 1));
+      there.insert(4294967294u);
+    }
+    ASSERT_EQ(stats_of(w.agent, o).form, kind == 0 ? GLECMA_ELEMENTS_NONE : kind == 1 ? GLECMA_ELEMENTS_PACKED : kind == 2 ? GLECMA_ELEMENTS_HOLEY : GLECMA_ELEMENTS_SPARSE);
+    const auto seek = [&](GLECMA_Handle walk, uint32_t from, uint32_t to, bool backward) -> int64_t {
+      Scope inner(w.agent);
+      uint32_t at = 0;
+      bool found = false;
+      EXPECT_EQ(glecma_elements_seek(w.agent, o, walk, from, to, backward, &at, &found, nullptr, nullptr), GLECMA_OK);
+      return found ? static_cast<int64_t>(at) : -1;
+    };
+    const auto list = [&] {
+      GLECMA_Handle walk = GLECMA_NO_HANDLE;
+      EXPECT_EQ(glecma_slots_new(w.agent, 3, &walk, nullptr), GLECMA_OK);
+      return walk;
+    };
+    for (bool kept : {false, true}) {
+      std::vector<uint32_t> up, down;
+      GLECMA_Handle walk = kept ? list() : GLECMA_NO_HANDLE;
+      for (int64_t at = seek(walk, 0, 4294967294u, false); at >= 0; at = at == 4294967294 ? -1 : seek(walk, static_cast<uint32_t>(at) + 1, 4294967294u, false)) {
+        up.push_back(static_cast<uint32_t>(at));
+        ASSERT_LE(up.size(), there.size());
+      }
+      walk = kept ? list() : GLECMA_NO_HANDLE;
+      for (int64_t at = seek(walk, 0, 4294967294u, true); at >= 0; at = at == 0 ? -1 : seek(walk, 0, static_cast<uint32_t>(at) - 1, true)) {
+        down.push_back(static_cast<uint32_t>(at));
+        ASSERT_LE(down.size(), there.size());
+      }
+      EXPECT_EQ(up, std::vector<uint32_t>(there.begin(), there.end())) << kind << kept;
+      EXPECT_EQ(down, std::vector<uint32_t>(there.rbegin(), there.rend())) << kind << kept;
+    }
+    if (kind == 3) {
+      GLECMA_Handle walk = list();
+      EXPECT_EQ(seek(walk, 1, 4294967294u, false), 700001);
+      ASSERT_TRUE(put(w.agent, o, index_key(w.agent, 700005), 1));
+      EXPECT_EQ(seek(walk, 700002, 4294967294u, false), 700005) << "added ahead of the walk";
+      bool gone = false;
+      ASSERT_EQ(glecma_object_delete(w.agent, o, index_key(w.agent, 1400002), &gone, nullptr), GLECMA_OK);
+      collect(w);
+      EXPECT_EQ(seek(walk, 700006, 4294967294u, false), 2100003) << "deleted ahead of the walk";
+      EXPECT_EQ(seek(walk, 700006, 2100002, false), -1) << "none in the range";
+    }
+  }
+}
+
+// A run is the same as one store after another in its order, over elements that lie across each other too, and ends where a
+// source element or a place to write is missing.
+TEST(ElementWalks, ARunIsItsStoresInOrder) {
+  for (bool backward : {false, true}) {
+    for (uint32_t to = 0; to < 12; to++) {
+      for (uint32_t from = 0; from < 12; from++) {
+        World w;
+        Scope scope(w.agent);
+        GLECMA_Handle o = new_object(w.agent);
+        std::vector<int32_t> model(20);
+        for (int32_t i = 0; i < 20; i++) {
+          ASSERT_TRUE(put(w.agent, o, index_key(w.agent, static_cast<uint64_t>(i)), i));
+          model[static_cast<size_t>(i)] = i;
+        }
+        const GLECMA_Value word = get(w.agent, o);
+        ASSERT_EQ(glecma_elements_overwrite_run(w.agent, word, to, word, from, GLECMA_UNDEFINED, 8, backward), 8u);
+        for (uint32_t i = 0; i < 8; i++) {
+          const uint32_t k = backward ? 7 - i : i;
+          model[to + k] = model[from + k];
+        }
+        for (uint32_t i = 0; i < 20; i++) {
+          ASSERT_EQ(get_value(w.agent, o, index_key(w.agent, i)), glecma_number_from_int32(model[i])) << to << " " << from << " " << backward << " " << i;
+        }
+      }
+    }
+  }
+  World w;
+  Scope scope(w.agent);
+  GLECMA_Handle o = new_object(w.agent), hole = new_object(w.agent), map = filled(w, GLECMA_ELEMENTS_SPARSE, 12), out = new_object(w.agent);
+  for (uint64_t i = 0; i < 10; i++) {
+    ASSERT_TRUE(put(w.agent, o, index_key(w.agent, i), 1));
+    if (i != 6) {
+      ASSERT_TRUE(put(w.agent, hole, index_key(w.agent, i), 2));
+    }
+  }
+  const auto run = [&](GLECMA_Handle t, uint32_t to, GLECMA_Handle s, uint32_t from, uint32_t count, bool backward) {
+    return glecma_elements_overwrite_run(w.agent, get(w.agent, t), to, get(w.agent, s), from, GLECMA_UNDEFINED, count, backward);
+  };
+  EXPECT_EQ(run(o, 0, hole, 0, 10, false), 6u) << "up to the hole of the source";
+  EXPECT_EQ(run(o, 0, hole, 0, 10, true), 3u) << "down to the hole of the source";
+  EXPECT_EQ(run(hole, 0, o, 0, 10, false), 6u) << "up to the place that is not there";
+  EXPECT_EQ(run(o, 5, o, 0, 10, false), 5u) << "up to the end";
+  EXPECT_EQ(run(map, 0, o, 0, 3, false) + run(o, 0, map, 0, 3, false), 0u) << "a map is not written or read";
+  EXPECT_EQ(glecma_elements_overwrite_run(w.agent, get(w.agent, o), 8, GLECMA_UNDEFINED, 0, glecma_number(9.0), 5, false), 2u) << "one value";
+  EXPECT_EQ(get_value(w.agent, o, index_key(w.agent, 9)), glecma_number(9.0));
+  uint32_t done = 9;
+  ASSERT_TRUE(put(w.agent, out, index_key(w.agent, 0), 0));
+  EXPECT_EQ(glecma_elements_append_run(w.agent, out, hole, 2, GLECMA_NO_HANDLE, 8, 100, &done, nullptr), GLECMA_OK);
+  EXPECT_EQ(done, 4u) << "up to the hole";
+  EXPECT_EQ(glecma_elements_append_run(w.agent, out, GLECMA_NO_HANDLE, 0, num(w.agent, 5), 3, 3, &done, nullptr), GLECMA_OK);
+  EXPECT_EQ(done, 3u);
+  EXPECT_EQ(glecma_elements_append_run(w.agent, out, out, 0, GLECMA_NO_HANDLE, 8, 8, &done, nullptr), GLECMA_OK);
+  EXPECT_EQ(done, 8u) << "its own elements";
+  EXPECT_EQ(stats_of(w.agent, out).count, 16u);
+  EXPECT_EQ(stats_of(w.agent, out).form, GLECMA_ELEMENTS_PACKED);
+  collect(w);
+  EXPECT_EQ(get_value(w.agent, out, index_key(w.agent, 15)), glecma_number(5.0));
+  EXPECT_EQ(glecma_elements_append_run(w.agent, out, map, 0, GLECMA_NO_HANDLE, 2, 2, &done, nullptr), GLECMA_OK);
+  EXPECT_EQ(done, 0u) << "from a map";
 }
 
 /* ---- Index masking ------------------------------------------------------------------------ */

@@ -119,9 +119,22 @@ if not asked:
 for n in sorted(asked - set(r[2] for r in slot_rows)):
     fail("the dialect tests the coroutine brand %s and src/object/brands.def has no row for it" % n)
 
+# The brands an object type carries: the identity is one the sources register.
+identities = set()
+for path in glob.glob(root + "/src/**/*.c", recursive=True):
+    identities |= set(re.findall(r"GLECMA_ObjectTypeIdentity\s+\w+\s*=\s*\{0, 0, \"([^\"]+)\"", read(path)))
+type_rows = re.findall(r"^GLECMA_TYPE_BRAND\((\w+), \"[^\"]+\", \"([^\"]+)\", \d+\)", defs, flags=re.M)
+if len(re.findall(r"^GLECMA_TYPE_BRAND\(", defs, flags=re.M)) != len(type_rows):
+    fail("a type row is malformed")
+for name, identity in type_rows:
+    if identity not in identities:
+        fail("row %s names the object type '%s', which no source registers" % (name, identity))
+    if name in set(r[0] for r in rows) | set(r[0] for r in slot_rows):
+        fail("a brand appears in two rows")
+
 listed = set(r[1] for r in rows)
 for name in sorted(defined - listed):
     fail("the sources define the brand of heap type '%s' and src/object/brands.def has no row for it" % name)
 for name in sorted(listed - defined):
     fail("src/object/brands.def has a row for '%s' and no source defines it" % name)
-print("check-brands: %d brands of a heap type and %d of an internal slot, each listed and each defined" % (len(rows), len(slot_rows)))
+print("check-brands: %d brands of a heap type and %d of an internal slot and %d of an object type, each listed and each defined" % (len(rows), len(slot_rows), len(type_rows)))

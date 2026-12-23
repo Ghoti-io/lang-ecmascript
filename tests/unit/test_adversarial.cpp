@@ -296,10 +296,20 @@ struct Tracked {
   }
 };
 
-// The global object holds the program's own variables, so it is compared apart from them: only the objects the call was
-// given and the intrinsics.
+// Whether an operand's own script writes to an object: an accessor or a conversion that changes a length.
+bool writes_by_itself(const std::string & operand) {
+  for (const char * write : {".push(", "o.length = 0", "a.length = 1"}) {
+    if (operand.find(write) != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
+// The global object holds the program's own variables, so it is compared apart from them: only the objects the call was
+// given and the intrinsics.
 TEST(Adversarial, ARowMarkedEffectFreeWritesNothingToAnObjectThatExisted) {
   const std::vector<std::string> ops(
       glecma_adversarial_operands, glecma_adversarial_operands + GLECMA_ADVERSARIAL_OPERANDS);
@@ -311,7 +321,7 @@ TEST(Adversarial, ARowMarkedEffectFreeWritesNothingToAnObjectThatExisted) {
     for (size_t i = 0; i < ops.size(); i += under_torture() ? 7 : 1) {
       // An operand whose own conversion writes (a valueOf that pushes, a getter that truncates) is left out: that write
       // is the script's, not the built-in's.
-      if (ops[i].find(".push(") != std::string::npos || ops[i].find("o.length = 0") != std::string::npos) {
+      if (writes_by_itself(ops[i])) {
         continue;
       }
       WorldConfig config;
@@ -323,7 +333,7 @@ TEST(Adversarial, ARowMarkedEffectFreeWritesNothingToAnObjectThatExisted) {
       r.m.resume_pauses = false;  // a call past the memory limit stays paused, and is not compared
       std::string a = ops[(i * 7 + 3) % ops.size()], b = ops[(i * 11 + 5) % ops.size()];
       for (std::string * arg : {&a, &b}) {
-        if (arg->find(".push(") != std::string::npos || arg->find("o.length = 0") != std::string::npos) {
+        if (writes_by_itself(*arg)) {
           *arg = "({})";
         }
       }

@@ -101,3 +101,6 @@ GLECMA_ERROR(REGEXP_NOT_GLOBAL, "TypeError", "the regular expression must have t
 GLECMA_ERROR(INVALID_COUNT, "RangeError", "Invalid count value")
 GLECMA_ERROR(INVALID_CODE_POINT, "RangeError", "Invalid code point")
 GLECMA_ERROR(NORMALIZATION_FORM, "RangeError", "the normalization form must be NFC, NFD, NFKC or NFKD")
+GLECMA_ERROR(REDUCE_OF_EMPTY_ARRAY, "TypeError", "Reduce of empty array with no initial value")
+GLECMA_ERROR(INDEX_OUT_OF_RANGE, "RangeError", "the index is outside the array")
+GLECMA_ERROR(STRING_LENGTH, "RangeError", "Invalid string length")

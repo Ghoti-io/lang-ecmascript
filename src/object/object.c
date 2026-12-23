@@ -44,6 +44,7 @@
 #include "heap/heap.h"
 #include "key/key.h"
 #include "key/key_internal.h"
+#include "object/array.h"
 #include "object/elements.h"
 #include "object/host.h"
 #include "object/methods.h"
@@ -375,12 +376,18 @@ bool glecma_object_fast_has(const GLECMA_Agent * agent, GLECMA_Value object, GLE
   return true;
 }
 
+// Whether [[DefineOwnProperty]] of the value of an own writable data property is the Ordinary one's store: an array's own
+// has steps of its own for `length`, and for an index at or past it, where no element is.
+static bool defines_plainly(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key) {
+  return OWN_ORDINARY(agent, object, define_own_property) || (element_key(key) && glecma_value_is_array(agent, object));
+}
+
 bool glecma_object_fast_set(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, GLECMA_Value value,
     GLECMA_Value receiver) {
   // Only an own writable data property of the receiver itself: a chain walk, a
   // new property, a setter and every refusal are the slow path's.
   if (agent->slow_paths_only || receiver != object || !OWN_ORDINARY(agent, object, get_own_property) ||
-      !OWN_ORDINARY(agent, object, define_own_property) ||
+      !defines_plainly(agent, object, key) ||
       (shape_of(glecma_cell_of(object))->flags & GLECMA_SHAPE_WATCH_MASK) != 0) {
     return false;
   }
@@ -392,6 +399,24 @@ bool glecma_object_fast_set(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Va
   own_store(agent, object, &w, value);
   glecma_global_key_changed(agent, object, key, GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_SET);
   return true;
+}
+
+bool glecma_object_own_data(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, GLECMA_Value * out_value,
+    bool * out_writable) {
+  Own w = own_find(agent, object, key);
+  if (!w.found || glecma_info_kind(w.info) != GLECMA_PROP_DATA || glecma_info_watch(w.info) != 0) {
+    return false;
+  }
+  *out_value = own_value(object, &w);
+  *out_writable = (glecma_info_attrs(w.info) & GLECMA_ATTR_WRITABLE) != 0;
+  return true;
+}
+
+void glecma_object_store_own_data(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, GLECMA_Value value) {
+  Own w = own_find(agent, object, key);
+  if (w.found) {
+    own_store(agent, object, &w, value);
+  }
 }
 
 bool glecma_object_fast_has_own(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, bool * out_has) {
@@ -1575,6 +1600,30 @@ GLECMA_Result glecma_object_own_keys_polled(GLECMA_Agent * agent, GLECMA_Handle 
   return r == GLECMA_OK ? glecma_object_ok(failure) : r;
 }
 
+bool glecma_object_seek_integer_name(GLECMA_Agent * agent, GLECMA_Handle object, uint64_t from, uint64_t to, bool backward,
+    uint64_t * out, GLECMA_WorkPoll * poll) {
+  bool found = false;
+  const uint32_t span = key_span(glecma_cell_of(glecma_hv(agent, object)));
+  for (uint32_t i = 0; i < span;) {
+    const GLECMA_Object * o = glecma_cell_of(glecma_hv(agent, object)); // found again after each report
+    const uint32_t before = i, end = span - i > GLECMA_WORK_CHUNK ? i + GLECMA_WORK_CHUNK : span;
+    for (; i < end; i++) {
+      GLECMA_Value k;
+      if (key_at(o, i, &k) && glecma_key_is_index(k)) {
+        const uint64_t index = glecma_key_index(k);
+        if (index >= from && index <= to && (!found || (backward ? index > *out : index < *out))) {
+          *out = index;
+          found = true;
+        }
+      }
+    }
+    if (!glecma_work_report(poll, end - before)) {
+      return false;
+    }
+  }
+  return found;
+}
+
 /* ---- Prototype and extensibility --------------------------------------------------------- */
 
 GLECMA_Result glecma_object_get_prototype(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle * out_proto,
@@ -1591,6 +1640,10 @@ GLECMA_Result glecma_object_get_prototype(GLECMA_Agent * agent, GLECMA_Handle ob
   }
   r = glecma_handle_new(agent, shape_of(obj_of(agent, object))->proto, out_proto, failure);
   return r == GLECMA_OK ? glecma_object_ok(failure) : r;
+}
+
+GLECMA_Value glecma_object_prototype_word(GLECMA_Value object) {
+  return glecma_shape_of_object(object)->proto;
 }
 
 GLECMA_Result glecma_object_set_prototype(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle proto,

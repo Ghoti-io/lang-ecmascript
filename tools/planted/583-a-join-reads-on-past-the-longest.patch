@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2502,7 +2502,7 @@
+       n = n + 1;
+       units = units + S.length;
+     }
+-    if (units + (k - 1) * width > cap) {
++    if (k >= len && units + (k - 1) * width > cap) {
+       %Throw("STRING_LENGTH");
+     }
+   }

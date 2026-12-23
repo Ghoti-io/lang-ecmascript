@@ -114,7 +114,7 @@ struct GLECMA_Agent {
   /** The built-in function running as C, which has no stack frame; ::GLECMA_NO_HANDLE with none (the agent's zero). */
   GLECMA_Handle running_native;
 
-  /** The six agent root slots, reported first by the root source. */
+  /** The agent root slots, reported first by the root source. */
   GLECMA_Value roots[GLECMA_ROOT_COUNT];
 
   /** The scope stack. */

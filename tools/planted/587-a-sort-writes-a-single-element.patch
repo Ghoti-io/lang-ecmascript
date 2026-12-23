@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2811,7 +2811,7 @@
+   }
+   const obj = %ToObject(thisv);
+   const len = %ToLength(obj.length);
+-  if (len <= 1) {
++  if (len < 1) {
+     return obj;
+   }
+   const items = [];

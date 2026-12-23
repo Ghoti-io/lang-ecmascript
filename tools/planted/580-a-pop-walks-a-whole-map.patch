@@ -1,0 +1,11 @@
+--- a/src/object/array.c
++++ b/src/object/array.c
+@@ -126,7 +126,7 @@
+   }
+   const bool freeze = has_writable && !desc->writable;
+   uint32_t few = 0;
+-  if (glecma_elements_truncate_few(agent, glecma_hv(agent, array), (uint32_t)old_length, (uint32_t)new_length, &few)) {
++  if (few != 0 && glecma_elements_truncate_few(agent, glecma_hv(agent, array), (uint32_t)old_length, (uint32_t)new_length, &few)) {
+     r = define_length(agent, array, (double)few, true, freeze, false, out, failure);
+     return r == GLECMA_OK ? glecma_done_boolean(out, (double)few == new_length, failure) : r;
+   }

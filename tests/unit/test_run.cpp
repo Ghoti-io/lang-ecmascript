@@ -479,7 +479,10 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(78), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_COUNT));
   EXPECT_EQ(glecma_error_code_of_name(79), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_CODE_POINT));
   EXPECT_EQ(glecma_error_code_of_name(80), static_cast<uint32_t>(GLECMA_ERROR_CODE_NORMALIZATION_FORM));
-  EXPECT_EQ(glecma_error_code_of_name(81), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(81), static_cast<uint32_t>(GLECMA_ERROR_CODE_REDUCE_OF_EMPTY_ARRAY));
+  EXPECT_EQ(glecma_error_code_of_name(82), static_cast<uint32_t>(GLECMA_ERROR_CODE_INDEX_OUT_OF_RANGE));
+  EXPECT_EQ(glecma_error_code_of_name(83), static_cast<uint32_t>(GLECMA_ERROR_CODE_STRING_LENGTH));
+  EXPECT_EQ(glecma_error_code_of_name(84), 0u);
 }
 
 // IsIdentifierRef (clause 8.4.4) of a target in parentheses is false, so it names no function (clause 13.15.2, and

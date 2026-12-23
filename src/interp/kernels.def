@@ -198,3 +198,14 @@ GLECMA_KERNEL(string_iterator_next, glecma_kernel_string_iterator_next, BOUNDED,
 GLECMA_KERNEL(string_normalize, glecma_kernel_string_normalize, INCREMENTAL, STRING_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(string_case_map, glecma_kernel_string_case_map, INCREMENTAL, STRING_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
 GLECMA_KERNEL(string_collate, glecma_kernel_string_collate, INCREMENTAL, STRING_CODE_UNITS, 3, ALLOC, NONE, NONE)
+GLECMA_KERNEL(string_units_cap, glecma_kernel_string_units_cap, BOUNDED, NONE, 0, NONE, AGENT, NONE)
+
+/* ---- Array (clause 23.1) --------------------------------------------------------------------------------- */
+GLECMA_KERNEL(array_is_array, glecma_kernel_array_is_array, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(array_next_index, glecma_kernel_array_next_index, POLLED, ELEMENTS, 4, ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(array_previous_index, glecma_kernel_array_previous_index, POLLED, ELEMENTS, 4, ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(array_join_enter, glecma_kernel_array_join_enter, POLLED, ELEMENTS, 1, ALLOC, AGENT, AGENT)
+GLECMA_KERNEL(array_join_copy, glecma_kernel_array_join_copy, POLLED, STRING_CODE_UNITS, 2, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(array_compare_default, glecma_kernel_array_compare_default, POLLED, STRING_CODE_UNITS, 2, NONE, OBJECT, NONE)
+GLECMA_KERNEL(array_copy_run, glecma_kernel_array_copy_run, POLLED, ELEMENTS, 6, ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(array_fill_run, glecma_kernel_array_fill_run, POLLED, ELEMENTS, 4, ALLOC, OBJECT, OBJECT)

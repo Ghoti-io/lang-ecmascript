@@ -29,10 +29,17 @@
  * is COROUTINE differ by what the suspended frame computes: the number is the
  * second argument of the kernel coroutine_state, 0 for any other slot. An
  * includer that reads only the heap types leaves the macro undefined.
+ *
+ * A brand an ordinary heap object carries by its object type (the identity
+ * its methods are registered under) and no slot is a row of the third list:
+ * GLECMA_TYPE_BRAND(id, "what the object is", "the identity's name", story).
  */
 
 #ifndef GLECMA_SLOT_BRAND
 #define GLECMA_SLOT_BRAND(id, what, slot, coroutine, story)
+#endif
+#ifndef GLECMA_TYPE_BRAND
+#define GLECMA_TYPE_BRAND(id, what, identity, story)
 #endif
 
 GLECMA_BRAND(ORDINARY_OBJECT, "lang-ecmascript ordinary object", 4)
@@ -53,5 +60,9 @@ GLECMA_SLOT_BRAND(ITERATOR_HELPER, "iterator helper", COROUTINE, 3, 7)
 GLECMA_SLOT_BRAND(PROMISE, "promise", PROMISE_STATE, 0, 8)
 GLECMA_SLOT_BRAND(WRAP_FOR_VALID_ITERATOR, "wrapper made by Iterator.from", ITERATED, 0, 7)
 GLECMA_SLOT_BRAND(STRING_WRAPPER, "String object", STRING_DATA, 0, 5)
+GLECMA_SLOT_BRAND(ARRAY_ITERATOR, "array iterator", ITERATED_OBJECT, 0, 6)
+
+GLECMA_TYPE_BRAND(ARRAY, "Array exotic object", "lang-ecmascript array", 6)
 
 #undef GLECMA_SLOT_BRAND
+#undef GLECMA_TYPE_BRAND

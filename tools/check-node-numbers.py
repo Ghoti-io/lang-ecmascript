@@ -408,6 +408,10 @@ def expressions(chunk):
     return "[%s]" % ",\n".join("function () { return __n(%s); }" % c[2] for c in chunk)
 
 
+# What a run of the oracle may take: a generated case that walks 2^53 elements ends here and not when the machine does.
+NODE_SECONDS, NODE_MEGABYTES = 900, 2048
+
+
 def run_node(engine, pin, chunks, scratch, prelude=PROGRAM):
     """The answers of the pinned Node, in the root locale; null for an expression that throws (a function it lacks)."""
     for i, chunk in enumerate(chunks):
@@ -415,8 +419,10 @@ def run_node(engine, pin, chunks, scratch, prelude=PROGRAM):
             handle.write(prelude + "\nJSON.stringify(" + expressions(chunk) + ".map(function (f) { try { return f(); } catch (e) { return null; } }))\n")
     script = ("const fs = require('fs'), vm = require('vm'); console.error(Intl.NumberFormat().resolvedOptions().locale + ' ' + process.version + ' ' + process.versions.v8);"
               "for (let i = 0; i < %d; i++) console.log(vm.runInNewContext(fs.readFileSync('/cases/node' + i + '.js', 'utf8')));" % len(chunks))
-    done = subprocess.run([engine, "run", "--rm", "-e", "LC_ALL=und", "-v", "%s:/cases:ro,z" % scratch, pin["image"], "node", "-e", script],
+    done = subprocess.run([engine, "run", "--rm", "-e", "LC_ALL=und", "-v", "%s:/cases:ro,z" % scratch, pin["image"], "timeout", str(NODE_SECONDS), "node", "--max-old-space-size=%d" % NODE_MEGABYTES, "-e", script],
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    if done.returncode == 124:
+        fail("the oracle was still going after %d s: a case that walks without end is the generator's defect" % NODE_SECONDS)
     if done.returncode != 0:
         fail("the oracle exited %d: %s\n(the image is fetched by `make fetch-node-oracle`)" % (done.returncode, done.stderr.decode("utf-8", "replace")[:600]))
     said = done.stderr.decode("utf-8", "replace").split()

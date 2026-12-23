@@ -1,0 +1,14 @@
+--- a/src/interp/kernel_array.c
++++ b/src/interp/kernel_array.c
+@@ -223,10 +223,7 @@
+       }
+     }
+     if (r != GLECMA_OK) {
+-      if (did == 0) {
+-        return refused(call, r);
+-      }
+-      break; // the unit's next step asks for the memory itself
++      return refused(call, r);
+     }
+     did += now;
+     if (!glecma_kernel_work(call, now + 1u)) {

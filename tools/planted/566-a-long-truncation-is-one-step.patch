@@ -1,9 +1,9 @@
 --- a/src/object/array.c
 +++ b/src/object/array.c
-@@ -125,7 +125,7 @@
-     return glecma_done_boolean(out, false, failure);
+@@ -130,7 +130,7 @@
+     r = define_length(agent, array, (double)few, true, freeze, false, out, failure);
+     return r == GLECMA_OK ? glecma_done_boolean(out, (double)few == new_length, failure) : r;
    }
-   const bool freeze = has_writable && !desc->writable;
 -  if (glecma_elements_truncate_work(glecma_hv(agent, array), (uint64_t)new_length) > GLECMA_WORK_CHUNK) {
 +  if (glecma_elements_truncate_work(glecma_hv(agent, array), (uint64_t)new_length) == UINT32_MAX) {
      // More than one interval's work: the routine's kernel does it, reporting as it goes.

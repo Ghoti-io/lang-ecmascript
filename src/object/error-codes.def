@@ -159,3 +159,5 @@ GLECMA_ECODE(REGEXP_NOT_GLOBAL, 0x4ED, TYPE, "the regular expression must have t
 GLECMA_ECODE(INVALID_COUNT, 0x4EE, RANGE, "Invalid count value")
 GLECMA_ECODE(INVALID_CODE_POINT, 0x4EF, RANGE, "Invalid code point")
 GLECMA_ECODE(NORMALIZATION_FORM, 0x4F0, RANGE, "the normalization form must be NFC, NFD, NFKC or NFKD")
+GLECMA_ECODE(REDUCE_OF_EMPTY_ARRAY, 0x4F1, TYPE, "Reduce of empty array with no initial value")
+GLECMA_ECODE(INDEX_OUT_OF_RANGE, 0x4F2, RANGE, "the index is outside the array")

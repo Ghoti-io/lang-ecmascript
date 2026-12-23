@@ -591,3 +591,20 @@
 568|the-index-sort-stops-a-byte-early|The sort of an object's indices leaves out their highest byte|568-the-index-sort-stops-a-byte-early.patch|test-quiet
 569|an-equal-hash-is-an-equal-key|A string interned in parts is given the atom of any string with its hash and its length|569-an-equal-hash-is-an-equal-key.patch|test-quiet
 570|the-hash-in-parts-drops-its-tail|The hash of a long string taken in parts leaves out the units after the last whole group of four|570-the-hash-in-parts-drops-its-tail.patch|test-quiet
+571|a-kernel-reads-the-element-store|A kernel of Array reads an array's element store past the element layer|571-a-kernel-reads-the-element-store.patch|check-elements
+572|a-join-reports-no-work|The kernel that writes the text of a join reports no work, so no terminate request is seen inside it|572-a-join-reports-no-work.patch|test-quiet
+573|a-refused-run-is-moved-again|A run of elements that is refused memory part way is run again from its first element|573-a-refused-run-is-moved-again.patch|test-quiet
+574|a-backward-run-goes-forward|A run of elements that has to be moved from the last is moved from the first, over its own source|574-a-backward-run-goes-forward.patch|test-quiet
+575|the-merge-is-not-stable|Of two equal elements the merge takes the right run's first|575-the-merge-is-not-stable.patch|test-quiet
+576|a-walk-skips-past-a-proxy|A walk leaves out the absent indices of a proxy, whose has trap is then not asked|576-a-walk-skips-past-a-proxy.patch|test-quiet
+578|a-fast-pop-ignores-a-frozen-length|The fast path of pop takes an array whose length is not writable|578-a-fast-pop-ignores-a-frozen-length.patch|check-builtin-fast
+579|tolocalestring-joins-with-a-space|Array.prototype.toLocaleString puts a space after its comma|579-tolocalestring-joins-with-a-space.patch|test-quiet
+580|a-pop-walks-a-whole-map|Lowering the length of a sparse array by one reads every element|580-a-pop-walks-a-whole-map.patch|test-quiet
+581|a-walk-misses-new-elements|A walk of a sparse array does not see an element added ahead of it|581-a-walk-misses-new-elements.patch|test-quiet
+582|another-realms-array-is-a-species|An array of another realm gives a method's result that realm's Array|582-another-realms-array-is-a-species.patch|test-quiet
+583|a-join-reads-on-past-the-longest|A join that passed the longest string reads the elements that follow before it throws|583-a-join-reads-on-past-the-longest.patch|test-quiet
+577|a-new-species-leaves-the-cell|A constructor given to Array.prototype leaves the species cell valid|577-a-new-species-leaves-the-cell.patch|test-quiet
+584|the-constructor-sets-its-elements|Array(a, b) sets its elements, so a setter of Array.prototype is asked for them|584-the-constructor-sets-its-elements.patch|test-quiet
+585|a-join-does-not-look-for-its-object|join does not ask whether the object's join is under way: an array that holds itself runs into the call depth|585-a-join-does-not-look-for-its-object.patch|test-quiet
+586|an-ended-call-leaves-its-joins|the frames a budget of a nested call unwinds leave their joins on the list: the array is the empty String to the next join|586-an-ended-call-leaves-its-joins.patch|test-quiet
+587|a-sort-writes-a-single-element|sort of an array of one element reads and writes it, so a frozen one is a TypeError|587-a-sort-writes-a-single-element.patch|test-quiet

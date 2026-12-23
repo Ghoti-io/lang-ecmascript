@@ -39,6 +39,11 @@ static const char * const glecma_adversarial_operands[] = {
   "(function () { var a = [1, 2, 3]; a.valueOf = function () { a.push(4); return 1; }; return a; })()",
   "(function () { var o = {length: 2, get 0() { o.length = 0; return 'a'; }, 1: 'b'}; return o; })()",
   "({toString: function () { return {}; }, valueOf: function () { return {}; }})",
+  // an array with a hole that its prototype fills by a getter that shortens it, and a species that refuses every element; and
+  // a callback, or a comparator, that empties the object it is called for
+  "(function () { var a = [3, , 1]; Object.setPrototypeOf(a, {__proto__: Array.prototype, get 1() { a.length = 1; return 2; }});"
+  " a.constructor = {[Symbol.species]: function () { return Object.freeze({}); }}; return a; })()",
+  "(function (x, i, o) { if (o) { o.length = 0; } return -1; })",
   // callback exits: conversions and callbacks that throw
   "({valueOf: function () { throw new Error('v'); }, toString: function () { throw new Error('s'); }})",
   "({get length() { throw new Error('l'); }})",

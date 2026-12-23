@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2003,7 +2003,7 @@
+     if (C !== undefined) {
+       const intrinsic = %Get("%Array%");
+       if (C !== intrinsic && %Ordinary("IsConstructor", C) && C === %Ordinary("RealmIntrinsic", C, intrinsic)) {
+-        C = undefined; // another realm's Array
++        C = C[%WellKnown("Symbol.species")];
+       } else if ((typeof C === "object" && C !== null) || typeof C === "function") {
+         C = C[%WellKnown("Symbol.species")];
+         if (C === null) {

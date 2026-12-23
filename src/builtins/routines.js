@@ -1959,7 +1959,7 @@ function builtin_array(thisv, newTarget, callee, data, args, first) {
   }
   if (n === 1) {
     if (typeof first !== "number") {
-      A[0] = first;
+      %CreateDataPropertyOrThrow(A, 0, first);
     } else {
       const intLen = first >>> 0;
       if (intLen !== first) {
@@ -1971,10 +1971,617 @@ function builtin_array(thisv, newTarget, callee, data, args, first) {
   }
   let k = 0;
   while (k < n) {
-    A[k] = %Ordinary("ListGet", args, k);
+    %CreateDataPropertyOrThrow(A, k, %Ordinary("ListGet", args, k));
     k = k + 1;
   }
   return A;
+}
+
+// ---- Array (clause 23.1) ------------------------------------------------------------------------------------------
+//
+// Every method is generic: its receiver is any object with a length. A loop that asks HasProperty of each index leaves
+// out a run of absent ones where nothing can tell: array_next_index and array_previous_index answer the next index
+// that is present, or the index they were asked about when the object or one above it has an internal method that
+// script or a host could see called. `walk` is their own working list, one for each direction and range of a walk. A loop
+// that only moves elements has, after each, array_copy_run move the plain ones of plain arrays that come next, all at
+// once; it answers how many, and after a 0 it is not asked again for 16 steps (`bulk`).
+
+// ArrayCreate (clause 10.4.2.2) with the running realm's %Array.prototype%.
+function _routine_array_create(length) {
+  if (length > 4294967295) {
+    %Throw("INVALID_ARRAY_LENGTH");
+  }
+  const A = [];
+  A.length = length;
+  return A;
+}
+
+// ArraySpeciesCreate (clause 10.4.2.3).
+function _routine_array_species_create(originalArray, length) {
+  if (%IsArray(originalArray)) {
+    let C = originalArray.constructor;
+    if (C !== undefined) {
+      const intrinsic = %Get("%Array%");
+      if (C !== intrinsic && %Ordinary("IsConstructor", C) && C === %Ordinary("RealmIntrinsic", C, intrinsic)) {
+        C = undefined; // another realm's Array
+      } else if ((typeof C === "object" && C !== null) || typeof C === "function") {
+        C = C[%WellKnown("Symbol.species")];
+        if (C === null) {
+          C = undefined;
+        }
+      }
+    }
+    if (C !== undefined) {
+      if (!%Ordinary("IsConstructor", C)) {
+        %Throw("NOT_CONSTRUCTOR");
+      }
+      return %Construct(C, [length], C);
+    }
+  }
+  return %Routine("array_create", length);
+}
+
+// ToIntegerOrInfinity of an index counted from the end when it is negative, held to 0 and `len`.
+function _routine_relative_index(value, len) {
+  const n = %math_trunc(+value);
+  if (n < 0) {
+    return len + n > 0 ? len + n : 0;
+  }
+  return n >= len ? len : n > 0 ? n : 0;
+}
+
+// Array.from (clause 23.1.2.1).
+function builtin_array_from(thisv, newTarget, callee, data, args, items, mapper, thisArg) {
+  const C = thisv;
+  const mapping = mapper !== undefined;
+  if (mapping && typeof mapper !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const using = %GetMethod(items, %WellKnown("Symbol.iterator"));
+  if (using !== undefined) {
+    const A = %Ordinary("IsConstructor", C) ? %Construct(C, [], C) : [];
+    const iterator = %Call(using, items);
+    if ((typeof iterator !== "object" || iterator === null) && typeof iterator !== "function") {
+      %Throw("NOT_AN_OBJECT");
+    }
+    const next = iterator.next;
+    let k = 0;
+    for (;;) {
+      if (k >= 9007199254740991) {
+        %Routine("iterator_close", iterator, true);
+        %Throw("LENGTH_OVERFLOW");
+      }
+      const result = %Call(next, iterator);
+      if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+        %Throw("ITERATOR_RESULT_NOT_OBJECT");
+      }
+      if (result.done) {
+        A.length = k;
+        return A;
+      }
+      let value = result.value;
+      try {
+        if (mapping) {
+          value = %Call(mapper, thisArg, value, k);
+        }
+        %CreateDataPropertyOrThrow(A, k, value);
+      } catch (error) {
+        %Routine("iterator_close", iterator, true);
+        throw error;
+      }
+      k = k + 1;
+    }
+  }
+  const arrayLike = %ToObject(items);
+  const len = %ToLength(arrayLike.length);
+  const A = %Ordinary("IsConstructor", C) ? %Construct(C, [len], C) : %Routine("array_create", len);
+  let k = 0;
+  while (k < len) {
+    let value = arrayLike[k];
+    if (mapping) {
+      value = %Call(mapper, thisArg, value, k);
+    }
+    %CreateDataPropertyOrThrow(A, k, value);
+    k = k + 1;
+  }
+  A.length = len;
+  return A;
+}
+
+// Array.of (clause 23.1.2.4).
+function builtin_array_of(thisv, newTarget, callee, data, args) {
+  const len = %Ordinary("ListLength", args);
+  const A = %Ordinary("IsConstructor", thisv) ? %Construct(thisv, [len], thisv) : %Routine("array_create", len);
+  let k = 0;
+  while (k < len) {
+    %CreateDataPropertyOrThrow(A, k, %Ordinary("ListGet", args, k));
+    k = k + 1;
+  }
+  A.length = len;
+  return A;
+}
+
+// get Array[@@species] (clause 23.1.2.6).
+function builtin_array_get_species(thisv) {
+  return thisv;
+}
+
+// Array.prototype.at (clause 23.1.3.1).
+function builtin_array_at(thisv, newTarget, callee, data, args, index) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const relative = %math_trunc(+index);
+  const k = relative >= 0 ? relative : relative < 0 ? len + relative : 0;
+  if (k < 0 || k >= len) {
+    return undefined;
+  }
+  return O[k];
+}
+
+// Array.prototype.concat (clause 23.1.3.2).
+function builtin_array_concat(thisv, newTarget, callee, data, args) {
+  const O = %ToObject(thisv);
+  const A = %Routine("array_species_create", O, 0);
+  const count = %Ordinary("ListLength", args);
+  let n = 0;
+  let i = -1;
+  while (i < count) {
+    const E = i < 0 ? O : %Ordinary("ListGet", args, i);
+    i = i + 1;
+    let spreadable = false;
+    if (typeof E === "object" ? E !== null : typeof E === "function" || (typeof E === "undefined" && E !== undefined)) {
+      spreadable = E[%WellKnown("Symbol.isConcatSpreadable")];
+      spreadable = spreadable !== undefined ? !!spreadable : %IsArray(E);
+    }
+    if (spreadable) {
+      const len = %ToLength(E.length);
+      if (n + len > 9007199254740991) {
+        %Throw("LENGTH_OVERFLOW");
+      }
+      %Routine("array_copy_present", E, 0, len, A, n);
+      n = n + len;
+    } else {
+      if (n >= 9007199254740991) {
+        %Throw("LENGTH_OVERFLOW");
+      }
+      %CreateDataPropertyOrThrow(A, n, E);
+      n = n + 1;
+    }
+  }
+  A.length = n;
+  return A;
+}
+
+// The step of copyWithin, shift, splice and unshift: `count` properties from index `from` on are set at index `to` on, one
+// at a time from the first, or from the last when `backward`; where one is absent its place is deleted. An index where
+// both are absent is left out: the deletion would change nothing.
+function _routine_array_move(O, from, to, count, backward) {
+  let walkFrom;
+  let walkTo;
+  let bulk = 0;
+  let i = 0;
+  while (i < count) {
+    const at = backward ? count - 1 - i : i;
+    i = i + 1;
+    if (%HasProperty(O, from + at)) {
+      O[to + at] = O[from + at];
+      if (i >= bulk && i < count) {
+        const n = backward ? %array_copy_run(O, to, O, from, count - i, true)
+                           : %array_copy_run(O, to + i, O, from + i, count - i, false);
+        i = i + n;
+        if (n === 0) {
+          bulk = i + 16;
+        }
+      }
+    } else {
+      delete O[to + at];
+      if (i < count) {
+        if (walkFrom === undefined) {
+          walkFrom = %Ordinary("KeyList", 3);
+          walkTo = %Ordinary("KeyList", 3);
+        }
+        if (backward) {
+          const last = count - 1 - i;
+          const a = %array_previous_index(O, from + last, from, walkFrom) - from;
+          const b = %array_previous_index(O, to + last, to, walkTo) - to;
+          i = count - 1 - (a > b ? a : b);
+        } else {
+          const a = %array_next_index(O, from + i, from + count, walkFrom) - from;
+          const b = %array_next_index(O, to + i, to + count, walkTo) - to;
+          i = a < b ? a : b;
+        }
+      }
+    }
+  }
+}
+
+// Array.prototype.copyWithin (clause 23.1.3.4).
+function builtin_array_copy_within(thisv, newTarget, callee, data, args, target, start, end) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const to = %Routine("relative_index", target, len);
+  const from = %Routine("relative_index", start, len);
+  const final = end === undefined ? len : %Routine("relative_index", end, len);
+  const count = final - from < len - to ? final - from : len - to;
+  if (count > 0) {
+    %Routine("array_move", O, from, to, count, from < to && to < from + count);
+  }
+  return O;
+}
+
+// Array.prototype.every (clause 23.1.3.6).
+function builtin_array_every(thisv, newTarget, callee, data, args, callback, thisArg) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  let walk;
+  let k = 0;
+  while (k < len) {
+    if (%HasProperty(O, k)) {
+      if (!%Call(callback, thisArg, O[k], k, O)) {
+        return false;
+      }
+      k = k + 1;
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_next_index(O, k + 1, len, walk);
+    }
+  }
+  return true;
+}
+
+// Array.prototype.fill (clause 23.1.3.7).
+function builtin_array_fill(thisv, newTarget, callee, data, args, value, start, end) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  let k = %Routine("relative_index", start, len);
+  const final = end === undefined ? len : %Routine("relative_index", end, len);
+  let bulk = 0;
+  while (k < final) {
+    O[k] = value;
+    k = k + 1;
+    if (k >= bulk && k < final) {
+      const n = %array_fill_run(O, k, value, final - k);
+      k = k + n;
+      if (n === 0) {
+        bulk = k + 16;
+      }
+    }
+  }
+  return O;
+}
+
+// Array.prototype.filter (clause 23.1.3.8).
+function builtin_array_filter(thisv, newTarget, callee, data, args, callback, thisArg) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const A = %Routine("array_species_create", O, 0);
+  let walk;
+  let to = 0;
+  let k = 0;
+  while (k < len) {
+    if (%HasProperty(O, k)) {
+      const kValue = O[k];
+      if (%Call(callback, thisArg, kValue, k, O)) {
+        %CreateDataPropertyOrThrow(A, to, kValue);
+        to = to + 1;
+      }
+      k = k + 1;
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_next_index(O, k + 1, len, walk);
+    }
+  }
+  return A;
+}
+
+// Array.prototype.find and findIndex (clauses 23.1.3.9 and 23.1.3.10) over FindViaPredicate (clause 23.1.3.12.1):
+// `data` is 1 for the index.
+function builtin_array_find(thisv, newTarget, callee, data, args, predicate, thisArg) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (typeof predicate !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  let k = 0;
+  while (k < len) {
+    const kValue = O[k];
+    if (%Call(predicate, thisArg, kValue, k, O)) {
+      return data === 1 ? k : kValue;
+    }
+    k = k + 1;
+  }
+  return data === 1 ? -1 : undefined;
+}
+
+// Array.prototype.findLast and findLastIndex (clauses 23.1.3.11 and 23.1.3.12): `data` is 1 for the index.
+function builtin_array_find_last(thisv, newTarget, callee, data, args, predicate, thisArg) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (typeof predicate !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  let k = len - 1;
+  while (k >= 0) {
+    const kValue = O[k];
+    if (%Call(predicate, thisArg, kValue, k, O)) {
+      return data === 1 ? k : kValue;
+    }
+    k = k - 1;
+  }
+  return data === 1 ? -1 : undefined;
+}
+
+// FlattenIntoArray (clause 23.1.3.13.1); a mapper that is undefined is an absent one.
+function _routine_flatten_into_array(target, source, sourceLen, start, depth, mapper, thisArg) {
+  let targetIndex = start;
+  let walk;
+  let k = 0;
+  while (k < sourceLen) {
+    if (%HasProperty(source, k)) {
+      let element = source[k];
+      if (mapper !== undefined) {
+        element = %Call(mapper, thisArg, element, k, source);
+      }
+      if (depth > 0 && %IsArray(element)) {
+        targetIndex = %Routine("flatten_into_array", target, element, %ToLength(element.length), targetIndex, depth - 1,
+            undefined, undefined);
+      } else {
+        if (targetIndex >= 9007199254740991) {
+          %Throw("LENGTH_OVERFLOW");
+        }
+        %CreateDataPropertyOrThrow(target, targetIndex, element);
+        targetIndex = targetIndex + 1;
+      }
+      k = k + 1;
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_next_index(source, k + 1, sourceLen, walk);
+    }
+  }
+  return targetIndex;
+}
+
+// Array.prototype.flat (clause 23.1.3.13).
+function builtin_array_flat(thisv, newTarget, callee, data, args, depth) {
+  const O = %ToObject(thisv);
+  const sourceLen = %ToLength(O.length);
+  let depthNum = 1;
+  if (depth !== undefined) {
+    depthNum = %math_trunc(+depth);
+    if (!(depthNum > 0)) {
+      depthNum = 0;
+    }
+  }
+  const A = %Routine("array_species_create", O, 0);
+  %Routine("flatten_into_array", A, O, sourceLen, 0, depthNum, undefined, undefined);
+  return A;
+}
+
+// Array.prototype.flatMap (clause 23.1.3.14).
+function builtin_array_flat_map(thisv, newTarget, callee, data, args, mapper, thisArg) {
+  const O = %ToObject(thisv);
+  const sourceLen = %ToLength(O.length);
+  if (typeof mapper !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const A = %Routine("array_species_create", O, 0);
+  %Routine("flatten_into_array", A, O, sourceLen, 0, 1, mapper, thisArg);
+  return A;
+}
+
+// Array.prototype.forEach (clause 23.1.3.15).
+function builtin_array_for_each(thisv, newTarget, callee, data, args, callback, thisArg) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  let walk;
+  let k = 0;
+  while (k < len) {
+    if (%HasProperty(O, k)) {
+      %Call(callback, thisArg, O[k], k, O);
+      k = k + 1;
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_next_index(O, k + 1, len, walk);
+    }
+  }
+}
+
+// Array.prototype.includes (clause 23.1.3.16). It reads absent elements, as undefined, so a run of them is left out only
+// when undefined is not what it looks for.
+function builtin_array_includes(thisv, newTarget, callee, data, args, searchElement, fromIndex) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (len === 0) {
+    return false;
+  }
+  let walk;
+  let k = %Routine("relative_index", fromIndex, len);
+  while (k < len) {
+    const element = O[k];
+    k = k + 1;
+    if (element === searchElement || (element !== element && searchElement !== searchElement)) {
+      return true;
+    }
+    if (element === undefined && k < len) {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_next_index(O, k, len, walk);
+    }
+  }
+  return false;
+}
+
+// Array.prototype.indexOf (clause 23.1.3.17).
+function builtin_array_index_of(thisv, newTarget, callee, data, args, searchElement, fromIndex) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (len === 0) {
+    return -1;
+  }
+  let walk;
+  let k = %Routine("relative_index", fromIndex, len);
+  while (k < len) {
+    if (%HasProperty(O, k)) {
+      if (O[k] === searchElement) {
+        return k;
+      }
+      k = k + 1;
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_next_index(O, k + 1, len, walk);
+    }
+  }
+  return -1;
+}
+
+// Array.prototype.join and toLocaleString (clauses 23.1.3.18 and 23.1.3.32; `data` is 1 for the second, which asks each
+// element for its text and whose separator is ","). The texts are collected and copied once, at the end: a string is a
+// part, and a Number is that many empty elements in a row. An object whose join is under way already is the empty String,
+// where the edition's steps would not end: every browser answers that, before it reads the object (documentation/design.md,
+// "Joining").
+function builtin_array_join(thisv, newTarget, callee, data, args, separator) {
+  const O = %ToObject(thisv);
+  if (%array_join_enter(O)) {
+    return "";
+  }
+  const len = %ToLength(O.length);
+  const sep = data === 1 || separator === undefined ? "," : `${separator}`;
+  const width = sep.length;
+  const cap = %string_units_cap();
+  const parts = [];
+  let units = 0;
+  let n = 0;
+  let empty = 0;
+  let walk;
+  let k = 0;
+  while (k < len) {
+    const element = O[k];
+    k = k + 1;
+    if (element === undefined || element === null) {
+      empty = empty + 1;
+      if (element === undefined && k < len) {
+        if (walk === undefined) {
+          walk = %Ordinary("KeyList", 3);
+        }
+        const next = %array_next_index(O, k, len, walk);
+        empty = empty + (next - k);
+        k = next;
+      }
+    } else {
+      let S;
+      if (data === 1) {
+        const f = element.toLocaleString;
+        if (typeof f !== "function") {
+          %Throw("NOT_CALLABLE");
+        }
+        S = `${%Call(f, element)}`;
+      } else {
+        S = `${element}`;
+      }
+      if (empty !== 0) {
+        %CreateDataPropertyOrThrow(parts, n, empty);
+        n = n + 1;
+        empty = 0;
+      }
+      %CreateDataPropertyOrThrow(parts, n, S);
+      n = n + 1;
+      units = units + S.length;
+    }
+    if (units + (k - 1) * width > cap) {
+      %Throw("STRING_LENGTH");
+    }
+  }
+  if (empty !== 0) {
+    %CreateDataPropertyOrThrow(parts, n, empty);
+  }
+  return %array_join_copy(parts, sep);
+}
+
+// Array.prototype.lastIndexOf (clause 23.1.3.20).
+function builtin_array_last_index_of(thisv, newTarget, callee, data, args, searchElement, fromIndex) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (len === 0) {
+    return -1;
+  }
+  let k = len - 1;
+  if (%Ordinary("ListLength", args) > 1) {
+    const n = %math_trunc(+fromIndex);
+    k = n >= 0 ? (n < k ? n + 0 : k) : n < 0 ? len + n : 0;
+  }
+  let walk;
+  while (k >= 0) {
+    if (%HasProperty(O, k)) {
+      if (O[k] === searchElement) {
+        return k;
+      }
+      k = k - 1;
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_previous_index(O, k - 1, 0, walk);
+    }
+  }
+  return -1;
+}
+
+// Array.prototype.map (clause 23.1.3.21).
+function builtin_array_map(thisv, newTarget, callee, data, args, callback, thisArg) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const A = %Routine("array_species_create", O, len);
+  let walk;
+  let k = 0;
+  while (k < len) {
+    if (%HasProperty(O, k)) {
+      %CreateDataPropertyOrThrow(A, k, %Call(callback, thisArg, O[k], k, O));
+      k = k + 1;
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_next_index(O, k + 1, len, walk);
+    }
+  }
+  return A;
+}
+
+// Array.prototype.pop (clause 23.1.3.22).
+function builtin_array_pop(thisv) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (len === 0) {
+    O.length = 0;
+    return undefined;
+  }
+  const element = O[len - 1];
+  delete O[len - 1];
+  O.length = len - 1;
+  return element;
 }
 
 // Array.prototype.push (clause 23.1.3.23).
@@ -1995,24 +2602,600 @@ function builtin_array_push(thisv, newTarget, callee, data, args) {
   return len;
 }
 
-// Array.prototype.join (clause 23.1.3.18).
-function builtin_array_join(thisv, newTarget, callee, data, args, separator) {
+// Array.prototype.reduce (clause 23.1.3.24).
+function builtin_array_reduce(thisv, newTarget, callee, data, args, callback, initialValue) {
   const O = %ToObject(thisv);
   const len = %ToLength(O.length);
-  const sep = separator === undefined ? "," : `${separator}`;
-  let R = "";
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  let found = %Ordinary("ListLength", args) > 1;
+  let accumulator = initialValue;
+  let walk;
   let k = 0;
   while (k < len) {
-    if (k > 0) {
-      R = R + sep;
+    if (%HasProperty(O, k)) {
+      accumulator = found ? %Call(callback, undefined, accumulator, O[k], k, O) : O[k];
+      found = true;
+      k = k + 1;
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_next_index(O, k + 1, len, walk);
     }
-    const element = O[k];
-    if (element !== undefined && element !== null) {
-      R = R + `${element}`;
+  }
+  if (!found) {
+    %Throw("REDUCE_OF_EMPTY_ARRAY");
+  }
+  return accumulator;
+}
+
+// Array.prototype.reduceRight (clause 23.1.3.25).
+function builtin_array_reduce_right(thisv, newTarget, callee, data, args, callback, initialValue) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  let found = %Ordinary("ListLength", args) > 1;
+  let accumulator = initialValue;
+  let walk;
+  let k = len - 1;
+  while (k >= 0) {
+    if (%HasProperty(O, k)) {
+      accumulator = found ? %Call(callback, undefined, accumulator, O[k], k, O) : O[k];
+      found = true;
+      k = k - 1;
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_previous_index(O, k - 1, 0, walk);
+    }
+  }
+  if (!found) {
+    %Throw("REDUCE_OF_EMPTY_ARRAY");
+  }
+  return accumulator;
+}
+
+// Array.prototype.reverse (clause 23.1.3.26). A pair of which neither is present is left alone.
+function builtin_array_reverse(thisv) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const middle = (len - (len % 2)) / 2;
+  let walkLower;
+  let walkUpper;
+  let lower = 0;
+  while (lower < middle) {
+    const upper = len - lower - 1;
+    let lowerValue;
+    let upperValue;
+    const lowerExists = %HasProperty(O, lower);
+    if (lowerExists) {
+      lowerValue = O[lower];
+    }
+    const upperExists = %HasProperty(O, upper);
+    if (upperExists) {
+      upperValue = O[upper];
+    }
+    if (upperExists) {
+      O[lower] = upperValue;
+    } else if (lowerExists) {
+      delete O[lower];
+    }
+    if (lowerExists) {
+      O[upper] = lowerValue;
+    } else if (upperExists) {
+      delete O[upper];
+    }
+    lower = lower + 1;
+    if (!lowerExists && !upperExists && lower < middle) {
+      if (walkLower === undefined) {
+        walkLower = %Ordinary("KeyList", 3);
+        walkUpper = %Ordinary("KeyList", 3);
+      }
+      const a = %array_next_index(O, lower, middle, walkLower);
+      const b = len - 1 - %array_previous_index(O, len - 1 - lower, len - middle, walkUpper);
+      lower = a < b ? a : b;
+    }
+  }
+  return O;
+}
+
+// Array.prototype.shift (clause 23.1.3.27).
+function builtin_array_shift(thisv) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (len === 0) {
+    O.length = 0;
+    return undefined;
+  }
+  const first = O[0];
+  if (len > 1) {
+    %Routine("array_move", O, 1, 0, len - 1, false);
+  }
+  delete O[len - 1];
+  O.length = len - 1;
+  return first;
+}
+
+// Array.prototype.slice (clause 23.1.3.28).
+function builtin_array_slice(thisv, newTarget, callee, data, args, start, end) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const from = %Routine("relative_index", start, len);
+  const final = end === undefined ? len : %Routine("relative_index", end, len);
+  const count = final > from ? final - from : 0;
+  const A = %Routine("array_species_create", O, count);
+  %Routine("array_copy_present", O, from, count, A, 0);
+  A.length = count;
+  return A;
+}
+
+// The properties present among the `count` from index `from` on, defined on A from index `to` on.
+function _routine_array_copy_present(O, from, count, A, to) {
+  let walk;
+  let bulk = 0;
+  let k = 0;
+  while (k < count) {
+    if (%HasProperty(O, from + k)) {
+      %CreateDataPropertyOrThrow(A, to + k, O[from + k]);
+      k = k + 1;
+      if (k >= bulk && k < count) {
+        const n = %array_copy_run(A, to + k, O, from + k, count - k, false);
+        k = k + n;
+        if (n === 0) {
+          bulk = k + 16;
+        }
+      }
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_next_index(O, from + k + 1, from + count, walk) - from;
+    }
+  }
+}
+
+// The `count` elements from index `from` on, an absent one as undefined, defined on A from index `to` on.
+function _routine_array_copy_all(O, from, count, A, to) {
+  let bulk = 0;
+  let k = 0;
+  while (k < count) {
+    %CreateDataPropertyOrThrow(A, to + k, O[from + k]);
+    k = k + 1;
+    if (k >= bulk && k < count) {
+      const n = %array_copy_run(A, to + k, O, from + k, count - k, false);
+      k = k + n;
+      if (n === 0) {
+        bulk = k + 16;
+      }
+    }
+  }
+}
+
+// Array.prototype.some (clause 23.1.3.29).
+function builtin_array_some(thisv, newTarget, callee, data, args, callback, thisArg) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  let walk;
+  let k = 0;
+  while (k < len) {
+    if (%HasProperty(O, k)) {
+      if (%Call(callback, thisArg, O[k], k, O)) {
+        return true;
+      }
+      k = k + 1;
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_next_index(O, k + 1, len, walk);
+    }
+  }
+  return false;
+}
+
+// Array.prototype.sort (clause 23.1.3.30). SortIndexedProperties collects the elements first, so a comparator that changes
+// the array changes nothing of what is sorted. An undefined element is after every other and is never compared. Nothing is
+// asked of an object of one element or none past its length, as in every browser and in the draft after the 17th edition
+// (documentation/design.md, "Sorting").
+function builtin_array_sort(thisv, newTarget, callee, data, args, comparator) {
+  if (comparator !== undefined && typeof comparator !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const obj = %ToObject(thisv);
+  const len = %ToLength(obj.length);
+  if (len <= 1) {
+    return obj;
+  }
+  const items = [];
+  let n = 0;
+  let present = 0;
+  let walk;
+  let k = 0;
+  while (k < len) {
+    if (%HasProperty(obj, k)) {
+      const kValue = obj[k];
+      present = present + 1;
+      if (kValue !== undefined) {
+        %CreateDataPropertyOrThrow(items, n, kValue);
+        n = n + 1;
+      }
+      k = k + 1;
+    } else {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      k = %array_next_index(obj, k + 1, len, walk);
+    }
+  }
+  const sorted = %Routine("array_sort_list", items, n, comparator);
+  let bulk = 0;
+  let j = 0;
+  while (j < n) {
+    obj[j] = sorted[j];
+    j = j + 1;
+    if (j >= bulk && j < n) {
+      const moved = %array_copy_run(obj, j, sorted, j, n - j, false);
+      j = j + moved;
+      if (moved === 0) {
+        bulk = j + 16;
+      }
+    }
+  }
+  while (j < present) {
+    obj[j] = undefined;
+    j = j + 1;
+  }
+  walk = undefined;
+  while (j < len) {
+    delete obj[j];
+    j = j + 1;
+    if (j < len) {
+      if (walk === undefined) {
+        walk = %Ordinary("KeyList", 3);
+      }
+      j = %array_next_index(obj, j, len, walk);
+    }
+  }
+  return obj;
+}
+
+// Sorts a list, an array of the engine's own with `n` elements and no hole, and answers it. With no comparator the order
+// is that of the elements' strings (CompareArrayElements, clause 23.1.3.30.2): strings and Numbers are compared as they
+// are, by a kernel that writes a Number's digits as it goes; when there is any other element, each is converted once, in
+// order, and carried as a pair with its string. Nothing is compared, or converted, when there is one element or none.
+function _routine_array_sort_list(a, n, comparator) {
+  if (n < 2) {
+    return a;
+  }
+  if (comparator !== undefined) {
+    %Routine("merge_sort", a, n, comparator);
+    return a;
+  }
+  let i = 0;
+  while (i < n && (typeof a[i] === "string" || typeof a[i] === "number")) {
+    i = i + 1;
+  }
+  const paired = i < n;
+  if (paired) {
+    i = 0;
+    while (i < n) {
+      const value = a[i];
+      a[i] = %Ordinary("ListPair", `${value}`, value);
+      i = i + 1;
+    }
+  }
+  %Routine("merge_sort", a, n, undefined);
+  if (paired) {
+    i = 0;
+    while (i < n) {
+      a[i] = %Ordinary("ListGet", a[i], 1);
+      i = i + 1;
+    }
+  }
+  return a;
+}
+
+// A stable merge sort that takes the runs the list already has and merges them in the order of powersort (Munro and Wild,
+// "Nearly-Optimal Mergesorts: Fast, Practical Sorting Methods That Optimally Adapt to Existing Runs", 2018): two runs
+// that lie side by side have a power, the depth of the node between them in a nearly optimal merge tree, and a run is
+// merged before a neighbor of a lower power. n log2 n comparisons at most, about n for a list in order. A run shorter
+// than 16 is made longer by binary insertion. An inconsistent comparator gives some order of the same elements.
+function _routine_merge_sort(a, n, comparator) {
+  const spare = [];
+  const starts = []; // the runs waiting, from the left, with the power between each and the one after it
+  const powers = [];
+  let waiting = 0;
+  let start = 0;
+  let end = %Routine("merge_sort_run", a, 0, n, comparator);
+  while (end < n) {
+    const next = %Routine("merge_sort_run", a, end, n, comparator);
+    // The power: the number of binary digits up to the first in which the middles of the two runs, as fractions of the
+    // whole, differ. Both are held times 2n.
+    let left = start + end;
+    let right = end + next;
+    let power = 0;
+    let differ = false;
+    while (!differ) {
+      power = power + 1;
+      left = left * 2;
+      right = right * 2;
+      const l = left >= 2 * n;
+      const r = right >= 2 * n;
+      if (l) {
+        left = left - 2 * n;
+      }
+      if (r) {
+        right = right - 2 * n;
+      }
+      differ = l !== r;
+    }
+    while (waiting > 0 && powers[waiting - 1] > power) {
+      waiting = waiting - 1;
+      %Routine("merge_runs", a, starts[waiting], start, end, comparator, spare);
+      start = starts[waiting];
+    }
+    %CreateDataPropertyOrThrow(starts, waiting, start);
+    %CreateDataPropertyOrThrow(powers, waiting, power);
+    waiting = waiting + 1;
+    start = end;
+    end = next;
+  }
+  while (waiting > 0) {
+    waiting = waiting - 1;
+    %Routine("merge_runs", a, starts[waiting], start, n, comparator, spare);
+    start = starts[waiting];
+  }
+}
+
+// One run from index `start` on: the longest that is there, turned round when it goes strictly down, and made 16 long by
+// inserting the elements after it. Answers where it ends.
+function _routine_merge_sort_run(a, start, n, comparator) {
+  let end = start + 1;
+  if (end === n) {
+    return n;
+  }
+  const down = (comparator === undefined ? %array_compare_default(a[end], a[start])
+                                         : +%Call(comparator, undefined, a[end], a[start])) < 0;
+  end = end + 1;
+  while (end < n && (comparator === undefined ? %array_compare_default(a[end], a[end - 1])
+                                              : +%Call(comparator, undefined, a[end], a[end - 1])) < 0 === down) {
+    end = end + 1;
+  }
+  if (down) {
+    let i = start;
+    let j = end - 1;
+    while (i < j) {
+      const x = a[i];
+      a[i] = a[j];
+      a[j] = x;
+      i = i + 1;
+      j = j - 1;
+    }
+  }
+  const stop = start + 16 < n ? start + 16 : n;
+  while (end < stop) {
+    const x = a[end];
+    let low = start;
+    let high = end;
+    while (low < high) { // the first place whose element is after x
+      const mid = (low + high) >> 1;
+      if ((comparator === undefined ? %array_compare_default(x, a[mid]) : +%Call(comparator, undefined, x, a[mid])) < 0) {
+        high = mid;
+      } else {
+        low = mid + 1;
+      }
+    }
+    let i = end;
+    while (i > low) {
+      a[i] = a[i - 1];
+      i = i - 1;
+    }
+    a[low] = x;
+    end = end + 1;
+  }
+  return end;
+}
+
+// Merges the runs that lie from `start` to `mid` and from `mid` to `end`, with the shorter of them copied to `spare`. Of
+// two equal elements the left run's goes first.
+function _routine_merge_runs(a, start, mid, end, comparator, spare) {
+  let i = 0;
+  if (mid - start <= end - mid) {
+    const n = mid - start;
+    %Routine("array_copy_all", a, start, n, spare, 0);
+    let j = mid;
+    let k = start;
+    while (i < n && j < end) {
+      if ((comparator === undefined ? %array_compare_default(a[j], spare[i])
+                                    : +%Call(comparator, undefined, a[j], spare[i])) < 0) {
+        a[k] = a[j];
+        j = j + 1;
+      } else {
+        a[k] = spare[i];
+        i = i + 1;
+      }
+      k = k + 1;
+    }
+    %Routine("array_copy_all", spare, i, n - i, a, k);
+    return;
+  }
+  const n = end - mid;
+  %Routine("array_copy_all", a, mid, n, spare, 0);
+  i = n - 1;
+  let j = mid - 1;
+  let k = end - 1;
+  while (i >= 0 && j >= start) {
+    if ((comparator === undefined ? %array_compare_default(spare[i], a[j])
+                                  : +%Call(comparator, undefined, spare[i], a[j])) < 0) {
+      a[k] = a[j];
+      j = j - 1;
+    } else {
+      a[k] = spare[i];
+      i = i - 1;
+    }
+    k = k - 1;
+  }
+  %Routine("array_copy_all", spare, 0, i + 1, a, start);
+}
+
+// Array.prototype.splice (clause 23.1.3.31).
+function builtin_array_splice(thisv, newTarget, callee, data, args, start, deleteCount) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const from = %Routine("relative_index", start, len);
+  const given = %Ordinary("ListLength", args);
+  const itemCount = given > 2 ? given - 2 : 0;
+  const removed = given === 0 ? 0 : given === 1 ? len - from : %Routine("splice_count", deleteCount, len - from);
+  if (len - removed + itemCount > 9007199254740991) {
+    %Throw("LENGTH_OVERFLOW");
+  }
+  const A = %Routine("array_species_create", O, removed);
+  %Routine("array_copy_present", O, from, removed, A, 0);
+  A.length = removed;
+  const newLen = len - removed + itemCount;
+  if (itemCount !== removed) {
+    %Routine("array_move", O, from + removed, from + itemCount, len - removed - from, itemCount > removed);
+    let walk;
+    let k = len;
+    while (k > newLen) {
+      k = k - 1;
+      delete O[k];
+      if (k > newLen) {
+        if (walk === undefined) {
+          walk = %Ordinary("KeyList", 3);
+        }
+        k = %array_previous_index(O, k - 1, newLen, walk) + 1;
+      }
+    }
+  }
+  let k = 0;
+  while (k < itemCount) {
+    O[from + k] = %Ordinary("ListGet", args, k + 2);
+    k = k + 1;
+  }
+  O.length = newLen;
+  return A;
+}
+
+// The count splice and toSpliced are given, held to 0 and what is there.
+function _routine_splice_count(count, most) {
+  const n = %math_trunc(+count);
+  return n >= most ? most : n > 0 ? n : 0;
+}
+
+// Array.prototype.toReversed (clause 23.1.3.33).
+function builtin_array_to_reversed(thisv) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const A = %Routine("array_create", len);
+  let k = 0;
+  while (k < len) {
+    %CreateDataPropertyOrThrow(A, k, O[len - k - 1]);
+    k = k + 1;
+  }
+  return A;
+}
+
+// Array.prototype.toSorted (clause 23.1.3.34).
+function builtin_array_to_sorted(thisv, newTarget, callee, data, args, comparator) {
+  if (comparator !== undefined && typeof comparator !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const A = %Routine("array_create", len);
+  const items = [];
+  let n = 0;
+  let k = 0;
+  while (k < len) {
+    const kValue = O[k];
+    if (kValue !== undefined) {
+      %CreateDataPropertyOrThrow(items, n, kValue);
+      n = n + 1;
     }
     k = k + 1;
   }
-  return R;
+  const sorted = %Routine("array_sort_list", items, n, comparator);
+  k = 0;
+  while (k < len) {
+    %CreateDataPropertyOrThrow(A, k, k < n ? sorted[k] : undefined);
+    k = k + 1;
+  }
+  return A;
+}
+
+// Array.prototype.toSpliced (clause 23.1.3.35).
+function builtin_array_to_spliced(thisv, newTarget, callee, data, args, start, skipCount) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const from = %Routine("relative_index", start, len);
+  const given = %Ordinary("ListLength", args);
+  const insertCount = given > 2 ? given - 2 : 0;
+  const skipped = given === 0 ? 0 : given === 1 ? len - from : %Routine("splice_count", skipCount, len - from);
+  const newLen = len - skipped + insertCount;
+  if (newLen > 9007199254740991) {
+    %Throw("LENGTH_OVERFLOW");
+  }
+  const A = %Routine("array_create", newLen);
+  %Routine("array_copy_all", O, 0, from, A, 0);
+  let i = 0;
+  while (i < insertCount) {
+    %CreateDataPropertyOrThrow(A, from + i, %Ordinary("ListGet", args, i + 2));
+    i = i + 1;
+  }
+  %Routine("array_copy_all", O, from + skipped, len - from - skipped, A, from + insertCount);
+  return A;
+}
+
+// Array.prototype.toString (clause 23.1.3.36).
+function builtin_array_to_string(thisv) {
+  const array = %ToObject(thisv);
+  const func = array.join;
+  return %Call(typeof func === "function" ? func : %Get("%Object.prototype.toString%"), array);
+}
+
+// Array.prototype.unshift (clause 23.1.3.37).
+function builtin_array_unshift(thisv, newTarget, callee, data, args) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const argCount = %Ordinary("ListLength", args);
+  if (argCount > 0) {
+    if (len + argCount > 9007199254740991) {
+      %Throw("LENGTH_OVERFLOW");
+    }
+    %Routine("array_move", O, 0, argCount, len, true);
+    let j = 0;
+    while (j < argCount) {
+      O[j] = %Ordinary("ListGet", args, j);
+      j = j + 1;
+    }
+  }
+  O.length = len + argCount;
+  return len + argCount;
+}
+
+// Array.prototype.with (clause 23.1.3.39).
+function builtin_array_with(thisv, newTarget, callee, data, args, index, value) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const relative = %math_trunc(+index);
+  const actualIndex = relative >= 0 ? relative : relative < 0 ? len + relative : 0;
+  if (actualIndex >= len || actualIndex < 0) {
+    %Throw("INDEX_OUT_OF_RANGE");
+  }
+  const A = %Routine("array_create", len);
+  %Routine("array_copy_all", O, 0, actualIndex, A, 0);
+  %CreateDataPropertyOrThrow(A, actualIndex, value);
+  %Routine("array_copy_all", O, actualIndex + 1, len - actualIndex - 1, A, actualIndex + 1);
+  return A;
 }
 
 // ---- String and the iterator prototypes (clauses 22.1, 23.1.5, 27.1) ----------------------------------------------
@@ -2432,15 +3615,15 @@ function builtin_iterator_iterator(thisv) {
   return thisv;
 }
 
-// Array.prototype[@@iterator], the function Array.prototype.values (clause 23.1.3.40): an array iterator over the
-// values. The slots are [[IteratedObject]], [[ArrayIterationKind]] (0 keys, 1 values, 2 entries) and
+// Array.prototype.keys, values and entries (clauses 23.1.3.19, 23.1.3.38 and 23.1.3.5) over CreateArrayIterator (clause
+// 23.1.5.1): `data` is the kind. The slots are [[IteratedObject]], [[ArrayIterationKind]] (0 keys, 1 values, 2 entries) and
 // [[ArrayLikeNextIndex]], which is -1 once the iterator is exhausted.
-function builtin_array_values(thisv) {
+function builtin_array_values(thisv, newTarget, callee, data) {
   const O = %ToObject(thisv);
   const iterator = {};
   %InternalMethod("SetPrototypeOf", iterator, %Get("%ArrayIteratorPrototype%"));
   %SetSlot(iterator, 7, 13, O);
-  %SetSlot(iterator, 7, 14, 1);
+  %SetSlot(iterator, 7, 14, data);
   %SetSlot(iterator, 7, 15, 0);
   return iterator;
 }

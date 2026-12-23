@@ -69,6 +69,26 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_array_append(GLECMA_Agent * agent, GLEC
 GLECMA_INTERNAL_API GLECMA_Result glecma_array_fast_push(GLECMA_Agent * agent, GLECMA_Handle array, GLECMA_Handle value,
     bool * taken, GLECMA_Outcome * out, GLECMA_Failure * failure);
 
+/** @brief The fast path of Array.prototype.pop: when the last element is there and plain, removes it and answers it; and
+ *  otherwise declines with nothing done, as ::glecma_array_fast_push does. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_array_fast_pop(GLECMA_Agent * agent, GLECMA_Handle array, bool * taken,
+    GLECMA_Outcome * out, GLECMA_Failure * failure);
+
+/** @brief Whether the value is an array nothing watches, of an agent that takes fast paths: an element its vector has is
+ *  then read by [[Get]] and written by [[Set]] with nothing else asked. */
+GLECMA_INTERNAL_API bool glecma_array_is_plain(const GLECMA_Agent * agent, GLECMA_Value v);
+
+/** @brief ::glecma_elements_overwrite_run of plain arrays: what `target[to + i] = source[from + i]` does for the elements it
+ *  answers for (`*out_done`; 0 when it does not apply). `source` may be no handle, for `value` each time. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_array_overwrite_run(GLECMA_Agent * agent, GLECMA_Handle target, uint32_t to,
+    GLECMA_Handle source, uint32_t from, GLECMA_Handle value, uint32_t count, bool backward, uint32_t * out_done);
+
+/** @brief ::glecma_elements_append_run onto an array whose elements end just before index `to`, `length` following: what
+ *  CreateDataProperty, and Set, do at each index from `to` on when no object on the chain has an indexed property. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_array_append_run(GLECMA_Agent * agent, GLECMA_Handle target, uint32_t to,
+    GLECMA_Handle source, uint32_t from, GLECMA_Handle value, uint32_t count, uint32_t want, uint32_t * out_done,
+    GLECMA_Failure * failure);
+
 #ifdef __cplusplus
 }
 #endif

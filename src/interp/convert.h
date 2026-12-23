@@ -49,7 +49,12 @@ typedef enum {
   GLECMA_CONV_TYPE_ERROR ///< The clause throws a TypeError (a Symbol, a BigInt to a Number).
 } GLECMA_ConvStatus;
 
-/** @brief Number::toString (clause 6.1.6.1.20) of `d` in radix 10, as a new string in a handle. */
+/** @brief Number::toString (clause 6.1.6.1.20) of `d` in radix 10: writes its characters, with no terminator, and answers
+ *  how many. */
+#define GLECMA_NUMBER_TEXT_MAX 48u
+GLECMA_INTERNAL_API size_t glecma_number_text(double d, char text[GLECMA_NUMBER_TEXT_MAX]);
+
+/** @brief The same as a new string in a handle. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_number_to_string(GLECMA_Agent * agent, double d, GLECMA_Handle * out,
     GLECMA_Failure * failure);
 

@@ -39,7 +39,7 @@
 10.1	M2 s7	tests/unit/test_object.cpp	unit	ordinary object internal methods and slots; the immutable prototype of 10.4.7 rests on test262
 10.2	M3 s3	tests/unit/test_interp.cpp	unit	ECMAScript function objects: call, construct, FunctionDeclarationInstantiation; the arguments object of 10.4.4 rests on test262
 10.3	M4 s1	-	test262-only	built-in function objects: the machinery is M4 s1 and %ThrowTypeError% uniqueness per realm rests on test262 from M4 s2
-10.4	M4 s6	-	test262-only	built-in exotic objects: String M4 s5, Array M4 s6, arguments M3 s7 (test262 only), integer-indexed M4 s11, module namespace M3 s10
+10.4	M4 s6	tests/unit/test_arraybuiltins.cpp	unit	built-in exotic objects: String M4 s5, Array M4 s6, arguments M3 s7 (test262 only), integer-indexed M4 s11, module namespace M3 s10
 10.5	M4 s3	-	test262-only	proxy objects
 11	M1 s4	tests/unit/test_lexer.cpp	unit	source text
 11.1	M1 s1	tests/unit/test_source.cpp	unit	source text

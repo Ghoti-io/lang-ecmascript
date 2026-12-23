@@ -35,6 +35,8 @@
 #include "interp/interp.h"
 #include "interp/kernel.h"
 #include "object/array.h"
+#include "object/elements.h"
+#include "object/methods.h"
 #include "heap/heap.h"
 #include "realm/realm.h"
 #include "unit/frame.h"
@@ -53,6 +55,7 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <cstring>
 #include <string>
@@ -283,6 +286,35 @@ std::vector<Row> rows() {
   return out;
 }
 
+// The id of an operation the dialect calls with %Ordinary: its place in the list.
+int64_t ordinary_operation(const std::string & name) {
+  static const char * const names[] = {
+#define GLECMA_IORDINARY(id, text, arity) text,
+#include "interp/internal-ops.def"
+#undef GLECMA_IORDINARY
+  };
+  for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+    if (name == names[i]) {
+      return static_cast<int64_t>(i);
+    }
+  }
+  ADD_FAILURE() << name;
+  return -1;
+}
+
+// The arguments of a row whose operand is an array: that array (T), a Number, false (F), a walk's list (W), a string (S).
+const std::vector<const char *> * elements_row(const Row & row) {
+  static const std::map<std::string, std::vector<const char *>> list = {
+      {"array_next_index", {"T", "1", "4294967294", "W"}},
+      {"array_previous_index", {"T", "4294967294", "0", "W"}},
+      {"array_join_copy", {"T", "S"}},
+      {"array_copy_run", {"T", "0", "T", "0", "50000", "F"}},
+      {"array_fill_run", {"T", "0", "7", "50000"}},
+  };
+  const auto found = list.find(row.id);
+  return found == list.end() ? nullptr : &found->second;
+}
+
 // The arguments of a text_ or measured_ row: the string repeats `unit` and ends in `last`, and each argument is that string
 // again (T), `undefined` (U), or the Number of its digits.
 struct TextRow {
@@ -308,6 +340,9 @@ const TextRow * text_row(const Row & row) {
       {"string_case_map", u'\u0100', u'\u0100', {"T", "U", "U"}},
       {"string_collate", u'a', u'a', {"T", "T", "U"}},
   };
+  if (elements_row(row) != nullptr) {
+    return nullptr;
+  }
   if (row.operand.rfind("text_", 0) != 0 && row.operand.rfind("measured_", 0) != 0) {
     return nullptr;
   }
@@ -353,7 +388,30 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
     }
     return f;
   }
-  if (row.operand == "array" || row.operand == "array_and_zero" || row.operand == "argument_list") {
+  if (row.operand == "joining") {
+    // `units` joins under way, none of them of the object asked about, all in the frame the run starts with.
+    for (uint64_t i = 0; i < row.units; i++) {
+      Scope inner(agent);
+      GLECMA_Handle link = GLECMA_NO_HANDLE;
+      EXPECT_EQ(glecma_slots_new(agent, 3, &link, nullptr), GLECMA_OK);
+      EXPECT_EQ(glecma_slots_set(agent, link, 1, glecma_agent_root(agent, GLECMA_ROOT_JOINING)), GLECMA_OK);
+      EXPECT_EQ(glecma_slots_set(agent, link, 2, glecma_number(1.0)), GLECMA_OK);
+      EXPECT_EQ(glecma_agent_set_root(agent, GLECMA_ROOT_JOINING, get(agent, link)), GLECMA_OK);
+    }
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_array_create(agent, 0, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_OK);
+    return h;
+  }
+  if (row.operand == "elements_sparse") {
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_array_create(agent, 0, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_OK);
+    for (uint64_t i = 0; i < row.units; i++) {
+      Scope inner(agent);
+      EXPECT_TRUE(set_value(agent, h, index_key(agent, i * 1000u + 7u), num(agent, 1)));
+    }
+    return h;
+  }
+  if (row.operand == "array" || row.operand == "array_and_zero" || row.operand == "argument_list" || elements_row(row) != nullptr) {
     // An array of `units` elements, or the list of that many arguments a call keeps for its rest parameter.
     GLECMA_Handle h = GLECMA_NO_HANDLE;
     if (row.operand == "argument_list") {
@@ -439,6 +497,24 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
   const uint32_t arity = info->arity;
   s.raw(6);
   s.emit(GLECMA_OP_Entry);
+  const std::vector<const char *> * elements = elements_row(row);
+  EXPECT_TRUE(elements == nullptr || elements->size() == arity) << row.id;
+  for (uint32_t i = 0; elements != nullptr && i < arity; i++) {
+    const char * a = (*elements)[i];
+    const int64_t slot = static_cast<int64_t>(i);
+    if (a[0] == 'T') {
+      s.emit(GLECMA_OP_LoadThis, {slot});
+    } else if (a[0] == 'F') {
+      s.emit(GLECMA_OP_LoadFalse, {slot});
+    } else if (a[0] == 'S') {
+      s.emit(GLECMA_OP_LoadConst, {slot, static_cast<int64_t>(s.string("ab"))});
+    } else if (a[0] == 'W') {
+      s.emit(GLECMA_OP_LoadInt, {slot, 3}, 4);
+      s.emit(GLECMA_OP_IntrinsicOrdinary, {slot, ordinary_operation("KeyList"), slot, 1});
+    } else {
+      s.emit(GLECMA_OP_LoadInt, {slot, std::stoll(a) > INT32_MAX ? INT32_MAX : std::stoll(a)}, 4);
+    }
+  }
   const TextRow * text = text_row(row);
   EXPECT_TRUE(text == nullptr || text->arguments.size() == arity) << row.id;
   for (uint32_t i = 0; text != nullptr && i < arity; i++) {
@@ -451,7 +527,7 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
       s.emit(GLECMA_OP_LoadInt, {static_cast<int64_t>(i), std::stoll(a)}, 4);
     }
   }
-  for (uint32_t i = 0; text == nullptr && i < arity; i++) {
+  for (uint32_t i = 0; text == nullptr && elements == nullptr && i < arity; i++) {
     const int64_t first = row.operand == "bigint_op" ? 2 : row.operand == "bigint_width" ? static_cast<int64_t>(row.units) : 0;
     if (i == 0 && row.operand.rfind("bigint_", 0) == 0) {
       s.emit(GLECMA_OP_LoadInt, {0, first}, 4);
@@ -535,9 +611,10 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
       continue;  // a kernel that does not allocate has no memory refusal to take
     }
     if (row.units < 4096 || row.operand == "string_key" || row.id == "string_trim" || row.id == "string_to_key" ||
-        row.id == "array_truncate") {
-      // A kernel whose allocation is one small fixed object (units below the budget; the empty string trim makes of white
-      // space; an atom table's first build; a shape whose `length` is not writable) is not refused by a budget
+        row.id == "array_truncate" || row.id == "array_join_enter" || row.id == "array_copy_run" || row.id == "array_fill_run") {
+      // A kernel whose allocation is one small fixed object (units below the budget; the link of a join; the empty string trim makes of white
+      // space; an atom table's first build; a shape whose `length` is not writable; none, for a run over places that are
+      // there) is not refused by a budget
       // sized for the large operands; its refusal is taken by the allocation-failure sweeps of the built-ins that
       // call it.
       continue;
@@ -558,6 +635,37 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
       EXPECT_EQ(glecma_interp_stats(r.w.agent).runtime_polls, 0u) << row.id << ": work before the refusal";
     }
   }
+}
+
+// A kernel that answers it was refused has changed nothing, since it is run again from its first step. A run of elements that
+// is refused after some of them were written so answers how many those are, and one refused before that is run again.
+TEST(Kernels, ARunRefusedPartWayAnswersHowFarItCame) {
+  KRig r;
+  GLECMA_Agent * agent = r.w.agent;
+  const GLECMA_KernelInfo * info = glecma_kernel_info(glecma_kernel_find("array_fill_run"));
+  GLECMA_Handle target = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_array_create(agent, 0, GLECMA_NO_HANDLE, &target, nullptr), GLECMA_OK);
+  GLECMA_Outcome made{};
+  ASSERT_EQ(glecma_op_create_data_property(agent, target, index_key(agent, 0), hold(agent, glecma_number(7.0)), &made, nullptr), GLECMA_OK);
+  // Fewer elements than the work between two polls: nothing runs here that a poll could stop.
+  const auto fill = [&](uint32_t to, uint32_t count, bool refuse, GLECMA_KernelCall & call) {
+    GLECMA_Handle args[4] = {target, hold(agent, glecma_number(to)), hold(agent, glecma_number(7.0)), hold(agent, glecma_number(count))};
+    call = {agent, args, 4, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
+    EXPECT_EQ(glecma_agent_set_alloc_fault(agent, refuse ? GLECMA_FAULT_OOM : GLECMA_FAULT_NONE, refuse ? 1 : 0), GLECMA_OK);
+    const GLECMA_KernelStatus status = info->fn(&call);
+    EXPECT_EQ(glecma_agent_set_alloc_fault(agent, GLECMA_FAULT_NONE, 0), GLECMA_OK);
+    return status;
+  };
+  GLECMA_KernelCall call{};
+  ASSERT_EQ(fill(1, 499, false, call), GLECMA_KSTATUS_DONE);
+  ASSERT_EQ(glecma_elements_stats(get(agent, target)).length, 500u);
+  EXPECT_EQ(fill(500, 3000, true, call), GLECMA_KSTATUS_RETRY_MEMORY);
+  EXPECT_EQ(glecma_elements_stats(get(agent, target)).length, 500u);
+  ASSERT_EQ(fill(0, 3000, true, call), GLECMA_KSTATUS_DONE);
+  EXPECT_EQ(glecma_number_value(get(agent, call.result)), 500.0);
+  EXPECT_EQ(glecma_elements_stats(get(agent, target)).length, 500u);
+  ASSERT_EQ(fill(500, 2500, false, call), GLECMA_KSTATUS_DONE);
+  EXPECT_EQ(glecma_elements_stats(get(agent, target)).length, 3000u);
 }
 
 // The kernels of String over text as long as the default string_units allows: each stops inside the bound the design states

@@ -48,13 +48,53 @@ P	%Array%	length	--c	num 1
 P	%Array%	name	--c	str Array
 P	%Array%	prototype	---	obj %Array.prototype%
 P	%Array%	isArray	w-c	fn name=isArray length=1 ctor=0
+P	%Array%	from	w-c	fn name=from length=1 ctor=0
 P	%Array%	fromAsync	w-c	fn name=fromAsync length=1 ctor=0
+P	%Array%	of	w-c	fn name=of length=0 ctor=0
+P	%Array%	@@Symbol.species	--c	accessor
 OBJ	%Array.prototype%	proto=%Object.prototype%	callable=0	ctor=0
 P	%Array.prototype%	length	w--	num 0
 P	%Array.prototype%	constructor	w-c	obj %Array%
+P	%Array.prototype%	at	w-c	fn name=at length=1 ctor=0
+P	%Array.prototype%	concat	w-c	fn name=concat length=1 ctor=0
+P	%Array.prototype%	copyWithin	w-c	fn name=copyWithin length=2 ctor=0
+P	%Array.prototype%	fill	w-c	fn name=fill length=1 ctor=0
+P	%Array.prototype%	find	w-c	fn name=find length=1 ctor=0
+P	%Array.prototype%	findIndex	w-c	fn name=findIndex length=1 ctor=0
+P	%Array.prototype%	findLast	w-c	fn name=findLast length=1 ctor=0
+P	%Array.prototype%	findLastIndex	w-c	fn name=findLastIndex length=1 ctor=0
+P	%Array.prototype%	lastIndexOf	w-c	fn name=lastIndexOf length=1 ctor=0
+P	%Array.prototype%	pop	w-c	fn name=pop length=0 ctor=0
 P	%Array.prototype%	push	w-c	fn name=push length=1 ctor=0
+P	%Array.prototype%	reverse	w-c	fn name=reverse length=0 ctor=0
+P	%Array.prototype%	shift	w-c	fn name=shift length=0 ctor=0
+P	%Array.prototype%	unshift	w-c	fn name=unshift length=1 ctor=0
+P	%Array.prototype%	slice	w-c	fn name=slice length=2 ctor=0
+P	%Array.prototype%	sort	w-c	fn name=sort length=1 ctor=0
+P	%Array.prototype%	splice	w-c	fn name=splice length=2 ctor=0
+P	%Array.prototype%	includes	w-c	fn name=includes length=1 ctor=0
+P	%Array.prototype%	indexOf	w-c	fn name=indexOf length=1 ctor=0
 P	%Array.prototype%	join	w-c	fn name=join length=1 ctor=0
+P	%Array.prototype%	keys	w-c	fn name=keys length=0 ctor=0
+P	%Array.prototype%	entries	w-c	fn name=entries length=0 ctor=0
+P	%Array.prototype%	values	w-c	obj %Array.prototype.values%
+P	%Array.prototype%	forEach	w-c	fn name=forEach length=1 ctor=0
+P	%Array.prototype%	filter	w-c	fn name=filter length=1 ctor=0
+P	%Array.prototype%	flat	w-c	fn name=flat length=0 ctor=0
+P	%Array.prototype%	flatMap	w-c	fn name=flatMap length=1 ctor=0
+P	%Array.prototype%	map	w-c	fn name=map length=1 ctor=0
+P	%Array.prototype%	every	w-c	fn name=every length=1 ctor=0
+P	%Array.prototype%	some	w-c	fn name=some length=1 ctor=0
+P	%Array.prototype%	reduce	w-c	fn name=reduce length=1 ctor=0
+P	%Array.prototype%	reduceRight	w-c	fn name=reduceRight length=1 ctor=0
+P	%Array.prototype%	toReversed	w-c	fn name=toReversed length=0 ctor=0
+P	%Array.prototype%	toSorted	w-c	fn name=toSorted length=1 ctor=0
+P	%Array.prototype%	toSpliced	w-c	fn name=toSpliced length=2 ctor=0
+P	%Array.prototype%	with	w-c	fn name=with length=2 ctor=0
+P	%Array.prototype%	toLocaleString	w-c	fn name=toLocaleString length=0 ctor=0
+P	%Array.prototype%	toString	w-c	fn name=toString length=0 ctor=0
 P	%Array.prototype%	@@Symbol.iterator	w-c	obj %Array.prototype.values%
+P	%Array.prototype%	@@Symbol.unscopables	--c	object
 OBJ	%Array.prototype.values%	proto=%Function.prototype%	callable=1	ctor=0
 P	%Array.prototype.values%	length	--c	num 0
 P	%Array.prototype.values%	name	--c	str values
@@ -291,10 +331,13 @@ P	%Object.prototype%	__lookupGetter__	w-c	fn name=__lookupGetter__ length=1 ctor
 P	%Object.prototype%	__lookupSetter__	w-c	fn name=__lookupSetter__ length=1 ctor=0
 P	%Object.prototype%	isPrototypeOf	w-c	fn name=isPrototypeOf length=1 ctor=0
 P	%Object.prototype%	propertyIsEnumerable	w-c	fn name=propertyIsEnumerable length=1 ctor=0
-P	%Object.prototype%	toString	w-c	fn name=toString length=0 ctor=0
+P	%Object.prototype%	toString	w-c	obj %Object.prototype.toString%
 P	%Object.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
 P	%Object.prototype%	__proto__	--c	accessor
 P	%Object.prototype%	toLocaleString	w-c	fn name=toLocaleString length=0 ctor=0
+OBJ	%Object.prototype.toString%	proto=%Function.prototype%	callable=1	ctor=0
+P	%Object.prototype.toString%	length	--c	num 0
+P	%Object.prototype.toString%	name	--c	str toString
 OBJ	%Promise%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Promise%	length	--c	num 1
 P	%Promise%	name	--c	str Promise

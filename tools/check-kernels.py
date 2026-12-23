@@ -46,7 +46,8 @@ INFRA = {'glecma_kernel_work', 'glecma_charge_and_poll', 'charge_and_poll', 'str
          'glecma_string_substring', 'glecma_object_own_keys', 'string_own_property_keys'}
 # Bodies several entries share, by file: each polls, and only the entries of that file call it. An entry that calls one
 # reports its work through it.
-SHARED = {'str.c': {'copy_polled', 'concat_shared'}, 'kernel_global.c': {'transform', 'transform_work'}, 'kernel_bigint.c': {'incremental'},
+SHARED = {'kernel_array.c': {'array_work', 'seek', 'run_of', 'put'},
+          'str.c': {'copy_polled', 'concat_shared'}, 'kernel_global.c': {'transform', 'transform_work'}, 'kernel_bigint.c': {'incremental'},
           'kernel_object.c': {'element_work'}, 'kernel_number.c': {'report_units'}, 'kernel_unicode.c': {'incremental'},
           'kernel_string.c': {'string_work', 'put', 'put_repeated', 'find_lone', 'search_work', 'search_next', 'split_append'}}
 UNITS = {'ELEMENTS', 'STRING_CODE_UNITS', 'BYTES', 'BITS', 'SOURCE_CODE_UNITS', 'NONE'}

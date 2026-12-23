@@ -158,3 +158,35 @@ GLECMA_CELL_STORE(STRING_ITERATOR_INITIAL, PROPERTY_DELETED, "property_deleted",
     "StringCells.DeletingANamedPropertyInvalidatesTheCell")
 GLECMA_CELL_STORE(STRING_ITERATOR_INITIAL, PROPERTY_SET, "property_set",
     "StringCells.WritingANamedPropertyInvalidatesTheCell")
+
+/* The initial state of Array.prototype, as string_prototype_initial is String.prototype's. The object is an array, whose
+ * writes to anything but an element are definitions (clause 10.4.2), so there is no row for a write. An element added to it
+ * changes its length, which is one of the properties; the cell of the elements themselves is no_indexed_property. */
+GLECMA_CELL(ARRAY_PROTOTYPE_INITIAL, "array_prototype_initial",
+    "Array.prototype has the own properties, and the prototype, that realm creation gave it")
+GLECMA_CELL_STORE(ARRAY_PROTOTYPE_INITIAL, PROPERTY_DEFINED, "property_defined",
+    "ArrayCells.DefiningANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(ARRAY_PROTOTYPE_INITIAL, PROPERTY_DELETED, "property_deleted",
+    "ArrayCells.DeletingANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(ARRAY_PROTOTYPE_INITIAL, PROTOTYPE_CHANGED, "prototype_changed",
+    "ArrayCells.ChangingThePrototypeOfArrayPrototypeInvalidatesItsCellOnly")
+
+/* What ArraySpeciesCreate reads (clause 10.4.2.3), for an array with no `constructor` of its own: it makes a plain array.
+ * Array[@@species] is an accessor with no setter, so a write to it changes nothing. */
+GLECMA_CELL(ARRAY_SPECIES, "array_species",
+    "Array[Symbol.species] and Array.prototype.constructor are the ones realm creation gave them")
+GLECMA_CELL_STORE(ARRAY_SPECIES, PROPERTY_DEFINED, "property_defined",
+    "ArrayCells.DefiningANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(ARRAY_SPECIES, PROPERTY_DELETED, "property_deleted",
+    "ArrayCells.DeletingANamedPropertyInvalidatesTheCells")
+
+/* Iterating an array: what a spread, a destructuring or a for-of of one runs. */
+GLECMA_CELL(ARRAY_ITERATOR_INITIAL, "array_iterator_initial",
+    "Array.prototype's [Symbol.iterator], values, keys and entries, and %ArrayIteratorPrototype%.next, are the ones realm "
+    "creation gave them")
+GLECMA_CELL_STORE(ARRAY_ITERATOR_INITIAL, PROPERTY_DEFINED, "property_defined",
+    "ArrayCells.DefiningANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(ARRAY_ITERATOR_INITIAL, PROPERTY_DELETED, "property_deleted",
+    "ArrayCells.DeletingANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(ARRAY_ITERATOR_INITIAL, PROPERTY_SET, "property_set",
+    "ArrayCells.WritingANamedPropertyInvalidatesTheCells")

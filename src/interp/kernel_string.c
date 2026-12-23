@@ -1052,6 +1052,11 @@ GLECMA_KernelStatus glecma_kernel_string_split(GLECMA_KernelCall * call) {
   return glecma_kernel_work(call, s.work) ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_UNWIND;
 }
 
+/* string_units_cap(): the most code units a String may have, the agent's option `string_units`. */
+GLECMA_KernelStatus glecma_kernel_string_units_cap(GLECMA_KernelCall * call) {
+  return done(call, glecma_number((double)call->agent->options[GLECMA_OPTION_STRING_UNITS]));
+}
+
 /* ---- The string iterator (clause 22.1.5.1.1) ------------------------------------------------------------------------ */
 
 /* CreateIteratorResultObject (clause 7.4.14), in the running realm. */

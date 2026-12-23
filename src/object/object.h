@@ -391,12 +391,21 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_object_own_keys(GLECMA_Agent * agent, G
 GLECMA_INTERNAL_API GLECMA_Result glecma_object_own_keys_polled(GLECMA_Agent * agent, GLECMA_Handle object,
     GLECMA_Handle * out_keys, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
 
+/** @brief The integer index past the array indices (2^32 - 1 to 2^53 - 1), a named property of the object, that is the
+ *  lowest in `from` to `to`, or the highest with `backward`. False when there is none, or `poll` stopped the walk. */
+GLECMA_INTERNAL_API bool glecma_object_seek_integer_name(GLECMA_Agent * agent, GLECMA_Handle object, uint64_t from,
+    uint64_t to, bool backward, uint64_t * out, GLECMA_WorkPoll * poll);
+
 /** @brief How many keys ::glecma_object_own_keys lists. */
 GLECMA_INTERNAL_API uint32_t glecma_object_own_key_count(GLECMA_Value object);
 
 /** @brief OrdinaryGetPrototypeOf (clause 10.1.1.1): the prototype, or null. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_object_get_prototype(GLECMA_Agent * agent, GLECMA_Handle object,
     GLECMA_Handle * out_proto, GLECMA_Failure * failure);
+
+/** @brief The same for an object word, as the word its shape holds: no handle is made and nothing allocates, so a walk of
+ *  a long chain can take it at each object. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_object_prototype_word(GLECMA_Value object);
 
 /** @brief OrdinarySetPrototypeOf (clause 10.1.2.1): `*out_ok` false for a
  *  non-extensible object (unless the prototype is unchanged) or a cycle.
@@ -496,7 +505,7 @@ GLECMA_INTERNAL_API bool glecma_object_fast_has(const GLECMA_Agent * agent, GLEC
  *   everything else: another receiver, a property not own, not writable, an
  *   accessor or lazy, a watched element or a shape with either watch bit, or
  *   an object whose [[GetOwnProperty]] or [[DefineOwnProperty]] is not the
- *   Ordinary one, or an agent set to take the slow paths only. No allocation
+ *   Ordinary one (an array's elements are stored to; its `length` is not), or an agent set to take the slow paths only. No allocation
  *   and no GC point.
  */
 GLECMA_INTERNAL_API bool glecma_object_fast_set(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
@@ -509,6 +518,15 @@ GLECMA_INTERNAL_API bool glecma_object_fast_set(GLECMA_Agent * agent, GLECMA_Val
  *  declines (nothing done, nothing observable); always false with slow paths only. */
 GLECMA_INTERNAL_API bool glecma_object_fast_has_own(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
     bool * out_has);
+
+/** @brief The value of an own data property that nothing watches, and whether it is writable, read from storage; false for
+ *  any other. */
+GLECMA_INTERNAL_API bool glecma_object_own_data(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_Value * out_value, bool * out_writable);
+/** @brief Stores to a property ::glecma_object_own_data answered for, found writable: an array's `length`, whose steps the
+ *  caller has done. Not a GC point. */
+GLECMA_INTERNAL_API void glecma_object_store_own_data(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_Value value);
 
 /** @brief Whether Set(O, k, v, true) of an index O has no own element of and that no object on its chain has is exactly
  *  "add the element to O": O is extensible and, with every object on its chain, answers [[GetOwnProperty]], [[Set]] and

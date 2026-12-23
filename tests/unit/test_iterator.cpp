@@ -255,6 +255,8 @@ TEST(IteratorBrands, EachObjectCarriesItsRowOfBrandsDef) {
       {"Object(true)", "BOOLEAN_WRAPPER"},
       {"Object(Symbol())", "SYMBOL_WRAPPER"},
       {"Object('s')", "STRING_WRAPPER"},
+      {"[1].keys()", "ARRAY_ITERATOR"},
+      {"[1]", ""},
       {"Object.create(String.prototype)", ""},
       {"(function* () {})()", "GENERATOR"},
       {"(async function* () {})()", "ASYNC_GENERATOR"},

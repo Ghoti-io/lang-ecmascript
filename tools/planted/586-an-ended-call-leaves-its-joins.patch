@@ -1,0 +1,20 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1148,7 +1148,7 @@
+   flush_fuel(r);
+   if (r->nested) {
+     (void)grcore_unwind_to_activation(r->stack, r->activation, NULL);
+-    frames_left(r->agent, r->stack);
++    frame_realm_restore(r->agent, r->stack);
+     mark_unwinding(r->in, r->context);
+     return F_UNWIND;
+   }
+@@ -6631,7 +6631,7 @@
+   flush_fuel(&r);
+   if (f == F_UNWIND || f == F_PAUSE) {
+     (void)grcore_unwind_to_activation(r.stack, r.activation, NULL);
+-    frames_left(r.agent, r.stack);
++    frame_realm_restore(r.agent, r.stack);
+     mark_unwinding(in, agent->context);
+     answer = GLECMA_ERR_LIMIT;
+   } else if (f == F_THROWN) {

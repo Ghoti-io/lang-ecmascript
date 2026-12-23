@@ -311,10 +311,40 @@ int main(int argc, char ** argv) {
   report_one("string", "split", text, "t.split(' ')", n);
   report_one("string", "localeCompare", text, "t.localeCompare('the quick brown fix')", n);
   report_one("string", "normalize", text, "t.normalize()", n);
+  /* Arrays: what a loop calls on one, then each method over a whole array, for each of its elements. */
+  report_two("array", "push and pop", "var a = [1, 2, 3];", "(a.push(i), a.pop())", n);
+  report_two("array", "store to an element", "var a = [1, 2, 3];", "(a[i % 3] = i)", n);
+  report_one("array", "indexOf in 8", "var a = [1, 2, 3, 4, 5, 6, 7, 8];", "a.indexOf(8)", n);
+  report_one("array", "slice of 8", "var a = [1, 2, 3, 4, 5, 6, 7, 8];", "a.slice()", n);
+  report_one("array", "join of 8", "var a = [1, 2, 3, 4, 5, 6, 7, 8];", "a.join()", n);
+  const char * const whole[][2] = {
+      {"forEach", "a.forEach(function (x) { s += x; });"},
+      {"map", "a.map(function (x) { return x + 1; });"},
+      {"reduce", "a.reduce(function (p, x) { return p + x; });"},
+      {"filter", "a.filter(function (x) { return x & 1; });"},
+      {"sort with a comparator", "a.sort(function (x, y) { return x - y; });"},
+      {"sort of Numbers with none", "a.sort();"},
+      {"sort of strings with none", "a = a.map(String); a.sort();"},
+      {"sort of a list in order", "for (var i = 0; i < N; i++) { a[i] = i; } a.sort(function (x, y) { return x - y; });"},
+      {"join", "a.join();"},
+      {"slice", "a.slice(1);"},
+      {"fill", "a.fill(0);"},
+      {"reverse", "a.reverse();"},
+      {"shift from a queue of 2,000", "for (var k = 0; k < N; k += 2000) { var q = a.slice(k, k + 2000); while (q.length) { q.shift(); } }"}};
+  for (size_t i = 0; i < sizeof(whole) / sizeof(whole[0]); i++) {
+    char label[80], body[512];
+    snprintf(label, sizeof(label), "array: %s, for each element", whole[i][0]);
+    snprintf(body, sizeof(body), "function f() { var s = 0, a = []; for (var i = 0; i < N; i++) { a.push((i * 7919) %% 1000003); } %s return N ; } f();", whole[i][1]);
+    report_in(label, body, smoke ? 2000 : 100000);
+  }
+  report_in("array: made with push, for each element", "function f() { var a = []; for (var i = 0; i < N; i++) { a.push((i * 7919) % 1000003); } return N ; } f();",
+      smoke ? 2000 : 100000);
   const int64_t least = smoke ? 1000 : 16000, most = smoke ? 2000 : 1024000;
   report_sweep("+= of one unit", "function f() { var s = ''; for (var i = 0; i < N; i++) { s += 'x'; } return s.length; } f();", least, most);
   report_sweep("+= of one unit, read each time", "function f() { var s = '', c = 0; for (var i = 0; i < N; i++) { s += 'x'; c += s.charCodeAt(i); }"
                " return c / 120; } f();", least, most);
+  report_sweep("join of N one-unit strings", "function f() { var a = []; for (var i = 0; i < N; i++) { a.push('x'); } return a.join('').length; } f();", least,
+      most);
   report_sweep("slice(i) for every i", "function f() { var s = 'x'.repeat(N ), p; for (var i = 0; i < N; i++) { p = s.slice(i); } return i; } f();",
       least, most);
   report_sweep("substring(1) until nothing is left", "function f() { var s = 'x'.repeat(N ), i = 0; while (s.length) { s = s.substring(1); i++; }"

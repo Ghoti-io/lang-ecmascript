@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2460,7 +2460,7 @@
+ function builtin_array_join(thisv, newTarget, callee, data, args, separator) {
+   const O = %ToObject(thisv);
+   const len = %ToLength(O.length);
+-  const sep = data === 1 || separator === undefined ? "," : `${separator}`;
++  const sep = data === 1 ? ", " : separator === undefined ? "," : `${separator}`;
+   const width = sep.length;
+   const cap = %string_units_cap();
+   const parts = [];

@@ -1156,6 +1156,54 @@ await's job now checks that its computation still exists). The times moved by a 
 0.82 (the four of BigInt left out), which is the host and says nothing of the engine. The plain loop of `bench/interp.c` ran at 19 or at 38 ns an instruction in both builds, by the moment; counted by `callgrind` it
 is 1,323 million machine instructions before and 1,255 million after.
 
+### Arrays
+
+**The methods.** `bench/builtins.c --match 'array: '`, release build in the pinned build image, a 32-thread x86-64 host that other work shared
+(load average 16), the quietest of three runs of the whole program (spread 2 to 15 percent; the loop around the call is taken off). The first group is
+one call an iteration; the second is one call on 100,000 elements, divided by the elements, with a callback that does next to nothing.
+
+| One call | ns | instructions |
+| --- | --- | --- |
+| `push` and `pop`, fast path | 4,051 | 15 |
+| the same, general path | 11,634 | 73 |
+| `a[i] = v` over an element, fast path | 267 | 11 |
+| the same, general path | 1,342 | 11 |
+| `indexOf` in 8 elements | 5,886 | 146 |
+| `slice` of 8 | 17,809 | 189 |
+| `join` of 8 | 21,650 | 426 |
+
+| One element of 100,000 | ns | instructions |
+| --- | --- | --- |
+| made with `push` | 2,640 | 13 |
+| `forEach` | 4,232 | 35 |
+| `map` | 4,922 | 36 |
+| `reduce` | 3,877 | 38 |
+| `filter` | 4,571 | 40 |
+| `slice`, the array made with `push` first | 2,644 | 13 |
+| `fill`, the same | 2,692 | 13 |
+| `reverse`, the same | 3,520 | 34 |
+| `join`, the same | 4,596 | 58 |
+| `sort` with a comparator, the same | 22,094 | 334 |
+| `sort` of Numbers with none, the same | 17,308 | 333 |
+| `sort` of strings with none, the same | 21,822 | 375 |
+| `sort` with a comparator of a list in order, the same | 5,683 | 67 |
+| `shift` from a queue of 2,000 | 14,952 | 103 |
+
+`slice` and `fill` move their elements in runs, so what the table shows for them is the array being made. A list in order costs one comparison an
+element, and any other about log2 n.
+
+**`join` is linear.** `--match 'string sweep: join'`: N strings of one unit, sizes that double, the same run:
+
+| N | ns an element |
+| --- | --- |
+| 16,000 | 4,658 |
+| 32,000 | 4,595 |
+| 64,000 | 4,450 |
+| 128,000 | 4,677 |
+| 256,000 | 4,591 |
+| 512,000 | 4,513 |
+| 1,024,000 | 4,505 |
+
 ### `caller` and `arguments` of sloppy functions (before and after)
 
 `bench/builtins.c` and `bench/interp.c`, release build in the pinned build image, before and after plain sloppy

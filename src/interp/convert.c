@@ -52,8 +52,7 @@ double glecma_number_exponentiate(double base, double exponent) {
 
 /* ---- Number to String ---------------------------------------------------------------------- */
 
-GLECMA_Result glecma_number_to_string(GLECMA_Agent * agent, double d, GLECMA_Handle * out, GLECMA_Failure * failure) {
-  char text[48];
+size_t glecma_number_text(double d, char text[GLECMA_NUMBER_TEXT_MAX]) {
   size_t n = 0;
   if (isnan(d)) {
     memcpy(text, "NaN", 3);
@@ -73,7 +72,8 @@ GLECMA_Result glecma_number_to_string(GLECMA_Agent * agent, double d, GLECMA_Han
       d = -d;
     }
     if (gmath_decimal_shortest(d, &dec) != GMATH_OK) {
-      return glecma_string_from_latin1(agent, (const uint8_t *)"NaN", 3, out, failure);
+      memcpy(text, "NaN", 3);
+      return 3;
     }
     int k = (int)dec.length;
     int e = dec.exponent + k; // the position of the decimal point: value = 0.DIGITS * 10^e
@@ -121,6 +121,12 @@ GLECMA_Result glecma_number_to_string(GLECMA_Agent * agent, double d, GLECMA_Han
       }
     }
   }
+  return n;
+}
+
+GLECMA_Result glecma_number_to_string(GLECMA_Agent * agent, double d, GLECMA_Handle * out, GLECMA_Failure * failure) {
+  char text[GLECMA_NUMBER_TEXT_MAX];
+  const size_t n = glecma_number_text(d, text);
   return glecma_string_from_latin1(agent, (const uint8_t *)text, n, out, failure);
 }
 

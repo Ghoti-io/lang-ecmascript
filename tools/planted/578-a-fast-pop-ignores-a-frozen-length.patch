@@ -1,0 +1,17 @@
+--- a/src/object/array.c
++++ b/src/object/array.c
+@@ -383,7 +383,13 @@
+   }
+   const GLECMA_Value a = glecma_hv(agent, array), k = glecma_hv(agent, key);
+   uint32_t length = 0;
+-  if (!glecma_array_is_plain(agent, a) || !plain_length(agent, a, k, &length) || length == 0) {
++  bool writable = false;
++  GLECMA_Value now = GLECMA_UNDEFINED;
++  if (!glecma_array_is_plain(agent, a) || !glecma_object_own_data(agent, a, k, &now, &writable)) {
++    return GLECMA_OK;
++  }
++  length = (uint32_t)glecma_number_value(now);
++  if ((!plain_length(agent, a, k, &length) && writable) || length == 0) {
+     return GLECMA_OK;
+   }
+   const GLECMA_ElementFound f = glecma_elements_find(agent, a, length - 1u);

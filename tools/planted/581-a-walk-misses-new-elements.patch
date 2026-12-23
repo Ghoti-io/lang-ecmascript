@@ -1,0 +1,11 @@
+--- a/src/object/elements.c
++++ b/src/object/elements.c
+@@ -870,7 +870,7 @@
+   }
+   m = glecma_cell_of(store_of(glecma_hv(agent, object)));
+   glecma_dict_append(agent, m->dict, glecma_key_of_index(index), glecma_hv(agent, value), info);
+-  m->adds++;
++  m->adds += 0;
+   return GLECMA_OK;
+ }
+ 

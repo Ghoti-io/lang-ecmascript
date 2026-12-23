@@ -84,6 +84,8 @@ static GLECMA_Result fast_object_has_own_property(GLECMA_Agent * agent, GLECMA_H
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 static GLECMA_Result fast_array_push(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_array_pop(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 static GLECMA_Result fast_number_to_string(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 static GLECMA_Result fast_number_to_fixed(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
@@ -163,6 +165,7 @@ NUMBER_KERNELS(X)
 #define FASTPTR_NONE NULL
 #define FASTPTR_fast_object_has_own_property fast_object_has_own_property
 #define FASTPTR_fast_array_push fast_array_push
+#define FASTPTR_fast_array_pop fast_array_pop
 #define FASTPTR_fast_number_to_string fast_number_to_string
 #define FASTPTR_fast_number_to_fixed fast_number_to_fixed
 #define FASTPTR_fast_parse_float fast_parse_float
@@ -266,6 +269,7 @@ static const FunctionRow fn_rows[] = {
 #define VALUEFIELDS_WELL_KNOWN(x) .vkind = GLECMA_VK_WELL_KNOWN, .vwell_known = (uint8_t)GLECMA_WELL_KNOWN_##x
 #define VALUEFIELDS_GLOBAL_OBJECT .vkind = GLECMA_VK_GLOBAL_OBJECT
 #define VALUEFIELDS_THROWER .vkind = GLECMA_VK_THROWER
+#define VALUEFIELDS_NAMES(t) .vkind = GLECMA_VK_NAMES, .vstring = t
 #define VALUEFIELDS_CREATION_NUMBER(x) .vkind = GLECMA_VK_CREATION_NUMBER, .vnumber = (double)(x)
 
 const GLECMA_PropertyRow glecma_builtin_rows[] = {
@@ -601,6 +605,7 @@ static GLECMA_Result direct_kernel(GLECMA_Agent * agent, GLECMA_Handle this_valu
   }
 
 DIRECT_BUILTIN(object_is, DIRECT_PAIR)
+DIRECT_BUILTIN(array_is_array, DIRECT_ARGUMENT)
 DIRECT_BUILTIN(function_to_string, DIRECT_THIS)
 DIRECT_BUILTIN(boolean_value_of, DIRECT_THIS)
 DIRECT_BUILTIN(boolean_to_string, DIRECT_THIS)
@@ -661,19 +666,6 @@ GLECMA_Result glecma_builtin_revoker_new(GLECMA_Agent * agent, GLECMA_Handle pro
     r = glecma_native_function_new(agent, &entries[i], proto, out_function, failure);
   }
   return r == GLECMA_OK ? glecma_islot_set(agent, *out_function, GLECMA_ISLOT_REVOCABLE_PROXY, proxy, failure) : r;
-}
-
-// Array.isArray (clause 23.1.2.2): IsArray, which answers for a proxy of an array.
-static GLECMA_Result builtin_kernel_array_is_array(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
-    GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
-  (void)callee;
-  (void)this_value;
-  bool revoked = false;
-  const bool array = glecma_is_array(agent, argument_word(agent, arguments, 0), &revoked);
-  if (revoked) {
-    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_PROXY_REVOKED, NULL, failure);
-  }
-  return glecma_done_value(agent, out, glecma_value_from_bool(array), failure);
 }
 
 // Function.prototype.call (clause 20.2.3.3): the whole remainder is the call of `this` with the other arguments,
@@ -1059,6 +1051,13 @@ static GLECMA_Result fast_string_substring(GLECMA_Agent * agent, GLECMA_Handle t
   return fast_string_part(agent, text, from < to ? from : to, from < to ? to : from, out, taken, failure);
 }
 
+// Array.prototype.pop (clause 23.1.3.22) of an array whose last element is a plain one.
+static GLECMA_Result fast_array_pop(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  (void)arguments;
+  return glecma_array_fast_pop(agent, this_value, taken, out, failure);
+}
+
 // Array.prototype.push (clause 23.1.3.23) of one value onto an Array exotic object whose chain has no indexed property:
 // Set(O, len, E, true) is then a CreateDataProperty at the end and the length follows from it (object/array.c).
 static GLECMA_Result fast_array_push(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
@@ -1248,6 +1247,25 @@ static GLECMA_Result make_objects(GLECMA_Agent * agent, GLECMA_Handle realm, con
   return r;
 }
 
+// An ordinary object with no prototype whose own properties are the names of a list, in order, each true.
+static GLECMA_Result names_object(GLECMA_Agent * agent, const char * names, GLECMA_Handle * out, GLECMA_Failure * failure) {
+  GLECMA_Handle yes;
+  GLECMA_Result r = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, GLECMA_NO_HANDLE, out, failure);
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, GLECMA_TRUE, &yes, failure);
+  }
+  while (r == GLECMA_OK && *names != '\0') {
+    const size_t n = strcspn(names, " ");
+    GLECMA_Handle key;
+    r = glecma_key_from_latin1(agent, (const uint8_t *)names, n, &key, failure);
+    if (r == GLECMA_OK) {
+      r = define_data(agent, *out, key, yes, GLECMA_PROP_W | GLECMA_PROP_E | GLECMA_PROP_C, failure);
+    }
+    names += n + strspn(names + n, " ");
+  }
+  return r;
+}
+
 // A value row's value, in a new handle.
 static GLECMA_Result value_of(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle global,
     const GLECMA_PropertyRow * row, GLECMA_Handle * out, GLECMA_Failure * failure) {
@@ -1259,6 +1277,8 @@ static GLECMA_Result value_of(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_
     }
     case GLECMA_VK_STRING:
       return glecma_string_from_latin1(agent, (const uint8_t *)row->vstring, strlen(row->vstring), out, failure);
+    case GLECMA_VK_NAMES:
+      return names_object(agent, row->vstring, out, failure);
     case GLECMA_VK_NUMBER:
       return glecma_handle_new(agent, glecma_number(row->vnumber), out, failure);
     case GLECMA_VK_UNDEFINED:

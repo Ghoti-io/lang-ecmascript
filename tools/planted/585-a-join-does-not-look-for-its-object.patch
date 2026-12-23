@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -2461,7 +2461,7 @@
+ // "Joining").
+ function builtin_array_join(thisv, newTarget, callee, data, args, separator) {
+   const O = %ToObject(thisv);
+-  if (%array_join_enter(O)) {
++  if (%array_join_enter(O) && data === 2) {
+     return "";
+   }
+   const len = %ToLength(O.length);

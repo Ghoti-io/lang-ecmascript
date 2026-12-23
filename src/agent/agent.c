@@ -81,6 +81,7 @@ static const char * const root_slot_names[GLECMA_ROOT_COUNT] = {
     [GLECMA_ROOT_ENTRY_REALM] = "entry_realm",
     [GLECMA_ROOT_KEPT_ALIVE] = "kept_alive",
     [GLECMA_ROOT_SCRIPT_EXCEPTION] = "script_exception",
+    [GLECMA_ROOT_JOINING] = "joining",
 };
 
 const char * glecma_root_slot_name(GLECMA_RootSlot slot) {
@@ -108,7 +109,7 @@ GLECMA_Result glecma_agent_set_root(GLECMA_Agent * agent, GLECMA_RootSlot slot,
   return GLECMA_OK;
 }
 
-// Reports the six agent root slots and then every slot of the handle stack,
+// Reports the agent root slots and then every slot of the handle stack,
 // and nothing else: a bounded set, whatever the program holds (every table
 // that grows is a heap object reached from one of these).
 static void agent_enumerate(GRCORE_Context * context, void * value,

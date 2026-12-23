@@ -109,6 +109,13 @@ typedef enum GLECMA_KernelUnit {
   GLECMA_KUNIT_SOURCE_CODE_UNITS,
 } GLECMA_KernelUnit;
 
+/**
+ * @brief The frame of the innermost join under way, as its offset in the guest stack, and the join it is inside
+ *   (undefined for none). `joining` is what the root slot ::GLECMA_ROOT_JOINING or a previous answer holds, not undefined.
+ */
+GLECMA_INTERNAL_API size_t glecma_joining_frame(GLECMA_Value joining);
+GLECMA_INTERNAL_API GLECMA_Value glecma_joining_outer(GLECMA_Value joining);
+
 /** @brief One row of the kernel list. */
 typedef struct GLECMA_KernelInfo {
   const char * id;

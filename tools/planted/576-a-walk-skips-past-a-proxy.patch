@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_array.c
++++ b/src/interp/kernel_array.c
+@@ -116,7 +116,7 @@
+     if (!glecma_value_is_object(o)) {
+       break;
+     }
+-    if (!absent_is_silent(agent, o)) {
++    if (!absent_is_silent(agent, o) && !glecma_value_is_proxy(agent, o)) {
+       return done(call, glecma_number((double)start));
+     }
+     if (from <= ARRAY_INDEX_LAST) {

@@ -659,8 +659,10 @@ def _derive_table():
         elif r.kind == "VALUE" and r.f["value"].startswith("INTRINSIC("):
             # An object that is no function (Reflect) is a value of the global object, and has members of its own.
             table_members[root] = {k for k in members.get(r.f["value"][len("INTRINSIC("):-1], []) if not k.startswith("@@")}
-    # String.prototype is a String object: its "length" is the object's own and no row of the table.
+    # String.prototype is a String object and Array.prototype an array: the "length" of each is the object's own and no row
+    # of the table.
     prototype_members["String"].add("length")
+    prototype_members["Array"].add("length")
     return roots, table_members, prototype_members
 
 
@@ -854,7 +856,7 @@ def _selftest_outside_cases():
     cases = [("var x = JSON.parse(t);", "JSON.parse"), ("Reflect.ownKeys({}); Proxy.revocable;", None), ("Array.prototype.map.call(a, f);", "Array.prototype.map"),
              ("Number.NaN !== Number.NaN;", "Number.NaN"), ("Math.pow(2, 3);", "Math.pow"),
              ("Object.defineProperty(o, 'a', {}); Array.isArray(a); Function.prototype.call;", None),
-             ("Symbol.iterator; String.prototype.valueOf; String.prototype.length;", None),
+             ("Symbol.iterator; String.prototype.valueOf; String.prototype.length; Array.prototype.length;", None),
              ("Object.call; Function.prototype.isPrototypeOf(Boolean);", None),
              ("// Object.Assign\n/* Math.pow */ var s = '//'; JSON.parse(t);", "JSON.parse"),
              ("Object.prototype.value = 1; Object.prototype.value;", None),

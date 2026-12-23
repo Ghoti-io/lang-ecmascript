@@ -82,6 +82,7 @@ typedef enum {
   GLECMA_VK_WELL_KNOWN,
   GLECMA_VK_GLOBAL_OBJECT,
   GLECMA_VK_CREATION_NUMBER,
+  GLECMA_VK_NAMES, ///< a new object with no prototype and an own property, true, for each name of a list
   GLECMA_VK_THROWER ///< an accessor whose get and set are both %ThrowTypeError% (clause 10.2.4)
 } GLECMA_ValueKind;
 

@@ -127,6 +127,7 @@ struct Machine {
   uint64_t pauses = 0;
   bool keep_pending = false; // leave the uncaught exception in the agent for the test to read
   bool resume_pauses = true; // false: a paused run is returned as it is, and the machine is done with
+  bool opaque_natives = false; // the programs call natives that run script, whose C frames a poll sees
   uint64_t room = UINT64_MAX; // the bytes the run may charge past what the prepared script holds, when not the maximum
   Ran Run(const std::string & source, bool strict = false, GLECMA_FaultKind fault = GLECMA_FAULT_NONE, uint64_t fault_at = 0) {
     Ran out;
@@ -166,7 +167,9 @@ struct Machine {
     }
     out.reason = glecma_interp_reason(w.agent);
     // The host-C-frame statistic: no poll of a program that calls no opaque native sees a declared C segment.
-    EXPECT_EQ(glecma_interp_stats(w.agent).max_c_segments, 0u) << source;
+    if (!opaque_natives) {
+      EXPECT_EQ(glecma_interp_stats(w.agent).max_c_segments, 0u) << source;
+    }
     out.value = glecma_agent_root(w.agent, GLECMA_ROOT_RUN_RESULT);
     out.thrown = glecma_agent_root(w.agent, GLECMA_ROOT_PENDING_EXCEPTION);
     if (!keep_pending) {

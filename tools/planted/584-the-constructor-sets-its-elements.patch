@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -1971,7 +1971,7 @@
+   }
+   let k = 0;
+   while (k < n) {
+-    %CreateDataPropertyOrThrow(A, k, %Ordinary("ListGet", args, k));
++    A[k] = %Ordinary("ListGet", args, k);
+     k = k + 1;
+   }
+   return A;

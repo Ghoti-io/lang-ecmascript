@@ -1,0 +1,12 @@
+--- a/src/interp/kernel_array.c
++++ b/src/interp/kernel_array.c
+@@ -330,7 +330,8 @@
+ static GLECMA_Value part(const GLECMA_KernelCall * call, uint32_t i) {
+   const GLECMA_Value parts = operand(call, 0);
+   const GLECMA_ElementFound f = glecma_elements_find(call->agent, parts, i);
+-  return f.found ? glecma_elements_value(parts, &f) : GLECMA_UNDEFINED;
++  const GLECMA_ObjectCell * cell = (const GLECMA_ObjectCell *)glecma_cell_of(parts);
++  return f.found && cell->elements != GLECMA_UNDEFINED ? glecma_elements_value(parts, &f) : GLECMA_UNDEFINED;
+ }
+ 
+ /* Writes a string at `at` of the string being built, or `count` copies of it. False when the run is unwinding. */

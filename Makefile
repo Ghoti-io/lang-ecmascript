@@ -465,7 +465,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-libm check-fp-contract check-arch-flags check-gtest-full check-install examples bench check-bench
 .PHONY: check-edition-properties check-test262-exec check-test262-builtins check-test262-builtins-whole check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
-.PHONY: check-node-builtins check-node-numbers check-node-strings check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
+.PHONY: check-node-builtins check-node-numbers check-node-strings check-node-arrays check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
 .PHONY: all install test test-full test-units test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
@@ -774,6 +774,7 @@ check-node-selftest: ## The differential's comparison logic and tables, offline
 	@python3 tools/check-node-builtins.py --selftest
 	@python3 tools/check-node-numbers.py --selftest
 	@python3 tools/check-node-strings.py --selftest
+	@python3 tools/check-node-arrays.py --selftest
 
 check-node-differential: $(T262_DRIVER) ## Compare accept/refuse with the pinned Node over test262, the corpus, the fuzz seeds and generated programs
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-differential.py \
@@ -805,6 +806,12 @@ check-node-strings: $(T262_EXEC) ## Compare the methods of String, localeCompare
 		--engine "$(NODE_ORACLE_ENGINE)" --count $(NODE_STRINGS_ROUNDS)
 
 NODE_STRINGS_ROUNDS ?= 3000
+
+check-node-arrays: $(T262_EXEC) ## Compare the methods of Array over generated receivers, callbacks and species with the pinned Node
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-arrays.py --driver $(T262_EXEC) \
+		--engine "$(NODE_ORACLE_ENGINE)" --count $(NODE_ARRAYS_ROUNDS)
+
+NODE_ARRAYS_ROUNDS ?= 100
 
 # Unicode's own test files, fetched by hash and never committed: an absent one fails and names the script.
 fetch-ucd: ## Fetch the pinned files of the Unicode Character Database (needs the network)
@@ -923,6 +930,7 @@ TORTURE_SHARDS_testIterator := 4
 TORTURE_SHARDS_testPromise := 4
 TORTURE_SHARDS_testNumber := 4
 TORTURE_SHARDS_testRealm := 4
+TORTURE_SHARDS_testArraybuiltins := 2
 # Arms at once when the caller gave no -j: one a processor, and no more than one a gigabyte of available memory.
 TORTURE_JOBS ?= $(shell awk -v n="$$(nproc 2>/dev/null || echo 1)" '/^MemAvailable:/ { g = int($$2 / 1048576); if (g < n) n = g } END { print (n < 1) ? 1 : n }' /proc/meminfo 2>/dev/null || echo 1)
 TORTURE_PARALLEL = $(if $(filter -j% --jobserver%,$(MAKEFLAGS)),,-j$(TORTURE_JOBS))

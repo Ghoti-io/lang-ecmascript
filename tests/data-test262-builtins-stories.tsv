@@ -10,24 +10,6 @@ test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-5.js	4	calls parseInt 
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-6.js	4	calls parseInt or parseFloat, or a Number method
 test/built-ins/Number/prototype/toExponential/nan.js	4	calls parseInt or parseFloat, or a Number method
 test/built-ins/Number/prototype/toPrecision/nan.js	4	calls parseInt or parseFloat, or a Number method
-test/built-ins/AggregateError/order-of-args-evaluation.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Error/prototype/toString/called-as-function.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Error/prototype/toString/invalid-receiver.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Function/property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Function/prototype/property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Object/property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/ThrowTypeError/property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Object/create/15.2.3.5-4-14.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Object/create/15.2.3.5-4-37.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Object/entries/order-after-define-property	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Object/entries/return-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Object/defineProperty/15.2.3.6-2-39.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-38.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Object/getOwnPropertyNames/15.2.3.4-4-2.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Object/prototype/propertyIsEnumerable/S15.2.4.7_A2_T2.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Symbol/species/builtin-getter-name.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/isFinite/tonumber-operations.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/isNaN/tonumber-operations.js	6	needs an Array method, or converts an array to a string or a number
 test/built-ins/Function/prototype/toString/GeneratorFunction.js	7	needs the GeneratorFunction constructor or Iterator.prototype's tag
 test/built-ins/Object/prototype/toString/symbol-tag-array-builtin.js	7	needs the GeneratorFunction constructor or Iterator.prototype's tag
 test/built-ins/Object/prototype/toString/symbol-tag-string-builtin.js	7	needs the GeneratorFunction constructor or Iterator.prototype's tag
@@ -44,8 +26,6 @@ test/built-ins/Boolean/prototype/valueOf/S15.6.4.3_A2_T3.js	12	needs Date, or th
 test/built-ins/Object/create/15.2.3.5-4-297.js	12	needs Date, or the whole global object with it
 test/built-ins/Object/getOwnPropertyNames/15.2.3.4-4-1.js	12	needs Date, or the whole global object with it
 test/harness/nativeFunctionMatcher.js	10	needs regular expressions
-test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-45.js	6	asks for the descriptor of an Array method
-test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-51.js	6	asks for the descriptor of an Array method
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-90.js	4	asks for the descriptor of a property of Number
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-196.js	4	asks for the descriptor of a property of Number
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-197.js	4	asks for the descriptor of a property of Number
@@ -61,98 +41,11 @@ test/built-ins/Object/prototype/toString/symbol-tag-non-str-proxy-function.js	8	
 test/built-ins/Proxy/deleteProperty/trap-is-null-target-is-proxy.js	10	holds a regular expression literal
 test/built-ins/Proxy/get/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
 test/built-ins/Proxy/has/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
-test/built-ins/Proxy/has/trap-is-null-target-is-proxy.js	6	calls Array.prototype.includes
 test/built-ins/Proxy/isExtensible/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
 test/built-ins/Proxy/set/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
-test/built-ins/Proxy/property-order.js	6	calls Array.prototype.indexOf
-test/built-ins/Proxy/revocable/revocation-function-property-order.js	6	calls Array.prototype.indexOf
-test/built-ins/GeneratorFunction/is-a-constructor.js	6	its harness file calls Array.prototype.forEach
-test/built-ins/AsyncGeneratorFunction/is-a-constructor.js	6	its harness file calls Array.prototype.forEach
-test/built-ins/Iterator/concat/many-arguments.js	6	calls Array.prototype.concat
-test/built-ins/Iterator/prototype/drop/limit-tonumber.js	6	converts an array to a number
 test/built-ins/Iterator/from/get-return-method-when-call-return.js	10	its harness file holds a regular expression literal
 test/built-ins/Iterator/from/return-method-calls-base-return-method.js	10	its harness file holds a regular expression literal
 test/built-ins/Iterator/from/return-method-throws-for-invalid-this.js	10	its harness file holds a regular expression literal
-test/built-ins/Array/fromAsync/asyncitems-array-remove.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/non-iterable-input-does-not-use-array-prototype.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/sync-iterable-input-with-non-promise-thenable.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/sync-iterable-input-with-thenable.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/sync-iterable-input.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/sync-iterable-with-rejecting-thenable-rejects.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/sync-iterable-with-thenable-async-mapped-awaits-once.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/sync-iterable-with-thenable-async-mapped-callback-err.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/sync-iterable-with-thenable-awaits-once.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/sync-iterable-with-thenable-sync-mapped-awaits-once.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/sync-iterable-with-thenable-sync-mapped-callback-err.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/sync-iterable-with-thenable-then-method-err.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/this-constructor-operations.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Array/fromAsync/this-constructor.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/AsyncFunction/is-a-constructor.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/all/S25.4.4.1_A2.2_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/all/S25.4.4.1_A7.2_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/all/S25.4.4.1_A8.1_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/all/resolve-element-function-property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/call-resolve-element-after-return.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/call-resolve-element-items.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/call-resolve-element.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/reject-element-function-property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/reject-immed.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolve-before-loop-exit-from-same.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolve-before-loop-exit.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolve-element-function-property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolve-from-same-thenable.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolve-non-thenable.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolved-all-fulfilled.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolved-all-mixed.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolved-all-rejected.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolved-immed.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolved-sequence-extra-ticks.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolved-sequence-mixed.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolved-sequence-with-rejections.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolved-sequence.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolved-then-catch-finally.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/allSettled/resolves-empty-array.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/any/invoke-then-on-promises-every-iteration.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/any/reject-element-function-property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/any/resolve-from-same-thenable.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/any/resolved-sequence-extra-ticks.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/any/resolved-sequence-mixed.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/any/resolved-sequence-with-rejections.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/any/resolved-sequence.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/executor-function-property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/finally/rejected-observable-then-calls-PromiseResolve.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/finally/rejected-observable-then-calls.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/finally/rejection-reason-no-fulfill.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/finally/rejection-reason-override-with-throw.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/finally/resolution-value-no-override.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/finally/resolved-observable-then-calls-PromiseResolve.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/finally/resolved-observable-then-calls.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/then/S25.4.4_A1.1_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/then/S25.4.4_A2.1_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/then/S25.4.4_A2.1_T2.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/then/S25.4.4_A2.1_T3.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/then/S25.4.5.3_A5.1_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/then/S25.4.5.3_A5.2_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/prototype/then/S25.4.5.3_A5.3_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/S25.4.4.3_A6.1_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/S25.4.4.3_A6.2_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/S25.4.4.3_A7.1_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/S25.4.4.3_A7.1_T2.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/S25.4.4.3_A7.1_T3.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/S25.4.4.3_A7.2_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/reject-from-same-thenable.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/resolve-from-same-thenable.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/resolve-ignores-late-rejection-deferred.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/resolved-sequence-extra-ticks.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/resolved-sequence-mixed.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/resolved-sequence-with-rejections.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/race/resolved-sequence.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/reject-function-property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/resolve-function-property-order.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/resolve/S25.4.4.5_A3.1_T1.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/resolve/S25.Promise_resolve_foreign_thenable_2.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Promise/try/args.js	6	needs an Array method, or converts an array to a string or a number
 test/built-ins/Array/fromAsync/asyncitems-arraylike-promise.js	10	needs regular expressions
 test/built-ins/Array/fromAsync/asyncitems-asynciterator-exists.js	10	needs regular expressions
 test/built-ins/Array/fromAsync/asyncitems-asynciterator-null.js	10	needs regular expressions
@@ -163,39 +56,11 @@ test/built-ins/Array/fromAsync/asyncitems-iterator-promise.js	10	needs regular e
 test/built-ins/Array/fromAsync/asyncitems-operations.js	10	needs regular expressions
 test/built-ins/Array/fromAsync/mapfn-result-awaited-once-per-iteration.js	10	needs regular expressions
 test/built-ins/Array/fromAsync/asyncitems-arraybuffer.js	11	needs ArrayBuffer
-test/built-ins/BigInt/asIntN/bigint-tobigint.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/BigInt/asIntN/bits-toindex.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/BigInt/asUintN/bigint-tobigint.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/BigInt/asUintN/bits-toindex.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Math/f16round/value-conversion.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Number/prototype/toExponential/tointeger-fractiondigits.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Number/prototype/toPrecision/tointeger-precision.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/isNaN/return-true-nan.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Object/defineProperty/15.2.3.6-4-612.js	6	asks for a method of Array.prototype
-test/built-ins/Object/defineProperty/15.2.3.6-4-613.js	6	asks for a method of Array.prototype
-test/built-ins/Object/defineProperty/15.2.3.6-4-614.js	6	asks for a method of Array.prototype
-test/built-ins/Object/defineProperty/15.2.3.6-4-615.js	6	asks for a method of Array.prototype
-test/built-ins/Object/defineProperty/15.2.3.6-4-616.js	6	asks for a method of Array.prototype
-test/built-ins/Object/defineProperty/15.2.3.6-4-617.js	6	asks for a method of Array.prototype
-test/built-ins/Object/defineProperty/15.2.3.6-4-618.js	6	asks for a method of Array.prototype
-test/built-ins/Object/defineProperty/15.2.3.6-4-619.js	6	asks for a method of Array.prototype
-test/built-ins/Object/defineProperty/15.2.3.6-4-620.js	6	asks for a method of Array.prototype
-test/built-ins/Function/prototype/arguments/prop-desc.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/Function/prototype/caller/prop-desc.js	6	needs an Array method, or converts an array to a string or a number
 test/built-ins/Object/defineProperty/15.2.3.6-4-591.js	12	constructs a Date
 test/built-ins/global/S10.2.3_A1.3_T3.js	12	needs Date, or the whole global object with it
 test/built-ins/Proxy/defineProperty/trap-is-null-target-is-proxy.js	10	holds a regular expression literal
 test/built-ins/Proxy/getOwnPropertyDescriptor/trap-is-undefined-target-is-proxy.js	10	holds a regular expression literal
-test/annexB/built-ins/String/prototype/substr/start-and-length-as-numbers.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/String/prototype/codePointAt/return-code-unit-coerced-position.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/String/prototype/indexOf/S15.5.4.7_A1_T12.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/String/prototype/indexOf/position-tointeger.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/String/prototype/indexOf/searchstring-tostring.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/String/prototype/lastIndexOf/S15.5.4.8_A1_T12.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/String/prototype/normalize/return-normalized-string-from-coerced-form.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/String/prototype/split/call-split-2-instance-is-string-one-two-three-four-five.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/String/prototype/trim/15.5.4.20-2-34.js	6	needs an Array method, or converts an array to a string or a number
-test/built-ins/String/prototype/substring/S15.5.4.15_A3_T	6	needs an Array method, or converts an array to a string or a number
+test/built-ins/String/prototype/split/call-split-2-instance-is-string-one-two-three-four-five.js	10	needs regular expressions
 test/built-ins/String/prototype/match/	10	needs a regular expression
 test/built-ins/String/prototype/matchAll/	10	needs a regular expression
 test/built-ins/String/prototype/search/	10	needs a regular expression
@@ -206,3 +71,10 @@ test/built-ins/String/prototype/endsWith/	10	needs a regular expression
 test/built-ins/String/prototype/includes/	10	needs a regular expression
 test/built-ins/String/prototype/startsWith/	10	needs a regular expression
 test/built-ins/BigInt/wrapper-object-ordinary-toprimitive.js	12	needs Date
+test/built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-reg-exp.js	10	needs regular expressions
+test/built-ins/Array/prototype/find/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/Array/prototype/findIndex/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/Array/prototype/findLast/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/Array/prototype/findLastIndex/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/Array/prototype/sort/comparefn-nonfunction-call-throws.js	10	needs regular expressions
+test/built-ins/Array/prototype/toSorted/comparefn-not-a-function.js	10	needs regular expressions

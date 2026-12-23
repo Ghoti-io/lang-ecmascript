@@ -106,7 +106,7 @@ documentation and tested as a choice.
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
 | Clause concordance | `documentation/clause-concordance.tsv`, `tools/ecma262/`, `tools/check-clauses.py` | The 16th-to-17th clause numbers, built from the editions' text, and a gate that fails a cited clause the 17th lacks |
 | Value word | `src/value/` (internal) | Every value and sentinel in one 64-bit word, NaN-boxed with references tagged; the codec every heap type and the root source name; the one Number constructor, with NaN canonicalized and the int32 form; Number::equal, sameValue and sameValueZero (see "The value word") |
-| Agent | `src/agent/` (internal) | The engine's one key, attach to the context's heap with its refusals named in the failure record's `reason`, the one root source with the nine agent root slots, and the engine options (see "The agent", "The engine options"), and the per-agent shape thresholds and internal hooks (see "Objects and shapes") |
+| Agent | `src/agent/` (internal) | The engine's one key, attach to the context's heap with its refusals named in the failure record's `reason`, the one root source with the ten agent root slots, and the engine options (see "The agent", "The engine options"), and the per-agent shape thresholds and internal hooks (see "Objects and shapes") |
 | Handle scopes | `src/agent/handles.c` (internal) | One 64-bit handle of a scope serial and an index, checked on every use; the per-agent scope stack, escaped handles (see "Handle scopes") |
 | Slot array | `src/heap/` (internal) | The first heap type, the out-of-line store tables are built from; the engine's allocation and store entries (see "The heap, and the rules the engine's code keeps") |
 | Torture gates | `make test-torture`, `make test-mark-torture` (in `make test-full`), `tests/agent_fixture.h`, `tools/check-gc-points.py` | Every heap-making suite under collection and relocation at every GC point with barrier verify, and under an interleaved mark, each under 4, 16 and 64 KiB page granules, with the GC points acted on reported by kind |
@@ -1605,6 +1605,13 @@ method over generated text, positions of every kind, templates and functions as 
 words with a common beginning, from some thirty ranges of scripts and from unpaired surrogates. Every answer is the pinned Node's, whose ICU has the same version of
 Unicode and of CLDR's root table as `unicode` and `locale`; when one of them moves on, a difference has to be classified by the version.
 
+### The arrays differential
+
+`make check-node-arrays` (`tools/check-node-arrays.py`) runs calls of every method of `Array.prototype`, `Array.from` and `Array.of` on receivers
+made from a seed: dense, with holes, sparse, with accessors, over a prototype that has elements, array-likes with lengths near 2^53, and proxies that
+log each internal method. A callback may change the receiver, and a species may answer anything. The answer is the completion, the receiver
+afterwards and the log. It leaves out what the edition leaves to the engine, and where V8 departs from the edition; the tool names each.
+
 ### The adversarial harness
 
 `tests/unit/test_adversarial.cpp` (`make check-adversarial`, also part of `make test`, and of both torture modes in `make test-full`) drives
@@ -2139,10 +2146,11 @@ the part of the engine that fills it exists:
 | `entry_realm` | the realm the run was entered in |
 | `kept_alive` | the objects the current job must keep (clause 9.10) |
 | `script_exception` | the uncaught exception of the run's script, while the run drains the jobs it left |
+| `joining` | the objects whose `Array.prototype.join` is under way, innermost first ("Joining"); undefined outside every join |
 
 Every table that grows with the program or with host objects is a heap object
 reached from one of these, never a list of root slots, so the set reported
-does not grow with what the heap holds: a test finds the same nine with one
+does not grow with what the heap holds: a test finds the same ten with one
 object and with a thousand. Nothing registers a second source and nothing
 adds a slot.
 
@@ -2920,7 +2928,7 @@ binding report that store makes. It declines:
 | An accessor, or a lazy slot not yet made ([[HasProperty]] takes both) | 243, 256 |
 | A property that is not writable, or a receiver other than the object | 244, 245 |
 | An object asked with its own [[GetOwnProperty]] or [[GetPrototypeOf]] | 247, 251, 255 |
-| A receiver with its own [[DefineOwnProperty]] | 248 |
+| A receiver with its own [[DefineOwnProperty]], but for an index that an array has: for that one ArrayDefineOwnProperty is the Ordinary store | 248 |
 | A parent with its own [[Get]] or [[HasProperty]] | 249, 250 |
 
 Planted 246 drops the store's binding report, and 257 to 259 let a dispatcher
@@ -3047,7 +3055,19 @@ length)`, is what an array's `length` uses: it removes every element at
 the new length and above, highest first, and stops at the first that is not
 configurable, giving the length it stopped at (one past that element), as
 ArraySetLength does. Planted 206, a truncation that lowers the length without
-clearing, fails the heap's barrier-verify under the torture arm.
+clearing, fails the heap's barrier-verify under the torture arm. A map that
+loses at most 16 indices (`glecma_elements_truncate_few`) is asked for each of
+them and not walked, so that `pop` of a sparse array does not read the whole
+map (planted 580).
+
+**Walks and runs.** The methods of `Array` reach elements in bulk through four
+entries of the layer. `glecma_elements_seek` answers the nearest index that is
+present from either end; over a map a walk keeps the sorted list of its indices,
+so that a whole walk sorts once, and sorts again only when elements were added
+ahead of it. `glecma_elements_overwrite_run` and `glecma_elements_append_run`
+write a run of plain elements of a vector, from another vector or of one value,
+in the order the steps of the edition would. "Array" says where they may stand
+for those steps.
 
 **Prototype cells.** The `no_indexed_prototype` cell (`cells.def`) stands
 for "no object on this chain has an element", what an array's fast paths
@@ -3655,8 +3675,7 @@ built-in that populates it is written, so the count of unfilled rows only
 shrinks. `make check-intrinsics`
 compares the list, the generated file and the edition's table.
 `%Object.prototype%` is bound to the realm's no-indexed-property cell at
-creation; the `%Array.prototype%` row binds the cell beside it when the story
-that populates that slot does.
+creation, and `%Array.prototype%` to the one beside it.
 
 ## Refusals, images, fuzzing and the differential
 
@@ -4610,7 +4629,7 @@ happened (it reads storage, decides, then acts), never runs script and never thr
 dialect code, which is the specification's steps. A fast path exists only where a named benchmark asks for it.
 `Object.prototype.hasOwnProperty` has one for a string or symbol key on an ordinary receiver; `Array.prototype.push` has
 one for one value onto an Array exotic object that is extensible, has a writable `length` and whose chain has no indexed
-property. The agent's slow-paths-only switch (`glecma_agent_set_slow_paths_only`), which the object model's fast paths
+property, and `Array.prototype.pop` one for an array whose last element is there and plain. The agent's slow-paths-only switch (`glecma_agent_set_slow_paths_only`), which the object model's fast paths
 already honor, takes every built-in fast path out too, so a test runs the same program both ways and compares: the
 **forced-general-path differential** (`testBuiltinfast`, `make check-builtin-fast`). It also counts the calls a fast
 path completed, so that a differential over a program the fast path declines throughout fails instead of passing
@@ -4658,10 +4677,7 @@ The decisions that a reader may overrule:
 - Array and string iterators are ordinary objects with the `[[IteratedObject]]`, `[[ArrayIterationKind]]` and
   `[[ArrayLikeNextIndex]]` slots. An array iterator is exhausted when its index is -1 and keeps the array it iterated
   (the specification drops it), because a slot holding `undefined` is absent and the slot is what tells the two
-  iterator kinds apart. `Array.prototype[@@iterator]` is the function `values`: it has the name `"values"`, and no
-  `values` property exists until M4 s6 adds the other members of the table's group.
-- `String.raw` is not built: no pair of `language/` names it (measured 2026-12-18 over the 44,065 pairs of the
-  execution score, none of the tests of `language/` or `annexB/language/` mentions it), so it is M4 s5's.
+  iterator kinds apart. `Array.prototype[@@iterator]` is the function `values`.
 - A bound function (`src/builtins/builtins.c`) is a native function whose target, bound `this` and bound arguments are
   in the `[[BoundTargetFunction]]`, `[[BoundThis]]` and `[[BoundArguments]]` slots. The kernel `bound_unwrap` resolves a
   whole chain of binds at once, polled: no step of it is observable, so a chain takes neither a frame nor a handle per
@@ -4912,6 +4928,10 @@ What the edition leaves to the implementation, and what this library chose.
 | `String.prototype.localeCompare` | 22.1.3.12 | The root collation of the Unicode Collation Algorithm with the attributes CLDR's root gives; an unpaired surrogate as an unassigned code point (see "String") |
 | `toLocaleUpperCase`, `toLocaleLowerCase` | 22.1.3.27, 22.1.3.26 | What `toUpperCase` and `toLowerCase` answer: the mappings without a language |
 | The longest string | 6.1.4 | The option `string_units`; past it, a RangeError before anything is allocated |
+| The order in which `sort` and `toSorted` compare, and what an inconsistent comparator gives | 23.1.3.30.1 | A stable merge sort that takes the runs a list has and merges them in the order of powersort (see "Array"); an inconsistent comparator gives some order of the same elements |
+| `Array.prototype.toLocaleString` | 23.1.3.32 | The separator is `","` with no space, in every locale, as the browsers have it; each element's `toLocaleString` is called with no argument |
+| An array inside its own `join`, `toString` or `toLocaleString` | 23.1.3.18 | The empty string, as every browser has it; the edition's steps would not end (see "Joining"). `flat(Infinity)` of an array that holds itself is a RangeError at the call depth, there and here |
+| `sort` of an object whose length is one or less | 23.1.3.30 | The object, with nothing asked of it but its length, as every browser has it and the draft of the next edition says; the 17th edition reads the element and writes it back (see "Sorting") |
 | The approximated functions of `Math` | 21.3.2 | Those of `math`, made to round correctly |
 | `Math.random` | 21.3.2.28 | xoshiro256++, one generator for each realm (see below) |
 
@@ -4982,6 +5002,55 @@ point: after every letter and Han character, by its value.
 **Cells.** `string_prototype_initial` is valid while every property of `String.prototype`, and its prototype, is the one the realm was
 made with; `string_iterator_initial` while `String.prototype[Symbol.iterator]` and `%StringIteratorPrototype%.next` are. Compiled code will guard on
 them; nothing reads them yet.
+
+## Array
+
+**Each method is a unit of the dialect** that takes the edition's steps one for one: what a proxy, a getter, a species or a changed
+length can observe is the edition's, `make check-node-arrays` and `testArraybuiltins` hold it. The kernels (`src/interp/kernel_array.c`)
+only leave out, or do together, steps that nothing can observe, and reach elements through the element layer alone (`make check-elements`).
+
+**Lengths.** A length goes to 2^53 - 1, and an index past 2^32 - 2 is an ordinary key. Where the edition asks HasProperty of each index and does
+nothing for an absent one, `array_next_index` and `array_previous_index` answer the next index that is there, for a receiver
+whose [[HasProperty]] is the Ordinary one all along its chain. So the work of a walk is in proportion to the elements, whatever the length
+says. For any other receiver, a proxy on the chain among them, they answer the next index and every step is taken. `find`, `includes`, the methods that
+copy (`toSorted`, `with`) and the iterators read an absent index as `undefined`, one step each, since the edition reads it. A walk of a
+sparse array sorts its indices once; a callback that keeps adding elements ahead of the walk has them sorted again each time.
+
+**Runs.** `shift`, `unshift`, `splice`, `copyWithin`, `slice`, `concat`, `fill` and the last part of `sort` take one step generally, and then ask
+`array_copy_run` or `array_fill_run` for the rest. A run is taken where both arrays are plain: nothing watches them, their elements are in
+vectors, an element that is written is there, or is added past the end with no indexed property on the chain, and `length` follows. It
+ends at the first element that is absent, and the general step goes on from there. After a run of none the next 16 steps are general. A run
+that is refused memory part way answers how far it came, so no element is moved twice.
+
+**Sorting.** The elements are collected first, and the sort works on the list, so nothing a comparator does to the array changes what is sorted.
+A receiver whose length is one or less is returned with nothing else asked of it, so a frozen array of one element is no TypeError: V8,
+SpiderMonkey and JavaScriptCore do that, against the 17th edition, whose steps read the one element and write it back; web pages rely on it
+([ecma262 issue 4101](https://github.com/tc39/ecma262/issues/4101)). It is what the browsers do that is followed here, not a later edition
+ahead of time; the draft was changed to the same on 2026-12-17 ([pull request 4103](https://github.com/tc39/ecma262/pull/4103)).
+The sort is a merge sort of the runs the list has, merged in the order of powersort (Munro and Wild, 2018), a run shorter than 16 being
+made longer by binary insertion. It is stable, makes at most about n log2 n comparisons, and n - 1 for a list that is in order or in reverse.
+With no comparator the order is that of the elements' strings by code unit (`array_compare_default`): two strings are compared as they are and
+a Number by its digits; any other element is converted once, in order, before the first comparison. The edition converts at each comparison, and
+leaves the comparisons to the implementation. `undefined` is never compared.
+
+**Joining.** `join`, `toString` and `toLocaleString` collect the strings of the elements, one conversion each in order, and `array_join_copy` writes the
+result once. When the length so far passes `string_units` the RangeError is thrown there, before the elements that follow are read. A
+run of absent elements is one entry of the list, and the separators of a long one are written by the kernel.
+
+This is one of two places where Array departs from the text of the 17th edition (the other is under "Sorting"). The steps for an array that holds itself recurse without end; V8, SpiderMonkey
+and JavaScriptCore answer the empty string for an object whose join is under way, and programs rely on it. The committee has the change open,
+[ecma262 issue 289](https://github.com/tc39/ecma262/issues/289) and [pull request 1518](https://github.com/tc39/ecma262/pull/1518), and test262 has
+no case for it. Where the engines differ this follows the pull request, SpiderMonkey and JavaScriptCore: the object is looked for before its
+`length` is read and the separator converted (V8 looks after both). The list is one for the three methods and for all realms of the agent, as SpiderMonkey and
+JavaScriptCore have it (V8 keeps one for each realm). `array_join_enter` puts the object on the list, the agent's `joining` root, with the frame of the call; whatever
+takes that frame off the stack, a return, an exception, or a limit that ends a nested run or the whole one, takes the object off the list
+with it. If the edition comes to say something else, that is what this will do.
+
+**Fast paths.** `push` of one value and `pop` of a plain element run at the call; an index an array has is stored by the fast [[Set]].
+
+**Cells.** `array_prototype_initial` is valid while every property of `Array.prototype`, its `length` among them, and its prototype, are what
+the realm was made with; `array_species` while `Array.prototype.constructor` and `Array[Symbol.species]` are; `array_iterator_initial` while
+`Array.prototype[Symbol.iterator]`, `keys`, `values`, `entries` and `%ArrayIteratorPrototype%.next` are. Nothing reads them yet.
 
 ## Built-ins and the suite libraries they will use
 

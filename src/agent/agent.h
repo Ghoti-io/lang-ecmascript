@@ -27,7 +27,7 @@
  * context's configurer made. Never installed; the host API, when it is
  * built, publishes the host's calls on it.
  *
- * In this form the agent holds the one root source, the six agent root slots
+ * In this form the agent holds the one root source, the agent root slots
  * it reports with the handle-scope stack, the scope stack and its handles, and
  * the engine options read at attach. The agent record proper (atoms,
  * symbols, realms) is built on it.
@@ -95,6 +95,8 @@ typedef enum {
   GLECMA_ROOT_KEPT_ALIVE,            ///< [[KeptAlive]] (clause 9.10): filled when weak references exist, emptied by the
                                      ///< drain (interp/jobs.h).
   GLECMA_ROOT_SCRIPT_EXCEPTION,      ///< The uncaught exception of a run's script while the run drains the jobs.
+  GLECMA_ROOT_JOINING,               ///< The objects Array.prototype.join is in the middle of, innermost first
+                                     ///< (array_join_enter): undefined outside every join.
   GLECMA_ROOT_COUNT
 } GLECMA_RootSlot;
 
@@ -177,7 +179,7 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_agent_attach(GRCORE_Context * context,
  * @brief Attaches an agent to a context whose heap a heap image is about to be
  *   restored into (runtime-heap's `grheap_image_instantiate`), which refuses
  *   a heap that holds an object. It is ::glecma_agent_attach without the one
- *   heap allocation attach makes: the six root slots stay undefined, the
+ *   heap allocation attach makes: the root slots stay undefined, the
  *   restore writes them, and ::glecma_agent_settle_restored then makes the
  *   agent's own state agree with what was restored. Nothing but the restore
  *   and the settle may be done with it before.

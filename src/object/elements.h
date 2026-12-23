@@ -124,6 +124,18 @@ GLECMA_INTERNAL_API GLECMA_Value glecma_elements_value(GLECMA_Value object, cons
  *  Not a GC point but in a report to `poll`, which may be NULL. */
 GLECMA_INTERNAL_API uint32_t * glecma_elements_indices(GLECMA_Agent * agent, GLECMA_Handle object, uint32_t * room,
     uint32_t count, GLECMA_WorkPoll * poll);
+/**
+ * @brief The present index nearest the start of a walk, in `from` to `to`, both included: the lowest, or the highest with
+ *   `backward`. The work is in proportion to the elements, whatever the indices are.
+ * @param walk A slot array of three words, undefined at first and the layer's own, or no handle. A map's order is kept in
+ *   it, so that a whole walk of a map reads the map once; the ranges of one walk each lie in the one before. A walk that
+ *   finds elements added ahead of it reads the map again. Without one, every call reads all of a map.
+ * @return ::GLECMA_OK, a stop by `poll` included (`poll->aborted`; nothing is found then); or the refusal of the
+ *   list's allocation, with nothing changed. A GC point.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_elements_seek(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle walk,
+    uint32_t from, uint32_t to, bool backward, uint32_t * out, bool * out_found, GLECMA_WorkPoll * poll,
+    GLECMA_Failure * failure);
 /** @brief The union of the elements' watch bits. */
 GLECMA_INTERNAL_API uint32_t glecma_elements_watch_bits(GLECMA_Value object);
 
@@ -174,8 +186,33 @@ GLECMA_INTERNAL_API void glecma_elements_remove(GLECMA_Agent * agent, GLECMA_Val
  */
 GLECMA_INTERNAL_API bool glecma_elements_truncate(GLECMA_Agent * agent, GLECMA_Handle object, uint64_t length,
     uint64_t * out_length, GLECMA_WorkPoll * poll);
+/** @brief The most indices ::glecma_elements_truncate_few asks a map for. */
+#define GLECMA_TRUNCATE_FEW 16u
+/** @brief ::glecma_elements_truncate of a map whose object has no element at or past `old_length`, by asking for each index
+ *  that goes, where that is at most ::GLECMA_TRUNCATE_FEW: the time does not depend on the map's size. False, with
+ *  nothing done, for a vector or for more indices. Not a GC point. */
+GLECMA_INTERNAL_API bool glecma_elements_truncate_few(GLECMA_Agent * agent, GLECMA_Value object, uint32_t old_length,
+    uint32_t length, uint32_t * out_length);
 /** @brief The words ::glecma_elements_truncate would read or clear, at most. */
 GLECMA_INTERNAL_API uint32_t glecma_elements_truncate_work(GLECMA_Value object, uint64_t length);
+
+/**
+ * @brief Writes a run of plain elements over elements a vector has: `target[to + i] = source[from + i]` for i from 0, or
+ *   from `count` - 1 down with `backward`, one at a time in that order; with a `source` that is no object, `value` each
+ *   time. Ends at the first source element that is absent, or place that is, and at once unless both are vectors.
+ * @return How many were written. The caller answers for the objects' shapes; not a GC point.
+ */
+GLECMA_INTERNAL_API uint32_t glecma_elements_overwrite_run(GLECMA_Agent * agent, GLECMA_Value target, uint32_t to,
+    GLECMA_Value source, uint32_t from, GLECMA_Value value, uint32_t count, bool backward);
+/**
+ * @brief Adds a run of plain elements at the end of a vector: `count` of the source's from index `from` on, or `count`
+ *   times the word in `value` when `source` is no handle, with room made at once for `want`. Ends at the first source
+ *   element that is absent. Nothing is done unless both are vectors and the longer one is within the caps.
+ * @return ::GLECMA_OK with `*out_done` the elements added, or the refusal of the allocation, with nothing changed. The
+ *   target has an element already, so no no-indexed-property cell can hold for it. A GC point.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_elements_append_run(GLECMA_Agent * agent, GLECMA_Handle target, GLECMA_Handle source,
+    uint32_t from, GLECMA_Handle value, uint32_t count, uint32_t want, uint32_t * out_done, GLECMA_Failure * failure);
 
 /* ---- Integrity levels --------------------------------------------------------------- */
 
