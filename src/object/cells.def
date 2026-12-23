@@ -195,7 +195,7 @@ GLECMA_CELL_STORE(ARRAY_ITERATOR_INITIAL, PROPERTY_SET, "property_set",
  * type. What a method call on a typed array runs is then known, when its prototype is the realm's own of its type. */
 GLECMA_CELL(TYPEDARRAY_PROTOTYPE_INITIAL, "typedarray_prototype_initial",
     "%TypedArray%.prototype and the prototype of each of the twelve constructors have the own properties, and the prototypes, "
-    "that realm creation gave them")
+    "that realm creation gave them, and none of the twelve has a length of its own")
 GLECMA_CELL_STORE(TYPEDARRAY_PROTOTYPE_INITIAL, PROPERTY_DEFINED, "property_defined",
     "ViewCells.DefiningANamedPropertyInvalidatesTheCells")
 GLECMA_CELL_STORE(TYPEDARRAY_PROTOTYPE_INITIAL, PROPERTY_DELETED, "property_deleted",

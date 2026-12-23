@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -2744,7 +2744,7 @@
+  * done for anything else. A scope is open. */
+ static bool typed_length(Run * r, GLECMA_Value object, GLECMA_Handle * value, GLECMA_Result * result) {
+   GLECMA_Agent * agent = r->agent;
+-  if (agent->slow_paths_only || !glecma_value_is_typed_array(agent, object) || glecma_object_own_key_count(object) != 0) {
++  if (agent->slow_paths_only || !glecma_value_is_typed_array(agent, object) ) {
+     return false;
+   }
+   const GLECMA_ElementKind kind = glecma_typed_array_kind(agent, object);

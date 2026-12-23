@@ -959,6 +959,7 @@ TORTURE_SHARDS_testNumber := 4
 TORTURE_SHARDS_testRealm := 4
 TORTURE_SHARDS_testArraybuiltins := 2
 TORTURE_SHARDS_testViews := 2
+TORTURE_SHARDS_testCells := 8
 TORTURE_SHARDS_testRefusals := 16
 TORTURE_SHARDS_testLazy := 8
 TORTURE_SHARDS_testTypedarray := 8

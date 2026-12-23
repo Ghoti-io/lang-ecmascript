@@ -28,6 +28,9 @@
  *   masking policy on and in one of the same group with it off, over the
  *   same object and the same random indices; the difference is what
  *   masking costs a read;
+ * - the same difference for a buffer: a read of a Float64Array's element, and
+ *   of eight bytes of a DataView at an odd offset, each with its look at the
+ *   view, which every read by a script takes;
  * - the bytes per element of each form: a packed vector, a holey one (every
  *   other index), and a map (indices spread over the whole range), as the
  *   heap counts them once the stores grown out of are collected;
@@ -45,9 +48,12 @@
 #include "measure.h"
 
 #include "agent/agent.h"
+#include "buffer/element.h"
 #include "key/key.h"
+#include "object/buffer_object.h"
 #include "object/elements.h"
 #include "object/object.h"
+#include "object/view_object.h"
 #include "value/value.h"
 
 #include <ghoti.io/runtime-core/b/masking.h>
@@ -223,6 +229,52 @@ static void measure_masking(uint32_t n, uint32_t reads) {
   worlds_close(&w);
 }
 
+/* Masking of a buffer's bytes: `reads` loads of eight bytes at random elements of a Float64Array of `n`, and of a DataView of
+ * the bytes from the second on. */
+static void measure_view_masking(uint32_t n, uint32_t reads) {
+  Worlds w;
+  worlds_open(&w);
+  double best[2][2];
+  uint64_t sink = 0;
+  for (int c = 0; c < 2; c++) {
+    GLECMA_Agent * agent = w.agent[c];
+    GLECMA_Handle buffer = GLECMA_NO_HANDLE, view[2] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+    GLECMA_BlockAnswer answer = GLECMA_BLOCK_REFUSED;
+    const uint64_t bytes = ((uint64_t)n + 1u) * 8u;
+    if (glecma_array_buffer_create(agent, GLECMA_NO_HANDLE, bytes, GLECMA_BLOCK_FIXED, &buffer, &answer, NULL) != GLECMA_OK ||
+        answer != GLECMA_BLOCK_DONE ||
+        glecma_typed_array_create(agent, GLECMA_NO_HANDLE, GLECMA_KIND_FLOAT64, buffer, 0, n, &view[0], NULL) != GLECMA_OK ||
+        glecma_data_view_create(agent, GLECMA_NO_HANDLE, buffer, 1, bytes - 1u, &view[1], NULL) != GLECMA_OK) {
+      measure_setup_failed("a view");
+    }
+    // Written first: bytes nobody has written are all of one page, and in the cache.
+    const GLECMA_Witness whole = glecma_witness_of_view(agent, word(agent, view[0]), GLECMA_LENGTH_UNORDERED);
+    for (uint32_t i = 0; i < n; i++) {
+      glecma_raw_store(agent, &whole, (size_t)i * 8u, 8, i);
+    }
+    for (int v = 0; v < 2; v++) {
+      const GLECMA_Value vw = word(agent, view[v]);
+      double ns[MEASURE_REPEATS];
+      for (int r = 0; r < repeats(); r++) {
+        uint64_t state = 0x5EED0011u;
+        double start = measure_now_ns();
+        for (uint32_t i = 0; i < reads; i++) {
+          const size_t position = (size_t)(measure_next(&state) % n) * 8u;
+          const GLECMA_Witness at = glecma_witness_of_view(agent, vw, GLECMA_LENGTH_UNORDERED);
+          sink += position + 8u <= at.length * at.width ? glecma_raw_load(agent, &at, at.start + position, 8) : 1u;
+        }
+        ns[r] = measure_now_ns() - start;
+      }
+      best[v][c] = measure_figure(ns, repeats(), reads).best;
+    }
+  }
+  printf("masking n=%-7u typed array element: on %.2f ns, off %.2f ns (%+.2f ns); DataView at an odd offset: on %.2f ns, "
+         "off %.2f ns (%+.2f ns)  (sink %llx)\n",
+      n, best[0][0], best[0][1], best[0][0] - best[0][1], best[1][0], best[1][1], best[1][0] - best[1][1],
+      (unsigned long long)sink);
+  worlds_close(&w);
+}
+
 /* Bytes kept per element and fill time per element for each form. */
 static void measure_forms(uint32_t n) {
   static const char * const names[] = {"packed", "holey (every other)", "sparse (whole range)"};
@@ -285,11 +337,15 @@ int main(int argc, char ** argv) {
   printf("calibration-xorshift best %.2f ns/step  median %.2f  spread %.1f%%\n", fc.best, fc.median, fc.spread);
   if (smoke) {
     measure_masking(64, 4096);
+    measure_view_masking(64, 4096);
     measure_forms(64);
   } else {
     measure_masking(64, 1u << 22);
     measure_masking(1u << 16, 1u << 22);
     measure_masking(1u << 22, 1u << 22);
+    measure_view_masking(64, 1u << 22);
+    measure_view_masking(1u << 16, 1u << 22);
+    measure_view_masking(1u << 22, 1u << 22);
     measure_forms(1000);
     measure_forms(100000);
   }

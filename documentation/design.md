@@ -5308,8 +5308,12 @@ A pause between two steps may run other code, so each step looks at the view aga
 says how much it wrote; an encode whose source became shorter is the TypeError of a view out of bounds. No program can see either without a host that
 runs code in a pause.
 
+**`length`.** A read of a property named `length` answers the length of a typed array without calling the getter, when the read would have
+found that getter: the array has no property of its own, its prototype is the running realm's of its type, and
+`typedarray_prototype_initial` stands. Anything else is looked up. The loop over an array reads it before each element.
+
 **Cells.** `typedarray_prototype_initial` is valid while each of the thirteen prototypes has the properties and the prototype the realm
-was made with. `typedarray_species` is valid while `%TypedArray%[Symbol.species]`, `ArrayBuffer[Symbol.species]` and the `constructor` of the twelve prototypes and
+was made with, and none of the twelve has been given a `length`, which would be found before the getter. `typedarray_species` is valid while `%TypedArray%[Symbol.species]`, `ArrayBuffer[Symbol.species]` and the `constructor` of the twelve prototypes and
 of `ArrayBuffer.prototype` are the realm's, and the twelve constructors still inherit the first: one that is given a `@@species` of its own,
 or another prototype, spends the cell. `typedarray_iterator_initial` is valid while `%TypedArray%.prototype`'s `[Symbol.iterator]`, `values`,
 `keys` and `entries` are the realm's; `next` is the arrays' own, which `array_iterator_initial` has.

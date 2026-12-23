@@ -2753,6 +2753,47 @@ static uint32_t binary_index(uint32_t opcode) {
   }
 }
 
+static bool names_length(const GLECMA_UString * name) {
+  static const uint16_t units[6] = {'l', 'e', 'n', 'g', 't', 'h'};
+  return name->length == 6 && memcmp(name->units, units, sizeof(units)) == 0;
+}
+
+/* The `length` of a typed array (clause 23.2.3.21) when nothing a read of it looks at has changed: the object has no property
+ * of its own, its prototype is the running realm's of its type, and the cell of those prototypes stands. False with nothing
+ * done for anything else. A scope is open. */
+static bool typed_length(Run * r, GLECMA_Value object, GLECMA_Handle * value, GLECMA_Result * result) {
+  GLECMA_Agent * agent = r->agent;
+  if (agent->slow_paths_only || !glecma_value_is_typed_array(agent, object) || glecma_object_own_key_count(object) != 0) {
+    return false;
+  }
+  const GLECMA_ElementKind kind = glecma_typed_array_kind(agent, object);
+  const GLECMA_Witness w = glecma_witness_of_view(agent, object, GLECMA_LENGTH_SEQ_CST);
+  GLECMA_Handle held = GLECMA_NO_HANDLE, realm = GLECMA_NO_HANDLE, cell = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE;
+  *result = glecma_handle_new(agent, object, &held, NULL);
+  if (*result == GLECMA_OK) {
+    *result = glecma_realm_current(agent, &realm, NULL);
+  }
+  if (*result == GLECMA_OK) {
+    *result = glecma_realm_typedarray_prototype_cell(agent, realm, &cell, NULL);
+  }
+  if (*result == GLECMA_OK) {
+    *result = glecma_realm_intrinsic(agent, realm, glecma_kind_prototype(kind), &proto, NULL, NULL);
+  }
+  if (*result != GLECMA_OK) {
+    return true;
+  }
+  GLECMA_Value object_now, cell_now, proto_now;
+  (void)glecma_handle_get(agent, held, &object_now);
+  (void)glecma_handle_get(agent, cell, &cell_now);
+  (void)glecma_handle_get(agent, proto, &proto_now);
+  if (!glecma_cell_value_valid(agent, cell_now) || glecma_object_prototype_word(object_now) != proto_now) {
+    return false;
+  }
+  // An array that is out of bounds has the length 0.
+  *result = glecma_handle_new(agent, glecma_number((double)w.length), value, NULL);
+  return true;
+}
+
 /* The calls and the property operations: instructions that can allocate, throw
  * and run script. They run in a handle scope, hold no word across a GC point
  * and write their result only once nothing can fail. */
@@ -2872,12 +2913,14 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     uint32_t name = (uint32_t)in->operands[get ? 2 : 1];
     GLECMA_Value bv = SLOT(r, base);
     GLECMA_Handle primitive = GLECMA_NO_HANDLE; // the receiver of a read of a primitive's property
-    if (get && glecma_value_is_string(bv)) {
-      // The `length` of a string primitive (clause 22.1.4.1) needs no wrapper object: the units are counted.
-      static const uint16_t length_name[6] = {'l', 'e', 'n', 'g', 't', 'h'};
-      const GLECMA_UString * n = &r->unit->names[name];
-      if (n->length == 6 && memcmp(n->units, length_name, sizeof(length_name)) == 0) {
+    if (get && names_length(&r->unit->names[name])) {
+      // The `length` of a string primitive (clause 22.1.4.1) needs no wrapper object: the units are counted. That of a typed
+      // array needs no call of its getter while the getter is the realm's own.
+      const bool string = glecma_value_is_string(bv);
+      if (string) {
         s = glecma_handle_new(agent, glecma_number((double)glecma_string_value_length(bv)), &value, NULL);
+      }
+      if (string || typed_length(r, bv, &value, &s)) {
         if (s == GLECMA_OK) {
           dst = (uint32_t)in->operands[0];
           p = P_DONE;
@@ -2887,6 +2930,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         }
         break;
       }
+      s = GLECMA_OK;
     }
     if (!glecma_value_is_object(bv)) {
       if (glecma_value_is_undefined(bv) || glecma_value_is_null(bv)) {

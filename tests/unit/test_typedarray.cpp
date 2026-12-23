@@ -215,6 +215,47 @@ TEST(TypedArray, TheSpeciesOfASliceIsReadWhenItMayHaveChanged) {
   }
 }
 
+// The `length` of a typed array known without its getter, and each thing that makes it one that has to be looked up. The
+// reads after a change are of an array whose length was read before it, by the same instruction.
+TEST(TypedArray, ALengthIsReadAsItsGetterWould) {
+  const struct {
+    const char * change;
+    const char * value;
+  } cases[] = {
+      {"0", "4,4"},
+      {"b.resize(2)", "4,2"}, // `a` tracks its buffer
+      {"b.resize(8)", "4,8"},
+      {"a = new Int8Array(b, 2, 2); b.resize(3)", "4,0"}, // out of bounds
+      {"b.transfer()", "4,0"},
+      {"a = new Float64Array(3)", "4,3"},
+      {"a.x = 1", "4,4"},
+      {"Object.defineProperty(a, 'length', {value: 'own'})", "4,own"},
+      {"Object.defineProperty(P, 'length', {value: 'shared'})", "4,shared"},
+      {"Object.defineProperty(P, 'length', {get: function () { return this === a; }})", "4,true"},
+      {"delete P.length", "4,undefined"},
+      {"Object.defineProperty(Int8Array.prototype, 'length', {value: 'nearer'})", "4,nearer"},
+      {"Object.setPrototypeOf(Int8Array.prototype, {length: 'other'})", "4,other"},
+      {"Object.setPrototypeOf(a, {length: 'other'})", "4,other"},
+      {"Object.setPrototypeOf(a, null)", "4,undefined"},
+      {"Object.setPrototypeOf(a, Uint8Array.prototype)", "4,4"},
+      {"a = Object.create(a)", "TypeError"}, // the getter's own error: the receiver is not a typed array
+      {"a = Int8Array.prototype", "TypeError"},
+      {"a = new Proxy(a, {})", "TypeError"},
+      {"a = new Proxy(a, {get: function (t, k) { return k; }})", "4,length"},
+      {"a = new (class extends Int8Array { get length() { return 'sub'; } })(4)", "4,sub"},
+  };
+  for (const auto & c : cases) {
+    for (bool general : {false, true}) {
+      Machine m;
+      glecma_agent_set_slow_paths_only(m.w.agent, general);
+      EXPECT_EQ(Eval(m, std::string("var P = Object.getPrototypeOf(Int8Array.prototype), b = new ArrayBuffer(4, {maxByteLength: 16}), a = new Int8Array(b), log = []; "
+                                    "try { for (var i = 0; i < 2; i++) { log.push(String(a.length)); if (i === 0) { ") + c.change + "; } } log.join(); } catch (e) { e.name; }"),
+          c.value)
+          << c.change << (general ? ", by the general path" : "");
+    }
+  }
+}
+
 // The kernel itself: elements of every pair of types that hold the same kind of value, from any place to any place of one
 // buffer, against a model that reads all of the source first (MOVE) or an element at a time (FORWARD).
 TEST(TypedArray, AConversionWithinOneBufferIsAsThroughACopy) {

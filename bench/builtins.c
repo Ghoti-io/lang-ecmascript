@@ -339,6 +339,52 @@ int main(int argc, char ** argv) {
   }
   report_in("array: made with push, for each element", "function f() { var a = []; for (var i = 0; i < N; i++) { a.push((i * 7919) % 1000003); } return N ; } f();",
       smoke ? 2000 : 100000);
+  /* Typed arrays: one element read and written, of each kind, by an index the loop computes; DataView with its fast path and
+   * without; then the methods that a kernel does, for each element or byte. */
+  const char * const kinds[] = {"Int8", "Uint8", "Uint8Clamped", "Int16", "Uint16", "Int32", "Uint32", "BigInt64", "BigUint64", "Float16", "Float32", "Float64"};
+  for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+    char name[48], setup[96];
+    const bool big = strncmp(kinds[i], "Big", 3) == 0;
+    snprintf(setup, sizeof(setup), "var a = new %sArray(64); a.fill(%s);", kinds[i], big ? "5n" : "5");
+    snprintf(name, sizeof(name), "read of %s", kinds[i]);
+    report_one("typed array", name, setup, "a[i & 63]", n);
+    snprintf(name, sizeof(name), "write of %s", kinds[i]);
+    report_one("typed array", name, setup, big ? "(a[i & 63] = 7n)" : "(a[i & 63] = i)", n);
+  }
+  const char * view = "var v = new DataView(new ArrayBuffer(64));";
+  report_two("DataView", "getUint8", view, "v.getUint8(i & 31)", n);
+  report_two("DataView", "getFloat64, little-endian", view, "v.getFloat64(i & 31, true)", n);
+  report_two("DataView", "getInt32, big-endian", view, "v.getInt32(i & 31)", n);
+  report_two("DataView", "setInt32, little-endian", view, "v.setInt32(i & 31, i, true)", n);
+  report_one("typed array", "length", "var a = new Int8Array(64);", "a.length", n);
+  report_one("typed array", "byteLength", "var a = new Int8Array(64);", "a.byteLength", n);
+  report_one("array", "length", "var a = [1, 2, 3];", "a.length", n);
+  report_one("object", "a getter on the prototype", "var a = Object.create({get x() { return 3; }});", "a.x", n);
+  report_one("typed array", "made of 8 elements", "", "new Int32Array(8)", n);
+  report_one("typed array", "subarray", "var a = new Int8Array(64);", "a.subarray(4, 9)", n);
+  report_one("typed array", "set of 8 from a typed array", "var a = new Int32Array(64), b = new Int32Array(8);", "a.set(b, 9)", n);
+  report_one("typed array", "fill of 8", "var a = new Int32Array(8);", "a.fill(3)", n);
+  report_one("typed array", "at", "var a = new Int32Array(8);", "a.at(-1)", n);
+  const char * const bytes[][3] = {
+      {"set from an array, for each element", "Int32Array", "a.set(b);"},
+      {"set from another kind, for each element", "Int32Array", "a.set(new Float64Array(N ));"},
+      {"fill, for each element", "Int32Array", "a.fill(3);"},
+      {"indexOf, for each element", "Int32Array", "a.indexOf(-1);"},
+      {"forEach, for each element", "Int32Array", "a.forEach(function (x) { s += x; });"},
+      {"sort of Uint8 with none", "Uint8Array", "a.sort();"},
+      {"sort of Float64 with none", "Float64Array", "a.sort();"},
+      {"sort of Float64 with a comparator", "Float64Array", "a.sort(function (x, y) { return x - y; });"},
+      {"toBase64 and fromBase64, for each byte", "Uint8Array", "Uint8Array.fromBase64(a.toBase64());"},
+      {"toHex and fromHex, for each byte", "Uint8Array", "Uint8Array.fromHex(a.toHex());"}};
+  for (size_t i = 0; i < sizeof(bytes) / sizeof(bytes[0]); i++) {
+    char label[80], body[512];
+    snprintf(label, sizeof(label), "typed array: %s", bytes[i][0]);
+    snprintf(body, sizeof(body), "function f() { var s = 0, a = new %s(N ), b = []; for (var i = 0; i < N; i++) { b.push(a[i] = (i * 7919) %% 1000003); } %s return N ; } f();",
+        bytes[i][1], bytes[i][2]);
+    report_in(label, body, smoke ? 2000 : 100000);
+  }
+  report_in("typed array: made and filled by a loop, for each element", "function f() { var s = 0, a = new Int32Array(N ), b = []; for (var i = 0; i < N; i++) { b.push(a[i] = (i * 7919) % 1000003); }"
+            " return N ; } f();", smoke ? 2000 : 100000);
   const int64_t least = smoke ? 1000 : 16000, most = smoke ? 2000 : 1024000;
   report_sweep("+= of one unit", "function f() { var s = ''; for (var i = 0; i < N; i++) { s += 'x'; } return s.length; } f();", least, most);
   report_sweep("+= of one unit, read each time", "function f() { var s = '', c = 0; for (var i = 0; i < N; i++) { s += 'x'; c += s.charCodeAt(i); }"

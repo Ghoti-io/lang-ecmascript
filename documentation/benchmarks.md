@@ -1204,6 +1204,54 @@ element, and any other about log2 n.
 | 512,000 | 4,513 |
 | 1,024,000 | 4,505 |
 
+### Typed arrays and DataView
+
+`bench/builtins.c`, `--match 'typed array'`, `DataView` and `'array: length'`, release build in the pinned build image, a shared host
+(calibration 1.13 to 1.43 ns/step). Nanoseconds a call over the empty loop inside a function, which is 154 to 173.
+
+| Case | read | write |
+| --- | --- | --- |
+| an element of a Number type other than Float16, `a[i & 63]` | 151 to 158 | 151 to 156 |
+| of Float16 | 186 | 153 |
+| of BigInt64 and BigUint64 | 265 and 248 | 299 and 310 |
+
+| Case | ns |
+| --- | --- |
+| `a.length`, by the getter (before) | 1,322 and 2,053 |
+| `a.length`, answered without it (after) | 193 to 206 |
+| `length` of an Array, for comparison | 234 to 252 |
+| `a.byteLength`, by its getter | 1,376 |
+| `new Int32Array(8)` | 6,024 |
+| `subarray` | 8,042 |
+| `set` of 8 from a typed array | 4,473 |
+| `fill` of 8 | 4,809 |
+| `at(-1)` | 2,982 |
+
+A loop over a typed array reads its length before each element, and by the getter that was most of its time; it is the one read here that got a
+fast path (design.md, "Typed arrays in script").
+
+| DataView | fast path | general path |
+| --- | --- | --- |
+| `getUint8` | 1,182 | 3,787 |
+| `getFloat64`, little-endian | 1,209 | 3,887 |
+| `getInt32`, big-endian | 1,158 | 3,765 |
+| `setInt32`, little-endian | 1,246 | 3,962 |
+
+The methods a kernel does, over 100,000 elements that a loop first makes and writes; the loop alone is 2,708 ns an element. What a method adds
+is within a few nanoseconds of the loop's own spread for `fill`, `indexOf`, `set` from another type, `sort` with no comparator of Uint8 and
+of Float64, `toHex` with `fromHex`, and `toBase64` with `fromBase64` (at most 50 ns). `set` from an Array adds 484 ns an element, `forEach` 1,335, and `sort`
+with a comparator 21,962.
+
+`bench/elements.c`, what masking the position costs a load of eight bytes, with the look at the view that every read by a script takes, at
+random elements of 64, 65,536 and 4,194,304:
+
+| Load | masking on | masking off |
+| --- | --- | --- |
+| an element of a Float64Array | 22.7 / 22.7 / 59.7 ns | 22.6 / 22.7 / 60.0 ns |
+| a DataView at an odd offset | 31.7 / 31.9 / 104.7 ns | 31.7 / 31.7 / 99.6 ns |
+
+As for the elements of an Array, the run resolves no cost: the largest difference is where the load waits for memory.
+
 ### `caller` and `arguments` of sloppy functions (before and after)
 
 `bench/builtins.c` and `bench/interp.c`, release build in the pinned build image, before and after plain sloppy

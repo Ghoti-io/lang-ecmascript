@@ -1713,6 +1713,7 @@ struct Views {
     EXPECT_GE(out.size(), 19u);
     for (int k = 0; k < GLECMA_KIND_COUNT; k++) {
       out.push_back({glecma_kind_constructor(static_cast<GLECMA_ElementKind>(k)), "@@species", {false, true, false}, true, true});
+      out.push_back({glecma_kind_prototype(static_cast<GLECMA_ElementKind>(k)), "length", {true, false, false}, true, true});
     }
     out.push_back({GLECMA_INTRINSIC_TYPED_ARRAY, "@@species", {false, true, false}, true, false});
     out.push_back({GLECMA_INTRINSIC_ARRAY_BUFFER, "@@species", {false, true, false}, true, false});

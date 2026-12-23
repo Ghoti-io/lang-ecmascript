@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -2767,7 +2767,7 @@
+   (void)glecma_handle_get(agent, held, &object_now);
+   (void)glecma_handle_get(agent, cell, &cell_now);
+   (void)glecma_handle_get(agent, proto, &proto_now);
+-  if (!glecma_cell_value_valid(agent, cell_now) || glecma_object_prototype_word(object_now) != proto_now) {
++  if (!glecma_cell_value_valid(agent, cell_now)) {
+     return false;
+   }
+   // An array that is out of bounds has the length 0.
