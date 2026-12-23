@@ -152,7 +152,7 @@ GLECMA_Result glecma_array_buffer_create(GLECMA_Agent * agent, GLECMA_Handle pro
     return *out_answer == GLECMA_BLOCK_OOM ? GLECMA_ERR_OOM : *out_answer == GLECMA_BLOCK_LIMIT ? GLECMA_ERR_LIMIT
                                                                                                 : GLECMA_OK;
   }
-  tail_of(agent, glecma_hv(agent, *out))->block = block;
+  glecma_buffer_put_block(agent, glecma_hv(agent, *out), block);
   return GLECMA_OK;
 }
 
@@ -173,6 +173,10 @@ GLECMA_DataBlock * glecma_buffer_move_out(GLECMA_Agent * agent, GLECMA_Value buf
     t->block = NULL;
   }
   return block;
+}
+
+void glecma_buffer_put_block(GLECMA_Agent * agent, GLECMA_Value buffer, GLECMA_DataBlock * block) {
+  tail_of(agent, buffer)->block = block;
 }
 
 // The key is compared before anything changes (clause 25.1.3.5 steps 2 and 3).

@@ -209,3 +209,16 @@ GLECMA_KERNEL(array_join_copy, glecma_kernel_array_join_copy, POLLED, STRING_COD
 GLECMA_KERNEL(array_compare_default, glecma_kernel_array_compare_default, POLLED, STRING_CODE_UNITS, 2, NONE, OBJECT, NONE)
 GLECMA_KERNEL(array_copy_run, glecma_kernel_array_copy_run, POLLED, ELEMENTS, 6, ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(array_fill_run, glecma_kernel_array_fill_run, POLLED, ELEMENTS, 4, ALLOC, OBJECT, OBJECT)
+
+/* ---- ArrayBuffer (clause 25.1) -------------------------------------------------------------------------------- */
+GLECMA_KERNEL(arraybuffer_is_view, glecma_kernel_arraybuffer_is_view, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
+GLECMA_KERNEL(arraybuffer_get_byte_length, glecma_kernel_arraybuffer_get_byte_length, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(arraybuffer_get_max_byte_length, glecma_kernel_arraybuffer_get_max_byte_length, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(arraybuffer_get_resizable, glecma_kernel_arraybuffer_get_resizable, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(arraybuffer_get_detached, glecma_kernel_arraybuffer_get_detached, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(arraybuffer_length, glecma_kernel_arraybuffer_length, BOUNDED, NONE, 1, ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(arraybuffer_max_length, glecma_kernel_arraybuffer_max_length, BOUNDED, NONE, 1, ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(arraybuffer_allocate, glecma_kernel_arraybuffer_allocate, POLLED, BYTES, 3, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(arraybuffer_resize, glecma_kernel_arraybuffer_resize, POLLED, BYTES, 2, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(arraybuffer_transfer, glecma_kernel_arraybuffer_transfer, POLLED, BYTES, 4, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(arraybuffer_copy, glecma_kernel_arraybuffer_copy, POLLED, BYTES, 6, ALLOC, OBJECT, OBJECT)

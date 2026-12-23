@@ -44,9 +44,7 @@
  * getter, a coercion, an iterator step or a callback passed to a built-in is paused at and the answer must not change.
  *
  * The host's `$262` (INTERPRETING.md; the members the command-line host of the public API will have): `createRealm`,
- * `evalScript`, `gc`, `global`, `detachArrayBuffer` (a stub until ArrayBuffer exists: it ends the run with the
- * unsupported reason, so a pair that reaches it is pending and never passes) and `IsHTMLDDA`, a callable object with the
- * [[IsHTMLDDA]] slot of Annex B.3.6 whose call answers null. `$262.agent` arrives with the agents' story.
+ * `evalScript`, `gc`, `global`, `detachArrayBuffer` and `IsHTMLDDA`, a callable object with the [[IsHTMLDDA]] slot of Annex B.3.6 whose call answers null. `$262.agent` arrives with the agents' story.
  * `--extensions off` (the default) makes every realm without the extensions of src/realm/extensions.def, the
  * edition score; `--extensions on` leaves them on, the default-on run printed beside it.
  */
@@ -60,6 +58,7 @@
 #include "heap/heap.h"
 #include "interp/interp.h"
 #include "key/key.h"
+#include "object/buffer_object.h"
 #include "object/function.h"
 #include "object/host.h"
 #include "object/islots.h"
@@ -199,18 +198,24 @@ static GLECMA_Result native_gc(GLECMA_Agent * agent, GLECMA_Handle callee, GLECM
   return glecma_done_value(agent, out, GLECMA_UNDEFINED, failure);
 }
 
-// $262.detachArrayBuffer(buffer): DetachArrayBuffer through the engine. The engine has no ArrayBuffer until the story that
-// builds it, so until then this is a stub that ends the run with the unsupported reason: a pair that reaches it is
-// pending for that story and cannot pass by calling a function that does nothing.
+// $262.detachArrayBuffer(buffer): DetachArrayBuffer (clause 25.1.3.5) with no key; it answers null. A value that is no
+// ArrayBuffer is a TypeError.
 static GLECMA_Result native_detach_array_buffer(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
     GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
   (void)callee;
   (void)this_value;
-  (void)arguments;
-  (void)out;
-  (void)failure;
-  glecma_interp_note_unsupported(agent, "$262.detachArrayBuffer needs ArrayBuffer (M4 s11)");
-  return GLECMA_ERR_UNSUPPORTED;
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  GLECMA_Handle buffer;
+  (void)glecma_slots_get(agent, arguments, 0, &v);
+  GLECMA_Result r = glecma_handle_new(agent, v, &buffer, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  if (!glecma_value_is_array_buffer(agent, v)) {
+    return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL, failure);
+  }
+  r = glecma_buffer_detach(agent, buffer, NULL, out, failure);
+  return r == GLECMA_OK && out->completion == GLECMA_DONE ? glecma_done_value(agent, out, GLECMA_NULL, failure) : r;
 }
 
 // $262.IsHTMLDDA: a callable object whose type has the [[IsHTMLDDA]] slot; called, it answers null (INTERPRETING.md

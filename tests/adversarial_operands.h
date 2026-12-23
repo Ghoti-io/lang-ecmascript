@@ -44,6 +44,9 @@ static const char * const glecma_adversarial_operands[] = {
   "(function () { var a = [3, , 1]; Object.setPrototypeOf(a, {__proto__: Array.prototype, get 1() { a.length = 1; return 2; }});"
   " a.constructor = {[Symbol.species]: function () { return Object.freeze({}); }}; return a; })()",
   "(function (x, i, o) { if (o) { o.length = 0; } return -1; })",
+  // a buffer, one that is detached, and one whose conversion takes its bytes away
+  "new ArrayBuffer(8)", "(function () { var b = new ArrayBuffer(8, {maxByteLength: 16}); b.transfer(); return b; })()",
+  "(function () { var b = new ArrayBuffer(8, {maxByteLength: 16}); b.valueOf = function () { b.resize(0); return 1; }; return b; })()",
   // callback exits: conversions and callbacks that throw
   "({valueOf: function () { throw new Error('v'); }, toString: function () { throw new Error('s'); }})",
   "({get length() { throw new Error('l'); }})",

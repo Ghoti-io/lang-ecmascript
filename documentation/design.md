@@ -1760,7 +1760,7 @@ with the Module goal.
 (`tests/t262/t262_exec.c`, test-only code outside `src/`). The host makes a fresh world and realm per pair (every
 extension off and the feature set empty, so the score is the edition's; `--extensions on` leaves the default realm), installs
 `print` and `$262`'s `global`, `gc`, `evalScript`, `createRealm`, `IsHTMLDDA` (a host object with the Annex B.3.6 flag) and
-`detachArrayBuffer` (which ends the run as unsupported until ArrayBuffer is built), and runs the harness files and the test as one script through the engine's entry function. It
+`detachArrayBuffer`, and runs the harness files and the test as one script through the engine's entry function. It
 reaches the engine only through the run, the uncaught exception of the agent's slot and the job mechanisms. A pair ends in one
 of three answers:
 
@@ -5143,6 +5143,20 @@ allocation, a poll, a host's callback and a return to script; a kernel takes a f
 **A NaN read from a buffer becomes the one NaN** before it is a value (`src/buffer/convert.h`). The value word keeps its tags in NaNs, so
 a payload that a program wrote as integers and read as a float would otherwise be a pointer of its choosing. A copy between two views of
 one element type moves bytes and keeps the payload.
+
+**In script** (clause 25.1; `src/builtins/routines.js`, `src/interp/kernel_buffer.c`) the order of the steps, and every step that may
+run a program's code, is the routine's; the kernels make, resize, move and copy. After each step that may run a program's code the
+routine measures the buffer again. A kernel still checks the range it is given, and declines one that is outside: a measurement that a
+routine forgot is an engine failure that a test sees, and never an address outside the block.
+
+- *The constructor* converts the length and the maximum, compares them, and only then reads the prototype. The bytes come last.
+- *`transfer`* moves the engine's own block to the new buffer: the same block when the length stays, whoever else holds a reference to
+  it, and otherwise the block resized, or a copy when somebody else reads it. A host's block is copied into one of the engine's and
+  given back. Whatever can refuse does so while the source still has its bytes.
+- *Bytes that cannot be had* are a RangeError script can catch, at once, with nothing changed: the length is past the `buffer_bytes`
+  cap or the address space, or the allocator or the budget has no room for them after a collection. No pause asks the host for more.
+  The object, the block's header and the error itself are allocations like any other, whose refusal no script sees.
+- *Work* is counted when it is done: a megabyte zeroed, copied or moved costs the fuel of a megabyte, and a refused one nothing.
 
 ## Built-ins and the suite libraries they will use
 

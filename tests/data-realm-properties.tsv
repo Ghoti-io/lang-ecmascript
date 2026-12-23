@@ -35,6 +35,7 @@ P	GLOBAL	Iterator	w-c	obj %Iterator%
 P	GLOBAL	parseFloat	w-c	obj %parseFloat%
 P	GLOBAL	parseInt	w-c	obj %parseInt%
 P	GLOBAL	Math	w-c	obj %Math%
+P	GLOBAL	ArrayBuffer	w-c	obj %ArrayBuffer%
 OBJ	%AggregateError%	proto=%Error%	callable=1	ctor=1
 P	%AggregateError%	length	--c	num 2
 P	%AggregateError%	name	--c	str AggregateError
@@ -98,6 +99,23 @@ P	%Array.prototype%	@@Symbol.unscopables	--c	object
 OBJ	%Array.prototype.values%	proto=%Function.prototype%	callable=1	ctor=0
 P	%Array.prototype.values%	length	--c	num 0
 P	%Array.prototype.values%	name	--c	str values
+OBJ	%ArrayBuffer%	proto=%Function.prototype%	callable=1	ctor=1
+P	%ArrayBuffer%	length	--c	num 1
+P	%ArrayBuffer%	name	--c	str ArrayBuffer
+P	%ArrayBuffer%	prototype	---	obj %ArrayBuffer.prototype%
+P	%ArrayBuffer%	isView	w-c	fn name=isView length=1 ctor=0
+P	%ArrayBuffer%	@@Symbol.species	--c	accessor
+OBJ	%ArrayBuffer.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%ArrayBuffer.prototype%	constructor	w-c	obj %ArrayBuffer%
+P	%ArrayBuffer.prototype%	byteLength	--c	accessor
+P	%ArrayBuffer.prototype%	slice	w-c	fn name=slice length=2 ctor=0
+P	%ArrayBuffer.prototype%	maxByteLength	--c	accessor
+P	%ArrayBuffer.prototype%	resizable	--c	accessor
+P	%ArrayBuffer.prototype%	resize	w-c	fn name=resize length=1 ctor=0
+P	%ArrayBuffer.prototype%	transfer	w-c	fn name=transfer length=0 ctor=0
+P	%ArrayBuffer.prototype%	transferToFixedLength	w-c	fn name=transferToFixedLength length=0 ctor=0
+P	%ArrayBuffer.prototype%	detached	--c	accessor
+P	%ArrayBuffer.prototype%	@@Symbol.toStringTag	--c	str ArrayBuffer
 OBJ	%ArrayIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
 P	%ArrayIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
 P	%ArrayIteratorPrototype%	@@Symbol.toStringTag	--c	str Array Iterator

@@ -6084,3 +6084,94 @@ function builtin_iterator_to_array(thisv, newTarget, callee, data, args) {
     %CreateDataPropertyOrThrow(items, n, result.value);
   }
 }
+
+// ---- ArrayBuffer (clause 25.1) --------------------------------------------------------------------------------------
+//
+// The kernels read, make and copy the bytes; the order of the steps, and every step that may run script, is here. After
+// each of those steps the buffer is measured again: a valueOf or a species constructor may have detached or resized it.
+
+// The constructor (clause 25.1.4.1). The lengths are compared before the prototype is read.
+function builtin_array_buffer(thisv, newTarget, callee, data, args, length, options) {
+  if (newTarget === undefined) {
+    %Throw("BUFFER_REQUIRES_NEW");
+  }
+  const byteLength = %Routine("to_index", length);
+  let max;
+  if (options !== null && (typeof options === "object" || typeof options === "function")) {
+    max = options.maxByteLength;
+    if (max !== undefined) {
+      max = %Routine("to_index", max);
+      if (byteLength > max) {
+        %Throw("BUFFER_PAST_MAXIMUM");
+      }
+    }
+  }
+  return %arraybuffer_allocate(byteLength, max, %Routine("proto_from_ctor", newTarget, %Get("%ArrayBuffer.prototype%")));
+}
+
+// ArrayBuffer.prototype.resize (clause 25.1.6.6).
+function builtin_array_buffer_resize(thisv, newTarget, callee, data, args, newLength) {
+  const max = %arraybuffer_max_length(thisv);
+  if (max === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const byteLength = %Routine("to_index", newLength);
+  if (%arraybuffer_length(thisv) < 0) {
+    %Throw("BUFFER_DETACHED");
+  }
+  if (byteLength > max) {
+    %Throw("BUFFER_PAST_MAXIMUM");
+  }
+  %arraybuffer_resize(thisv, byteLength);
+}
+
+// ArrayBuffer.prototype.slice (clause 25.1.6.7).
+function builtin_array_buffer_slice(thisv, newTarget, callee, data, args, start, end) {
+  const len = %arraybuffer_length(thisv);
+  if (len === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (len < 0) {
+    %Throw("BUFFER_DETACHED");
+  }
+  const first = %Routine("relative_index", start, len);
+  const final = end === undefined ? len : %Routine("relative_index", end, len);
+  const newLen = final > first ? final - first : 0;
+  const C = %Routine("species_constructor", thisv, %Get("%ArrayBuffer%"));
+  const made = %Construct(C, [newLen], C);
+  const room = %arraybuffer_length(made);
+  if (room === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (made === thisv || room < newLen) {
+    %Throw("BUFFER_SPECIES"); // a detached one has a length of -1 here
+  }
+  const currentLen = %arraybuffer_length(thisv);
+  if (currentLen < 0) {
+    %Throw("BUFFER_DETACHED");
+  }
+  if (first < currentLen) {
+    %arraybuffer_copy(made, 0, thisv, first, currentLen - first < newLen ? currentLen - first : newLen, 0);
+  }
+  return made;
+}
+
+// ArrayBuffer.prototype.transfer and transferToFixedLength (clauses 25.1.6.8 and 25.1.6.9): ArrayBufferCopyAndDetach
+// (clause 25.1.3.3). `data` is 1 for the second. A resizable buffer's own maximum bounds the new length.
+function builtin_array_buffer_transfer(thisv, newTarget, callee, data, args, newLength) {
+  let length = %arraybuffer_length(thisv);
+  if (length === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (newLength !== undefined) {
+    length = %Routine("to_index", newLength);
+  }
+  if (%arraybuffer_length(thisv) < 0) {
+    %Throw("BUFFER_DETACHED");
+  }
+  const max = data === 0 ? %arraybuffer_max_length(thisv) : undefined;
+  if (max !== undefined && length > max) {
+    %Throw("BUFFER_PAST_MAXIMUM");
+  }
+  return %arraybuffer_transfer(thisv, length, max, %Get("%ArrayBuffer.prototype%"));
+}

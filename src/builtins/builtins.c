@@ -624,6 +624,11 @@ DIRECT_BUILTIN(number_value_of, DIRECT_THIS)
 DIRECT_BUILTIN(bigint_value_of, DIRECT_THIS)
 DIRECT_BUILTIN(math_random, DIRECT_NONE)
 DIRECT_BUILTIN(string_iterator_next, DIRECT_THIS)
+DIRECT_BUILTIN(arraybuffer_is_view, DIRECT_ARGUMENT)
+DIRECT_BUILTIN(arraybuffer_get_byte_length, DIRECT_THIS)
+DIRECT_BUILTIN(arraybuffer_get_max_byte_length, DIRECT_THIS)
+DIRECT_BUILTIN(arraybuffer_get_resizable, DIRECT_THIS)
+DIRECT_BUILTIN(arraybuffer_get_detached, DIRECT_THIS)
 
 DIRECT_BUILTIN(proxy_revocable, DIRECT_PAIR)
 

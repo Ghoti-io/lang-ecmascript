@@ -35,6 +35,7 @@
 #include "interp/interp.h"
 #include "interp/kernel.h"
 #include "object/array.h"
+#include "object/buffer_object.h"
 #include "object/elements.h"
 #include "object/methods.h"
 #include "heap/heap.h"
@@ -302,7 +303,8 @@ int64_t ordinary_operation(const std::string & name) {
   return -1;
 }
 
-// The arguments of a row whose operand is an array: that array (T), a Number, false (F), a walk's list (W), a string (S).
+// The arguments of a row whose operand is an array or an ArrayBuffer: that object (T), a Number, false (F), undefined (U), a
+// walk's list (W), a string (S).
 const std::vector<const char *> * elements_row(const Row & row) {
   static const std::map<std::string, std::vector<const char *>> list = {
       {"array_next_index", {"T", "1", "4294967294", "W"}},
@@ -310,6 +312,10 @@ const std::vector<const char *> * elements_row(const Row & row) {
       {"array_join_copy", {"T", "S"}},
       {"array_copy_run", {"T", "0", "T", "0", "50000", "F"}},
       {"array_fill_run", {"T", "0", "7", "50000"}},
+      {"arraybuffer_allocate", {"1000000", "U", "T"}},
+      {"arraybuffer_resize", {"T", "2000000"}},
+      {"arraybuffer_transfer", {"T", "2000000", "U", "T"}},
+      {"arraybuffer_copy", {"T", "1", "T", "0", "999999", "0"}},
   };
   const auto found = list.find(row.id);
   return found == list.end() ? nullptr : &found->second;
@@ -400,6 +406,13 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
     }
     GLECMA_Handle h = GLECMA_NO_HANDLE;
     EXPECT_EQ(glecma_array_create(agent, 0, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_OK);
+    return h;
+  }
+  if (row.operand.rfind("bytes_", 0) == 0) {
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    GLECMA_BlockAnswer answer = GLECMA_BLOCK_REFUSED;
+    EXPECT_EQ(glecma_array_buffer_create(agent, GLECMA_NO_HANDLE, row.units, row.units * 4u, &h, &answer, nullptr), GLECMA_OK);
+    EXPECT_EQ(answer, GLECMA_BLOCK_DONE);
     return h;
   }
   if (row.operand == "elements_sparse") {
@@ -506,6 +519,8 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
       s.emit(GLECMA_OP_LoadThis, {slot});
     } else if (a[0] == 'F') {
       s.emit(GLECMA_OP_LoadFalse, {slot});
+    } else if (a[0] == 'U') {
+      s.emit(GLECMA_OP_LoadUndefined, {slot});
     } else if (a[0] == 'S') {
       s.emit(GLECMA_OP_LoadConst, {slot, static_cast<int64_t>(s.string("ab"))});
     } else if (a[0] == 'W') {
@@ -611,10 +626,11 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
       continue;  // a kernel that does not allocate has no memory refusal to take
     }
     if (row.units < 4096 || row.operand == "string_key" || row.id == "string_trim" || row.id == "string_to_key" ||
-        row.id == "array_truncate" || row.id == "array_join_enter" || row.id == "array_copy_run" || row.id == "array_fill_run") {
+        row.id == "array_truncate" || row.id == "array_join_enter" || row.id == "array_copy_run" || row.id == "array_fill_run" ||
+        row.id == "arraybuffer_copy") {
       // A kernel whose allocation is one small fixed object (units below the budget; the link of a join; the empty string trim makes of white
-      // space; an atom table's first build; a shape whose `length` is not writable; none, for a run over places that are
-      // there) is not refused by a budget
+      // space; an atom table's first build; a shape whose `length` is not writable; none, for a run over places or
+      // bytes that are there) is not refused by a budget
       // sized for the large operands; its refusal is taken by the allocation-failure sweeps of the built-ins that
       // call it.
       continue;

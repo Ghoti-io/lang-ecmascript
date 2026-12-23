@@ -935,3 +935,34 @@ GLECMA_FUNCTION(MATH_F16ROUND, M, DATA, UNIT, MATH, "f16round", "f16round", 1, W
 GLECMA_FUNCTION(MATH_SUM_PRECISE, M, DATA, UNIT, MATH, "sumPrecise", "sumPrecise", 1, WC,
     builtin_math_sum_precise, NONE, 0, NONE, NO, NULL, NULL)
 GLECMA_VALUE(M, MATH, "@@toStringTag", C, STRING("Math"), NULL, NULL)
+
+/* ---- ArrayBuffer (clause 25.1) --------------------------------------------------------------------------------- */
+/* The keys of ArrayBuffer, the typed arrays and DataView are in the order V8 makes them, which the edition leaves open. */
+GLECMA_OBJECT(AB, ARRAY_BUFFER, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(AB, ARRAY_BUFFER_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
+
+GLECMA_FUNCTION(ARRAY_BUFFER, AB, DATA, CTOR, GLOBAL, "ArrayBuffer", "ArrayBuffer", 1, WC,
+    builtin_array_buffer, ARRAY_BUFFER, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(AB, ARRAY_BUFFER, "prototype", NONE, INTRINSIC(ARRAY_BUFFER_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(ARRAY_BUFFER_IS_VIEW, AB, DATA, DIRECT, ARRAY_BUFFER, "isView", "isView", 1, WC,
+    builtin_kernel_arraybuffer_is_view, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(ARRAY_BUFFER_GET_SPECIES, AB, GETTER, UNIT, ARRAY_BUFFER, "@@species", "get [Symbol.species]", 0, C,
+    builtin_array_get_species, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(AB, ARRAY_BUFFER_PROTOTYPE, "constructor", WC, INTRINSIC(ARRAY_BUFFER), NULL, NULL)
+GLECMA_FUNCTION(ARRAY_BUFFER_PROTOTYPE_BYTE_LENGTH, AB, GETTER, DIRECT, ARRAY_BUFFER_PROTOTYPE, "byteLength", "get byteLength", 0,
+    C, builtin_kernel_arraybuffer_get_byte_length, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(ARRAY_BUFFER_PROTOTYPE_SLICE, AB, DATA, UNIT, ARRAY_BUFFER_PROTOTYPE, "slice", "slice", 2, WC,
+    builtin_array_buffer_slice, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ARRAY_BUFFER_PROTOTYPE_MAX_BYTE_LENGTH, AB, GETTER, DIRECT, ARRAY_BUFFER_PROTOTYPE, "maxByteLength",
+    "get maxByteLength", 0, C, builtin_kernel_arraybuffer_get_max_byte_length, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(ARRAY_BUFFER_PROTOTYPE_RESIZABLE, AB, GETTER, DIRECT, ARRAY_BUFFER_PROTOTYPE, "resizable", "get resizable", 0, C,
+    builtin_kernel_arraybuffer_get_resizable, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(ARRAY_BUFFER_PROTOTYPE_RESIZE, AB, DATA, UNIT, ARRAY_BUFFER_PROTOTYPE, "resize", "resize", 1, WC,
+    builtin_array_buffer_resize, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ARRAY_BUFFER_PROTOTYPE_TRANSFER, AB, DATA, UNIT, ARRAY_BUFFER_PROTOTYPE, "transfer", "transfer", 0, WC,
+    builtin_array_buffer_transfer, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ARRAY_BUFFER_PROTOTYPE_TRANSFER_TO_FIXED_LENGTH, AB, DATA, UNIT, ARRAY_BUFFER_PROTOTYPE, "transferToFixedLength",
+    "transferToFixedLength", 0, WC, builtin_array_buffer_transfer, NONE, 1, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ARRAY_BUFFER_PROTOTYPE_DETACHED, AB, GETTER, DIRECT, ARRAY_BUFFER_PROTOTYPE, "detached", "get detached", 0, C,
+    builtin_kernel_arraybuffer_get_detached, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(AB, ARRAY_BUFFER_PROTOTYPE, "@@toStringTag", C, STRING("ArrayBuffer"), NULL, NULL)

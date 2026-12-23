@@ -57,8 +57,8 @@ GLECMA_INTERNAL_API const GRHEAP_Type * glecma_array_buffer_heap_type(void);
 GLECMA_INTERNAL_API GLECMA_Result glecma_array_buffer_create(GLECMA_Agent * agent, GLECMA_Handle proto, uint64_t length,
     uint64_t max_length, GLECMA_Handle * out, GLECMA_BlockAnswer * out_answer, GLECMA_Failure * failure);
 
-/** @brief An ArrayBuffer object over a block the caller holds, whose reference it takes on success. The block's payer is
- *  the agent's context, or nobody. */
+/** @brief An ArrayBuffer object over a block the caller holds, whose reference it takes on success; or, with a NULL block, one
+ *  that is detached until it is given one. The block's payer is the agent's context, or nobody. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_array_buffer_of_block(GLECMA_Agent * agent, GLECMA_Handle proto,
     GLECMA_DataBlock * block, uint64_t max_length, GLECMA_Handle * out, GLECMA_Failure * failure);
 
@@ -85,6 +85,10 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_buffer_take(GLECMA_Agent * agent, GLECM
 /** @brief Moves the buffer's block to the caller, its payer unchanged, and leaves the buffer detached: no key is asked.
  *  Plain C. */
 GLECMA_INTERNAL_API GLECMA_DataBlock * glecma_buffer_move_out(GLECMA_Agent * agent, GLECMA_Value buffer);
+
+/** @brief Gives a buffer that has no block one, with the reference the caller holds. The block's payer is as for
+ *  ::glecma_array_buffer_of_block. Plain C. */
+GLECMA_INTERNAL_API void glecma_buffer_put_block(GLECMA_Agent * agent, GLECMA_Value buffer, GLECMA_DataBlock * block);
 
 /** @brief Resizes the buffer's block (::glecma_block_resize) to at most the buffer's maximum. A GC point; `poll` hears of
  *  the bytes copied when others hold the block. ::GLECMA_BLOCK_REFUSED for a detached buffer. */

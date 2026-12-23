@@ -104,3 +104,7 @@ GLECMA_ERROR(NORMALIZATION_FORM, "RangeError", "the normalization form must be N
 GLECMA_ERROR(REDUCE_OF_EMPTY_ARRAY, "TypeError", "Reduce of empty array with no initial value")
 GLECMA_ERROR(INDEX_OUT_OF_RANGE, "RangeError", "the index is outside the array")
 GLECMA_ERROR(STRING_LENGTH, "RangeError", "Invalid string length")
+GLECMA_ERROR(BUFFER_REQUIRES_NEW, "TypeError", "this constructor requires 'new'")
+GLECMA_ERROR(BUFFER_DETACHED, "TypeError", "the buffer is detached")
+GLECMA_ERROR(BUFFER_PAST_MAXIMUM, "RangeError", "the length is greater than the buffer's maximum")
+GLECMA_ERROR(BUFFER_SPECIES, "TypeError", "the species constructor's buffer is detached, too short, or the same buffer")

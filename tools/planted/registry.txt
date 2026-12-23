@@ -627,3 +627,4 @@
 601|the-funnel-counts-no-pressure|the bytes of a new block are not counted, so buffers dropped in a loop are never collected|601-the-funnel-counts-no-pressure.patch|test-quiet
 738|an-adoption-counts-no-pressure|the bytes of an adopted block are not counted, so buffers received in a loop are never collected|738-an-adoption-counts-no-pressure.patch|test-quiet
 608|the-detach-key-is-not-compared|a buffer is detached by any key at all, so a script takes memory its host still uses|608-the-detach-key-is-not-compared.patch|test-quiet
+740|buffer-slice-measures-once|ArrayBuffer.prototype.slice copies by the length it read before the species constructor ran|740-buffer-slice-measures-once.patch|test-quiet

@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -6146,7 +6146,7 @@
+   if (made === thisv || room < newLen) {
+     %Throw("BUFFER_SPECIES"); // a detached one has a length of -1 here
+   }
+-  const currentLen = %arraybuffer_length(thisv);
++  const currentLen = len;
+   if (currentLen < 0) {
+     %Throw("BUFFER_DETACHED");
+   }

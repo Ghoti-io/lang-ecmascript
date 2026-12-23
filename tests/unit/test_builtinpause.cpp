@@ -423,6 +423,11 @@ const LongWalk long_walks[] = {
     {"var a = s.slice(0, 9000).split('');", "a.concat(5).length", "9001", 2},
     {"var a = s.slice(0, 9000).split('');", "a.fill(3)[8999]", "3", 2},
     {"var a = s.slice(0, 9000).split('');", "a.copyWithin(5, 0).length", "9000", 2},
+    // The bytes of a buffer: made, zeroed, copied, moved to a block of another length.
+    {"var b = 0;", "new ArrayBuffer(9000).byteLength", "9000", 2},
+    {"var b = new ArrayBuffer(9000, {maxByteLength: 90000});", "b.resize(18000); b.byteLength", "18000", 2},
+    {"var b = new ArrayBuffer(9000, {maxByteLength: 90000});", "b.slice().byteLength + b.byteLength", "18000", 4},
+    {"var b = new ArrayBuffer(9000, {maxByteLength: 90000});", "b.transfer(18000).byteLength + '/' + b.byteLength", "18000/0", 2},
     {"var a = [s, t, s, t];", "a.join(s).length", "917504", 200},
     {"var a = [s + 'b', t + 'a'];", "a.sort()[0] === t + 'a'", "true", 30},
     // Those of a sparse array, whose indices are put in order.

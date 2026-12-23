@@ -30,7 +30,7 @@
 # to M2 or to done; a row never leaves.
 %AggregateError%	AGGREGATE_ERROR	table	-	M4 s2 done
 %Array%	ARRAY	table	-	M2
-%ArrayBuffer%	ARRAY_BUFFER	table	-	M4 s11
+%ArrayBuffer%	ARRAY_BUFFER	table	-	M4 s11 done
 %ArrayIteratorPrototype%	ARRAY_ITERATOR_PROTOTYPE	table	-	M2
 %AsyncFromSyncIteratorPrototype%	ASYNC_FROM_SYNC_ITERATOR_PROTOTYPE	table	-	M3
 %AsyncFunction%	ASYNC_FUNCTION	table	-	M4 s8 done
@@ -104,7 +104,7 @@
 %unescape%	UNESCAPE	table	-	M4 s2
 %AggregateError.prototype%	AGGREGATE_ERROR_PROTOTYPE	named	-	M4 s2 done
 %Array.prototype%	ARRAY_PROTOTYPE	named	-	M2
-%ArrayBuffer.prototype%	ARRAY_BUFFER_PROTOTYPE	named	-	M4 s11
+%ArrayBuffer.prototype%	ARRAY_BUFFER_PROTOTYPE	named	-	M4 s11 done
 %AsyncFunction.prototype%	ASYNC_FUNCTION_PROTOTYPE	named	-	M3
 %AsyncGeneratorFunction.prototype%	ASYNC_GENERATOR_FUNCTION_PROTOTYPE	named	-	M3
 %BigInt.prototype%	BIG_INT_PROTOTYPE	named	-	M2

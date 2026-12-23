@@ -298,7 +298,7 @@ struct Tracked {
 
 // Whether an operand's own script writes to an object: an accessor or a conversion that changes a length.
 bool writes_by_itself(const std::string & operand) {
-  for (const char * write : {".push(", "o.length = 0", "a.length = 1"}) {
+  for (const char * write : {".push(", "o.length = 0", "a.length = 1", "b.resize(0)"}) {
     if (operand.find(write) != std::string::npos) {
       return true;
     }

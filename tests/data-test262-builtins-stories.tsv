@@ -55,7 +55,6 @@ test/built-ins/Array/fromAsync/asyncitems-iterator-null.js	10	needs regular expr
 test/built-ins/Array/fromAsync/asyncitems-iterator-promise.js	10	needs regular expressions
 test/built-ins/Array/fromAsync/asyncitems-operations.js	10	needs regular expressions
 test/built-ins/Array/fromAsync/mapfn-result-awaited-once-per-iteration.js	10	needs regular expressions
-test/built-ins/Array/fromAsync/asyncitems-arraybuffer.js	11	needs ArrayBuffer
 test/built-ins/Object/defineProperty/15.2.3.6-4-591.js	12	constructs a Date
 test/built-ins/global/S10.2.3_A1.3_T3.js	12	needs Date, or the whole global object with it
 test/built-ins/Proxy/defineProperty/trap-is-null-target-is-proxy.js	10	holds a regular expression literal
@@ -78,3 +77,4 @@ test/built-ins/Array/prototype/findLast/predicate-is-not-callable-throws.js	10	n
 test/built-ins/Array/prototype/findLastIndex/predicate-is-not-callable-throws.js	10	needs regular expressions
 test/built-ins/Array/prototype/sort/comparefn-nonfunction-call-throws.js	10	needs regular expressions
 test/built-ins/Array/prototype/toSorted/comparefn-not-a-function.js	10	needs regular expressions
+test/built-ins/ArrayBuffer/prototype/slice/this-is-sharedarraybuffer.js	13	makes a SharedArrayBuffer where assert.throws hides that there is none

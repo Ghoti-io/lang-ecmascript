@@ -125,6 +125,7 @@ struct Machine {
   // A fault kind and count refuse that allocation of the run (as in test_interp's sweep); a pause for memory is answered
   // with the limit the world started with.
   uint64_t pauses = 0;
+  uint64_t fault_left = 0; // after a run with a fault: how many allocations short of it the run ended, 0 when it fired
   bool keep_pending = false; // leave the uncaught exception in the agent for the test to read
   bool resume_pauses = true; // false: a paused run is returned as it is, and the machine is done with
   bool opaque_natives = false; // the programs call natives that run script, whose C frames a poll sees
@@ -163,6 +164,7 @@ struct Machine {
       out.result = grcore_resume(w.ctx, &out.outcome);
     }
     if (fault != GLECMA_FAULT_NONE) {
+      fault_left = w.agent->fault.countdown;
       (void)glecma_agent_set_alloc_fault(w.agent, GLECMA_FAULT_NONE, 0);
     }
     out.reason = glecma_interp_reason(w.agent);

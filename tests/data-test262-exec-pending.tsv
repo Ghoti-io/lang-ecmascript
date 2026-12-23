@@ -17,7 +17,6 @@ test/language/expressions/dynamic-import/	*	import() and import.meta (M5)	M5 s8
 test/language/expressions/import.meta/	*	import() and import.meta (M5)	M5 s8
 test/language/module-code/ambiguous-export-bindings/	*	module resolution (M5)	M5 s8
 test/language/module-code/namespace/	*	module resolution (M5)	M5 s8
-test/language/statements/class/subclass/builtin-objects/ArrayBuffer/	*	outside the table: ArrayBuffer	M4 (the story of that built-in's group)
 test/language/statements/class/subclass/builtin-objects/DataView/	*	outside the table: DataView	M4 (the story of that built-in's group)
 test/language/statements/class/subclass/builtin-objects/Date/	*	outside the table: Date	M4 (the story of that built-in's group)
 test/language/statements/class/subclass/builtin-objects/Map/	*	outside the table: Map	M4 (the story of that built-in's group)
@@ -32,7 +31,6 @@ test/language/expressions/assignmenttargettype/direct-import.meta.js	*	import() 
 test/language/expressions/assignmenttargettype/direct-importcall.js	*	import() and import.meta (M5)	M5 s8
 test/language/expressions/assignmenttargettype/parenthesized-import.meta.js	*	import() and import.meta (M5)	M5 s8
 test/language/expressions/assignmenttargettype/parenthesized-importcall.js	*	import() and import.meta (M5)	M5 s8
-test/language/expressions/class/subclass-builtins/subclass-ArrayBuffer.js	*	outside the table: ArrayBuffer	M4 (the story of that built-in's group)
 test/language/expressions/class/subclass-builtins/subclass-BigInt64Array.js	*	outside the table: BigInt64Array	M4 (the story of that built-in's group)
 test/language/expressions/class/subclass-builtins/subclass-BigUint64Array.js	*	outside the table: BigUint64Array	M4 (the story of that built-in's group)
 test/language/expressions/class/subclass-builtins/subclass-DataView.js	*	outside the table: DataView	M4 (the story of that built-in's group)
@@ -273,7 +271,6 @@ test/language/statementList/eval-fn-regexp-literal-flags.js	*	not built: RegExpL
 test/language/statementList/eval-fn-regexp-literal.js	*	not built: RegExpLiteral	M4 s10 (RegExp: a literal creates a RegExp object)
 test/language/statementList/fn-regexp-literal-flags.js	*	not built: RegExpLiteral	M4 s10 (RegExp: a literal creates a RegExp object)
 test/language/statementList/fn-regexp-literal.js	*	not built: RegExpLiteral	M4 s10 (RegExp: a literal creates a RegExp object)
-test/language/statements/class/subclass-builtins/subclass-ArrayBuffer.js	*	outside the table: ArrayBuffer	M4 (the story of that built-in's group)
 test/language/statements/class/subclass-builtins/subclass-BigInt64Array.js	*	outside the table: BigInt64Array	M4 (the story of that built-in's group)
 test/language/statements/class/subclass-builtins/subclass-BigUint64Array.js	*	outside the table: BigUint64Array	M4 (the story of that built-in's group)
 test/language/statements/class/subclass-builtins/subclass-DataView.js	*	outside the table: DataView	M4 (the story of that built-in's group)
