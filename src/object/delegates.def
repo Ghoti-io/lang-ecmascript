@@ -236,3 +236,4 @@ GLECMA_DELEGATE(TYPED_ARRAY_SPECIES_CREATE, "typed_array_species_create", 2, "im
 GLECMA_DELEGATE(TYPED_ARRAY_ELEMENT_VALUE, "typed_array_element_value", 2, "image:builtin_typed_array_fill")
 GLECMA_DELEGATE(TYPED_ARRAY_SORT_INTO, "typed_array_sort_into", 4, "image:builtin_typed_array_sort")
 GLECMA_DELEGATE(TYPED_ARRAY_COPY, "typed_array_copy", 3, "image:builtin_typed_array_with")
+GLECMA_DELEGATE(DATA_VIEW_CHECK, "data_view_check", 3, "image:builtin_data_view_get")

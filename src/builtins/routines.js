@@ -6799,3 +6799,88 @@ function builtin_typed_array_values(thisv, newTarget, callee, data) {
   %Routine("typed_array_validate", thisv);
   return %Routine("array_iterator", thisv, data + 3);
 }
+
+// ---- DataView (clause 25.3) ------------------------------------------------------------------------------------------
+
+// The constructor (clause 25.3.2.1). The buffer is measured again after the prototype is read.
+function builtin_data_view(thisv, newTarget, callee, data, args, buffer, byteOffset, byteLength) {
+  if (newTarget === undefined) {
+    %Throw("BUFFER_REQUIRES_NEW");
+  }
+  if (%arraybuffer_length(buffer) === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const offset = %Routine("to_index", byteOffset);
+  let bytes = %arraybuffer_length(buffer);
+  if (bytes < 0) {
+    %Throw("BUFFER_DETACHED");
+  }
+  if (offset > bytes) {
+    %Throw("VIEW_START");
+  }
+  let length;
+  if (byteLength !== undefined) {
+    length = %Routine("to_index", byteLength);
+    if (offset + length > bytes) {
+      %Throw("VIEW_LENGTH");
+    }
+  } else if (%arraybuffer_max_length(buffer) === undefined) {
+    length = bytes - offset;
+  }
+  const proto = %Routine("proto_from_ctor", newTarget, %Get("%DataView.prototype%"));
+  bytes = %arraybuffer_length(buffer);
+  if (bytes < 0) {
+    %Throw("BUFFER_DETACHED");
+  }
+  if (offset > bytes) {
+    %Throw("VIEW_START");
+  }
+  if (length !== undefined && offset + length > bytes) {
+    %Throw("VIEW_LENGTH");
+  }
+  return %dataview_create(buffer, offset, length, proto);
+}
+
+// GetViewValue and SetViewValue (clauses 25.3.1.6 and 25.3.1.7) after the conversions: the view is measured, and the index
+// looked at.
+function _routine_data_view_check(view, index, kind) {
+  const bytes = %dataview_length(view);
+  if (bytes < 0) {
+    %Throw("VIEW_OUT_OF_BOUNDS");
+  }
+  if (index + %typedarray_width(kind) > bytes) {
+    %Throw("VIEW_INDEX");
+  }
+}
+
+// DataView.prototype.getInt8 and its like (clause 25.3.4). `data` is the element type.
+function builtin_data_view_get(thisv, newTarget, callee, data, args, byteOffset, littleEndian) {
+  if (%dataview_length(thisv) === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const index = %Routine("to_index", byteOffset);
+  %Routine("data_view_check", thisv, index, data);
+  return %dataview_get(thisv, index, !!littleEndian, data);
+}
+
+// DataView.prototype.setInt8 and its like, of a Number.
+function builtin_data_view_set(thisv, newTarget, callee, data, args, byteOffset, value, littleEndian) {
+  if (%dataview_length(thisv) === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const index = %Routine("to_index", byteOffset);
+  const number = +value;
+  %Routine("data_view_check", thisv, index, data);
+  %dataview_set(thisv, index, number, !!littleEndian, data);
+}
+
+// DataView.prototype.setBigInt64 and setBigUint64.
+function builtin_data_view_set_big(thisv, newTarget, callee, data, args, byteOffset, value, littleEndian) {
+  if (%dataview_length(thisv) === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const index = %Routine("to_index", byteOffset);
+  const number = %Routine("to_bigint", value);
+  %Routine("data_view_check", thisv, index, data);
+  %dataview_set(thisv, index, number, !!littleEndian, data);
+}

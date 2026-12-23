@@ -115,3 +115,5 @@ GLECMA_ERROR(TYPED_ARRAY_ABSTRACT, "TypeError", "TypedArray is an abstract const
 GLECMA_ERROR(TYPED_ARRAY_CONTENT, "TypeError", "BigInt elements and Number elements do not mix")
 GLECMA_ERROR(TYPED_ARRAY_TOO_SHORT, "TypeError", "the constructor made a typed array that is too short")
 GLECMA_ERROR(TYPED_ARRAY_OFFSET, "RangeError", "the elements do not fit at that offset")
+GLECMA_ERROR(VIEW_START, "RangeError", "the offset is outside the buffer")
+GLECMA_ERROR(VIEW_INDEX, "RangeError", "the element at that offset is not inside the view")

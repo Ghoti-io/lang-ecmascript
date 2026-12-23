@@ -48,6 +48,7 @@ P	GLOBAL	BigUint64Array	w-c	obj %BigUint64Array%
 P	GLOBAL	Float16Array	w-c	obj %Float16Array%
 P	GLOBAL	Float32Array	w-c	obj %Float32Array%
 P	GLOBAL	Float64Array	w-c	obj %Float64Array%
+P	GLOBAL	DataView	w-c	obj %DataView%
 OBJ	%AggregateError%	proto=%Error%	callable=1	ctor=1
 P	%AggregateError%	length	--c	num 2
 P	%AggregateError%	name	--c	str AggregateError
@@ -197,6 +198,38 @@ OBJ	%Boolean.prototype%	proto=%Object.prototype%	callable=0	ctor=0
 P	%Boolean.prototype%	constructor	w-c	obj %Boolean%
 P	%Boolean.prototype%	toString	w-c	fn name=toString length=0 ctor=0
 P	%Boolean.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
+OBJ	%DataView%	proto=%Function.prototype%	callable=1	ctor=1
+P	%DataView%	length	--c	num 1
+P	%DataView%	name	--c	str DataView
+P	%DataView%	prototype	---	obj %DataView.prototype%
+OBJ	%DataView.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%DataView.prototype%	constructor	w-c	obj %DataView%
+P	%DataView.prototype%	buffer	--c	accessor
+P	%DataView.prototype%	byteLength	--c	accessor
+P	%DataView.prototype%	byteOffset	--c	accessor
+P	%DataView.prototype%	getInt8	w-c	fn name=getInt8 length=1 ctor=0
+P	%DataView.prototype%	setInt8	w-c	fn name=setInt8 length=2 ctor=0
+P	%DataView.prototype%	getUint8	w-c	fn name=getUint8 length=1 ctor=0
+P	%DataView.prototype%	setUint8	w-c	fn name=setUint8 length=2 ctor=0
+P	%DataView.prototype%	getInt16	w-c	fn name=getInt16 length=1 ctor=0
+P	%DataView.prototype%	setInt16	w-c	fn name=setInt16 length=2 ctor=0
+P	%DataView.prototype%	getUint16	w-c	fn name=getUint16 length=1 ctor=0
+P	%DataView.prototype%	setUint16	w-c	fn name=setUint16 length=2 ctor=0
+P	%DataView.prototype%	getInt32	w-c	fn name=getInt32 length=1 ctor=0
+P	%DataView.prototype%	setInt32	w-c	fn name=setInt32 length=2 ctor=0
+P	%DataView.prototype%	getUint32	w-c	fn name=getUint32 length=1 ctor=0
+P	%DataView.prototype%	setUint32	w-c	fn name=setUint32 length=2 ctor=0
+P	%DataView.prototype%	getFloat16	w-c	fn name=getFloat16 length=1 ctor=0
+P	%DataView.prototype%	setFloat16	w-c	fn name=setFloat16 length=2 ctor=0
+P	%DataView.prototype%	getFloat32	w-c	fn name=getFloat32 length=1 ctor=0
+P	%DataView.prototype%	setFloat32	w-c	fn name=setFloat32 length=2 ctor=0
+P	%DataView.prototype%	getFloat64	w-c	fn name=getFloat64 length=1 ctor=0
+P	%DataView.prototype%	setFloat64	w-c	fn name=setFloat64 length=2 ctor=0
+P	%DataView.prototype%	getBigInt64	w-c	fn name=getBigInt64 length=1 ctor=0
+P	%DataView.prototype%	setBigInt64	w-c	fn name=setBigInt64 length=2 ctor=0
+P	%DataView.prototype%	getBigUint64	w-c	fn name=getBigUint64 length=1 ctor=0
+P	%DataView.prototype%	setBigUint64	w-c	fn name=setBigUint64 length=2 ctor=0
+P	%DataView.prototype%	@@Symbol.toStringTag	--c	str DataView
 OBJ	%Error%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Error%	length	--c	num 1
 P	%Error%	name	--c	str Error

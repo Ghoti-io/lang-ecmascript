@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_buffer.c
++++ b/src/interp/kernel_buffer.c
+@@ -697,7 +697,7 @@
+     return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
+   }
+   const GLECMA_Witness w = glecma_witness_of_view(call->agent, v, GLECMA_LENGTH_SEQ_CST);
+-  return w.out_of_bounds ? glecma_kernel_throw(call, GLECMA_ERROR_CODE_VIEW_OUT_OF_BOUNDS, NULL)
++  return w.out_of_bounds ? done(call, glecma_number(0.0))
+                          : done(call, glecma_number(offset ? (double)w.start : (double)w.length));
+ }
+ 

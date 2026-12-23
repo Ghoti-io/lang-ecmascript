@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_buffer.c
++++ b/src/interp/kernel_buffer.c
+@@ -731,7 +731,7 @@
+   }
+   *w = glecma_witness_of_view(call->agent, operand(call, 0), GLECMA_LENGTH_UNORDERED);
+   const size_t width = glecma_kind_width(*kind);
+-  if (w->out_of_bounds || width > w->length || index > w->length - width) {
++  if (w->out_of_bounds || width + index > w->buffer_length - w->start) {
+     return false;
+   }
+   *position = w->start + (size_t)index;

@@ -176,3 +176,5 @@ GLECMA_ECODE(TYPED_ARRAY_ABSTRACT, 0x4FD, TYPE, "TypedArray is an abstract const
 GLECMA_ECODE(TYPED_ARRAY_CONTENT, 0x4FE, TYPE, "BigInt elements and Number elements do not mix")
 GLECMA_ECODE(TYPED_ARRAY_TOO_SHORT, 0x4FF, TYPE, "the constructor made a typed array that is too short")
 GLECMA_ECODE(TYPED_ARRAY_OFFSET, 0x500, RANGE, "the elements do not fit at that offset")
+GLECMA_ECODE(VIEW_START, 0x501, RANGE, "the offset is outside the buffer")
+GLECMA_ECODE(VIEW_INDEX, 0x502, RANGE, "the element at that offset is not inside the view")

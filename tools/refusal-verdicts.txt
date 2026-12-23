@@ -175,6 +175,13 @@ kernel typedarray_fill	last	the answer's handle is made before the first element
 kernel typedarray_reverse	last	the answer's handle is made before the first element is written
 kernel typedarray_search	pure	reads its operands and makes one result
 kernel typedarray_sort	last	the answer's handle and the room to sort in are had before the first element is written
+kernel dataview_length	pure	reads its operands and makes one result
+kernel dataview_create	fresh	a new view that nothing else holds yet
+kernel dataview_get_buffer	pure	reads its operands and makes one result
+kernel dataview_get_byte_length	pure	reads its operands and makes one result
+kernel dataview_get_byte_offset	pure	reads its operands and makes one result
+kernel dataview_get	pure	reads its operands and makes one result
+kernel dataview_set	last	the answer's handle is made before the store
 instruction Break	pure	registers only, or one result
 instruction Mov	pure	registers only, or one result
 instruction LoadUndefined	pure	registers only, or one result

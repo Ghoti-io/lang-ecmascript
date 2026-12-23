@@ -659,3 +659,109 @@ GLECMA_KernelStatus glecma_kernel_typedarray_convert(GLECMA_KernelCall * call) {
       : conversion_run(&c, 0, c.count, false, &gone);
   return finished ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_UNWIND;
 }
+
+/* ---- DataView (clause 25.3) -------------------------------------------------------------------------------------- */
+
+/* dataview_length(value): the bytes of a DataView, -1 for one out of bounds, undefined for any other value. */
+GLECMA_KernelStatus glecma_kernel_dataview_length(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  if (!glecma_value_is_data_view(call->agent, v)) {
+    return done(call, GLECMA_UNDEFINED);
+  }
+  const GLECMA_Witness w = glecma_witness_of_view(call->agent, v, GLECMA_LENGTH_UNORDERED);
+  return done(call, w.out_of_bounds ? glecma_number_from_int32(-1) : glecma_number((double)w.length));
+}
+
+/* dataview_create(buffer, offset, length, prototype): `length` in bytes, or undefined to follow the buffer's. */
+GLECMA_KernelStatus glecma_kernel_dataview_create(GLECMA_KernelCall * call) {
+  uint64_t offset = 0, length = GLECMA_VIEW_TRACKS;
+  if (!glecma_value_is_array_buffer(call->agent, operand(call, 0)) || !whole(operand(call, 1), &offset) ||
+      (!glecma_value_is_undefined(operand(call, 2)) && !whole(operand(call, 2), &length)) ||
+      !glecma_value_is_object(operand(call, 3))) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  const GLECMA_Result r = glecma_data_view_create(call->agent, call->args[3], call->args[0], offset, length, &call->result, NULL);
+  return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);
+}
+
+/* The getters: unlike a typed array's, the last two throw for a view out of bounds. */
+GLECMA_KernelStatus glecma_kernel_dataview_get_buffer(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  return glecma_value_is_data_view(call->agent, v) ? done(call, glecma_view_buffer(call->agent, v))
+                                                   : glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
+}
+
+static GLECMA_KernelStatus dataview_extent(GLECMA_KernelCall * call, bool offset) {
+  const GLECMA_Value v = operand(call, 0);
+  if (!glecma_value_is_data_view(call->agent, v)) {
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
+  }
+  const GLECMA_Witness w = glecma_witness_of_view(call->agent, v, GLECMA_LENGTH_SEQ_CST);
+  return w.out_of_bounds ? glecma_kernel_throw(call, GLECMA_ERROR_CODE_VIEW_OUT_OF_BOUNDS, NULL)
+                         : done(call, glecma_number(offset ? (double)w.start : (double)w.length));
+}
+
+GLECMA_KernelStatus glecma_kernel_dataview_get_byte_length(GLECMA_KernelCall * call) {
+  return dataview_extent(call, false);
+}
+
+GLECMA_KernelStatus glecma_kernel_dataview_get_byte_offset(GLECMA_KernelCall * call) {
+  return dataview_extent(call, true);
+}
+
+/* What both accessors are given: the view, the index, the order at `at`, the type after it. False when anything has still to
+ * be converted, or the element is not in the view. */
+static bool dataview_place(const GLECMA_KernelCall * call, uint32_t at, GLECMA_ElementKind * kind, GLECMA_Witness * w,
+    size_t * position, bool * swap) {
+  uint64_t index = 0;
+  const GLECMA_Value order = operand(call, at);
+  const bool little = order == GLECMA_TRUE;
+  if (!kind_operand(call, at + 1u, kind) || !glecma_value_is_data_view(call->agent, operand(call, 0)) ||
+      !whole(operand(call, 1), &index) || !(little || order == GLECMA_FALSE || glecma_value_is_undefined(order))) {
+    return false;
+  }
+  *w = glecma_witness_of_view(call->agent, operand(call, 0), GLECMA_LENGTH_UNORDERED);
+  const size_t width = glecma_kind_width(*kind);
+  if (w->out_of_bounds || width > w->length || index > w->length - width) {
+    return false;
+  }
+  *position = w->start + (size_t)index;
+  *swap = little != glecma_host_is_little();
+  return true;
+}
+
+/* dataview_get(view, index, little, kind) */
+GLECMA_KernelStatus glecma_kernel_dataview_get(GLECMA_KernelCall * call) {
+  GLECMA_ElementKind kind;
+  GLECMA_Witness w;
+  size_t position = 0;
+  bool swap = false;
+  if (!dataview_place(call, 2, &kind, &w, &position, &swap)) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  const uint8_t width = glecma_kind_width(kind);
+  const uint64_t bits = glecma_raw_load(call->agent, &w, position, width);
+  const GLECMA_Result r = glecma_raw_to_value(call->agent, kind, swap ? glecma_raw_swapped(bits, width) : bits, &call->result, NULL);
+  return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);
+}
+
+/* dataview_set(view, index, value, little, kind): the value has been converted. */
+GLECMA_KernelStatus glecma_kernel_dataview_set(GLECMA_KernelCall * call) {
+  GLECMA_ElementKind kind;
+  GLECMA_Witness w;
+  size_t position = 0;
+  bool swap = false;
+  const GLECMA_Value value = operand(call, 2);
+  if (!dataview_place(call, 3, &kind, &w, &position, &swap) ||
+      !(glecma_kind_is_big(kind) ? glecma_value_is_bigint(value) : glecma_value_is_number(value))) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  const uint8_t width = glecma_kind_width(kind);
+  const uint64_t bits = glecma_value_to_raw(kind, value);
+  const GLECMA_KernelStatus handle = done(call, GLECMA_UNDEFINED); // before the store, which a refusal would repeat
+  if (handle != GLECMA_KSTATUS_DONE) {
+    return handle;
+  }
+  glecma_raw_store(call->agent, &w, position, width, swap ? glecma_raw_swapped(bits, width) : bits);
+  return handle;
+}

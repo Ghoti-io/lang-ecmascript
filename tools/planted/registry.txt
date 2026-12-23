@@ -673,3 +673,6 @@
 595|a-shrink-leaves-the-bytes|the bytes a shrunk buffer gives up are not zeroed, so they are there again when it grows|595-a-shrink-leaves-the-bytes.patch|check-builtin-scripts
 746|a-typed-iterator-reads-length|an iterator of a typed array takes its length property, so an array that is out of bounds is only at its end|746-a-typed-iterator-reads-length.patch|check-builtin-scripts
 747|a-reduction-sees-a-growth|forEach of a typed array takes the length again after each call|747-a-reduction-sees-a-growth.patch|check-builtin-scripts
+602|a-dataview-ignores-the-order|a DataView's accessors use the host's order whatever is asked|602-a-dataview-ignores-the-order.patch|test-quiet
+620|a-dataviews-extent-is-zero-out-of-bounds|the length and offset of a DataView out of bounds are 0, as a typed array's, instead of an error|620-a-dataviews-extent-is-zero-out-of-bounds.patch|test-quiet
+748|a-dataview-reads-past-its-end|an element of a DataView is looked for in its buffer and not in the view|748-a-dataview-reads-past-its-end.patch|test-quiet

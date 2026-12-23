@@ -251,6 +251,36 @@ var M = {
     } };
   };
 });
+// A DataView is {k, m, o, bytes}, bytes null for one that follows its buffer. `get` and `set` in the order asked.
+function dataView(m, offset, bytes) {
+  offset = index(offset);
+  if (m.b === null) fail("TypeError");
+  if (offset > m.b.length) fail("RangeError");
+  var before = m.b.length;
+  if (bytes !== undefined) { bytes = index(bytes); if (offset + bytes > before) fail("RangeError"); }
+  hit("prototype");
+  if (m.b === null) fail("TypeError");
+  if (offset > m.b.length || bytes !== undefined && offset + bytes > m.b.length) fail("RangeError");
+  return { m: m, o: offset, bytes: bytes === undefined ? null : bytes };
+}
+function room(d) {
+  if (d.m.b === null || d.o > d.m.b.length || d.bytes !== null && d.o + d.bytes > d.m.b.length) fail("TypeError");
+  return d.bytes === null ? d.m.b.length - d.o : d.bytes;
+}
+function access(d, k, at, little, value) {
+  at = index(at);
+  if (arguments.length > 4) value = convert(k, value);
+  if (at + W[k] > room(d)) fail("RangeError");
+  var from = d.o + at, part;
+  if (arguments.length > 4) {
+    part = encode(k, value);
+    if (little !== LITTLE) part.reverse();
+    for (var i = 0; i < W[k]; i++) d.m.b[from + i] = part[i];
+    return undefined;
+  }
+  part = d.m.b.slice(from, from + W[k]);
+  return decode(k, little === LITTLE ? part : part.reverse());
+}
 // %TypedArray%.from and .of with a constructor that answers the view; `list` whether the source has an iterator.
 function modelFrom(v, source, list, map) {
   var count, k;
@@ -387,6 +417,14 @@ var ROWS = {
   "keys": row(["step0", "step1", "step3", "step5"], stepping("keys")),
   "values": row(["step0", "step1", "step3", "step5"], stepping("values")),
   "entries": row(["step0", "step2", "step4"], stepping("entries")),
+  "a DataView's get": row(["index"], viewing(function (d, name, at, w) { return d["get" + name](h("index", w), true); }, function (d, k, at, w) { return access(d, k, h("index", w), true); })),
+  "a DataView's get, at its end": row(["index"], viewing(function (d, name, at, w) { return d["get" + name](h("index", at)); }, function (d, k, at) { return access(d, k, h("index", at), false); })),
+  "a DataView's set": row(["index", "value"], viewing(function (d, name, at, w) { return d["set" + name](h("index", w), e("value", 7)(), true); }, function (d, k, at, w) { return access(d, k, h("index", w), true, e("value", 7)()); })),
+  "a DataView's set, at its end": row(["index", "value"], viewing(function (d, name, at, w) { return d["set" + name](h("index", at), e("value", 7)()); }, function (d, k, at) { return access(d, k, h("index", at), false, e("value", 7)()); })),
+  "new DataView": row(["offset", "length", "prototype"], [function (a) { return extent(Reflect.construct(DataView, [a.buffer, h("offset", 1), h("length", a.BYTES_PER_ELEMENT * 2)], spy(DataView))); },
+    function (v) { return extent(dataView(v.m, h("offset", 1), h("length", W[v.k] * 2))); }]),
+  "new DataView, to the end": row(["offset", "prototype"], [function (a) { return extent(Reflect.construct(DataView, [a.buffer, h("offset", a.BYTES_PER_ELEMENT * 3)], spy(DataView))); },
+    function (v) { return extent(dataView(v.m, h("offset", W[v.k] * 3))); }]),
   "from an array-like": row(["getlength", "construct", "get1", "v1", "map1", "map2", "get3"], from(mapper, false)),
   "from an array-like that changes": row(["construct", "map0", "map2"], from(ahead, false)),
   "from an iterable": row(["next1", "construct", "map0", "map1", "v2"], from(mapper, true)),
@@ -402,6 +440,12 @@ var ROWS = {
   "new, of an array-like that reads the typed array": row(["get0", "get1"], [function (a) { return new a.constructor(reads(function (k) { return a[k]; })); },
     function (v) { var a = make(v.k, 3), r = reads(function (k) { return get(v, k); }); for (var k = 0; k < 3; k++) put(a, k, r[k]); return a; }])
 };
+// An accessor of a DataView where the typed array is. The clamped type has none; its bytes are read as the plain one's.
+function viewing(real, model) {
+  return [function (a) { return real(a.follows ? new DataView(a.buffer, a.byteOffset) : new DataView(a.buffer, a.byteOffset, a.byteLength), a.constructor.name.split("Clamped").join("").split("Array").join(""), a.byteLength - a.BYTES_PER_ELEMENT, a.BYTES_PER_ELEMENT); },
+    function (v) { return model({ m: v.m, o: v.o, bytes: v.n === null ? null : v.n * W[v.k] }, v.k === 1 ? 0 : v.k, length(v) * W[v.k] - W[v.k], W[v.k]); }];
+}
+function extent(d) { return d.m ? d.o + "+" + room(d) : d.byteOffset + "+" + d.byteLength; }
 function e2(name, value) { return function () { return h(name, value); }; } // an index or a string, never a BigInt
 function spy(D) { return new Proxy(D, { get: function (t, k) { if (k === "prototype") hit("prototype"); return t[k]; } }); }
 function reads(f) { return { length: 3, get 0() { hit("get0"); return f(0); }, get 1() { hit("get1"); return f(1); }, get 2() { return f(2); } }; }
@@ -445,6 +489,7 @@ Object.keys(ROWS).forEach(function (name) {
           resize(m, 4 * w);
           for (i = 0; i < 4; i++) { all[i] = n([3, 1, 200, 3][i])(); put(whole, i, n([3, 1, 200, 3][i])()); }
           var a = at[1] === undefined ? new C[k](buffer, at[0] * w) : new C[k](buffer, at[0] * w, at[1]), v = { k: k, m: m, o: at[0] * w, n: at[1] === undefined ? null : at[1] };
+          a.follows = at[1] === undefined;
           if (r.before) { r.before[0](a); r.before[1](v); }
           armed = hook;
           act = function () { steps.forEach(function (s) { if (s < 0) buffer.transfer(); else buffer.resize(s); }); };
@@ -464,4 +509,4 @@ if (wrong.length) throw new Error(wrong.length + " of " + cells + " cells are wr
 Object.keys(ROWS).forEach(function (name) {
   ROWS[name].hooks.forEach(function (hook) { if (hook !== "" && !fired[name + " | " + hook]) throw new Error("no such step: " + name + " | " + hook); });
 });
-if (cells < 24000) throw new Error("only " + cells + " cells ran");
+if (cells < 26000) throw new Error("only " + cells + " cells ran");

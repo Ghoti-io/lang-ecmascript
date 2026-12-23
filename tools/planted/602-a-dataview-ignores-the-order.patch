@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_buffer.c
++++ b/src/interp/kernel_buffer.c
+@@ -735,7 +735,7 @@
+     return false;
+   }
+   *position = w->start + (size_t)index;
+-  *swap = little != glecma_host_is_little();
++  *swap = false;
+   return true;
+ }
+ 

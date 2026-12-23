@@ -27,6 +27,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "builtins/builtins.h"
+#include "buffer/convert.h"
 
 #include "agent/agent_internal.h"
 #include "heap/heap.h"
@@ -108,6 +109,27 @@ static GLECMA_Result fast_string_slice(GLECMA_Agent * agent, GLECMA_Handle this_
 static GLECMA_Result fast_string_substring(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 
+/* DataView's accessors, two for each element type but Uint8Clamped, which no DataView reads. */
+#define DATA_VIEW_KINDS(X) \
+  X(INT8) \
+  X(UINT8) \
+  X(INT16) \
+  X(UINT16) \
+  X(INT32) \
+  X(UINT32) \
+  X(FLOAT16) \
+  X(FLOAT32) \
+  X(FLOAT64) \
+  X(BIGINT64) \
+  X(BIGUINT64)
+#define DATA_VIEW_FAST(kind)                                                                                           \
+  static GLECMA_Result fast_data_view_get_##kind(GLECMA_Agent * agent, GLECMA_Handle this_value,                      \
+      GLECMA_Handle arguments, GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);                          \
+  static GLECMA_Result fast_data_view_set_##kind(GLECMA_Agent * agent, GLECMA_Handle this_value,                      \
+      GLECMA_Handle arguments, GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+DATA_VIEW_KINDS(DATA_VIEW_FAST)
+#undef DATA_VIEW_FAST
+
 /* The kernels of numbers a fast path runs on arguments that are Numbers already: the kernel, and how many it takes. */
 #define NUMBER_KERNELS(X)                                                                                              \
   X(math_abs, 1) \
@@ -176,6 +198,28 @@ NUMBER_KERNELS(X)
 #define FASTPTR_fast_string_index_of fast_string_index_of
 #define FASTPTR_fast_string_slice fast_string_slice
 #define FASTPTR_fast_string_substring fast_string_substring
+#define FASTPTR_fast_data_view_get_INT8 fast_data_view_get_INT8
+#define FASTPTR_fast_data_view_set_INT8 fast_data_view_set_INT8
+#define FASTPTR_fast_data_view_get_UINT8 fast_data_view_get_UINT8
+#define FASTPTR_fast_data_view_set_UINT8 fast_data_view_set_UINT8
+#define FASTPTR_fast_data_view_get_INT16 fast_data_view_get_INT16
+#define FASTPTR_fast_data_view_set_INT16 fast_data_view_set_INT16
+#define FASTPTR_fast_data_view_get_UINT16 fast_data_view_get_UINT16
+#define FASTPTR_fast_data_view_set_UINT16 fast_data_view_set_UINT16
+#define FASTPTR_fast_data_view_get_INT32 fast_data_view_get_INT32
+#define FASTPTR_fast_data_view_set_INT32 fast_data_view_set_INT32
+#define FASTPTR_fast_data_view_get_UINT32 fast_data_view_get_UINT32
+#define FASTPTR_fast_data_view_set_UINT32 fast_data_view_set_UINT32
+#define FASTPTR_fast_data_view_get_FLOAT16 fast_data_view_get_FLOAT16
+#define FASTPTR_fast_data_view_set_FLOAT16 fast_data_view_set_FLOAT16
+#define FASTPTR_fast_data_view_get_FLOAT32 fast_data_view_get_FLOAT32
+#define FASTPTR_fast_data_view_set_FLOAT32 fast_data_view_set_FLOAT32
+#define FASTPTR_fast_data_view_get_FLOAT64 fast_data_view_get_FLOAT64
+#define FASTPTR_fast_data_view_set_FLOAT64 fast_data_view_set_FLOAT64
+#define FASTPTR_fast_data_view_get_BIGINT64 fast_data_view_get_BIGINT64
+#define FASTPTR_fast_data_view_set_BIGINT64 fast_data_view_set_BIGINT64
+#define FASTPTR_fast_data_view_get_BIGUINT64 fast_data_view_get_BIGUINT64
+#define FASTPTR_fast_data_view_set_BIGUINT64 fast_data_view_set_BIGUINT64
 #define FASTPTR_fast_math_abs fast_math_abs
 #define FASTPTR_fast_math_acos fast_math_acos
 #define FASTPTR_fast_math_acosh fast_math_acosh
@@ -646,6 +690,9 @@ DIRECT_BUILTIN(typedarray_get_byte_length, DIRECT_THIS)
 DIRECT_BUILTIN(typedarray_get_byte_offset, DIRECT_THIS)
 DIRECT_BUILTIN(typedarray_get_length, DIRECT_THIS)
 DIRECT_BUILTIN(typedarray_get_to_string_tag, DIRECT_THIS)
+DIRECT_BUILTIN(dataview_get_buffer, DIRECT_THIS)
+DIRECT_BUILTIN(dataview_get_byte_length, DIRECT_THIS)
+DIRECT_BUILTIN(dataview_get_byte_offset, DIRECT_THIS)
 
 DIRECT_BUILTIN(proxy_revocable, DIRECT_PAIR)
 
@@ -868,10 +915,11 @@ static uint32_t argument_count(const GLECMA_Agent * agent, GLECMA_Handle argumen
 }
 
 // A kernel on operands that are primitives already, as a call's whole work. Anything but its answer declines, and the
-// general path then meets a refusal in its own place: these kernels write nothing.
+// general path then meets a refusal in its own place. A kernel here writes nothing before it answers anything else, and what
+// dataview_set writes it would write the same again.
 static GLECMA_Result fast_kernel(GLECMA_Agent * agent, const GLECMA_Value * operands, uint32_t count, GLECMA_Outcome * out,
     bool * taken, GLECMA_Failure * failure, GLECMA_KernelFn kernel) {
-  GLECMA_Handle handles[4] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  GLECMA_Handle handles[5] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
   for (uint32_t i = 0; i < count; i++) {
     if (glecma_handle_new(agent, operands[i], &handles[i], NULL) != GLECMA_OK) {
       return GLECMA_OK;
@@ -1101,6 +1149,32 @@ static GLECMA_Result fast_array_push(GLECMA_Agent * agent, GLECMA_Handle this_va
   }
   return glecma_array_fast_push(agent, this_value, value, taken, out, failure);
 }
+
+// DataView's accessors (clause 25.3.4) when nothing is to be converted: an index that is an integer inside the view, an order
+// that is a Boolean or absent, and for a set a value of the type's content. The kernel looks, and declines otherwise.
+static GLECMA_Result fast_data_view(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure, GLECMA_ElementKind kind, bool set) {
+  GLECMA_Value operands[5] = {GLECMA_UNDEFINED, argument_word(agent, arguments, 0), argument_word(agent, arguments, 1)};
+  (void)glecma_handle_get(agent, this_value, &operands[0]);
+  uint32_t n = 3;
+  if (set) {
+    operands[n++] = argument_word(agent, arguments, 2);
+  }
+  operands[n++] = glecma_number_from_int32((int32_t)kind);
+  return fast_kernel(agent, operands, n, out, taken, failure, set ? glecma_kernel_dataview_set : glecma_kernel_dataview_get);
+}
+
+#define DATA_VIEW_FAST(kind)                                                                                           \
+  static GLECMA_Result fast_data_view_get_##kind(GLECMA_Agent * agent, GLECMA_Handle this_value,                      \
+      GLECMA_Handle arguments, GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {                         \
+    return fast_data_view(agent, this_value, arguments, out, taken, failure, GLECMA_KIND_##kind, false);               \
+  }                                                                                                                    \
+  static GLECMA_Result fast_data_view_set_##kind(GLECMA_Agent * agent, GLECMA_Handle this_value,                      \
+      GLECMA_Handle arguments, GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {                         \
+    return fast_data_view(agent, this_value, arguments, out, taken, failure, GLECMA_KIND_##kind, true);                \
+  }
+DATA_VIEW_KINDS(DATA_VIEW_FAST)
+#undef DATA_VIEW_FAST
 
 /* ---- Installing the tables --------------------------------------------------------------------------------- */
 

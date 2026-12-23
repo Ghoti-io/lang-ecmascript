@@ -167,3 +167,10 @@ typedarray_fill	bytes_fill	1000000	200
 typedarray_reverse	bytes_reverse	1000000	200
 typedarray_search	bytes_search	1000000	200
 typedarray_sort	bytes_sort	1000000	200
+dataview_length	string_pair	1000	200
+dataview_create	string_pair	1000	200
+dataview_get_buffer	string_pair	1000	200
+dataview_get_byte_length	string_pair	1000	200
+dataview_get_byte_offset	string_pair	1000	200
+dataview_get	string_pair	1000	200
+dataview_set	string_pair	1000	200

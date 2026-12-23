@@ -164,7 +164,9 @@ TEST(Legacy, ForwardersAreSeenThroughAndOtherBuiltinsAreNot) {
       "new Int8Array(4).map(cb)",
       "new Int8Array(4).reduce(cb)",
       "new Int8Array(4).filter(cb)",
-      "new Int8Array(4).findLast(cb)"};
+      "new Int8Array(4).findLast(cb)",
+      "new DataView(new ArrayBuffer(8)).setInt8(0, {valueOf: cb})",
+      "new DataView(new ArrayBuffer(8)).getInt8({valueOf: cb})"};
   for (const char * call : hidden) {
     Machine m;
     EXPECT_EQ(Ev(m, std::string("var seen = 'unset'; function cb() { seen = cb.caller; return 0; } function f() { ") + call +
@@ -185,7 +187,8 @@ TEST(Legacy, ForwardersAreSeenThroughAndOtherBuiltinsAreNot) {
       "new Int8Array(4).fill({valueOf: cb})",
       "new Int8Array(4).includes(9, {valueOf: cb})",
       "new Int8Array(4).indexOf(9, {valueOf: cb})",
-      "new Int8Array(4).lastIndexOf(9, {valueOf: cb})"};
+      "new Int8Array(4).lastIndexOf(9, {valueOf: cb})",
+      "new DataView(new ArrayBuffer(8), {valueOf: cb})"};
   for (const char * call : seen) {
     Machine m;
     EXPECT_EQ(Ev(m, std::string("var seen = 'unset'; function cb() { seen = cb.caller; return 0; } function f() { try { ") +

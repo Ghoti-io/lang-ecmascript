@@ -152,7 +152,10 @@ def main():
             if f['fast'] != 'NONE':
                 if not f['fast'].startswith('fast_') or not (
                         re.search(r'static GLECMA_Result %s\(' % re.escape(f['fast']), c_source) or
-                        re.search(r'^  X\(%s, \d\)' % re.escape(f['fast'][len('fast_'):]), c_source, re.M)):
+                        re.search(r'^  X\(%s, \d\)' % re.escape(f['fast'][len('fast_'):]), c_source, re.M) or
+                        # DataView's, two for each X(kind) of a list.
+                        (re.match(r'fast_data_view_[gs]et_', f['fast']) and
+                         re.search(r'^  X\(%s\)' % re.escape(f['fast'][len('fast_data_view_get_'):]), c_source, re.M))):
                     bad('line %d: fast path %s is not defined in src/builtins/builtins.c' % (r.line, f['fast']))
                 if f['fkind'] not in ('UNIT',):
                     bad('line %d: a fast path on a row that is not a UNIT' % r.line)

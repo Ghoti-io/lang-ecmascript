@@ -5277,6 +5277,14 @@ as a hook that changes the buffer once, in seven ways, over six types and four k
 what ran and the bytes left with a model: the clause's steps over a plain array, with no typed array in it. A step that uses a length from
 before a call shows as a cell.
 
+**DataView.** The accessors are three units, `builtin_data_view_get`, `builtin_data_view_set` and, for the BigInt types,
+`builtin_data_view_set_big`, whose `data` is the element type. They convert the index, then the value, and only then measure the view: one
+that is out of bounds is a TypeError, an index past it a RangeError. The kernels `dataview_get` and `dataview_set` load or store the
+element's bits and turn them round when the order asked for is not the host's; the turn is of the integer, so a NaN's payload never
+passes through a floating register. The getters `byteLength` and `byteOffset` throw for a view out of bounds, where a typed array's answer 0.
+Each accessor has a fast path that gives the same kernel the arguments as they are; the kernel declines, before any effect, an index
+that is not an integer inside the view, an order that is not a Boolean or absent, and a value that has still to be converted.
+
 **Cells.** `typedarray_prototype_initial` is valid while each of the thirteen prototypes has the properties and the prototype the realm
 was made with. `typedarray_species` is valid while `%TypedArray%[Symbol.species]`, `ArrayBuffer[Symbol.species]` and the `constructor` of the twelve prototypes and
 of `ArrayBuffer.prototype` are the realm's, and the twelve constructors still inherit the first: one that is given a `@@species` of its own,

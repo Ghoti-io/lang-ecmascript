@@ -44,7 +44,7 @@
 %BigInt64Array%	BIG_INT_64_ARRAY	table	-	M4 s11 done
 %BigUint64Array%	BIG_UINT_64_ARRAY	table	-	M4 s11 done
 %Boolean%	BOOLEAN	table	-	M2
-%DataView%	DATA_VIEW	table	-	M4 s11
+%DataView%	DATA_VIEW	table	-	M4 s11 done
 %Date%	DATE	table	-	M4 s12
 %decodeURI%	DECODE_URI	table	-	M4 s2
 %decodeURIComponent%	DECODE_URI_COMPONENT	table	-	M4 s2
@@ -111,7 +111,7 @@
 %AsyncGeneratorFunction.prototype%	ASYNC_GENERATOR_FUNCTION_PROTOTYPE	named	-	M3
 %BigInt.prototype%	BIG_INT_PROTOTYPE	named	-	M2
 %Boolean.prototype%	BOOLEAN_PROTOTYPE	named	-	M2
-%DataView.prototype%	DATA_VIEW_PROTOTYPE	named	-	M4 s11
+%DataView.prototype%	DATA_VIEW_PROTOTYPE	named	-	M4 s11 done
 %Date.prototype%	DATE_PROTOTYPE	named	-	M4 s12
 %Error.prototype%	ERROR_PROTOTYPE	named	-	M2
 %EvalError.prototype%	EVAL_ERROR_PROTOTYPE	named	-	M2

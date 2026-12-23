@@ -165,6 +165,23 @@ static inline uint64_t glecma_value_to_raw(GLECMA_ElementKind kind, GLECMA_Value
   }
 }
 
+/** @brief Whether the host keeps the least byte of an integer first, which is the order of a typed array's elements. */
+static inline bool glecma_host_is_little(void) {
+  const uint16_t one = 1;
+  uint8_t first;
+  memcpy(&first, &one, 1);
+  return first == 1;
+}
+
+/** @brief The bits of an element of `width` bytes with the bytes in the other order. */
+static inline uint64_t glecma_raw_swapped(uint64_t bits, uint8_t width) {
+  uint64_t out = 0;
+  for (uint8_t i = 0; i < width; i++) {
+    out = out << 8 | (bits >> (8u * i) & 0xFFu);
+  }
+  return out;
+}
+
 #ifdef __cplusplus
 }
 #endif
