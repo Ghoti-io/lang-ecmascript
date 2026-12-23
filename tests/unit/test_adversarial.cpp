@@ -397,7 +397,7 @@ std::vector<std::string> sweep_programs(const GLECMA_PropertyRow * row) {
 
 // The allocation sweeps make a realm for every step of every row, so they grow with the tables. Each runs a block of the
 // rows, every row in one, and the torture arms run the blocks in shards.
-constexpr size_t SWEEP_BLOCKS = 8;
+constexpr size_t SWEEP_BLOCKS = 16;
 
 std::vector<const GLECMA_PropertyRow *> block_rows(size_t block) {
   const std::vector<const GLECMA_PropertyRow *> rows = function_rows();
