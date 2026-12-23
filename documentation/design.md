@@ -4769,7 +4769,8 @@ array pattern takes an iterator (`GetIterator`), steps it per element, and keeps
 iterator when the flag is clear, and a FINALLY handler closes it with the throw flag set when an element's default or
 target throws, so the error of `return()` never replaces the error in flight. An object pattern calls
 `RequireObjectCoercible`, converts a computed key once (`ToPropertyKey`), and `CopyDataProperties` with the keys
-already named excluded gives its rest element.
+already named excluded gives its rest element. The excluded keys are compared as property keys: `1`, `'1'` and `1n` leave
+out the one property.
 
 **for-of** uses the same machinery: the loop is a FINALLY region whose exit paths (`break`, `return`, a `continue` to an
 outer loop, a throw) close the iterator, while a `continue` to the loop itself and an exhausted iterator do not. A

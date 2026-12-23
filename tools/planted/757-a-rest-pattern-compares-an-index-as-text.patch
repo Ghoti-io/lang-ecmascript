@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -4954,7 +4954,7 @@
+       }
+       es = glecma_slots_new(agent, count, &excluded, NULL);
+       for (uint32_t i = 0; es == GLECMA_OK && i < count; i++) {
+-        es = exclude_key(r, first + i, excluded, i);
++        es = glecma_slots_set(agent, excluded, i, SLOT(r, first + i));
+       }
+       if (es != GLECMA_OK) {
+         (void)glecma_scope_close(agent);

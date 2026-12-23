@@ -531,6 +531,19 @@ TEST(Run, AFunctionNamedByASymbolKeyTakesItsDescriptionInBrackets) {
       "[d]||[]|get [Symbol.iterator]|set [Symbol.iterator]|[d]|[Symbol.asyncIterator]|#p|get ");
 }
 
+// The keys a rest pattern leaves out are compared as property keys: an index is one key however the pattern spells it.
+TEST(Run, ARestPatternLeavesOutAnIndexHoweverItIsSpelled) {
+  Machine m;
+  for (const char * key : {"1", "'1'", "0x1", "[1]", "['1']", "['' + 1]", "[1n]", "[[1]]", "[{toString() { return '1'; }}]", "[{toString() { return 1; }}]",
+           "[{toString: null, valueOf() { return 1n; }}]"}) {
+    EXPECT_EQ(Eval(m, std::string("var {") + key + ": a, ...rest} = {0: 'z', 1: 'one', 3: 'three', b: 'b'}; [a, Object.keys(rest)].join();"), "one,0,3,b") << key;
+  }
+  EXPECT_EQ(Eval(m, "var y = Symbol(), {['4294967296']: a, ['01']: b, ['9007199254740993']: c, [y]: d, ['b' + 'c']: e, ...rest} ="
+                    " {4294967296: 'big', '01': 'text', '1': 'one', '9007199254740993': 'text', [y]: 's', bc: 'e', d: 'left'};"
+                    " [a, b, c, d, e, Object.keys(rest), Object.getOwnPropertySymbols(rest).length].join();"),
+      "big,text,text,s,e,1,d,0");
+}
+
 // A machine whose engine options hold the given caps (0: the default).
 static WorldConfig WithCaps(uint64_t depth, uint64_t bytes, uint64_t host_guest_depth = 0) {
   WorldConfig c;

@@ -4695,6 +4695,30 @@ static bool typed_element(Run * r, bool get, GLECMA_Value object, GLECMA_Value k
   return true;
 }
 
+/* Puts the property key a register holds in the list of those a rest pattern leaves out. The routine compares the list with
+ * the keys an object has, where an index is a Number; ToPropertyKey leaves a String as it is, "1" too, so it is made the
+ * key it names here. */
+static GLECMA_Result exclude_key(Run * r, uint32_t slot, GLECMA_Handle list, uint32_t at) {
+  GLECMA_Agent * agent = r->agent;
+  if (!glecma_value_is_string(SLOT(r, slot)) || glecma_value_is_long_text(SLOT(r, slot))) {
+    return glecma_slots_set(agent, list, at, SLOT(r, slot)); // no index has a long text
+  }
+  GLECMA_Result s = glecma_scope_open(agent, NULL);
+  if (s != GLECMA_OK) {
+    return s;
+  }
+  GLECMA_Handle text = GLECMA_NO_HANDLE, key = GLECMA_NO_HANDLE;
+  s = glecma_handle_new(agent, SLOT(r, slot), &text, NULL);
+  if (s == GLECMA_OK) {
+    s = glecma_key_from_string(agent, text, &key, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_slots_set(agent, list, at, held(r, key));
+  }
+  (void)glecma_scope_close(agent);
+  return s;
+}
+
 static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Agent * agent = r->agent;
   uint64_t refusals_before = grcore_context_memory_refusals(r->context);
@@ -4930,7 +4954,7 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       }
       es = glecma_slots_new(agent, count, &excluded, NULL);
       for (uint32_t i = 0; es == GLECMA_OK && i < count; i++) {
-        es = glecma_slots_set(agent, excluded, i, SLOT(r, first + i));
+        es = exclude_key(r, first + i, excluded, i);
       }
       if (es != GLECMA_OK) {
         (void)glecma_scope_close(agent);

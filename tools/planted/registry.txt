@@ -664,3 +664,4 @@
 777|refusal-read-as-an-answer|text compiled at run time takes the default features when the realm cannot be read for want of memory|777-refusal-read-as-an-answer.patch|check-refusals
 778|draw-before-the-handle|Math.random draws and then makes its answer, so a refusal leaves a number out of the sequence|778-draw-before-the-handle.patch|test-quiet
 606|the-typed-iterator-cell-forgets-values|the iterator cell of the typed arrays does not know keys and entries|606-the-typed-iterator-cell-forgets-values.patch|test-quiet
+757|a-rest-pattern-compares-an-index-as-text|a rest pattern compares the keys it leaves out as they are spelled, so an index given as a string stays in|757-a-rest-pattern-compares-an-index-as-text.patch|test-quiet
