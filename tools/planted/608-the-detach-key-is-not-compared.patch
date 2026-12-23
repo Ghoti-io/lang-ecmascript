@@ -1,0 +1,11 @@
+--- a/src/object/buffer_object.c
++++ b/src/object/buffer_object.c
+@@ -183,7 +183,7 @@
+     return r;
+   }
+   const GLECMA_DataBlock * block = glecma_buffer_block(agent, glecma_hv(agent, buffer));
+-  if (block != NULL && glecma_block_detach_key(block) != key) {
++  if (block != NULL && glecma_block_detach_key(block) != key && key != NULL) {
+     return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_BUFFER_DETACH_KEY, NULL, failure);
+   }
+   return glecma_done_boolean(out, true, failure);

@@ -1,0 +1,10 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -344,7 +344,6 @@
+   block->context = agent->context;
+   block->payer = GLECMA_PAYER_CONTEXT;
+   (void)grcore_group_unhold(block->group, GRCORE_GROUP_HOLD_DATA);
+-  glecma_external_added(agent, block->charged);
+   return GLECMA_BLOCK_DONE;
+ }
+ 

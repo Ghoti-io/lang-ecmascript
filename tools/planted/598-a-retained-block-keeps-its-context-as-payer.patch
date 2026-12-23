@@ -1,0 +1,11 @@
+--- a/src/object/buffer_object.c
++++ b/src/object/buffer_object.c
+@@ -48,7 +48,7 @@
+ // Runs with the heap busy, and perhaps after the agent is gone: only the block knows what to do.
+ static void buffer_destroy(void * payload) {
+   BufferTail * t = glecma_object_tail(payload);
+-  glecma_block_let_go(t->block);
++  glecma_block_release(t->block);
+   t->block = NULL;
+ }
+ 

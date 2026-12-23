@@ -190,6 +190,7 @@ struct GLECMA_Agent {
     void * context;
   } binding_resolvers[8]; ///< What namespace objects read bindings through (object/namespace.h).
   uint32_t binding_resolver_count;
+  uint32_t array_buffer_type;       ///< An ArrayBuffer object (object/buffer_object.h).
   uint32_t script_function_type;
   uint32_t arguments_type;
   uint32_t error_type;
@@ -210,6 +211,8 @@ struct GLECMA_Agent {
     int kind;
     bool hit_block; ///< The fault that fired refused a data block's bytes, which is an answer script can catch.
   } fault;
+  /** What an access to a buffer with no room for it addresses (buffer/element.h). */
+  uint64_t buffer_pad;
   /** External memory and the collector (buffer/block.h). */
   struct {
     uint64_t collections;    ///< The heap's count when `since_gc` last started again.

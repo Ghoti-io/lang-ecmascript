@@ -72,6 +72,7 @@
 #include <ghoti.io/runtime-core/allocator.h>
 #include <ghoti.io/runtime-core/b/charge.h>
 #include <ghoti.io/runtime-core/b/region.h>
+#include <ghoti.io/runtime-heap/image.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -248,6 +249,20 @@ GLECMA_INTERNAL_API GLECMA_BlockAnswer glecma_block_grow(GLECMA_DataBlock * bloc
 /** @brief From inside a table's `resize`: the storage the host's block has now. False, changing nothing, for storage
  *  ::glecma_block_new_host would refuse. */
 GLECMA_INTERNAL_API bool glecma_block_set_storage(GLECMA_DataBlock * block, void * base, size_t length, size_t capacity);
+
+/** @brief What a detach of the block must present; NULL is undefined. */
+GLECMA_INTERNAL_API const void * glecma_block_detach_key(const GLECMA_DataBlock * block);
+
+/* ---- Heap images --------------------------------------------------------------------------------------------------- */
+
+/** @brief Writes an engine block's length and bytes. ::GRHEAP_ERR_INVALID for a block that bytes cannot make again: one
+ *  with a table of its own (and so a detach key), and a shared one. */
+GLECMA_INTERNAL_API GRHEAP_Result glecma_block_to_image(const GLECMA_DataBlock * block, GRHEAP_ImageWriter * writer);
+
+/** @brief Makes the block those bytes are, paid by the agent's context; for a `restore` hook, so nothing collects.
+ *  `*out_block` is written only on success. */
+GLECMA_INTERNAL_API GRHEAP_Result glecma_block_from_image(GLECMA_Agent * agent, uint64_t max_length,
+    GRHEAP_ImageReader * reader, GLECMA_DataBlock ** out_block);
 
 /** @brief The stable code of the RangeError an answer is: of `REFUSED`, `IMPOSSIBLE` or `OVER_CAP`. */
 GLECMA_INTERNAL_API GLECMA_ErrorCode glecma_block_error_code(GLECMA_BlockAnswer answer);

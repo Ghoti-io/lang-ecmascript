@@ -309,7 +309,7 @@ LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-storage check-calls check-aliasing check-stamps check-fp-contract check-arch-flags check-labels check-edges check-libm check-number-locale check-bench check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-host check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-ucd-strings check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-buffers check-storage check-calls check-aliasing check-stamps check-fp-contract check-arch-flags check-labels check-edges check-libm check-number-locale check-bench check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-host check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-ucd-strings check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
 # What `make test-full` runs beyond `make test`: the collector's torture gates, whose arms are most of the time.
 TORTURE_GATES := test-torture test-mark-torture test-weak-poison
 
@@ -461,7 +461,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDE) -o $@ $< $(LDFLAGS) $(ECMALIBRARY)
 
-.PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-elements check-storage check-calls check-stamps check-aliasing check-labels check-edges
+.PHONY: test-timing clean cloc docs docs-pdf coverage check-symbols check-elements check-buffers check-storage check-calls check-stamps check-aliasing check-labels check-edges
 .PHONY: check-libm check-fp-contract check-arch-flags check-gtest-full check-install examples bench check-bench
 .PHONY: check-edition-properties check-test262-host check-test262-exec check-test262-builtins check-test262-builtins-whole check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
@@ -516,6 +516,9 @@ endif
 
 check-elements: ## Fail if anything outside the element layer reaches an object's element store
 	@tools/check-elements.sh .
+
+check-buffers: ## Fail if anything outside the element layer of buffers reaches a data block's bytes
+	@tools/check-buffers.sh .
 
 check-storage: ## Fail if anything outside the object module reaches an object's storage (shapes, tables, dictionaries)
 	@tools/check-storage.sh .

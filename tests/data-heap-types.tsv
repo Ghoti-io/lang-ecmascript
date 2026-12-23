@@ -53,3 +53,4 @@ lang-ecmascript script function	FunctionObjects.MakingAndCollectingThemLeavesThe
 lang-ecmascript mapped arguments	Run.ArgumentsObjects
 lang-ecmascript suspended frame	Coroutines.SuspendedFramesSurviveCollectionAndRelocation
 lang-ecmascript kernel progress	Bignum.AProgressSurvivesCollectionAndRelocation
+lang-ecmascript array buffer	Buffers.CollectingABufferFreesItsBlock

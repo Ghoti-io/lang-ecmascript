@@ -619,3 +619,11 @@
 619|a-block-the-allocator-refuses-ends-the-run|a block's bytes the allocator refuses are out of memory and not an answer script can catch|619-a-block-the-allocator-refuses-ends-the-run.patch|test-quiet
 723|pressure-is-counted-before-the-memory|external bytes are counted before they are had, so a refused block and a retried step press the collector|723-pressure-is-counted-before-the-memory.patch|test-quiet
 724|a-block-uses-the-reserve|a block a little over the budget is served from its reserve, which stops the program|724-a-block-uses-the-reserve.patch|test-quiet
+588|a-position-is-not-masked|a position in a buffer is turned into an address without the mask, so a mispredicted check reads anywhere|588-a-position-is-not-masked.patch|check-buffers
+739|the-mask-ignores-the-policy|a position in a buffer is never masked, whatever the context's policy says|739-the-mask-ignores-the-policy.patch|test-quiet
+589|a-kernel-reads-a-blocks-storage|code outside the element layer forms an address in a buffer itself, with no mask and no thought for a shared block|589-a-kernel-reads-a-blocks-storage.patch|check-buffers
+590|a-float64-keeps-its-nans-payload|a NaN read from a buffer keeps the payload a program wrote, which the value word reads as a tag|590-a-float64-keeps-its-nans-payload.patch|test-quiet
+598|a-retained-block-keeps-its-context-as-payer|a buffer object that dies drops its reference and leaves the charge of a block others hold on its context|598-a-retained-block-keeps-its-context-as-payer.patch|test-quiet
+601|the-funnel-counts-no-pressure|the bytes of a new block are not counted, so buffers dropped in a loop are never collected|601-the-funnel-counts-no-pressure.patch|test-quiet
+738|an-adoption-counts-no-pressure|the bytes of an adopted block are not counted, so buffers received in a loop are never collected|738-an-adoption-counts-no-pressure.patch|test-quiet
+608|the-detach-key-is-not-compared|a buffer is detached by any key at all, so a script takes memory its host still uses|608-the-detach-key-is-not-compared.patch|test-quiet

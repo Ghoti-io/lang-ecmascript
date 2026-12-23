@@ -125,6 +125,7 @@ documentation and tested as a choice.
 | Object differential | `tests/unit/test_objdiff.cpp` | Generated operation sequences run against the engine and a plain model of the same clauses, compared after every step, under eight threshold settings (two of them element thresholds) and under torture, with element truncation and the array-index boundary among the keys |
 | Element measurement | `bench/elements.c` | Index masking's cost per element read in two contexts of one group, and each element form's bytes and fill time per element (see "Indexed elements") |
 | Data blocks | `src/buffer/block.c` (internal) | The memory under a buffer: a counted block outside the heap whose bytes are charged to exactly one payer, which may outlive its context and be freed on any thread; the `buffer_bytes` option; the pressure external memory puts on the collector (see "Data blocks") |
+| Buffers and their bytes | `src/object/buffer_object.c`, `src/buffer/element.h`, `src/buffer/convert.h` (internal), `make check-buffers` | The ArrayBuffer brand with its image, detachment and its key; the one layer that turns a position in a buffer into an address, masked, tearing where the edition allows it and race-free on a shared block; every element type's bits to a value and back (see "ArrayBuffer objects and their bytes") |
 | Internal methods | `src/object/methods.c`, `src/call/`, `src/object/invariants.c` (internal), `make check-calls` | The per-type method table, the three-way result and the routine ids, the call seam with its one-field native entry, minimal errors, and the invariant checker (see "Internal methods and the call seam") |
 | Host types and foreign references | `src/object/host.c` (internal) | The host-object heap type over runtime-heap's host instances, the one fill of a descriptor's method table, and the foreign reference over another engine's codec (see "Host object types", "Foreign references") |
 | Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
@@ -5108,6 +5109,40 @@ the last collection, or past what survived that one if it was more, a collection
 counted once they are had, so a refused block and a retried step count nothing. In a deterministic context the threshold is the constant,
 and only a collection that decides weak references starts the count again, so the schedule follows the program and nothing else; a
 collection after a refusal decides none, because the refusal depends on the host.
+
+## ArrayBuffer objects and their bytes
+
+An ArrayBuffer (`src/object/buffer_object.h`) is an ordinary object with one reference to a data block and its maximum length. It is
+the only thing in the heap that refers to a block. Whoever needs the bytes asks the object each time, because a detach, a transfer or a
+resize changes what the answer is. A detached buffer has no block and keeps its maximum; detaching it again is no error, since clause
+25.1.3.5 has no step that refuses.
+
+**The detach key.** `DetachArrayBuffer(buffer, key)` throws a TypeError, `BUFFER_DETACH_KEY`, when the key is not the block's, and
+changes nothing. Only a host's block has one, compared by address; an engine block's is undefined. It is how a host keeps a script from
+taking memory the host still uses.
+
+**In an image** a buffer is whether it was detached, its length and its bytes. The restored block is charged to the destination context.
+A host's block and a shared one refuse the image: bytes cannot make them again.
+
+**One layer** (`src/buffer/element.h`) turns a position into an address. `make check-buffers` fails any other file that names a block's
+storage. The layer is right about four things that a kernel's own `base + i` would each get wrong:
+
+- *Masking.* The caller compares the index with the length of its view. The layer then masks the final byte position against the number
+  of positions at which the element fits in the whole buffer. One rule serves a typed array, a DataView and an atomic operation at any
+  offset, and what a mispredicted check can reach is bytes that script reads through the view's `buffer` anyway. A buffer with no such
+  position has a pad of the agent's own as its address.
+- *Sharing.* A shared block is read and written by runtime-core's relaxed operations, whole at an aligned position. At an unaligned one,
+  which only a DataView asks for, it goes byte by byte; the edition lets that tear.
+- *Alignment and byte order.* An unaligned access copies the bytes. An element is in the host's order.
+- *Overlap.* `MOVE` is as if through a copy of the source. `FORWARD` ascends and sees its own writes, so a forward overlap repeats,
+  which `slice` onto its own buffer requires.
+
+A **witness** is one read of a buffer's base and length, and everything about a view derives from that one read. It dies at an
+allocation, a poll, a host's callback and a return to script; a kernel takes a fresh one after each.
+
+**A NaN read from a buffer becomes the one NaN** before it is a value (`src/buffer/convert.h`). The value word keeps its tags in NaNs, so
+a payload that a program wrote as integers and read as a float would otherwise be a pointer of its choosing. A copy between two views of
+one element type moves bytes and keeps the payload.
 
 ## Built-ins and the suite libraries they will use
 

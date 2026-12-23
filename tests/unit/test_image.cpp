@@ -45,6 +45,7 @@
 
 #include "key/key.h"
 #include "object/function.h"
+#include "object/buffer_object.h"
 #include "object/host.h"
 #include "realm/realm.h"
 #include "env/env.h"
@@ -325,7 +326,8 @@ static GLECMA_Result no_binding(GLECMA_Agent *, void *, GLECMA_Handle, GLECMA_Ha
 enum Anchor : uint32_t {
   A_LATIN1, A_UTF16, A_SYMBOL, A_REGISTERED, A_BIGINT, A_ATOM, A_PRIVATE_NAME, A_ENV_DECL, A_ENV_FUNCTION,
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
-  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_PROGRESS, A_VIEW, A_PART, A_COUNT
+  A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_PROGRESS, A_VIEW, A_PART,
+  A_BUFFER, A_BUFFER_EMPTY, A_BUFFER_RESIZABLE, A_BUFFER_DETACHED, A_BUFFER_LARGE, A_COUNT
 };
 
 GLECMA_Handle slot_at(GLECMA_Agent * a, GLECMA_Handle table, uint32_t i) {
@@ -502,6 +504,24 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   std::memcpy(glecma_progress_bytes(progress), "nine byte", 9);
   glecma_progress_set_out(a, progress, get(a, obj));
   put_at(A_PROGRESS, h);
+  // Buffers: a fixed one, an empty one, one that can grow, a detached one and one of a mebibyte.
+  const struct {
+    uint32_t at;
+    uint64_t length, max;
+  } buffers[] = {{A_BUFFER, 13, GLECMA_BLOCK_FIXED}, {A_BUFFER_EMPTY, 0, GLECMA_BLOCK_FIXED},
+      {A_BUFFER_RESIZABLE, 100, 1u << 20}, {A_BUFFER_DETACHED, 50, 70}, {A_BUFFER_LARGE, 1u << 20, GLECMA_BLOCK_FIXED}};
+  for (const auto & row : buffers) {
+    GLECMA_BlockAnswer answer = GLECMA_BLOCK_OOM;
+    ASSERT_EQ(glecma_array_buffer_create(a, none, row.length, row.max, &h, &answer, nullptr), GLECMA_OK);
+    ASSERT_EQ(answer, GLECMA_BLOCK_DONE);
+    GLECMA_DataBlock * block = glecma_buffer_block(a, get(a, h));
+    for (uint64_t i = 0; i < row.length; i++) {
+      block->base[i] = static_cast<uint8_t>(i * 7 + (i >> 8) + 1);
+    }
+    put_at(row.at, h);
+  }
+  GLECMA_Outcome detached = GLECMA_OUTCOME_INIT;
+  ASSERT_EQ(glecma_buffer_detach(a, slot_at(a, table, A_BUFFER_DETACHED), nullptr, &detached, nullptr), GLECMA_OK);
   *out_anchor = table;
 }
 
@@ -643,6 +663,31 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   EXPECT_EQ(get_value(a, at(A_DICT), name_key(a, "d2")), glecma_number_from_int32(12)) << "a dictionary";
   EXPECT_EQ(get_value(a, at(A_STORE), name_key(a, "s2")), glecma_number_from_int32(22)) << "a named store";
   EXPECT_EQ(get_value(a, at(A_MAP), index_key(a, 90000)), glecma_number_from_int32(56)) << "an element map";
+  // The buffers hold their bytes, and this context pays for them.
+  uint64_t paid = 0;
+  const struct {
+    uint32_t at;
+    uint64_t length, max;
+  } buffers[] = {{A_BUFFER, 13, GLECMA_BLOCK_FIXED}, {A_BUFFER_EMPTY, 0, GLECMA_BLOCK_FIXED},
+      {A_BUFFER_RESIZABLE, 100, 1u << 20}, {A_BUFFER_LARGE, 1u << 20, GLECMA_BLOCK_FIXED}};
+  for (const auto & row : buffers) {
+    ASSERT_TRUE(glecma_value_is_array_buffer(a, get(a, at(row.at))));
+    const GLECMA_DataBlock * block = glecma_buffer_block(a, get(a, at(row.at)));
+    ASSERT_NE(block, nullptr);
+    ASSERT_EQ(block->length, row.length);
+    EXPECT_EQ(glecma_buffer_max_length(a, get(a, at(row.at))), row.max);
+    uint64_t wrong = 0;
+    for (uint64_t i = 0; i < row.length; i++) {
+      wrong += block->base[i] != static_cast<uint8_t>(i * 7 + (i >> 8) + 1);
+    }
+    EXPECT_EQ(wrong, 0u);
+    paid += block->charged;
+  }
+  EXPECT_EQ(grcore_context_memory_external(b.ctx), paid);
+  ASSERT_TRUE(glecma_value_is_array_buffer(a, get(a, at(A_BUFFER_DETACHED))));
+  EXPECT_EQ(glecma_buffer_block(a, get(a, at(A_BUFFER_DETACHED))), nullptr) << "a detached buffer came back alive";
+  EXPECT_EQ(glecma_buffer_max_length(a, get(a, at(A_BUFFER_DETACHED))), 70u);
+  EXPECT_EQ(glecma_buffer_resize(a, at(A_BUFFER_RESIZABLE), 5000, nullptr, nullptr), GLECMA_BLOCK_DONE);
   // The restored heap goes on: it allocates, collects and keeps what it holds.
   GLECMA_Handle more = new_object(a, at(A_CHILD));
   EXPECT_TRUE(put(a, more, name_key(a, "z"), 9));

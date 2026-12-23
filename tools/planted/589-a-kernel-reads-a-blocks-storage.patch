@@ -1,0 +1,10 @@
+--- a/src/object/buffer_object.c
++++ b/src/object/buffer_object.c
+@@ -170,6 +170,7 @@
+   BufferTail * t = tail_of(agent, buffer);
+   GLECMA_DataBlock * block = t == NULL ? NULL : t->block;
+   if (block != NULL) {
++    block->base[0] = 0;
+     t->block = NULL;
+   }
+   return block;

@@ -164,3 +164,4 @@ GLECMA_ECODE(REDUCE_OF_EMPTY_ARRAY, 0x4F1, TYPE, "Reduce of empty array with no 
 GLECMA_ECODE(INDEX_OUT_OF_RANGE, 0x4F2, RANGE, "the index is outside the array")
 GLECMA_ECODE(BUFFER_IMPOSSIBLE, 0x4F3, RANGE, "Array buffer allocation failed")
 GLECMA_ECODE(BUFFER_RESIZE_REFUSED, 0x4F4, RANGE, "the buffer cannot be resized to that length")
+GLECMA_ECODE(BUFFER_DETACH_KEY, 0x4F5, TYPE, "the buffer cannot be detached without its detach key")

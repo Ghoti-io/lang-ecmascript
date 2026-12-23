@@ -1,0 +1,10 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -126,7 +126,6 @@
+   if (old != NULL) {
+     memset(base + old_capacity, 0, capacity - old_capacity);
+   }
+-  glecma_external_added(agent, charge);
+   return base;
+ }
+ 

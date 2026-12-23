@@ -1,0 +1,11 @@
+--- a/src/buffer/convert.h
++++ b/src/buffer/convert.h
+@@ -92,7 +92,7 @@
+     default: {
+       double d;
+       memcpy(&d, &bits, sizeof(d));
+-      return glecma_number(d);
++      return d != d ? (GLECMA_Value)bits : glecma_number(d);
+     }
+   }
+ }

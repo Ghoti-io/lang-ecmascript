@@ -1,0 +1,11 @@
+--- a/src/buffer/element.h
++++ b/src/buffer/element.h
+@@ -95,7 +95,7 @@
+   if (starts == 0) {
+     return (uint8_t *)&agent->buffer_pad;
+   }
+-  return w->base + grcore_index_masked(position, starts, agent->index_masking);
++  return w->base + position;
+ }
+ 
+ /** @brief The `width` bytes (1, 2, 4 or 8) at a checked position, as an integer in the host's byte order. */

@@ -1,0 +1,35 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ *
+ * Ghoti.io Lang-ecmascript is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License version 3
+ * as published by the Free Software Foundation.
+ *
+ * Ghoti.io Lang-ecmascript is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * The element types of a typed array (clause 23.2, Table 71), in the table's order, and what a DataView reads:
+ * GLECMA_ELEMENT_KIND(id, "constructor name", bytes, big), where `big` says the elements are BigInts.
+ */
+
+GLECMA_ELEMENT_KIND(INT8, "Int8Array", 1, false)
+GLECMA_ELEMENT_KIND(UINT8, "Uint8Array", 1, false)
+GLECMA_ELEMENT_KIND(UINT8_CLAMPED, "Uint8ClampedArray", 1, false)
+GLECMA_ELEMENT_KIND(INT16, "Int16Array", 2, false)
+GLECMA_ELEMENT_KIND(UINT16, "Uint16Array", 2, false)
+GLECMA_ELEMENT_KIND(INT32, "Int32Array", 4, false)
+GLECMA_ELEMENT_KIND(UINT32, "Uint32Array", 4, false)
+GLECMA_ELEMENT_KIND(BIGINT64, "BigInt64Array", 8, true)
+GLECMA_ELEMENT_KIND(BIGUINT64, "BigUint64Array", 8, true)
+GLECMA_ELEMENT_KIND(FLOAT16, "Float16Array", 2, false)
+GLECMA_ELEMENT_KIND(FLOAT32, "Float32Array", 4, false)
+GLECMA_ELEMENT_KIND(FLOAT64, "Float64Array", 8, false)

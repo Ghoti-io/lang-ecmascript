@@ -26,6 +26,7 @@
  */
 
 #include "buffer/block.h"
+#include "buffer/element.h"
 
 #include "agent/agent_internal.h"
 #include "core/core_internal.h"
@@ -497,4 +498,48 @@ GLECMA_ErrorCode glecma_block_error_code(GLECMA_BlockAnswer answer) {
     case GLECMA_BLOCK_IMPOSSIBLE: return GLECMA_ERROR_CODE_BUFFER_IMPOSSIBLE;
     default: return GLECMA_ERROR_CODE_BUFFER_RESIZE_REFUSED;
   }
+}
+
+const void * glecma_block_detach_key(const GLECMA_DataBlock * block) {
+  return block->ops != NULL && OPS_HAVE(block->ops, detach_key) ? block->ops->detach_key : NULL;
+}
+
+size_t glecma_buffer_probe(const GLECMA_Agent * agent, const GLECMA_Witness * w, size_t position, size_t width) {
+  const uint8_t * at = glecma_buffer_at(agent, w, position, width);
+  return at == (const uint8_t *)&agent->buffer_pad ? SIZE_MAX : (size_t)((uintptr_t)at - (uintptr_t)w->base);
+}
+
+/* ---- Heap images --------------------------------------------------------------------------------------------------- */
+
+GRHEAP_Result glecma_block_to_image(const GLECMA_DataBlock * block, GRHEAP_ImageWriter * writer) {
+  if (block->ops != NULL || block->kind == GLECMA_BLOCK_SHARED) {
+    return GRHEAP_ERR_INVALID;
+  }
+  GRHEAP_Result r = grheap_image_writer_u64(writer, block->length);
+  return r == GRHEAP_OK ? grheap_image_writer_write(writer, block->base, block->length) : r;
+}
+
+GRHEAP_Result glecma_block_from_image(GLECMA_Agent * agent, uint64_t max_length, GRHEAP_ImageReader * reader,
+    GLECMA_DataBlock ** out_block) {
+  uint64_t length = 0;
+  GRHEAP_Result r = grheap_image_reader_u64(reader, &length);
+  if (r != GRHEAP_OK) {
+    return r;
+  }
+  if (length > max_length) {
+    return GRHEAP_ERR_CORRUPT;
+  }
+  GLECMA_DataBlock * block = NULL;
+  switch (glecma_block_new(agent, length, max_length, &block, NULL)) {
+    case GLECMA_BLOCK_DONE: break;
+    case GLECMA_BLOCK_OVER_CAP: return GRHEAP_ERR_LIMIT;
+    default: return GRHEAP_ERR_OOM;
+  }
+  r = grheap_image_reader_read(reader, block->base, block->length);
+  if (r != GRHEAP_OK) {
+    glecma_block_let_go(block);
+    return r;
+  }
+  *out_block = block;
+  return GRHEAP_OK;
 }
