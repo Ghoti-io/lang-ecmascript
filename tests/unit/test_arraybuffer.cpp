@@ -1,15 +1,20 @@
-// SPDX-License-Identifier: LGPL-3.0-only
-//
-// ArrayBuffer objects (src/object/buffer_object.h) and the element layer
-// (src/buffer/element.h, convert.h): the object's end and its block's payer,
-// detachment and its key, resizing through the object, the pressure of
-// buffers that are dropped, what an image refuses; then every kind's bits to
-// a value and back, a NaN's payload, the mask, accesses with no room, copies
-// that overlap, and a shared region read and written by two threads.
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Lang-ecmascript.
+ */
+
+// ArrayBuffer in script (clause 25.1): the constructor, the getters, resize, slice, transfer and transferToFixedLength, over
+// buffers that are fixed, resizable, detached and a host's; a conversion or a species that changes the buffer it was asked for;
+// and every refusal, after which nothing is changed. No view reads the bytes here: the tests do, from the block.
 
 #include "../agent_fixture.h"
 #include "../object_helpers.h"
+#include "../machine_copies.h"
 
+#include "buffer/block.h"
 #include "buffer/convert.h"
 #include "buffer/element.h"
 #include "object/buffer_object.h"
@@ -17,18 +22,8 @@
 #include "object/object.h"
 
 #include <algorithm>
-#include <ghoti.io/runtime-core/b/budget.h>
-
-// ArrayBuffer in script (clause 25.1): the constructor, the getters, resize, slice, transfer and transferToFixedLength, over
-// buffers that are fixed, resizable, detached and a host's; a conversion or a species that changes the buffer it was asked for;
-// and every refusal, after which nothing is changed. No view reads the bytes here: the tests do, from the block.
-
-#include "../machine_copies.h"
-
-#include "buffer/block.h"
-#include "object/buffer_object.h"
-
 #include <cstring>
+#include <ghoti.io/runtime-core/b/budget.h>
 
 using namespace glecma_test;
 
