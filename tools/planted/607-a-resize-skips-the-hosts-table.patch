@@ -1,0 +1,15 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -424,7 +424,11 @@
+       return GLECMA_BLOCK_REFUSED;
+     }
+     glecma_block_retain(block); // the host may let the buffer go
+-    GLECMA_BlockAnswer answer = block->ops->resize(block->user, block, bytes);
++    GLECMA_BlockAnswer answer = GLECMA_BLOCK_REFUSED;
++    if (bytes <= block->capacity) {
++      block->length = bytes;
++      answer = GLECMA_BLOCK_DONE;
++    }
+     glecma_block_release(block);
+     return answer;
+   }

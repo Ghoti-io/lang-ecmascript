@@ -208,7 +208,16 @@ struct GLECMA_Agent {
   struct {
     uint64_t countdown;
     int kind;
+    bool hit_block; ///< The fault that fired refused a data block's bytes, which is an answer script can catch.
   } fault;
+  /** External memory and the collector (buffer/block.h). */
+  struct {
+    uint64_t collections;    ///< The heap's count when `since_gc` last started again.
+    uint64_t since_gc;       ///< External bytes taken since.
+    uint64_t survived;       ///< External bytes in use then.
+    uint64_t pressed;        ///< Collections external memory brought on.
+    uint64_t blocks_refused; ///< Data blocks whose bytes were refused.
+  } external;
   /** What the object model has made: for the measurements and the tests. */
   uint64_t shapes_made;
   uint64_t dictionaries_made;
@@ -230,6 +239,14 @@ struct GLECMA_Agent {
 /** @brief Takes back the handle just made at the top of the top scope, so
  *  that a refusal after it leaves the scope as it was. */
 GLECMA_INTERNAL_API void glecma_handle_drop_last(GLECMA_Agent * agent);
+
+/** @brief Counts one allocation of the engine against the armed fault: the kind when this is the one it refuses, else
+ *  ::GLECMA_FAULT_NONE. For an allocation that does not go through ::glecma_alloc. */
+GLECMA_INTERNAL_API GLECMA_FaultKind glecma_alloc_fault_take(GLECMA_Agent * agent);
+
+/** @brief The refusal a fault stands for, of an allocation through the context's allocator. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_alloc_fault_refuse(GLECMA_Agent * agent, GLECMA_FaultKind kind,
+    GLECMA_Failure * failure);
 
 /** @brief Frees the object type table (the key's destructor). */
 GLECMA_INTERNAL_API void glecma_agent_types_release(GLECMA_Agent * agent);

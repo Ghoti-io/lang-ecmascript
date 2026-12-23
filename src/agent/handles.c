@@ -105,6 +105,10 @@ GLECMA_Result glecma_scope_open(GLECMA_Agent * agent, GLECMA_Failure * failure) 
     return limit(failure, "handle_scope_depth", "The handle scopes are nested as deep as the cap");
   }
   if (agent->depth == agent->scope_capacity) {
+    GLECMA_FaultKind fault = glecma_alloc_fault_take(agent);
+    if (fault != GLECMA_FAULT_NONE) {
+      return glecma_alloc_fault_refuse(agent, fault, failure);
+    }
     uint32_t grown = agent->scope_capacity == 0 ? 16u : agent->scope_capacity * 2u;
     uint64_t refusals = grcore_context_memory_refusals(agent->context);
     GLECMA_Scope * scopes =
@@ -193,6 +197,10 @@ GLECMA_Result glecma_handle_new(GLECMA_Agent * agent, GLECMA_Value value,
     return limit(failure, "handles", "The handle scope holds as many handles as the cap");
   }
   if (agent->slot_top == agent->slot_capacity) {
+    GLECMA_FaultKind fault = glecma_alloc_fault_take(agent);
+    if (fault != GLECMA_FAULT_NONE) {
+      return glecma_alloc_fault_refuse(agent, fault, failure);
+    }
     size_t grown = agent->slot_capacity == 0 ? 64u : agent->slot_capacity * 2u;
     uint64_t refusals = grcore_context_memory_refusals(agent->context);
     GLECMA_Value * slots = gcu_allocator_realloc(agent->allocator, agent->slots, grown * sizeof(*slots));

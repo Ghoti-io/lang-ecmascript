@@ -1,11 +1,11 @@
 --- a/src/heap/slots.c
 +++ b/src/heap/slots.c
-@@ -112,7 +112,7 @@
+@@ -118,7 +118,7 @@
+ }
  
- GLECMA_Result glecma_alloc_with(GLECMA_Agent * agent, const GRHEAP_Type * type, size_t bytes,
-     GRHEAP_Lifetime lifetime, void ** out_cell, GLECMA_Failure * failure) {
--  if (agent->fault.countdown != 0 && --agent->fault.countdown == 0) {
-+  if (agent->fault.countdown != 0 && --agent->fault.countdown == UINT64_MAX) {
-     return fault_refusal(agent, (GLECMA_FaultKind)agent->fault.kind, failure);
+ GLECMA_FaultKind glecma_alloc_fault_take(GLECMA_Agent * agent) {
+-  if (agent->fault.countdown == 0 || --agent->fault.countdown != 0) {
++  if (agent->fault.countdown == 0 || --agent->fault.countdown != UINT64_MAX) {
+     return GLECMA_FAULT_NONE;
    }
-   void * cell = NULL;
+   return (GLECMA_FaultKind)agent->fault.kind;

@@ -610,3 +610,12 @@
 587|a-sort-writes-a-single-element|sort of an array of one element reads and writes it, so a frozen one is a TypeError|587-a-sort-writes-a-single-element.patch|test-quiet
 725|the-host-searches-past-the-text|The test host reads a file without ending it and searches it with strstr, so it finds import( in what the memory held before and leaves the test out|725-the-host-searches-past-the-text.patch|check-test262-host
 726|a-ledger-cause-is-not-looked-up|A ledger row that blames import() or $262.agent is not held against the text of its file|726-a-ledger-cause-is-not-looked-up.patch|check-test262-host
+599|the-hold-goes-before-the-block|the last release gives the group's hold back before it frees the block, so the group may be destroyed under it|599-the-hold-goes-before-the-block.patch|test-quiet
+600|a-refused-adoption-loses-the-charge|a block whose adoption the budget refuses is charged to nobody|600-a-refused-adoption-loses-the-charge.patch|test-quiet
+607|a-resize-skips-the-hosts-table|a host's block is resized in place without its own resize being asked|607-a-resize-skips-the-hosts-table.patch|test-quiet
+610|a-retained-block-is-resized|a resize moves the storage of a block another thread may be reading|610-a-retained-block-is-resized.patch|test-quiet
+617|a-refused-block-decides-weak-references|the collection after a refused block decides weak references, so when one clears depends on the host|617-a-refused-block-decides-weak-references.patch|test-quiet
+618|pressure-follows-every-collection|the pressure count of a deterministic context starts again at a collection a refusal or a torture mode ran|618-pressure-follows-every-collection.patch|test-quiet
+619|a-block-the-allocator-refuses-ends-the-run|a block's bytes the allocator refuses are out of memory and not an answer script can catch|619-a-block-the-allocator-refuses-ends-the-run.patch|test-quiet
+723|pressure-is-counted-before-the-memory|external bytes are counted before they are had, so a refused block and a retried step press the collector|723-pressure-is-counted-before-the-memory.patch|test-quiet
+724|a-block-uses-the-reserve|a block a little over the budget is served from its reserve, which stops the program|724-a-block-uses-the-reserve.patch|test-quiet

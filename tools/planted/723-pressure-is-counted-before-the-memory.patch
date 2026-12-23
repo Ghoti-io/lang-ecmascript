@@ -1,0 +1,10 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -114,6 +114,7 @@
+       grcore_context_charge_external(agent->context, charge) != GRCORE_OK) {
+     return NULL;
+   }
++  glecma_external_added(agent, charge);
+   uint8_t * base = NULL;
+   if (fault == GLECMA_FAULT_NONE) {
+     base = old == NULL ? gcu_allocator_calloc(memory, 1, capacity) : gcu_allocator_realloc(memory, old, capacity);

@@ -52,3 +52,6 @@ GLECMA_OPTION(CALL_DEPTH, "call_depth", UINT64_C(10000), UINT64_C(0x1000000))
 /* Bytes the guest stack holds at once, frame headers included: a call whose frame would take it past this is
  * a catchable RangeError (stable code STACK_BYTES), tested at the same place as `call_depth`. */
 GLECMA_OPTION(STACK_BYTES, "guest_stack_bytes", UINT64_C(0x1000000), UINT64_C(0x10000000000))
+/* Bytes in one ArrayBuffer or SharedArrayBuffer, a resizable one's maximum included. 2^53 - 1 by default and at most,
+ * which is the edition's bound (ToIndex); past it is a catchable RangeError (stable code BUFFER_BYTES). */
+GLECMA_OPTION(BUFFER_BYTES, "buffer_bytes", UINT64_C(0x1FFFFFFFFFFFFF), UINT64_C(0x1FFFFFFFFFFFFF))

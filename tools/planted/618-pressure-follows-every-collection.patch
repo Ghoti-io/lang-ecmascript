@@ -1,0 +1,11 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -50,7 +50,7 @@
+   if (grheap_stats(agent->heap, &stats) != GRHEAP_OK) {
+     return;
+   }
+-  uint64_t ran = grcore_context_deterministic(agent->context) ? stats.deciding_collections : stats.collections;
++  uint64_t ran = stats.collections;
+   if (ran != agent->external.collections) {
+     agent->external.collections = ran;
+     agent->external.since_gc = 0;

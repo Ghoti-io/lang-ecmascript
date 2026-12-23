@@ -1,0 +1,10 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -338,6 +338,7 @@
+   }
+   if (!budget_has(agent, block->charged) || grcore_charge_adopt(agent->context, &block->flight) != GRCORE_OK) {
+     agent->external.blocks_refused++;
++    (void)grcore_charge_drop(&block->flight);
+     return GLECMA_BLOCK_IMPOSSIBLE;
+   }
+   block->context = agent->context;

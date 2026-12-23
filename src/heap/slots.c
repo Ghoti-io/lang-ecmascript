@@ -85,7 +85,7 @@ GLECMA_Result glecma_alloc(GLECMA_Agent * agent, const GRHEAP_Type * type, size_
 // allocation of the context's own allocator, which it refuses and counts,
 // and the budget is put back, so that what the caller sees is the real
 // accounting (the refusal count has risen) and the real mapping to a limit.
-static GLECMA_Result fault_refusal(GLECMA_Agent * agent, GLECMA_FaultKind kind, GLECMA_Failure * failure) {
+GLECMA_Result glecma_alloc_fault_refuse(GLECMA_Agent * agent, GLECMA_FaultKind kind, GLECMA_Failure * failure) {
   if (kind == GLECMA_FAULT_OOM) {
     return glecma_agent_heap_result(agent, GRHEAP_ERR_OOM, failure);
   }
@@ -107,13 +107,28 @@ GLECMA_Result glecma_agent_set_alloc_fault(GLECMA_Agent * agent, GLECMA_FaultKin
   }
   agent->fault.kind = kind;
   agent->fault.countdown = kind == GLECMA_FAULT_NONE ? 0 : nth;
+  if (kind != GLECMA_FAULT_NONE) {
+    agent->fault.hit_block = false;
+  }
   return GLECMA_OK;
+}
+
+bool glecma_agent_alloc_fault_hit_block(const GLECMA_Agent * agent) {
+  return agent != NULL && agent->fault.hit_block;
+}
+
+GLECMA_FaultKind glecma_alloc_fault_take(GLECMA_Agent * agent) {
+  if (agent->fault.countdown == 0 || --agent->fault.countdown != 0) {
+    return GLECMA_FAULT_NONE;
+  }
+  return (GLECMA_FaultKind)agent->fault.kind;
 }
 
 GLECMA_Result glecma_alloc_with(GLECMA_Agent * agent, const GRHEAP_Type * type, size_t bytes,
     GRHEAP_Lifetime lifetime, void ** out_cell, GLECMA_Failure * failure) {
-  if (agent->fault.countdown != 0 && --agent->fault.countdown == 0) {
-    return fault_refusal(agent, (GLECMA_FaultKind)agent->fault.kind, failure);
+  GLECMA_FaultKind fault = glecma_alloc_fault_take(agent);
+  if (fault != GLECMA_FAULT_NONE) {
+    return glecma_alloc_fault_refuse(agent, fault, failure);
   }
   void * cell = NULL;
   GRHEAP_Result r = grheap_alloc_with(agent->heap, type, bytes, lifetime, &cell);

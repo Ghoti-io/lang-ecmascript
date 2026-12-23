@@ -1,0 +1,782 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+//
+// Data blocks (src/buffer/block.h): the memory under a buffer, with no buffer
+// object. Zeroed storage and its slack, the caps and which refusal is which,
+// the one payer of a block's charge at every step (a context, the group's
+// in-flight total, a region, a host), a block retained past its context and
+// freed by a thread that made nothing, storage that never moves under a
+// holder, a host's operation table, the pressure on the collector, and the
+// allocation fault that reaches blocks, handles and scopes.
+
+#include "../agent_fixture.h"
+
+#include "buffer/block.h"
+#include "object/object.h"
+#include "object/object_internal.h"
+
+#include <ghoti.io/runtime-core/b/budget.h>
+#include <ghoti.io/runtime-core/b/charge.h>
+#include <ghoti.io/runtime-core/b/region.h>
+#include <ghoti.io/runtime-core/b/request.h>
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <cstring>
+#include <thread>
+#include <vector>
+
+using namespace glecma_test;
+
+namespace {
+
+GLECMA_DataBlock * make(World & w, uint64_t length, uint64_t max = GLECMA_BLOCK_FIXED) {
+  GLECMA_DataBlock * b = nullptr;
+  EXPECT_EQ(glecma_block_new(w.agent, length, max, &b, nullptr), GLECMA_BLOCK_DONE);
+  return b;
+}
+
+uint64_t external(const World & w) { return grcore_context_memory_external(w.ctx); }
+
+bool all_are(const uint8_t * p, size_t from, size_t to, uint8_t value) {
+  for (size_t i = from; i < to; i++) {
+    if (p[i] != value) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// What every engine block keeps, whatever was done to it.
+void expect_sound(const GLECMA_DataBlock * b) {
+  ASSERT_NE(b->base, nullptr);
+  ASSERT_GE(b->capacity, b->length + GLECMA_BLOCK_PAD);
+  EXPECT_TRUE(all_are(b->base, b->length, b->capacity, 0)) << "the slack is not zero";
+  EXPECT_EQ(b->charged, b->capacity + sizeof(GLECMA_DataBlock));
+}
+
+// A resize as a buffer object makes it: the new block, if there is one, takes the old one's place.
+GLECMA_BlockAnswer resize(World & w, GLECMA_DataBlock *& b, uint64_t length, uint64_t max,
+    GLECMA_WorkPoll * poll = nullptr) {
+  GLECMA_DataBlock * fresh = nullptr;
+  GLECMA_BlockAnswer answer = glecma_block_resize(w.agent, b, length, max, poll, &fresh, nullptr);
+  if (fresh != nullptr) {
+    EXPECT_EQ(answer, GLECMA_BLOCK_DONE);
+    GLECMA_DataBlock * old = b;
+    b = fresh;
+    glecma_block_let_go(old);
+    glecma_block_release(old);
+  }
+  return answer;
+}
+
+// A second context with an agent, in the group of a world.
+struct Neighbor {
+  GRCORE_Context * ctx = nullptr;
+  GRHEAP_Heap * heap = nullptr;
+  GLECMA_Agent * agent = nullptr;
+  explicit Neighbor(World & w) {
+    EXPECT_EQ(grcore_context_create(w.group, nullptr, &ctx), GRCORE_OK);
+    EXPECT_EQ(grheap_heap_create(ctx, nullptr, &heap), GRHEAP_OK);
+    EXPECT_EQ(glecma_agent_attach(ctx, nullptr, &agent), GLECMA_OK);
+  }
+  ~Neighbor() { EXPECT_EQ(grcore_context_destroy(ctx), GRCORE_OK); }
+};
+
+WorldConfig deterministic() {
+  WorldConfig c;
+  c.master_seeded = true;
+  c.engine_options = [](GRCORE_Options * o) { ASSERT_EQ(grcore_options_set_deterministic(o, true), GRCORE_OK); };
+  return c;
+}
+
+/* ---- Making a block ---------------------------------------------------- */
+
+TEST(Blocks, ANewBlockIsZeroAndItsContextPaysForItOnce) {
+  World w;
+  uint64_t group = grcore_group_memory_in_use(w.group);
+  uint64_t in_use = grcore_context_memory_in_use(w.ctx);
+  for (size_t length : {size_t{0}, size_t{1}, size_t{7}, size_t{4096}, size_t{1} << 20}) {
+    GLECMA_DataBlock * b = make(w, length);
+    expect_sound(b);
+    EXPECT_EQ(b->length, length);
+    EXPECT_EQ(b->capacity, length + GLECMA_BLOCK_PAD) << "a fixed length reserves nothing";
+    EXPECT_TRUE(all_are(b->base, 0, length, 0));
+    EXPECT_EQ(glecma_block_length(b, GLECMA_LENGTH_UNORDERED), length);
+    EXPECT_EQ(glecma_block_length(b, GLECMA_LENGTH_SEQ_CST), length);
+    EXPECT_EQ(external(w), b->charged);
+    EXPECT_EQ(grcore_group_memory_in_use(w.group), group) << "the group pays for the block as well";
+    glecma_block_let_go(b);
+    EXPECT_EQ(external(w), 0u);
+  }
+  EXPECT_LE(grcore_context_memory_in_use(w.ctx), in_use);
+}
+
+TEST(Blocks, AResizableBlockHasWholeGranulesAndNotItsMaximum) {
+  World w;
+  size_t granule = test_page_granule();
+  GLECMA_DataBlock * b = make(w, 10, UINT64_C(1) << 40);
+  expect_sound(b);
+  EXPECT_EQ(b->capacity, granule);
+  glecma_block_let_go(b);
+  b = make(w, granule - GLECMA_BLOCK_PAD, 3 * granule);
+  EXPECT_EQ(b->capacity, granule);
+  glecma_block_let_go(b);
+  b = make(w, granule - GLECMA_BLOCK_PAD + 1, 3 * granule);
+  EXPECT_EQ(b->capacity, 2 * granule) << "the pad is part of what is rounded";
+  glecma_block_let_go(b);
+}
+
+TEST(Blocks, TheCapAcceptsExactlyTheCap) {
+  WorldConfig c;
+  c.engine_options = [](GRCORE_Options * o) {
+    ASSERT_EQ(glecma_options_set(o, GLECMA_OPTION_BUFFER_BYTES, 1000), GLECMA_OK);
+  };
+  World w(c);
+  GLECMA_DataBlock * b = make(w, 1000);
+  glecma_block_let_go(b);
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  GLECMA_DataBlock * none = nullptr;
+  EXPECT_EQ(glecma_block_new(w.agent, 1001, GLECMA_BLOCK_FIXED, &none, &f), GLECMA_BLOCK_OVER_CAP);
+  EXPECT_EQ(f.result, GLECMA_ERR_LIMIT);
+  EXPECT_STREQ(f.limit, "buffer_bytes");
+  EXPECT_EQ(glecma_block_new(w.agent, 1, 1001, &none, &f), GLECMA_BLOCK_OVER_CAP) << "the maximum is under the cap too";
+  EXPECT_EQ(none, nullptr);
+  b = make(w, 1, 1000);
+  EXPECT_EQ(resize(w, b, 1000, 1000), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(b->length, 1000u);
+  glecma_block_let_go(b);
+}
+
+TEST(Blocks, ALengthNoAddressSpaceHoldsIsImpossibleOnEveryHost) {
+  World w;
+  GLECMA_DataBlock * none = nullptr;
+  size_t calls = w.allocator.calls();
+  EXPECT_EQ(glecma_block_new(w.agent, GLECMA_BLOCK_IMPOSSIBLE_BYTES, GLECMA_BLOCK_FIXED, &none, nullptr),
+      GLECMA_BLOCK_IMPOSSIBLE);
+  EXPECT_EQ(glecma_block_new(w.agent, GLECMA_BUFFER_BYTES_MAX, GLECMA_BLOCK_FIXED, &none, nullptr),
+      GLECMA_BLOCK_IMPOSSIBLE);
+  EXPECT_EQ(glecma_block_new(w.agent, 0, GLECMA_BLOCK_IMPOSSIBLE_BYTES, &none, nullptr), GLECMA_BLOCK_IMPOSSIBLE);
+  EXPECT_EQ(w.allocator.calls(), calls) << "no allocation is tried";
+  GLECMA_DataBlock * b = make(w, 0, GLECMA_BLOCK_IMPOSSIBLE_BYTES - 1);
+  glecma_block_let_go(b);
+}
+
+TEST(Blocks, EveryRefusalScriptSeesHasItsCode) {
+  EXPECT_EQ(glecma_block_error_code(GLECMA_BLOCK_OVER_CAP), GLECMA_ERROR_CODE_BUFFER_BYTES);
+  EXPECT_EQ(glecma_block_error_code(GLECMA_BLOCK_IMPOSSIBLE), GLECMA_ERROR_CODE_BUFFER_IMPOSSIBLE);
+  EXPECT_EQ(glecma_block_error_code(GLECMA_BLOCK_REFUSED), GLECMA_ERROR_CODE_BUFFER_RESIZE_REFUSED);
+}
+
+/* ---- Refusals ---------------------------------------------------------- */
+
+TEST(Blocks, AnAllocatorThatRefusesTheBytesIsAnAnswerAndNotTheEnd) {
+  World w;
+  uint64_t charged = external(w);
+  uint64_t refusals = grcore_context_memory_refusals(w.ctx);
+  w.allocator.fail_over(1 << 20);
+  GLECMA_DataBlock * none = nullptr;
+  uint64_t since = glecma_external_stats(w.agent).since_gc;
+  EXPECT_EQ(glecma_block_new(w.agent, 4 << 20, GLECMA_BLOCK_FIXED, &none, nullptr), GLECMA_BLOCK_IMPOSSIBLE);
+  EXPECT_EQ(none, nullptr);
+  EXPECT_EQ(external(w), charged) << "the refused block is still charged";
+  EXPECT_EQ(grcore_context_memory_refusals(w.ctx), refusals) << "the budget refused nothing";
+  EXPECT_EQ(glecma_external_stats(w.agent).blocks_refused, 1u);
+  EXPECT_LE(glecma_external_stats(w.agent).since_gc, since) << "bytes that were never had count as pressure";
+  GLECMA_DataBlock * b = make(w, 1000);
+  glecma_block_let_go(b);
+  w.allocator.reset();
+  // One refusal in passing is no refusal: a collection and a second try come first.
+  w.allocator.fail_at(w.allocator.calls() + 1);
+  b = make(w, 4 << 20);
+  glecma_block_let_go(b);
+}
+
+TEST(Blocks, ABudgetThatIsShortIsTheSameAnswerAndTheReserveIsNotUsed) {
+  for (uint64_t missing : {UINT64_C(1), UINT64_C(100) << 10, UINT64_C(1) << 20}) {
+    World w;
+    const uint64_t length = 4 << 20;
+    const uint64_t cost = length + GLECMA_BLOCK_PAD + sizeof(GLECMA_DataBlock);
+    ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
+    uint64_t limit = grcore_context_memory_in_use(w.ctx) + cost - missing;
+    ASSERT_EQ(grcore_context_set_memory_bytes(w.ctx, limit), GRCORE_OK);
+    uint64_t refusals = grcore_context_memory_refusals(w.ctx);
+    GLECMA_DataBlock * b = nullptr;
+    EXPECT_EQ(glecma_block_new(w.agent, length, GLECMA_BLOCK_FIXED, &b, nullptr), GLECMA_BLOCK_IMPOSSIBLE) << missing;
+    EXPECT_EQ(grcore_context_memory_refusals(w.ctx), refusals);
+    EXPECT_FALSE(grcore_context_request_pending(w.ctx, GRCORE_REQUEST_MEMORY)) << "the program would be stopped";
+    EXPECT_EQ(glecma_external_stats(w.agent).blocks_refused, 1u);
+    EXPECT_EQ(external(w), 0u);
+    ASSERT_EQ(grcore_context_set_memory_bytes(w.ctx, limit + missing), GRCORE_OK);
+    ASSERT_EQ(glecma_block_new(w.agent, length, GLECMA_BLOCK_FIXED, &b, nullptr), GLECMA_BLOCK_DONE) << missing;
+    EXPECT_FALSE(grcore_context_request_pending(w.ctx, GRCORE_REQUEST_MEMORY)) << "it fits exactly";
+    glecma_block_let_go(b);
+  }
+}
+
+TEST(Blocks, AnArmedFaultRefusesBothTriesAndSaysItHitABlock) {
+  for (GLECMA_FaultKind kind : {GLECMA_FAULT_OOM, GLECMA_FAULT_BUDGET}) {
+    World w;
+    // The header is asked first, and only an allocator can refuse it.
+    uint64_t bytes = 1;
+    if (kind == GLECMA_FAULT_OOM) {
+      GLECMA_Failure f = GLECMA_FAILURE_INIT;
+      GLECMA_DataBlock * none = nullptr;
+      ASSERT_EQ(glecma_agent_set_alloc_fault(w.agent, kind, 1), GLECMA_OK);
+      EXPECT_EQ(glecma_block_new(w.agent, 100, GLECMA_BLOCK_FIXED, &none, &f), GLECMA_BLOCK_OOM);
+      EXPECT_EQ(f.result, GLECMA_ERR_OOM);
+      EXPECT_FALSE(glecma_agent_alloc_fault_hit_block(w.agent)) << "a header is no block's bytes";
+      bytes = 2;
+    }
+    GLECMA_DataBlock * none = nullptr;
+    ASSERT_EQ(glecma_agent_set_alloc_fault(w.agent, kind, bytes), GLECMA_OK);
+    EXPECT_EQ(glecma_block_new(w.agent, 100, GLECMA_BLOCK_FIXED, &none, nullptr), GLECMA_BLOCK_IMPOSSIBLE);
+    EXPECT_TRUE(glecma_agent_alloc_fault_hit_block(w.agent));
+    EXPECT_EQ(external(w), 0u);
+    GLECMA_DataBlock * b = make(w, 100, 100000);
+    memset(b->base, 5, 100);
+    ASSERT_EQ(glecma_agent_set_alloc_fault(w.agent, kind, 1), GLECMA_OK);
+    EXPECT_FALSE(glecma_agent_alloc_fault_hit_block(w.agent)) << "arming forgets the last one";
+    uint64_t charged = external(w);
+    EXPECT_EQ(resize(w, b, 90000, 100000), GLECMA_BLOCK_IMPOSSIBLE);
+    EXPECT_EQ(b->length, 100u);
+    EXPECT_EQ(external(w), charged);
+    EXPECT_TRUE(all_are(b->base, 0, 100, 5));
+    expect_sound(b);
+    EXPECT_EQ(resize(w, b, 90000, 100000), GLECMA_BLOCK_DONE);
+    glecma_block_let_go(b);
+  }
+}
+
+TEST(Blocks, TheFaultReachesTheGrowthOfTheHandleAndScopeStacks) {
+  for (GLECMA_FaultKind kind : {GLECMA_FAULT_OOM, GLECMA_FAULT_BUDGET}) {
+    WorldConfig c = steady();
+    c.reserve = 0; // or the reserve serves the probe that stands for a refused budget
+    World w(c);
+    GLECMA_Result refused = kind == GLECMA_FAULT_OOM ? GLECMA_ERR_OOM : GLECMA_ERR_LIMIT;
+    ASSERT_EQ(glecma_agent_set_alloc_fault(w.agent, kind, 1), GLECMA_OK);
+    size_t opened = 0;
+    GLECMA_Result r = GLECMA_OK;
+    while (opened < 200 && (r = glecma_scope_open(w.agent, nullptr)) == GLECMA_OK) {
+      opened++;
+    }
+    EXPECT_EQ(r, refused) << "no growth of the scope stack met the fault";
+    ASSERT_EQ(glecma_scope_open(w.agent, nullptr), GLECMA_OK) << "a refused growth changed the stack";
+    ASSERT_EQ(glecma_agent_set_alloc_fault(w.agent, kind, 1), GLECMA_OK);
+    size_t made = 0;
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    while (made < 4096 && (r = glecma_handle_new(w.agent, glecma_number(static_cast<double>(made)), &h, nullptr)) == GLECMA_OK) {
+      made++;
+    }
+    EXPECT_EQ(r, refused) << "no growth of the handle stack met the fault";
+    ASSERT_EQ(glecma_handle_new(w.agent, glecma_number(7.0), &h, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_number_value(get(w.agent, h)), 7.0);
+    for (size_t i = 0; i <= opened; i++) {
+      ASSERT_EQ(glecma_scope_close(w.agent), GLECMA_OK);
+    }
+  }
+}
+
+/* ---- Resizing ---------------------------------------------------------- */
+
+TEST(Blocks, WhatAShrinkGivesUpIsZeroWhenItComesBack) {
+  World w;
+  const uint64_t max = 1 << 20;
+  GLECMA_DataBlock * b = make(w, 5000, max);
+  uint32_t state = 1;
+  for (int i = 0; i < 400; i++) {
+    state = state * 1103515245u + 12345u;
+    size_t length = (state >> 8) % (i % 3 == 0 ? 300u : static_cast<uint32_t>(max) + 1u);
+    memset(b->base, 0xAB, b->length);
+    size_t kept = b->length < length ? b->length : length;
+    ASSERT_EQ(resize(w, b, length, max), GLECMA_BLOCK_DONE);
+    ASSERT_EQ(b->length, length);
+    expect_sound(b);
+    ASSERT_TRUE(all_are(b->base, 0, kept, 0xAB));
+    ASSERT_TRUE(all_are(b->base, kept, length, 0)) << "a growth showed old bytes";
+    ASSERT_EQ(external(w), b->charged);
+  }
+  glecma_block_let_go(b);
+  EXPECT_EQ(external(w), 0u);
+}
+
+TEST(Blocks, GrowingAByteAtATimeCopiesEachByteABoundedNumberOfTimes) {
+  World w(steady());
+  const size_t max = 1 << 20;
+  GLECMA_DataBlock * b = make(w, 0, max);
+  size_t moves = 0;
+  for (size_t n = 1; n <= max; n++) {
+    size_t before = b->capacity;
+    ASSERT_EQ(resize(w, b, n, max), GLECMA_BLOCK_DONE);
+    moves += b->capacity != before;
+  }
+  EXPECT_LE(moves, 60u);
+  EXPECT_LE(b->capacity, max + GLECMA_BLOCK_PAD + test_page_granule()) << "more than the maximum was reserved";
+  glecma_block_let_go(b);
+}
+
+TEST(Blocks, AGrowthThatCannotHaveItsSlackTakesTheExactSize) {
+  World w(steady());
+  size_t granule = test_page_granule();
+  GLECMA_DataBlock * b = make(w, 100 * granule, 1000 * granule);
+  ASSERT_EQ(b->capacity, 101 * granule);
+  ASSERT_EQ(grcore_context_set_memory_bytes(w.ctx, grcore_context_memory_in_use(w.ctx) + granule), GRCORE_OK);
+  EXPECT_EQ(resize(w, b, 101 * granule, 1000 * granule), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(b->capacity, 102 * granule);
+  EXPECT_EQ(resize(w, b, 102 * granule, 1000 * granule), GLECMA_BLOCK_IMPOSSIBLE);
+  EXPECT_EQ(b->length, 101 * granule);
+  glecma_block_let_go(b);
+}
+
+TEST(Blocks, AShrinkGivesGranulesBackAndIsNeverRefused) {
+  World w(steady());
+  size_t granule = test_page_granule();
+  GLECMA_DataBlock * b = make(w, 10 * granule, 20 * granule);
+  uint64_t before = external(w);
+  ASSERT_EQ(resize(w, b, granule, 20 * granule), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(before - external(w), 9 * granule);
+  expect_sound(b);
+  // An allocator that will not take it back: the capacity stays, and what was given up is zero.
+  ASSERT_EQ(resize(w, b, 10 * granule, 20 * granule), GLECMA_BLOCK_DONE);
+  memset(b->base, 9, b->length);
+  size_t capacity = b->capacity;
+  w.allocator.fail_over(0);
+  EXPECT_EQ(resize(w, b, 100, 20 * granule), GLECMA_BLOCK_DONE);
+  w.allocator.reset();
+  EXPECT_EQ(b->capacity, capacity);
+  EXPECT_EQ(b->length, 100u);
+  expect_sound(b);
+  glecma_block_let_go(b);
+  EXPECT_EQ(external(w), 0u);
+}
+
+/* ---- Others that hold a block ------------------------------------------- */
+
+TEST(Blocks, ABlockAnotherHoldsNeverMoves) {
+  World w;
+  size_t granule = test_page_granule();
+  const uint64_t max = 64 * granule;
+  for (uint64_t length : {uint64_t{40} * granule, uint64_t{10}}) {
+    GLECMA_DataBlock * b = make(w, 4 * granule, max);
+    memset(b->base, 0x5A, b->length);
+    GLECMA_DataBlock * held = b;
+    const uint8_t * base = held->base;
+    size_t held_length = held->length;
+    glecma_block_retain(held);
+    ASSERT_EQ(resize(w, b, length, max), GLECMA_BLOCK_DONE);
+    ASSERT_NE(b, held) << "the holder's storage was resized";
+    EXPECT_EQ(held->base, base);
+    EXPECT_TRUE(all_are(base, 0, held_length, 0x5A)) << "the holder's bytes changed";
+    size_t kept = length < held_length ? length : held_length;
+    EXPECT_TRUE(all_are(b->base, 0, kept, 0x5A));
+    EXPECT_TRUE(all_are(b->base, kept, length, 0));
+    expect_sound(b);
+    EXPECT_EQ(held->payer, GLECMA_PAYER_IN_FLIGHT) << "the context pays for a block it let go";
+    EXPECT_EQ(external(w), b->charged);
+    EXPECT_EQ(grcore_group_memory_in_flight(w.group), held->charged);
+    glecma_block_release(held);
+    EXPECT_EQ(grcore_group_memory_in_flight(w.group), 0u);
+    glecma_block_let_go(b);
+  }
+  // Inside the capacity nothing moves, so the block itself grows.
+  GLECMA_DataBlock * b = make(w, 10, max);
+  GLECMA_DataBlock * held = b;
+  glecma_block_retain(held);
+  ASSERT_EQ(resize(w, b, 100, max), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(b, held);
+  glecma_block_release(held);
+  glecma_block_let_go(b);
+}
+
+TEST(Blocks, AReaderOnAnotherThreadReadsWhatItRetainedThroughout) {
+  World w(steady());
+  size_t granule = test_page_granule();
+  const uint64_t max = 64 * granule;
+  GLECMA_DataBlock * b = make(w, 4 * granule, max);
+  memset(b->base, 0x77, b->length);
+  GLECMA_DataBlock * held = b;
+  glecma_block_retain(held);
+  const uint8_t * base = held->base;
+  size_t length = held->length;
+  std::atomic<bool> stop{false};
+  std::atomic<int> rounds{0};
+  std::atomic<bool> good{true};
+  std::thread reader([&] {
+    do {
+      if (!all_are(base, 0, length, 0x77)) {
+        good = false;
+      }
+      rounds++;
+    } while (!stop);
+    glecma_block_release(held); // this thread made nothing of the engine
+  });
+  while (rounds < 1) {
+    std::this_thread::yield();
+  }
+  for (uint64_t n : {uint64_t{30} * granule, uint64_t{5}, uint64_t{50} * granule}) {
+    ASSERT_EQ(resize(w, b, n, max), GLECMA_BLOCK_DONE);
+  }
+  int seen = rounds;
+  while (rounds < seen + 2) {
+    std::this_thread::yield();
+  }
+  glecma_block_let_go(b);
+  stop = true;
+  reader.join();
+  EXPECT_TRUE(good);
+  EXPECT_EQ(external(w), 0u);
+  EXPECT_EQ(grcore_group_memory_in_flight(w.group), 0u);
+}
+
+TEST(Blocks, ACopyThatIsStoppedChangesNothing) {
+  World w;
+  GLECMA_DataBlock * b = make(w, 100000, 1000000);
+  memset(b->base, 3, b->length);
+  glecma_block_retain(b);
+  struct Count {
+    uint64_t units = 0;
+    int left = 0;
+  } count;
+  GLECMA_WorkPoll poll{[](void * c, uint64_t units) {
+                         auto * self = static_cast<Count *>(c);
+                         self->units += units;
+                         return self->left-- != 0;
+                       },
+      &count, false};
+  count.left = 3;
+  uint64_t charged = external(w);
+  EXPECT_EQ(resize(w, b, 500000, 1000000, &poll), GLECMA_BLOCK_STOPPED);
+  EXPECT_EQ(b->length, 100000u);
+  EXPECT_EQ(external(w), charged);
+  count = Count();
+  count.left = -1;
+  poll.aborted = false;
+  GLECMA_DataBlock * held = b;
+  EXPECT_EQ(resize(w, b, 500000, 1000000, &poll), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(count.units, 100000u) << "every byte copied is reported";
+  glecma_block_release(held);
+  glecma_block_let_go(b);
+}
+
+// The memory a group's base allocator frees last, and what the group's hold was at each free.
+struct HoldWatch {
+  GRCORE_Group * group = nullptr;
+  const GRCORE_Allocator * under = nullptr;
+  uint64_t least_hold = UINT64_MAX;
+  bool watching = false;
+};
+
+TEST(Blocks, ABlockOutlivesItsContextAndAForeignThreadFreesItBeforeTheHoldGoes) {
+  CountingAllocator memory;
+  HoldWatch watch;
+  watch.under = memory.get();
+  GRCORE_Allocator a{};
+  a.ctx = &watch;
+  a.malloc_fn = [](void * c, size_t n) {
+    auto * u = static_cast<HoldWatch *>(c)->under;
+    return u->malloc_fn(u->ctx, n);
+  };
+  a.calloc_fn = [](void * c, size_t k, size_t n) {
+    auto * u = static_cast<HoldWatch *>(c)->under;
+    return u->calloc_fn(u->ctx, k, n);
+  };
+  a.realloc_fn = [](void * c, void * p, size_t n) {
+    auto * u = static_cast<HoldWatch *>(c)->under;
+    return u->realloc_fn(u->ctx, p, n);
+  };
+  a.free_fn = [](void * c, void * p) {
+    auto * self = static_cast<HoldWatch *>(c);
+    if (self->watching) {
+      uint64_t holds = grcore_group_hold_count(self->group, GRCORE_GROUP_HOLD_DATA);
+      self->least_hold = holds < self->least_hold ? holds : self->least_hold;
+    }
+    self->under->free_fn(self->under->ctx, p);
+  };
+  ASSERT_EQ(grcore_group_create(&a, nullptr, &watch.group), GRCORE_OK);
+  GRCORE_Context * ctx = nullptr;
+  GRHEAP_Heap * heap = nullptr;
+  GLECMA_Agent * agent = nullptr;
+  ASSERT_EQ(grcore_context_create(watch.group, nullptr, &ctx), GRCORE_OK);
+  ASSERT_EQ(grheap_heap_create(ctx, nullptr, &heap), GRHEAP_OK);
+  ASSERT_EQ(glecma_agent_attach(ctx, nullptr, &agent), GLECMA_OK);
+  GLECMA_DataBlock * b = nullptr;
+  ASSERT_EQ(glecma_block_new(agent, 1000, GLECMA_BLOCK_FIXED, &b, nullptr), GLECMA_BLOCK_DONE);
+  memset(b->base, 0x42, 1000);
+  glecma_block_retain(b);
+  glecma_block_let_go(b);
+  EXPECT_EQ(b->payer, GLECMA_PAYER_IN_FLIGHT);
+  ASSERT_EQ(grcore_context_destroy(ctx), GRCORE_OK);
+  EXPECT_EQ(grcore_group_destroy(watch.group), GRCORE_ERR_INVALID) << "a block is still held";
+  bool good = false;
+  watch.watching = true;
+  std::thread last([&] {
+    good = all_are(b->base, 0, 1000, 0x42);
+    glecma_block_release(b);
+  });
+  last.join();
+  watch.watching = false;
+  EXPECT_TRUE(good);
+  EXPECT_EQ(watch.least_hold, 1u) << "memory was freed after the group's hold was given back";
+  EXPECT_EQ(grcore_group_destroy(watch.group), GRCORE_OK);
+  EXPECT_EQ(memory.live(), 0u);
+}
+
+/* ---- The payer --------------------------------------------------------- */
+
+TEST(Blocks, AtEveryStepExactlyOnePays) {
+  World w;
+  Neighbor n(w);
+  GLECMA_DataBlock * b = make(w, 100000);
+  uint64_t cost = b->charged;
+  auto expect_paid = [&](uint64_t here, uint64_t there, uint64_t flight) {
+    EXPECT_EQ(external(w), here);
+    EXPECT_EQ(grcore_context_memory_external(n.ctx), there);
+    EXPECT_EQ(grcore_group_memory_in_flight(w.group), flight);
+    EXPECT_EQ(grcore_group_hold_count(w.group, GRCORE_GROUP_HOLD_DATA), flight == 0 ? 0u : 1u);
+  };
+  expect_paid(cost, 0, 0);
+  EXPECT_EQ(glecma_block_adopt(n.agent, b), GLECMA_BLOCK_REFUSED) << "a context pays for it already";
+  expect_paid(cost, 0, 0);
+  glecma_block_to_flight(b);
+  expect_paid(0, 0, cost);
+  glecma_block_to_flight(b);
+  expect_paid(0, 0, cost);
+  ASSERT_EQ(grcore_context_set_memory_bytes(n.ctx, grcore_context_memory_in_use(n.ctx) + cost / 2), GRCORE_OK);
+  EXPECT_EQ(glecma_block_adopt(n.agent, b), GLECMA_BLOCK_IMPOSSIBLE);
+  EXPECT_FALSE(grcore_context_request_pending(n.ctx, GRCORE_REQUEST_MEMORY));
+  expect_paid(0, 0, cost);
+  ASSERT_EQ(grcore_context_set_memory_bytes(n.ctx, GRCORE_UNLIMITED), GRCORE_OK);
+  uint64_t since = glecma_external_stats(n.agent).since_gc;
+  EXPECT_EQ(glecma_block_adopt(n.agent, b), GLECMA_BLOCK_DONE);
+  expect_paid(0, cost, 0);
+  EXPECT_EQ(glecma_external_stats(n.agent).since_gc, since + cost) << "an adopted block presses the collector";
+  glecma_block_let_go(b);
+  expect_paid(0, 0, 0);
+  // Of another group.
+  World other;
+  b = make(w, 10);
+  glecma_block_to_flight(b);
+  EXPECT_EQ(glecma_block_adopt(other.agent, b), GLECMA_BLOCK_REFUSED);
+  glecma_block_release(b);
+  expect_paid(0, 0, 0);
+}
+
+TEST(Blocks, ARegionChargesItsClusterAndNoContext) {
+  World w;
+  size_t granule = grcore_page_provider_default()->page_size;
+  GRCORE_Region * region = nullptr;
+  ASSERT_EQ(grcore_region_create(w.group, 100, 8 * granule, &region), GRCORE_OK);
+  uint64_t group = grcore_group_memory_in_use(w.group);
+  GLECMA_DataBlock * b = nullptr;
+  ASSERT_EQ(glecma_block_new_region(w.agent, region, &b, nullptr), GLECMA_BLOCK_DONE);
+  grcore_region_release(region);
+  EXPECT_EQ(external(w), 0u);
+  EXPECT_EQ(grcore_group_memory_in_use(w.group), group);
+  EXPECT_EQ(b->base, grcore_region_data(region));
+  EXPECT_EQ(glecma_block_length(b, GLECMA_LENGTH_UNORDERED), 100u);
+  EXPECT_EQ(glecma_block_grow(b, 5 * granule), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(glecma_block_length(b, GLECMA_LENGTH_SEQ_CST), 5 * granule);
+  EXPECT_EQ(glecma_block_grow(b, 9 * granule), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(glecma_block_grow(b, 1), GLECMA_BLOCK_REFUSED);
+  GLECMA_DataBlock * fresh = nullptr;
+  EXPECT_EQ(glecma_block_resize(w.agent, b, 200, 1000, nullptr, &fresh, nullptr), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(glecma_block_adopt(w.agent, b), GLECMA_BLOCK_DONE);
+  glecma_block_retain(b);
+  glecma_block_let_go(b);
+  EXPECT_EQ(b->payer, GLECMA_PAYER_REGION);
+  glecma_block_release(b);
+  EXPECT_EQ(grcore_group_region_count(w.group), 0u);
+}
+
+/* ---- A host's table ----------------------------------------------------- */
+
+struct HostMemory {
+  std::vector<uint8_t> bytes;
+  std::vector<uint8_t> moved;
+  int released = 0;
+  int resized = 0;
+  bool refuse = false;
+};
+
+GLECMA_DataBlockOps host_ops() {
+  GLECMA_DataBlockOps ops{};
+  ops.struct_size = sizeof(ops);
+  ops.release = [](void * user, void *, size_t) { static_cast<HostMemory *>(user)->released++; };
+  ops.resize = [](void * user, GLECMA_DataBlock * block, size_t length) {
+    auto * m = static_cast<HostMemory *>(user);
+    m->resized++;
+    if (m->refuse) {
+      return GLECMA_BLOCK_REFUSED;
+    }
+    m->moved.assign(length + GLECMA_BLOCK_PAD, 0);
+    memcpy(m->moved.data(), block->base, block->length < length ? block->length : length);
+    EXPECT_FALSE(glecma_block_set_storage(block, m->moved.data(), 100, 99));
+    EXPECT_FALSE(glecma_block_set_storage(block, nullptr, 0, 8));
+    EXPECT_TRUE(glecma_block_set_storage(block, m->moved.data(), length, m->moved.size()));
+    return GLECMA_BLOCK_DONE;
+  };
+  ops.grow = [](void * user, GLECMA_DataBlock *, size_t) {
+    static_cast<HostMemory *>(user)->resized++;
+    return GLECMA_BLOCK_DONE;
+  };
+  return ops;
+}
+
+TEST(Blocks, AHostsBlockIsResizedByItsTableAndMayMove) {
+  World w;
+  HostMemory m;
+  m.bytes.assign(64, 0x11);
+  GLECMA_DataBlockOps ops = host_ops();
+  GLECMA_DataBlock * b = nullptr;
+  ASSERT_EQ(glecma_block_new_host(w.agent, &ops, &m, m.bytes.data(), 50, 64, &b, nullptr), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(external(w), 0u) << "a host pays for its own memory";
+  EXPECT_EQ(resize(w, b, 5000, 10000), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(m.resized, 1) << "the table was not asked";
+  EXPECT_EQ(b->base, m.moved.data());
+  EXPECT_EQ(b->length, 5000u);
+  EXPECT_TRUE(all_are(b->base, 0, 50, 0x11));
+  m.refuse = true;
+  EXPECT_EQ(resize(w, b, 10, 10000), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(m.resized, 2);
+  EXPECT_EQ(b->length, 5000u);
+  EXPECT_EQ(glecma_block_grow(b, 6000), GLECMA_BLOCK_REFUSED) << "it is not shared";
+  EXPECT_EQ(m.resized, 2);
+  EXPECT_EQ(m.released, 0);
+  glecma_block_let_go(b);
+  EXPECT_EQ(m.released, 1);
+}
+
+TEST(Blocks, AMemberPastTheTablesSizeIsAbsent) {
+  World w;
+  HostMemory m;
+  m.bytes.assign(64, 0);
+  GLECMA_DataBlockOps ops = host_ops();
+  ops.struct_size = offsetof(GLECMA_DataBlockOps, resize);
+  GLECMA_DataBlock * b = nullptr;
+  ASSERT_EQ(glecma_block_new_host(w.agent, &ops, &m, m.bytes.data(), 0, 64, &b, nullptr), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(resize(w, b, 10, 100), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(m.resized, 0);
+  glecma_block_let_go(b);
+  EXPECT_EQ(m.released, 1);
+  // Storage or a table that breaks the rule stays the caller's.
+  b = nullptr;
+  EXPECT_EQ(glecma_block_new_host(w.agent, nullptr, &m, m.bytes.data(), 0, 64, &b, nullptr), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(glecma_block_new_host(w.agent, &ops, &m, m.bytes.data(), 0, 7, &b, nullptr), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(glecma_block_new_host(w.agent, &ops, &m, nullptr, 0, 64, &b, nullptr), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(glecma_block_new_host(w.agent, &ops, &m, m.bytes.data(), 65, 64, &b, nullptr), GLECMA_BLOCK_REFUSED);
+  ops.struct_size = 0;
+  EXPECT_EQ(glecma_block_new_host(w.agent, &ops, &m, m.bytes.data(), 0, 64, &b, nullptr), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(b, nullptr);
+  EXPECT_EQ(m.released, 1);
+}
+
+/* ---- The collector ----------------------------------------------------- */
+
+TEST(Blocks, ExternalBytesBringOnACollection) {
+  World w(steady());
+  const uint64_t mib = 1 << 20;
+  uint64_t collections = w.stats().collections;
+  std::vector<GLECMA_DataBlock *> live;
+  for (int i = 0; i < 31; i++) {
+    live.push_back(make(w, mib));
+  }
+  EXPECT_EQ(w.stats().collections, collections);
+  EXPECT_EQ(glecma_external_stats(w.agent).since_gc, external(w));
+  live.push_back(make(w, mib));
+  EXPECT_EQ(w.stats().collections, collections + 1);
+  EXPECT_EQ(glecma_external_stats(w.agent).pressed, 1u);
+  EXPECT_EQ(glecma_external_stats(w.agent).since_gc, live.back()->charged) << "the count starts again";
+  // What survived is the threshold once it is more than the constant.
+  for (int i = 0; i < 32; i++) {
+    live.push_back(make(w, 2 * mib));
+  }
+  uint64_t pressed = glecma_external_stats(w.agent).pressed;
+  uint64_t survived = external(w);
+  ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
+  ASSERT_EQ(glecma_external_stats(w.agent).since_gc, 0u);
+  uint64_t taken = 0;
+  while (glecma_external_stats(w.agent).pressed == pressed && taken < 3 * survived) {
+    live.push_back(make(w, mib));
+    taken += live.back()->charged;
+  }
+  EXPECT_GT(taken, survived);
+  EXPECT_LT(taken, survived + 2 * (mib + 4096));
+  for (GLECMA_DataBlock * b : live) {
+    glecma_block_let_go(b);
+  }
+}
+
+// How many times pressure collected while 100 blocks of a mebibyte were taken and dropped, with `between` run after each.
+template <typename F>
+std::vector<uint64_t> pressed_at(F between) {
+  World w(deterministic());
+  std::vector<uint64_t> at;
+  for (uint64_t i = 0; i < 100; i++) {
+    uint64_t pressed = glecma_external_stats(w.agent).pressed;
+    GLECMA_DataBlock * b = make(w, 1 << 20);
+    if (glecma_external_stats(w.agent).pressed != pressed) {
+      at.push_back(i);
+    }
+    between(w);
+    glecma_block_let_go(b);
+  }
+  return at;
+}
+
+TEST(Blocks, ADeterministicScheduleFollowsWhatWasAllocatedAlone) {
+  std::vector<uint64_t> plain = pressed_at([](World &) {});
+  EXPECT_EQ(plain.size(), 3u);
+  // A collection that a budget or a host brings on decides nothing, and must not move the next one that does.
+  EXPECT_EQ(pressed_at([](World & w) { ASSERT_EQ(grheap_reclaim(w.heap), GRHEAP_OK); }), plain);
+  EXPECT_EQ(pressed_at([](World & w) {
+    GLECMA_DataBlock * none = nullptr;
+    ASSERT_EQ(glecma_agent_set_alloc_fault(w.agent, GLECMA_FAULT_BUDGET, 1), GLECMA_OK);
+    ASSERT_EQ(glecma_block_new(w.agent, 100, GLECMA_BLOCK_FIXED, &none, nullptr), GLECMA_BLOCK_IMPOSSIBLE);
+  }),
+      plain);
+}
+
+// A list with one weak entry, whose object nothing else holds.
+GLECMA_Handle weak_entry(World & w) {
+  GLECMA_Handle list = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_weak_list_new(w.agent, glecma_cell_dependents_type(), 4, &list, nullptr), GLECMA_OK);
+  Scope inner(w.agent);
+  GLECMA_Handle object = GLECMA_NO_HANDLE, null = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_handle_new(w.agent, GLECMA_NULL, &null, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_object_new(w.agent, 0, null, &object, nullptr), GLECMA_OK);
+  glecma_weak_list_append(w.agent, get(w.agent, list), get(w.agent, object));
+  return list;
+}
+
+TEST(Blocks, ARefusalClearsNoWeakReferenceInADeterministicContextAndPressureDoes) {
+  World w(deterministic());
+  Scope scope(w.agent);
+  GLECMA_Handle list = weak_entry(w);
+  auto live = [&] { return glecma_weak_list_live(w.agent, get(w.agent, list)); };
+  ASSERT_EQ(live(), 1u);
+  GLECMA_DataBlock * none = nullptr;
+  uint64_t collections = w.stats().collections;
+  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
+    ASSERT_EQ(glecma_agent_set_alloc_fault(w.agent, kind, kind == GLECMA_FAULT_OOM ? 2 : 1), GLECMA_OK);
+    ASSERT_EQ(glecma_block_new(w.agent, 100, GLECMA_BLOCK_FIXED, &none, nullptr), GLECMA_BLOCK_IMPOSSIBLE);
+  }
+  EXPECT_GE(w.stats().collections, collections + 2) << "nothing was collected, so this sees nothing";
+  EXPECT_EQ(live(), 1u) << "when a weak reference clears depends on the host's memory";
+  // An adoption the budget refuses collects as well.
+  GLECMA_DataBlock * b = make(w, 1 << 20);
+  glecma_block_to_flight(b);
+  ASSERT_EQ(grcore_context_set_memory_bytes(w.ctx, grcore_context_memory_in_use(w.ctx) + 100000), GRCORE_OK);
+  EXPECT_EQ(glecma_block_adopt(w.agent, b), GLECMA_BLOCK_IMPOSSIBLE);
+  EXPECT_EQ(live(), 1u);
+  glecma_block_release(b);
+  ASSERT_EQ(grcore_context_set_memory_bytes(w.ctx, GRCORE_UNLIMITED), GRCORE_OK);
+  b = make(w, GLECMA_EXTERNAL_PRESSURE_BYTES);
+  EXPECT_EQ(live(), 0u) << "the pressure collection decides";
+  glecma_block_let_go(b);
+}
+
+}  // namespace
+int main(int argc, char ** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

@@ -337,6 +337,10 @@ TEST(EngineOptions, TheNamesAndDefaultsArePinned) {
   EXPECT_EQ(glecma_option_default(GLECMA_OPTION_STACK_BYTES), UINT64_C(1) << 24);
   EXPECT_EQ(glecma_option_max(GLECMA_OPTION_CALL_DEPTH), UINT64_C(1) << 24);
   EXPECT_EQ(glecma_option_max(GLECMA_OPTION_STACK_BYTES), UINT64_C(1) << 40);
+  // The edition's bound (Blocks.TheCapAcceptsExactlyTheCap drives it).
+  EXPECT_STREQ(glecma_option_name(GLECMA_OPTION_BUFFER_BYTES), "buffer_bytes");
+  EXPECT_EQ(glecma_option_default(GLECMA_OPTION_BUFFER_BYTES), (UINT64_C(1) << 53) - 1);
+  EXPECT_EQ(glecma_option_max(GLECMA_OPTION_BUFFER_BYTES), (UINT64_C(1) << 53) - 1);
 }
 
 TEST(EngineOptions, TheyAreReadAtAttachAndAnAgentKeepsWhatItRead) {

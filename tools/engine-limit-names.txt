@@ -23,3 +23,4 @@ option	realms
 serials	realm_ordinals
 option	call_depth
 option	guest_stack_bytes
+option	buffer_bytes

@@ -1,0 +1,17 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -298,11 +298,10 @@
+   } else if (block->payer == GLECMA_PAYER_CONTEXT) {
+     (void)grcore_context_release_external(block->context, block->charged);
+   }
++  if (held) {
++    (void)grcore_group_unhold(group, GRCORE_GROUP_HOLD_DATA);
++  }
+   gcu_allocator_free(memory, block);
+-  if (held) {
+-    // Last: the group may be destroyed the moment its hold is gone.
+-    (void)grcore_group_unhold(group, GRCORE_GROUP_HOLD_DATA);
+-  }
+ }
+ 
+ void glecma_block_to_flight(GLECMA_DataBlock * block) {

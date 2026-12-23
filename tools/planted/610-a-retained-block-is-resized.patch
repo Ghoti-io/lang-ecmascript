@@ -1,0 +1,11 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -431,7 +431,7 @@
+   size_t least = capacity_for(agent, bytes, max_length);
+   // One reference is stable: a new one is made only from one that exists, and the caller has it. The load pairs with the
+   // last other holder's decrement, so that holder's reads of the bytes are over before anything here moves them.
+-  bool shared_out = gcu_atomic_size_load(&block->refs) > 1;
++  bool shared_out = false;
+   if (bytes >= block->length) {
+     if (bytes + GLECMA_BLOCK_PAD <= block->capacity) {
+       block->length = bytes; // the slack is zero

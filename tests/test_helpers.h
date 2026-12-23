@@ -9,6 +9,7 @@
 
 #include <ghoti.io/lang-ecmascript/allocator.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -44,17 +45,20 @@ class CountingAllocator {
   size_t live() const { return live_; }
   // Refuse the request with this index (SIZE_MAX refuses none).
   void fail_at(size_t index) { fail_at_ = index; }
+  // Refuse every request for more than `size` bytes (SIZE_MAX refuses none).
+  void fail_over(size_t size) { fail_over_ = size; }
   void reset() {
     calls_ = 0;
     fail_at_ = SIZE_MAX;
+    fail_over_ = SIZE_MAX;
   }
 
  private:
-  bool refuse() { return calls_++ == fail_at_; }
+  bool refuse(size_t size) { return calls_++ == fail_at_ || size > fail_over_; }
 
   static void * Malloc(void * ctx, size_t size) {
     auto * self = static_cast<CountingAllocator *>(ctx);
-    if (self->refuse()) {
+    if (self->refuse(size)) {
       return nullptr;
     }
     void * p = std::malloc(size == 0 ? 1 : size);
@@ -66,7 +70,7 @@ class CountingAllocator {
 
   static void * Calloc(void * ctx, size_t count, size_t size) {
     auto * self = static_cast<CountingAllocator *>(ctx);
-    if (self->refuse()) {
+    if (self->refuse(size != 0 && count > SIZE_MAX / size ? SIZE_MAX : count * size)) {
       return nullptr;
     }
     if (size != 0 && count > SIZE_MAX / size) {
@@ -81,7 +85,7 @@ class CountingAllocator {
 
   static void * Realloc(void * ctx, void * old, size_t size) {
     auto * self = static_cast<CountingAllocator *>(ctx);
-    if (self->refuse()) {
+    if (self->refuse(size)) {
       return nullptr;
     }
     void * p = std::realloc(old, size == 0 ? 1 : size);
@@ -100,9 +104,11 @@ class CountingAllocator {
   }
 
   GLECMA_Allocator allocator_{};
-  size_t calls_ = 0;
-  size_t live_ = 0;
+  // Atomic, because a data block may be freed on a thread that made nothing.
+  std::atomic<size_t> calls_{0};
+  std::atomic<size_t> live_{0};
   size_t fail_at_ = SIZE_MAX;
+  size_t fail_over_ = SIZE_MAX;
 };
 
 // What `write` writes to a stream, as text, and what it returned: through a

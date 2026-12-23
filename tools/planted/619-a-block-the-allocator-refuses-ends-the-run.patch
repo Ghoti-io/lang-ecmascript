@@ -1,0 +1,11 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -207,7 +207,7 @@
+   block->base = storage(agent, block->memory, NULL, 0, &capacity, least);
+   if (block->base == NULL) {
+     gcu_allocator_free(block->memory, block);
+-    return GLECMA_BLOCK_IMPOSSIBLE;
++    return GLECMA_BLOCK_OOM;
+   }
+   block->length = length;
+   block->capacity = capacity;

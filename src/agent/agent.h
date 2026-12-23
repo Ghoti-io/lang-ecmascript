@@ -240,9 +240,12 @@ typedef enum {
 } GLECMA_FaultKind;
 
 /**
- * @brief A test instrument: the `nth` (1-based) heap allocation from now,
- *   through the engine's one allocation entry, is refused as `kind` says,
- *   once; every other allocation is as it was. `GLECMA_FAULT_NONE` or an
+ * @brief A test instrument: the `nth` (1-based) allocation from now is
+ *   refused as `kind` says, once; every other allocation is as it was. It
+ *   counts the heap allocations through the engine's one allocation entry,
+ *   the growths of the handle stack and of the scope stack, and a data
+ *   block's header (which no budget can refuse) and bytes.
+ *   `GLECMA_FAULT_NONE` or an
  *   `nth` of zero disarms it. It costs one load and a compare in an
  *   allocation, and is how a sweep fails each allocation of an operation in
  *   turn without the allocator's help (the heap draws its blocks from pages,
@@ -251,6 +254,10 @@ typedef enum {
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_agent_set_alloc_fault(GLECMA_Agent * agent, GLECMA_FaultKind kind,
     uint64_t nth);
+
+/** @brief Whether the last fault armed fired on a data block's bytes: then the
+ *  operation ends in a RangeError and not in a refusal. */
+GLECMA_INTERNAL_API bool glecma_agent_alloc_fault_hit_block(const GLECMA_Agent * agent);
 
 /** @brief The agent attached to a context; NULL when none (owner only). */
 GLECMA_INTERNAL_API GLECMA_Agent * glecma_agent_of(const GRCORE_Context * context);

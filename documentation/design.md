@@ -124,6 +124,7 @@ documentation and tested as a choice.
 | Indexed elements | `src/object/elements.c` (internal), `make check-elements` | The one element layer: the none, packed, holey and sparse forms with the unboxed kinds reserved, the going-sparse rule, index masking in every bound-checked helper under the context policy, the truncate primitive, the `no_indexed_prototype` cell, and the `elements_length` and `sparse_elements` options (see "Indexed elements") |
 | Object differential | `tests/unit/test_objdiff.cpp` | Generated operation sequences run against the engine and a plain model of the same clauses, compared after every step, under eight threshold settings (two of them element thresholds) and under torture, with element truncation and the array-index boundary among the keys |
 | Element measurement | `bench/elements.c` | Index masking's cost per element read in two contexts of one group, and each element form's bytes and fill time per element (see "Indexed elements") |
+| Data blocks | `src/buffer/block.c` (internal) | The memory under a buffer: a counted block outside the heap whose bytes are charged to exactly one payer, which may outlive its context and be freed on any thread; the `buffer_bytes` option; the pressure external memory puts on the collector (see "Data blocks") |
 | Internal methods | `src/object/methods.c`, `src/call/`, `src/object/invariants.c` (internal), `make check-calls` | The per-type method table, the three-way result and the routine ids, the call seam with its one-field native entry, minimal errors, and the invariant checker (see "Internal methods and the call seam") |
 | Host types and foreign references | `src/object/host.c` (internal) | The host-object heap type over runtime-heap's host instances, the one fill of a descriptor's method table, and the foreign reference over another engine's codec (see "Host object types", "Foreign references") |
 | Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
@@ -226,7 +227,9 @@ start of the step, takes the allocation poll, and runs the instruction again on
 a resume (RC-5). An allocation refused inside a host function's C frame, or in
 a continuation (which has no step to start again from), ends the run with
 core's out-of-memory unwind after the native returns; so does one that fails
-with nothing refused. Memory exhaustion is never catchable.
+with nothing refused. Memory exhaustion is never catchable. The bytes of a
+data block are not memory exhaustion: a block the budget or the allocator refuses is one that cannot be created, which
+the edition makes a RangeError (see "Data blocks").
 
 **One loop.** `run_frames` is the only loop; a script call pushes a frame and
 the loop switches to it, and only a native's re-entry
@@ -2218,6 +2221,7 @@ the failure record's limit name (the names are registered, append-only, in
 | `realms` | Live realms in one agent, host-held and collectable alike | 4,096 | 2^20; see "Realms" |
 | `call_depth` | Frames on the guest stack at once, the script's own included | 10,000 | 2^24; see "Call depth and guest stack bytes" |
 | `guest_stack_bytes` | Bytes the guest stack holds at once, frame headers included | 2^24 | 2^40; see "Call depth and guest stack bytes" |
+| `buffer_bytes` | Bytes in one buffer, a resizable one's maximum included | 2^53 - 1 | 2^53 - 1 (the bound of the edition's ToIndex); see "Data blocks" |
 
 Beside the caps, the options carry one value that is not a cap: the hash
 seed (`glecma_options_set_hash_seed`, `glecma_options_get_hash_seed`), which
@@ -5058,6 +5062,52 @@ with it. If the edition comes to say something else, that is what this will do.
 **Cells.** `array_prototype_initial` is valid while every property of `Array.prototype`, its `length` among them, and its prototype, are what
 the realm was made with; `array_species` while `Array.prototype.constructor` and `Array[Symbol.species]` are; `array_iterator_initial` while
 `Array.prototype[Symbol.iterator]`, `keys`, `values`, `entries` and `%ArrayIteratorPrototype%.next` are. Nothing reads them yet.
+
+## Data blocks
+
+The bytes of a buffer (clause 6.2.9) are a **data block** (`src/buffer/block.h`): a counted header and its storage, both outside the
+heap and both from the group's uncounted base allocator, because a block may outlive the buffer object, the agent and the context that
+made it. What it costs is carried beside it as a charge, and at every instant exactly one payer carries it: a context, the group's
+in-flight total, or nobody here (a shared region charges its cluster, a host's block charges what the host likes).
+
+| State | Who may change it | What frees it |
+| --- | --- | --- |
+| Paid by a context | That context's owner thread | Only that thread can drop the last reference |
+| In flight, with a hold on the group | Whoever has the only right to adopt it | Any thread |
+| A region, or a host's | Never changes | Any thread |
+
+While a buffer object refers to a block its context pays. When the object lets go and others still hold the block, the charge moves to
+flight first and the reference is dropped second, so a foreign thread never meets a charge only the owner may settle. The group's hold
+is given back last of all, since the group may be destroyed the moment it is gone.
+
+**A block another holds never moves.** A holder on another thread may be reading. A growth past the capacity, or a shrink, of a block
+with more than one reference makes a new block and copies; the holder keeps the bytes it had and stops seeing the script's writes.
+
+**The slack is zero.** Every byte from the length to the capacity is zero, and there are at least eight, so a masked position is
+readable at any width and a growth cannot show what a shrink gave up. A block of a fixed length reserves nothing more. A resizable one
+has whole page granules, grows by an eighth at least when it has to move, and gives back what a shrink frees. Its maximum is not
+reserved: the storage may move, and a budget would be charged for bytes the program never uses.
+
+**What a refusal is.**
+
+| Refused | Answer |
+| --- | --- |
+| A length or a maximum above `buffer_bytes` | RangeError, `BUFFER_BYTES` |
+| One no address space here holds: 2^47 on a 64-bit target, 2^31 on a 32-bit one | RangeError, `BUFFER_IMPOSSIBLE`, before any allocation is tried |
+| The block's bytes, by the budget or by the allocator, after a collection and a second try | RangeError, `BUFFER_IMPOSSIBLE`, with no pause and nothing changed |
+| Anything beside the bytes (the block's header, an object, a handle) | As every allocation: the allocation poll, or the end of the run |
+
+The edition throws a RangeError for a block that is impossible to create (clause 6.2.9.1), and the browsers throw one for an allocation
+that fails; to end the run there would stop a healthy program that asked for too much. A block never uses the budget's reserve: served
+from it, a block a little over the budget would stop the program where a larger one only throws. The budget's refusal count does not rise
+for a block, so the engine keeps its own (`blocks_refused`). If memory is gone altogether the RangeError cannot be made either, and that
+refusal ends the run.
+
+**Pressure.** The heap sees a buffer of a gigabyte as one small cell, so external memory says itself when it is taken: past 32 MiB since
+the last collection, or past what survived that one if it was more, a collection runs before the memory is asked for. The bytes are
+counted once they are had, so a refused block and a retried step count nothing. In a deterministic context the threshold is the constant,
+and only a collection that decides weak references starts the count again, so the schedule follows the program and nothing else; a
+collection after a refusal decides none, because the refusal depends on the host.
 
 ## Built-ins and the suite libraries they will use
 
