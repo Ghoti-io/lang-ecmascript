@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -6703,7 +6703,7 @@
+   if (typeof callback !== "function") {
+     %Throw("NOT_CALLABLE");
+   }
+-  for (let k = 0; k < len; k++) {
++  for (let k = 0; k < %typedarray_length(thisv); k++) {
+     %Call(callback, thisArg, thisv[k], k, thisv);
+   }
+ }

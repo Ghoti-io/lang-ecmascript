@@ -5253,6 +5253,14 @@ element of the type would have, and answers at once when no element can equal it
 Either zero is both, and only `includes` finds a NaN. An index that the length had and has no more reads as undefined, which `includes`
 finds and `indexOf` does not.
 
+**The methods with a callback** take the length once, before the first call. An element that is gone by its turn reads as undefined, and
+one that a growth adds is not visited. `map` makes its result before the first call and `filter` after the last, from a list of what was
+kept; each element is stored by the ordinary conversion, which may run a program's code and is followed by a look at the array.
+
+**The iterators** are those of arrays, made by `_routine_array_iterator`; a kind three greater says that the array is a typed one. `next` then
+asks the view for its length, so a `length` property of the array's own is not read. A typed array out of bounds is an error each time
+`next` is called and does not end the iterator, which goes on when the array is back in bounds; one that has ended stays ended.
+
 **The sort with no comparator** is `typedarray_sort`. It copies the elements out as unsigned integers whose order is the wanted one (a
 signed type has its sign bit turned, a floating one every bit of a negative and the sign bit of any other, and every NaN is the
 greatest), sorts by their bytes from the least, and writes them back. That is linear in the length and compares nothing. Its
@@ -5268,10 +5276,6 @@ that nothing is thrown; every engine throws, and later text agrees with them.
 as a hook that changes the buffer once, in seven ways, over six types and four kinds of view, and compares the answer, the order of
 what ran and the bytes left with a model: the clause's steps over a plain array, with no typed array in it. A step that uses a length from
 before a call shows as a cell.
-
-**The iterators** are those of arrays, made by `_routine_array_iterator`; a kind three greater says that the array is a typed one. `next` then
-asks the view for its length, so a `length` property of the array's own is not read. A typed array out of bounds is an error each time
-`next` is called and does not end the iterator, which goes on when the array is back in bounds; one that has ended stays ended.
 
 **Cells.** `typedarray_prototype_initial` is valid while each of the thirteen prototypes has the properties and the prototype the realm
 was made with. `typedarray_species` is valid while `%TypedArray%[Symbol.species]`, `ArrayBuffer[Symbol.species]` and the `constructor` of the twelve prototypes and

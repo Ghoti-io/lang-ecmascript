@@ -77,6 +77,17 @@ test/built-ins/Array/prototype/findLast/predicate-is-not-callable-throws.js	10	n
 test/built-ins/Array/prototype/findLastIndex/predicate-is-not-callable-throws.js	10	needs regular expressions
 test/built-ins/Array/prototype/sort/comparefn-nonfunction-call-throws.js	10	needs regular expressions
 test/built-ins/Array/prototype/toSorted/comparefn-not-a-function.js	10	needs regular expressions
+test/built-ins/TypedArray/prototype/find/BigInt/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/TypedArray/prototype/find/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/TypedArray/prototype/findIndex/BigInt/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/TypedArray/prototype/findIndex/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/TypedArray/prototype/findLast/BigInt/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/TypedArray/prototype/findLast/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/TypedArray/prototype/findLastIndex/BigInt/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/TypedArray/prototype/findLastIndex/predicate-is-not-callable-throws.js	10	needs regular expressions
+test/built-ins/TypedArray/prototype/sort/BigInt/comparefn-nonfunction-call-throws.js	10	needs regular expressions
+test/built-ins/TypedArray/prototype/sort/comparefn-nonfunction-call-throws.js	10	needs regular expressions
+test/built-ins/TypedArray/prototype/toSorted/comparefn-not-a-function.js	10	needs regular expressions
 test/built-ins/ArrayBuffer/prototype/slice/this-is-sharedarraybuffer.js	13	makes a SharedArrayBuffer where assert.throws hides that there is none
 test/harness/deepEqual-primitives.js	10	its harness file holds a regular expression literal
 test/harness/testTypedArray-conversions.js	11	calls fill of a typed array

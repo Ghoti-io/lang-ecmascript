@@ -300,7 +300,8 @@ const char * const kOperations[] = {"new Int8Array(5000)", "new Int16Array(src)"
     // Those that change the array they are given: an effect done twice would show.
     "new Int16Array([1, 2, 3]).reverse()", "new Int16Array([1, 2, 3]).fill(4, 1)", "new Int16Array([1, 2, 3]).copyWithin(1, 0)", "new Int16Array(src).sort()", "new Int8Array([3, 1, 2]).sort()",
     "new Int8Array([3, 1, 2]).sort(function (x, y) { return x - y; })", "src.slice(5, 9)", "src.subarray(5, 9)", "new Int8Array([1, 2]).with(0, 5)", "new Int8Array([1, 2]).toReversed()",
-    "new Int16Array(src).toSorted()", "(function () { var t = new Int8Array(4); t.set([1, {valueOf: function () { return 2; }}], 1); return t; })()", "[new Int8Array([1, 2, 3]).join('ab')]", "[...new Int8Array([1, 2]).entries()].flat()"};
+    "new Int16Array(src).toSorted()", "(function () { var t = new Int8Array(4); t.set([1, {valueOf: function () { return 2; }}], 1); return t; })()", "[new Int8Array([1, 2, 3]).join('ab')]",
+    "new Int8Array([1, 2]).map(function (x) { return x + 1; })", "new Int8Array([1, 2]).filter(function (x) { return x > 1; })", "[...new Int8Array([1, 2]).entries()].flat()", "[new Int8Array([1, 2]).toLocaleString()]"};
 
 std::string operation(const char * call) {
   return std::string("var r, tries = 0; function f() { var a = ") + call +
@@ -469,7 +470,35 @@ TEST(TypedArray, ALongMethodIsWhole) {
       "0");
 }
 
-/* ---- The iterators ------------------------------------------------------------------------------------------------- */
+/* ---- The methods with a callback, and the iterators -------------------------------------------------------------------- */
+
+TEST(TypedArray, TheMethodsWithACallback) {
+  const Case cases[] = {
+      // The array is looked at first, then the callback, then anything else.
+      {"['every', 'some', 'forEach', 'find', 'findIndex', 'findLast', 'findLastIndex', 'map', 'filter', 'reduce', 'reduceRight', 'keys', 'values', 'entries', 'toLocaleString', Symbol.iterator].filter(function (k) {"
+       " var gone = new Int8Array(1); kill(gone.buffer); return [TP, {}, [], undefined, buf(8), gone].some(function (x) { try { TP[k].call(x, function () { log += 'called'; }); return true; } catch (e) { return !(e instanceof TypeError); } }); }).join()", ""},
+      {"['every', 'some', 'forEach', 'find', 'findIndex', 'findLast', 'findLastIndex', 'map', 'filter', 'reduce', 'reduceRight'].filter(function (k) {"
+       " return [undefined, null, 1, {}].some(function (f) { try { new Int8Array(0)[k](f, 1); return true; } catch (e) { return !(e instanceof TypeError); } }); }).join()", ""},
+      {"(function () { var a = new Int8Array([5]), t = {}, r = []; ['every', 'some', 'forEach', 'find', 'findIndex', 'findLast', 'findLastIndex', 'map', 'filter'].forEach(function (k) {"
+       " a[k](function (x, i, o) { r.push(this === t && x === 5 && i === 0 && o === a && arguments.length === 3); }, t); }); return r.join(); })()", "true,true,true,true,true,true,true,true,true"},
+      {"(function () { 'use strict'; var r; new Int8Array(1).forEach(function () { r = this; }); new Int8Array(2).reduce(function () { r = [r, this]; }); return r.length + String(r[1]); })()", "2undefined"},
+      {"[new Int8Array(0).every(Object), new Int8Array(0).some(Object), new Int8Array(0).find(Object), new Int8Array(0).findLastIndex(Object), s(new Int8Array(0).map(Object)), s(new Int8Array(0).filter(Object)), new Int8Array(0).reduce(Object, 7)].join()", "true,false,,-1,Int8Array[],Int8Array[],7"},
+      {"new Int8Array(0).reduce(Object)", "TypeError"}, {"new Int8Array(0).reduceRight(Object)", "TypeError"}, {"new Int8Array(0).reduce(Object, undefined)", "undefined"},
+      {"new Int8Array([1, 2, 3]).reduce(function (r, x) { return r + '' + x; }) + new Int8Array([1, 2, 3]).reduceRight(function (r, x) { return r + '' + x; })", "123321"},
+      {"new Int8Array([1]).reduce(function () { throw 1; })", "1"},
+      {"s(new Int8Array([1, 2, 3]).map(function (x) { return x * 100; })) + s(new BigInt64Array([1n]).map(function (x) { return x << 70n; }))", "Int8Array[100,-56,44]BigInt64Array[0]"},
+      {"new Int8Array(1).map(function () { return 1n; })", "TypeError"}, {"new BigInt64Array(1).map(function () { return 1; })", "TypeError"},
+      {"(function () { class A extends Int8Array {} var a = new A([1, 2]); return [a.map(Number), a.filter(Number)].map(function (x) { return x instanceof A; }).join(); })()", "true,true"},
+      {"(function () { var a = new Int8Array([1, 2]); a.constructor = {[Symbol.species]: function (n) { log += 'made' + n + ' '; return new Int8Array(n); }}; a.map(function () { log += 'call '; }); a.filter(function () { log += 'call '; return true; }); return ''; })()",
+          "made2 call call call call made2 "},
+      {"(function () { var a = new Int8Array([1, 2]), r = a.find(function (x, i) { a[1] = 9; return i === 1; }); return r; })()", "9"},
+      // toLocaleString asks each element, with no argument, and no element of another kind of array.
+      {"(function () { var old = Number.prototype.toLocaleString, r; Number.prototype.toLocaleString = function () { return '<' + this + arguments.length + '>'; }; try { r = new Float32Array([1.5, NaN]).toLocaleString('de', {}); } finally { Number.prototype.toLocaleString = old; } return r; })()", "<1.50>,<NaN0>"},
+      {"(function () { var old = Number.prototype.toLocaleString; Number.prototype.toLocaleString = 1; try { return new Int8Array(1).toLocaleString(); } finally { Number.prototype.toLocaleString = old; } })()", "TypeError"},
+      {"new Int8Array(0).toLocaleString() + new Int8Array(1).toLocaleString() + new BigInt64Array([1n, 2n]).toLocaleString()", "01,2"},
+  };
+  check(cases);
+}
 
 TEST(TypedArray, TheIterators) {
   const Case cases[] = {

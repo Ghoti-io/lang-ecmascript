@@ -205,8 +205,52 @@ var M = {
     var a = make(v.k, len);
     for (var k = 0; k < len; k++) put(a, k, k === n ? value : get(v, k));
     return a;
+  },
+  every: function (v, f) { var len = valid(v); for (var k = 0; k < len; k++) if (!f(get(v, k), k, v)) return false; return true; },
+  some: function (v, f) { var len = valid(v); for (var k = 0; k < len; k++) if (f(get(v, k), k, v)) return true; return false; },
+  forEach: function (v, f) { var len = valid(v); for (var k = 0; k < len; k++) f(get(v, k), k, v); },
+  find: function (v, f) { var len = valid(v); for (var k = 0; k < len; k++) { var e = get(v, k); if (f(e, k, v)) return e; } },
+  findIndex: function (v, f) { var len = valid(v); for (var k = 0; k < len; k++) if (f(get(v, k), k, v)) return k; return -1; },
+  findLast: function (v, f) { for (var k = valid(v) - 1; k >= 0; k--) { var e = get(v, k); if (f(e, k, v)) return e; } },
+  findLastIndex: function (v, f) { for (var k = valid(v) - 1; k >= 0; k--) if (f(get(v, k), k, v)) return k; return -1; },
+  map: function (v, f) { var len = valid(v), a = create(v, len); for (var k = 0; k < len; k++) put(a, k, f(get(v, k), k, v)); return a; },
+  filter: function (v, f) {
+    var len = valid(v), kept = [], k;
+    for (k = 0; k < len; k++) { var e = get(v, k); if (f(e, k, v)) kept.push(e); }
+    var a = create(v, kept.length);
+    for (k = 0; k < kept.length; k++) put(a, k, kept[k]);
+    return a;
+  },
+  reduce: function (v, f, start) {
+    var len = valid(v), k = 0;
+    if (arguments.length < 3) { if (len === 0) fail("TypeError"); start = get(v, k++); }
+    for (; k < len; k++) start = f(start, get(v, k), k, v);
+    return start;
+  },
+  reduceRight: function (v, f, start) {
+    var k = valid(v) - 1;
+    if (arguments.length < 3) { if (k < 0) fail("TypeError"); start = get(v, k--); }
+    for (; k >= 0; k--) start = f(start, get(v, k), k, v);
+    return start;
+  },
+  toLocaleString: function (v) {
+    var len = valid(v), r = "";
+    for (var k = 0; k < len; k++) { var e = get(v, k); r += (k ? "," : "") + (e === undefined ? "" : e.toLocaleString()); }
+    return r;
   }
 };
+["keys", "values", "entries"].forEach(function (kind) { // clause 23.1.5.2.1, over a view
+  M[kind] = function (v) {
+    var at = 0;
+    valid(v);
+    return { next: function () {
+      if (at < 0) return { value: undefined, done: true };
+      if (at >= valid(v)) { at = -1; return { value: undefined, done: true }; }
+      var k = at++;
+      return { value: kind === "keys" ? k : kind === "values" ? get(v, k) : [k, get(v, k)], done: false };
+    } };
+  };
+});
 // %TypedArray%.from and .of with a constructor that answers the view; `list` whether the source has an iterator.
 function modelFrom(v, source, list, map) {
   var count, k;
@@ -239,6 +283,33 @@ var onto = species(function (a) { var b = a.buffer, D = Object.getPrototypeOf(a)
   function (v) { return function () { hit("species"); return viewOf(v.k, v.m, W[v.k]); }; });
 var across = species(function (a) { var b = a.buffer; return function () { hit("species"); return big ? new BigInt64Array(b, 8) : new Uint8Array(b, 3); }; },
   function (v) { return function () { hit("species"); return big ? viewOf(5, v.m, 8) : viewOf(0, v.m, 3); }; });
+function visit(answer) { // a callback that says what it is given, and answers by the element
+  return function (x, k, o) { hit("call" + k); log += shown(x) + (typeof o === "object" && arguments.length === 3 ? " " : " arguments "); return answer(x, k); };
+}
+function folding(r, x, k, o) { hit("call" + k); log += shown(x) + (typeof o === "object" && arguments.length === 4 ? " " : " arguments "); return r + "/" + String(x); }
+function big1(x) { return x !== undefined && Number(x) === 1; }
+function not1(x) { return !big1(x); }
+function never() { return false; }
+function plus(x, k) { return x === undefined ? n(k)() : typeof x === "bigint" ? x + 1n : x + 1; }
+function convertible(x, k) { return h("result" + k, n(k)()); }
+function calling(name, f, start) {
+  return [function (a) { return start === undefined ? a[name](f) : a[name](f, start); }, function (v) { return start === undefined ? M[name](v, f) : M[name](v, f, start); }];
+}
+var locales = 0;
+Number.prototype.toLocaleString = BigInt.prototype.toLocaleString = function () { hit("locale" + locales++); return arguments.length + "<" + String(this) + ">"; };
+function local(both) { return both.map(function (f) { return function (x) { locales = 0; return f(x); }; }); }
+function stepping(name) { // six steps, each after its hook; an error does not end them
+  return [function (a) { return a[name](); }, M[name]].map(function (f) {
+    return function (x) {
+      var it = f(x), r = "";
+      for (var i = 0; i < 6; i++) {
+        hit("step" + i);
+        try { var s = it.next(); r += s.done + ":" + String(s.value) + " "; } catch (e) { r += e.name + " "; }
+      }
+      return r;
+    };
+  });
+}
 function row(hooks, both, before) { return { hooks: hooks, real: both[0], model: both[1], before: before }; }
 function like(object) { // an array-like whose reads are written down
   var r = {};
@@ -292,6 +363,30 @@ var ROWS = {
   "with": row(["index", "value"], call("with", e2("index", 0), e("value", 7))),
   "with, the last": row(["index", "value"], call("with", e2("index", -1), e("value", 7))),
   "with, past the end": row(["index", "value"], call("with", e2("index", 9), e("value", 7))),
+  "every": row(["call0", "call1", "call2"], calling("every", visit(function (x) { return true; }))),
+  "every, one fails": row(["call0"], calling("every", visit(not1))),
+  "some": row(["call0", "call1", "call2"], calling("some", visit(never))),
+  "some, one passes": row(["call0"], calling("some", visit(big1))),
+  "forEach": row(["call0", "call2"], calling("forEach", visit(never))),
+  "find": row(["call0", "call1"], calling("find", visit(function (x, k) { return k === 1; }))),
+  "find, none": row(["call0", "call2"], calling("find", visit(never))),
+  "findIndex": row(["call0"], calling("findIndex", visit(function (x, k) { return x === undefined || k === 2; }))),
+  "findLast": row(["call2", "call1"], calling("findLast", visit(function (x, k) { return k === 0; }))),
+  "findLastIndex": row(["call2", "call1"], calling("findLastIndex", visit(function (x, k) { return x === undefined || k === 0; }))),
+  "findLastIndex, none": row(["call2"], calling("findLastIndex", visit(never))),
+  "map": row(["call0", "call1", "call2"], calling("map", visit(plus))),
+  "map, a species": row(["species", "call0", "result1"], calling("map", visit(convertible)), plain),
+  "map, onto itself": row(["species", "call0", "result0", "result1"], calling("map", visit(function (x, k) { return k < 2 ? convertible(x, k) : n(k)(); })), across),
+  "filter": row(["call0", "call1", "call2"], calling("filter", visit(not1))),
+  "filter, a species": row(["call0", "species"], calling("filter", visit(not1)), plain),
+  "reduce": row(["call1", "call2"], calling("reduce", folding)),
+  "reduce, from a value": row(["call0", "call2"], calling("reduce", folding, "s")),
+  "reduceRight": row(["call1", "call0"], calling("reduceRight", folding)),
+  "reduceRight, from a value": row(["call2", "call1"], calling("reduceRight", folding, "s")),
+  "toLocaleString": row(["locale0", "locale1"], local(calling("toLocaleString"))),
+  "keys": row(["step0", "step1", "step3", "step5"], stepping("keys")),
+  "values": row(["step0", "step1", "step3", "step5"], stepping("values")),
+  "entries": row(["step0", "step2", "step4"], stepping("entries")),
   "from an array-like": row(["getlength", "construct", "get1", "v1", "map1", "map2", "get3"], from(mapper, false)),
   "from an array-like that changes": row(["construct", "map0", "map2"], from(ahead, false)),
   "from an iterable": row(["next1", "construct", "map0", "map1", "v2"], from(mapper, true)),
@@ -336,7 +431,7 @@ function end(f, bytes) { // the answer or the error, what ran, and the buffer af
 }
 function realBytes(b) { return function () { return b.detached ? null : Array.from({ length: b.byteLength }, function (_, i) { return this[i]; }, new Uint8Array(b)); }; }
 
-var cells = 0, wrong = [];
+var cells = 0, wrong = [], fired = {};
 Object.keys(ROWS).forEach(function (name) {
   var r = ROWS[name];
   for (var k = 0; k < W.length; k++) {
@@ -354,6 +449,7 @@ Object.keys(ROWS).forEach(function (name) {
           armed = hook;
           act = function () { steps.forEach(function (s) { if (s < 0) buffer.transfer(); else buffer.resize(s); }); };
           var real = end(function () { return r.real(a); }, realBytes(buffer));
+          if (armed === null) fired[name + " | " + hook] = true;
           armed = hook;
           act = function () { steps.forEach(function (s) { if (s < 0) m.b = null; else resize(m, s); }); };
           var model = end(function () { return r.model(v); }, function () { return m.b; });
@@ -365,4 +461,7 @@ Object.keys(ROWS).forEach(function (name) {
   }
 });
 if (wrong.length) throw new Error(wrong.length + " of " + cells + " cells are wrong:\n" + wrong.slice(0, 12).join("\n"));
-if (cells < 14000) throw new Error("only " + cells + " cells ran");
+Object.keys(ROWS).forEach(function (name) {
+  ROWS[name].hooks.forEach(function (hook) { if (hook !== "" && !fired[name + " | " + hook]) throw new Error("no such step: " + name + " | " + hook); });
+});
+if (cells < 24000) throw new Error("only " + cells + " cells ran");

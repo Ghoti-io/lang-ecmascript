@@ -159,7 +159,12 @@ TEST(Legacy, ForwardersAreSeenThroughAndOtherBuiltinsAreNot) {
       "new Int8Array(4).at({valueOf: cb})",
       "new Int8Array(4).set([{valueOf: cb}])",
       "new Int8Array(4).slice({valueOf: cb})",
-      "new Int8Array(4).sort(cb)"};
+      "new Int8Array(4).sort(cb)",
+      "new Int8Array(4).forEach(cb)",
+      "new Int8Array(4).map(cb)",
+      "new Int8Array(4).reduce(cb)",
+      "new Int8Array(4).filter(cb)",
+      "new Int8Array(4).findLast(cb)"};
   for (const char * call : hidden) {
     Machine m;
     EXPECT_EQ(Ev(m, std::string("var seen = 'unset'; function cb() { seen = cb.caller; return 0; } function f() { ") + call +

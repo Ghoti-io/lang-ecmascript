@@ -1,0 +1,10 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -6797,5 +6797,5 @@
+ // %TypedArray%.prototype.values, keys and entries (clauses 23.2.3.35, 23.2.3.19 and 23.2.3.7; `data` as an array's).
+ function builtin_typed_array_values(thisv, newTarget, callee, data) {
+   %Routine("typed_array_validate", thisv);
+-  return %Routine("array_iterator", thisv, data + 3);
+-}
++  return %Routine("array_iterator", thisv, data);
++}

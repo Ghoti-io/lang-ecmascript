@@ -635,6 +635,18 @@ P	%TypedArray.prototype%	with	w-c	fn name=with length=2 ctor=0
 P	%TypedArray.prototype%	entries	w-c	fn name=entries length=0 ctor=0
 P	%TypedArray.prototype%	keys	w-c	fn name=keys length=0 ctor=0
 P	%TypedArray.prototype%	values	w-c	obj %TypedArray.prototype.values%
+P	%TypedArray.prototype%	every	w-c	fn name=every length=1 ctor=0
+P	%TypedArray.prototype%	some	w-c	fn name=some length=1 ctor=0
+P	%TypedArray.prototype%	filter	w-c	fn name=filter length=1 ctor=0
+P	%TypedArray.prototype%	find	w-c	fn name=find length=1 ctor=0
+P	%TypedArray.prototype%	findIndex	w-c	fn name=findIndex length=1 ctor=0
+P	%TypedArray.prototype%	findLast	w-c	fn name=findLast length=1 ctor=0
+P	%TypedArray.prototype%	findLastIndex	w-c	fn name=findLastIndex length=1 ctor=0
+P	%TypedArray.prototype%	forEach	w-c	fn name=forEach length=1 ctor=0
+P	%TypedArray.prototype%	map	w-c	fn name=map length=1 ctor=0
+P	%TypedArray.prototype%	reduce	w-c	fn name=reduce length=1 ctor=0
+P	%TypedArray.prototype%	reduceRight	w-c	fn name=reduceRight length=1 ctor=0
+P	%TypedArray.prototype%	toLocaleString	w-c	fn name=toLocaleString length=0 ctor=0
 P	%TypedArray.prototype%	toString	w-c	obj %Array.prototype.toString%
 P	%TypedArray.prototype%	@@Symbol.iterator	w-c	obj %TypedArray.prototype.values%
 P	%TypedArray.prototype%	@@Symbol.toStringTag	--c	accessor

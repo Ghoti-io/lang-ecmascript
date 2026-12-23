@@ -6660,6 +6660,140 @@ function builtin_typed_array_with(thisv, newTarget, callee, data, args, index, v
   return A;
 }
 
+// The methods with a callback. The length is the one before the first call: an element that is gone by its turn reads as
+// undefined, and one that a growth adds is not visited.
+
+// %TypedArray%.prototype.some and every (clauses 23.2.3.28 and 23.2.3.8; `data` 0 and 1).
+function builtin_typed_array_some(thisv, newTarget, callee, data, args, callback, thisArg) {
+  const len = %Routine("typed_array_validate", thisv);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  for (let k = 0; k < len; k++) {
+    if (%Call(callback, thisArg, thisv[k], k, thisv)) {
+      if (data === 0) {
+        return true;
+      }
+    } else if (data === 1) {
+      return false;
+    }
+  }
+  return data === 1;
+}
+
+// %TypedArray%.prototype.find, findIndex, findLast and findLastIndex (clauses 23.2.3.11 to 23.2.3.14; `data` 0 to 3).
+function builtin_typed_array_find(thisv, newTarget, callee, data, args, predicate, thisArg) {
+  const len = %Routine("typed_array_validate", thisv);
+  if (typeof predicate !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  for (let i = 0; i < len; i++) {
+    const k = data < 2 ? i : len - 1 - i;
+    const kValue = thisv[k];
+    if (%Call(predicate, thisArg, kValue, k, thisv)) {
+      return data === 0 || data === 2 ? kValue : k;
+    }
+  }
+  return data === 0 || data === 2 ? undefined : -1;
+}
+
+// %TypedArray%.prototype.forEach (clause 23.2.3.15).
+function builtin_typed_array_for_each(thisv, newTarget, callee, data, args, callback, thisArg) {
+  const len = %Routine("typed_array_validate", thisv);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  for (let k = 0; k < len; k++) {
+    %Call(callback, thisArg, thisv[k], k, thisv);
+  }
+}
+
+// %TypedArray%.prototype.reduce and reduceRight (clauses 23.2.3.23 and 23.2.3.24; `data` 0 and 1).
+function builtin_typed_array_reduce(thisv, newTarget, callee, data, args, callback, initialValue) {
+  const len = %Routine("typed_array_validate", thisv);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  let accumulator = initialValue;
+  let i = 0;
+  if (%Ordinary("ListLength", args) < 2) {
+    if (len === 0) {
+      %Throw("REDUCE_OF_EMPTY_ARRAY");
+    }
+    accumulator = thisv[data === 0 ? 0 : len - 1];
+    i = 1;
+  }
+  for (; i < len; i++) {
+    const k = data === 0 ? i : len - 1 - i;
+    accumulator = %Call(callback, undefined, accumulator, thisv[k], k, thisv);
+  }
+  return accumulator;
+}
+
+// %TypedArray%.prototype.map (clause 23.2.3.22): the result is made before the first call.
+function builtin_typed_array_map(thisv, newTarget, callee, data, args, callback, thisArg) {
+  const len = %Routine("typed_array_validate", thisv);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const A = %Routine("typed_array_species_create", thisv, len);
+  for (let k = 0; k < len; k++) {
+    A[k] = %Call(callback, thisArg, thisv[k], k, thisv);
+  }
+  return A;
+}
+
+// %TypedArray%.prototype.filter (clause 23.2.3.10): the result is made after the last call, of the number kept.
+function builtin_typed_array_filter(thisv, newTarget, callee, data, args, callback, thisArg) {
+  const len = %Routine("typed_array_validate", thisv);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const kept = [];
+  let captured = 0;
+  for (let k = 0; k < len; k++) {
+    const kValue = thisv[k];
+    if (%Call(callback, thisArg, kValue, k, thisv)) {
+      %CreateDataPropertyOrThrow(kept, captured, kValue);
+      captured = captured + 1;
+    }
+  }
+  const A = %Routine("typed_array_species_create", thisv, captured);
+  for (let n = 0; n < captured; n++) {
+    A[n] = kept[n];
+  }
+  return A;
+}
+
+// %TypedArray%.prototype.toLocaleString (clause 23.2.3.31): the text of Array.prototype.toLocaleString, with the array's own
+// length. An element that is gone is an empty string.
+function builtin_typed_array_to_locale_string(thisv) {
+  const len = %Routine("typed_array_validate", thisv);
+  const cap = %string_units_cap();
+  if (len - 1 > cap) {
+    %Throw("STRING_LENGTH");
+  }
+  const parts = [];
+  let units = len - 1;
+  for (let k = 0; k < len; k++) {
+    const element = thisv[k];
+    let S = "";
+    if (element !== undefined) {
+      const f = element.toLocaleString;
+      if (typeof f !== "function") {
+        %Throw("NOT_CALLABLE");
+      }
+      S = `${%Call(f, element)}`;
+      units = units + S.length;
+      if (units > cap) {
+        %Throw("STRING_LENGTH");
+      }
+    }
+    %CreateDataPropertyOrThrow(parts, k, S);
+  }
+  return %array_join_copy(parts, ",");
+}
+
 // %TypedArray%.prototype.values, keys and entries (clauses 23.2.3.35, 23.2.3.19 and 23.2.3.7; `data` as an array's).
 function builtin_typed_array_values(thisv, newTarget, callee, data) {
   %Routine("typed_array_validate", thisv);
