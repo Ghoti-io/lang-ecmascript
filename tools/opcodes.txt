@@ -205,3 +205,4 @@
 239 IntrinsicTypeOf
 240 IntrinsicIsArray
 241 IntrinsicConstructWithPrototype
+242 GetSuperBase

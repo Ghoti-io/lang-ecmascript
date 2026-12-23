@@ -274,6 +274,7 @@ instruction DeleteKeyed	last	the answer is written into a handle made before the
 instruction DefineNamed	last	one definition, after every allocation
 instruction DefineKeyed	last	one definition, after every allocation
 instruction DefineMethod	last	one definition, after every allocation
+instruction GetSuperBase	pure	registers only, or one result
 instruction GetSuperNamed	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
 instruction GetSuperKeyed	pure	a read; a getter's frame is the last act; a host object's reading method may be asked again (object/host.h)
 instruction SetSuperNamed	last	one write, after every allocation; a setter's frame is the last act; a host object's method may be asked again only where object/host.h says so

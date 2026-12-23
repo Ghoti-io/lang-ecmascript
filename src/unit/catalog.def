@@ -215,10 +215,14 @@ GLECMA_OP(DefineKeyed, 87, CORE, OPS4(R, R, R, FB), 2, STEPS1("ToPropertyKey, th
 /* A method, getter or setter of an object literal or a class; FLAGS says
  * which and whether it is enumerable (clause 10.2.8). */
 GLECMA_OP(DefineMethod, 88, CORE, OPS4(R, R, R, FLAGS), 2, STEPS1("ToPropertyKey of the key, then DefineMethodProperty (clause 10.2.8)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NONE, NONE, NEXT)
-GLECMA_OP(GetSuperNamed, 89, CORE, OPS4(W, R, NAME, FB), 2, STEPS1("GetValue of a super reference: [[Get]] (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
-GLECMA_OP(GetSuperKeyed, 90, CORE, OPS4(W, R, R, FB), 2, STEPS1("ToPropertyKey and [[Get]] of a super reference (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
-GLECMA_OP(SetSuperNamed, 91, CORE, OPS4(R, NAME, R, FB), 2, STEPS1("PutValue of a super reference: [[Set]] (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
-GLECMA_OP(SetSuperKeyed, 92, CORE, OPS4(R, R, R, FB), 2, STEPS1("ToPropertyKey and [[Set]] of a super reference (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
+/* GetSuperBase (clause 9.1.1.3.5): the prototype of the home object, or null. A reference has it before the right-hand side of
+ * an assignment runs and before its key is converted, either of which may give the home object another; the four below are
+ * given `this` and it. */
+GLECMA_OP(GetSuperBase, 242, CORE, OPS1(W), 1, STEPS0(), NONE, FRAME | OBJECT, NONE, NONE, NONE, NONE, NEXT)
+GLECMA_OP(GetSuperNamed, 89, CORE, OPS5(W, R, R, NAME, FB), 2, STEPS1("GetValue of a super reference: [[Get]] (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(GetSuperKeyed, 90, CORE, OPS5(W, R, R, R, FB), 2, STEPS1("ToPropertyKey and [[Get]] of a super reference (clause 6.2.5.5)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
+GLECMA_OP(SetSuperNamed, 91, CORE, OPS5(R, R, NAME, R, FB), 2, STEPS1("PutValue of a super reference: [[Set]] (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, NAMED, NONE, NEXT)
+GLECMA_OP(SetSuperKeyed, 92, CORE, OPS5(R, R, R, R, FB), 2, STEPS1("ToPropertyKey and [[Set]] of a super reference (clause 6.2.5.6)"), THROW | RUN | ALLOC, ALL, ALL, NONE, KEYED, NONE, NEXT)
 GLECMA_OP(SetPrototype, 93, CORE, OPS2(R, R), 2, STEPS0(), THROW | ALLOC, OBJECT | REALM, OBJECT | AGENT, NONE, NONE, NONE, NEXT)
 /* Private names are identities made per class evaluation (clause 7.3.30). */
 GLECMA_OP(NewPrivateName, 94, CORE, OPS2(W, PRIVNAME), 4, STEPS0(), ALLOC | THROW, NONE, AGENT, NONE, NONE, NONE, NEXT)

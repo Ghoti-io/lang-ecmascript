@@ -575,6 +575,46 @@ TEST(Run, ABlocksGeneratorOrAsyncFunctionHasNoVar) {
       "undefined,function,undefined");
 }
 
+// The base of a super reference is read when the reference is made (clause 13.3.7.3): what changes the home object's prototype
+// in the key's expression comes before, in the key's conversion and on the right-hand side after. A null base is a
+// TypeError before the key is converted, and for a write after the right-hand side.
+TEST(Run, ASuperReferenceKeepsTheBaseItWasMadeWith) {
+  const char * const prelude =
+      "var log = '', A = {p: 1, set q(v) { log += 'A' + v; }, f() { return 'fA'; }}, B = {p: -1, set q(v) { log += 'B' + v; }, f() { return 'fB'; }};"
+      " function to(o, p, v) { Object.setPrototypeOf(o, p); return v; } function key(o, p, k) { return {toString() { log += 'key '; to(o, p); return k; }}; }";
+  struct Case {
+    const char * method;
+    const char * value;
+  };
+  const Case cases[] = {
+      {"return super[key(o, B, 'p')];", "1/key "},
+      {"return super[to(o, B, 'p')];", "-1/"},
+      {"return super[key(o, B, 'f')]();", "fA/key "},
+      {"return super[key(o, B, 'f')]``;", "fA/key "},
+      {"super.q = to(o, B, 5);", "undefined/A5"},
+      {"super['q'] = to(o, B, 5);", "undefined/A5"},
+      {"super[key(o, B, 'q')] = 5;", "undefined/key A5"},
+      {"return super[key(o, B, 'p')] += 1;", "2/key "},
+      {"return ++super[key(o, B, 'p')];", "2/key "},
+      {"return super[key(o, B, 'p')]--;", "1/key "},
+      {"super.q ?\?= to(o, B, 5);", "undefined/A5"},
+      {"[super.q] = [to(o, B, 5)];", "undefined/B5"},
+      {"for (super.q of [to(o, B, 5)]) ;", "undefined/B5"},
+      {"return (() => super[key(o, B, 'p')])();", "1/key "},
+      {"to(o, null); return super[key(o, B, 'p')];", "TypeError/"},
+      {"to(o, null); return super.p;", "TypeError/"},
+      {"to(o, null); super[key(o, B, 'q')] = (log += 'rhs', 1);", "TypeError/rhs"},
+      {"to(o, null); super.q = to(o, B, 1);", "TypeError/"},
+      {"to(o, null); super[key(o, B, 'q')] += (log += 'rhs', 1);", "TypeError/"},
+  };
+  for (const Case & c : cases) {
+    Machine m;
+    // The method is made in the literal it is a method of, which is its home object.
+    EXPECT_EQ(Eval(m, std::string(prelude) + " var h = {__proto__: A, m(o) { " + c.method + " }}, r; log = ''; try { r = h.m(h); } catch (e) { r = e.name; } r + '/' + log;"), c.value)
+        << c.method;
+  }
+}
+
 // A machine whose engine options hold the given caps (0: the default).
 static WorldConfig WithCaps(uint64_t depth, uint64_t bytes, uint64_t host_guest_depth = 0) {
   WorldConfig c;

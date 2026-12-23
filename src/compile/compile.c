@@ -1607,7 +1607,8 @@ typedef struct Ref {
   uint32_t symbol;
   uint32_t obj;
   uint32_t key;  /* a slot (keyed) or a name index (named) */
-  bool is_super; /* `super.x`: `obj` is the slot of `this`, and the base is the home object's prototype */
+  bool is_super; /* `super.x`: `obj` is the slot of `this` */
+  uint32_t home_proto; /* of a super reference: the slot of the home object's prototype as it was when the reference was made */
   bool converted; /* the key of a keyed reference is a property key already */
 } Ref;
 
@@ -1698,6 +1699,22 @@ static bool property_name(Fn * f, const GLECMA_Node * member, uint32_t * name) {
   return true;
 }
 
+/* The base of a super reference (clause 13.3.7.3), read once: after a computed key's expression and before anything that is
+ * evaluated later, the conversion of the key among it. */
+static uint32_t super_base(Fn * f) {
+  const uint32_t base = alloc_slot(f);
+  emit1(f, GLECMA_OP_GetSuperBase, base);
+  return base;
+}
+
+/* A computed key of a super reference, as a property key. A null base is a TypeError before the conversion runs script. */
+static uint32_t super_key(Fn * f, uint32_t base, uint32_t value) {
+  const uint32_t key = alloc_slot(f);
+  emit1(f, GLECMA_OP_RequireObjectCoercible, base);
+  emit_unary(f, GLECMA_OP_ToPropertyKey, key, value);
+  return key;
+}
+
 /* `convert_key`: the reference is read and then written (a compound assignment or an update), so a computed key is
  * converted to a property key once, here, and the read and the write use the result (clause 13.15.2 and 13.4). */
 static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, bool convert_key, Ref * ref) {
@@ -1737,6 +1754,7 @@ static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, boo
     } else if (property_name(f, target, &name)) {
       ref->kind = REF_NAMED;
       ref->key = name;
+      ref->home_proto = super_ref ? super_base(f) : 0;
     } else if ((glecma_node_flags(target) & GLECMA_NODEF_COMPUTED) != 0) {
       const GLECMA_Node * k = glecma_node_child(target, 1);
       int32_t kv = expr(f, k, -1);
@@ -1745,12 +1763,13 @@ static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, boo
         emit2(f, GLECMA_OP_Mov, t, kv);
         kv = (int32_t)t;
       }
-      if (convert_key) {
+      ref->home_proto = super_ref ? super_base(f) : 0;
+      if (convert_key && super_ref) {
+        kv = (int32_t)super_key(f, ref->home_proto, (uint32_t)kv);
+        ref->converted = true;
+      } else if (convert_key) {
         // The base is checked before the key is converted: a null base is a TypeError whatever the key's conversion does.
-        // (A super reference's base is no value of the program's.)
-        if (!super_ref) {
-          emit1(f, GLECMA_OP_RequireObjectCoercible, ref->obj);
-        }
+        emit1(f, GLECMA_OP_RequireObjectCoercible, ref->obj);
         uint32_t t = alloc_slot(f);
         emit_unary(f, GLECMA_OP_ToPropertyKey, t, (uint32_t)kv);
         kv = (int32_t)t;
@@ -1778,6 +1797,17 @@ static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, boo
   }
 }
 
+/* The read of a property: of `obj`, or, with `base`, of a super reference whose `this` is `obj`. */
+static void emit_get(Fn * f, bool keyed, uint32_t to, uint32_t obj, const uint32_t * base, uint32_t key) {
+  if (base != NULL) {
+    const uint32_t op = keyed ? GLECMA_OP_GetSuperKeyed : GLECMA_OP_GetSuperNamed;
+    emit5(f, op, to, obj, *base, key, new_site(f, op));
+    return;
+  }
+  const uint32_t op = keyed ? GLECMA_OP_GetKeyed : GLECMA_OP_GetNamed;
+  emit4(f, op, to, obj, key, new_site(f, op));
+}
+
 static int32_t ref_get(Fn * f, const Ref * ref, const GLECMA_Node * target, int32_t dst) {
   switch (ref->kind) {
   case REF_DYNAMIC: {
@@ -1793,8 +1823,7 @@ static int32_t ref_get(Fn * f, const Ref * ref, const GLECMA_Node * target, int3
   }
   case REF_NAMED: {
     uint32_t to = temp_dst(f, dst);
-    const uint32_t op = ref->is_super ? GLECMA_OP_GetSuperNamed : GLECMA_OP_GetNamed;
-    emit4(f, op, to, ref->obj, ref->key, new_site(f, op));
+    emit_get(f, false, to, ref->obj, ref->is_super ? &ref->home_proto : NULL, ref->key);
     return (int32_t)to;
   }
   case REF_PRIVATE: {
@@ -1804,8 +1833,7 @@ static int32_t ref_get(Fn * f, const Ref * ref, const GLECMA_Node * target, int3
   }
   default: {
     uint32_t to = temp_dst(f, dst);
-    const uint32_t op = ref->is_super ? GLECMA_OP_GetSuperKeyed : GLECMA_OP_GetKeyed;
-    emit4(f, op, to, ref->obj, ref->key, new_site(f, op));
+    emit_get(f, true, to, ref->obj, ref->is_super ? &ref->home_proto : NULL, ref->key);
     return (int32_t)to;
   }
   }
@@ -1824,23 +1852,24 @@ static void ref_put(Fn * f, const Ref * ref, const GLECMA_Node * target, uint32_
     }
     return;
   case REF_NAMED: {
-    const uint32_t op = ref->is_super ? GLECMA_OP_SetSuperNamed : GLECMA_OP_SetNamed;
-    emit4(f, op, ref->obj, ref->key, src, new_site(f, op));
+    if (ref->is_super) {
+      emit5(f, GLECMA_OP_SetSuperNamed, ref->obj, ref->home_proto, ref->key, src, new_site(f, GLECMA_OP_SetSuperNamed));
+    } else {
+      emit4(f, GLECMA_OP_SetNamed, ref->obj, ref->key, src, new_site(f, GLECMA_OP_SetNamed));
+    }
     return;
   }
   case REF_PRIVATE:
     emit4(f, GLECMA_OP_SetPrivate, ref->obj, ref->key, src, new_site(f, GLECMA_OP_SetPrivate));
     return;
   default: {
-    if (ref->is_super && !ref->converted) {
+    if (ref->is_super) {
       // ToPropertyKey of `super[key]` comes after the right-hand side is evaluated (clause 13.15.2 step 1.e).
-      uint32_t key = alloc_slot(f);
-      emit_unary(f, GLECMA_OP_ToPropertyKey, key, ref->key);
-      emit4(f, GLECMA_OP_SetSuperKeyed, ref->obj, key, src, new_site(f, GLECMA_OP_SetSuperKeyed));
+      const uint32_t key = ref->converted ? ref->key : super_key(f, ref->home_proto, ref->key);
+      emit5(f, GLECMA_OP_SetSuperKeyed, ref->obj, ref->home_proto, key, src, new_site(f, GLECMA_OP_SetSuperKeyed));
       return;
     }
-    const uint32_t op = ref->is_super ? GLECMA_OP_SetSuperKeyed : GLECMA_OP_SetKeyed;
-    emit4(f, op, ref->obj, ref->key, src, new_site(f, op));
+    emit4(f, GLECMA_OP_SetKeyed, ref->obj, ref->key, src, new_site(f, GLECMA_OP_SetKeyed));
     return;
   }
   }
@@ -2504,12 +2533,12 @@ static int32_t member_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
       if (!property_name(f, n, &name)) {
         return 0;
       }
-      emit4(f, GLECMA_OP_GetSuperNamed, to, (uint32_t)th, name, new_site(f, GLECMA_OP_GetSuperNamed));
+      const uint32_t base = super_base(f);
+      emit_get(f, false, to, (uint32_t)th, &base, name);
     } else {
       int32_t k = expr(f, glecma_node_child(n, 1), -1);
-      uint32_t key = alloc_slot(f);
-      emit_unary(f, GLECMA_OP_ToPropertyKey, key, (uint32_t)k);
-      emit4(f, GLECMA_OP_GetSuperKeyed, to, (uint32_t)th, key, new_site(f, GLECMA_OP_GetSuperKeyed));
+      const uint32_t base = super_base(f);
+      emit_get(f, true, to, (uint32_t)th, &base, super_key(f, base, (uint32_t)k));
     }
     f->next_slot = mark;
     return (int32_t)to;
@@ -2838,18 +2867,13 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
         emit4(f, GLECMA_OP_GetPrivate, fn_reg, first, (uint32_t)pn, new_site(f, GLECMA_OP_GetPrivate));
       } else {
         (void)property_name(f, member, &name);
-        const uint32_t gop = super_member ? GLECMA_OP_GetSuperNamed : GLECMA_OP_GetNamed;
-        emit4(f, gop, fn_reg, first, name, new_site(f, gop));
+        const uint32_t base = super_member ? super_base(f) : 0;
+        emit_get(f, false, fn_reg, first, super_member ? &base : NULL, name);
       }
     } else {
       int32_t k = expr(f, glecma_node_child(member, 1), -1);
-      if (super_member) {
-        uint32_t key = alloc_slot(f);
-        emit_unary(f, GLECMA_OP_ToPropertyKey, key, (uint32_t)k);
-        k = (int32_t)key;
-      }
-      const uint32_t gop = super_member ? GLECMA_OP_GetSuperKeyed : GLECMA_OP_GetKeyed;
-      emit4(f, gop, fn_reg, first, (uint32_t)k, new_site(f, gop));
+      const uint32_t base = super_member ? super_base(f) : 0;
+      emit_get(f, true, fn_reg, first, super_member ? &base : NULL, super_member ? super_key(f, base, (uint32_t)k) : (uint32_t)k);
     }
     if (wrapped) {
       f->chain_nullish = saved_nullish;

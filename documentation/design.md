@@ -4536,8 +4536,10 @@ class with no constructor is given the unit `constructor(...args) { super(...arg
 array that the clause's text would make observable (clause 15.7.14 step 14 does not iterate). A function's home object is
 a word of the function (the other word is the function an arrow was made in): `DefineMethod` and `CreateClass` set it, and
 `super.x`, `super[x]` and the writes and calls through them are `GetSuperNamed`, `GetSuperKeyed`, `SetSuperNamed` and
-`SetSuperKeyed`, which look the property up on the home object's prototype with `this` as the receiver, so that a getter
-or setter found there sees it; a key is converted before the instruction.
+`SetSuperKeyed`, which look the property up on the base with `this` as the receiver, so that a getter or setter found there sees it. The
+base is the home object's prototype, which `GetSuperBase` reads when the reference is made (clause 13.3.7.3): after a
+computed key's expression, before the key is converted and before the right-hand side of an assignment, so that neither can
+change it. A null base is a TypeError before the conversion of the key. The key is converted before the instruction.
 
 **Fields, private names and static blocks.** Every private name of a class is a hidden `const` binding of the class
 scope, named with its `#` (which no identifier has), that `NewPrivateName` fills at the start of each evaluation of the

@@ -5255,6 +5255,16 @@ static Flow name_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   return finish_op(r, in, pc, p, out, result, UINT32_MAX, refusals_before);
 }
 
+/* The [[HomeObject]] of the active function: an arrow function's is the one of the function around it. */
+static GLECMA_Value active_home_object(const Run * r) {
+  GLECMA_Value home = GLECMA_UNDEFINED, outer = GLECMA_UNDEFINED;
+  if (glecma_script_function_home(r->agent, r->S[GLECMA_FRAME_FUNCTION], &home, &outer) == GLECMA_OK && glecma_value_is_object(outer) &&
+      glecma_script_function_home(r->agent, outer, &home, &outer) != GLECMA_OK) {
+    home = GLECMA_UNDEFINED;
+  }
+  return home;
+}
+
 static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Agent * agent = r->agent;
   uint64_t refusals_before = grcore_context_memory_refusals(r->context);
@@ -5457,53 +5467,37 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   case GLECMA_OP_GetSuperKeyed:
   case GLECMA_OP_SetSuperNamed:
   case GLECMA_OP_SetSuperKeyed: {
-    // A super reference (clauses 13.3.7.1, 6.2.5.5 and 6.2.5.6): the property is looked up on the prototype of the active
-    // function's home object, with `this` as the receiver, so that a getter or a setter found there sees it. An arrow
-    // function's home object is that of the function around it.
+    // A super reference (clauses 13.3.7.1, 6.2.5.5 and 6.2.5.6): the property is looked up on the base GetSuperBase read,
+    // with `this` as the receiver, so that a getter or a setter found there sees it.
     const bool get = in->opcode == GLECMA_OP_GetSuperNamed || in->opcode == GLECMA_OP_GetSuperKeyed;
     const bool keyed = in->opcode == GLECMA_OP_GetSuperKeyed || in->opcode == GLECMA_OP_SetSuperKeyed;
-    if (keyed && !key_slot_ready(r, (uint32_t)in->operands[get ? 2 : 1], &p, &result)) {
+    const uint32_t at = get ? 1 : 0; // `this`, the base and the key are together
+    if (keyed && !key_slot_ready(r, (uint32_t)in->operands[at + 2], &p, &result)) {
       break;
     }
-    GLECMA_Value fv = r->S[GLECMA_FRAME_FUNCTION], hv = GLECMA_UNDEFINED, ov = GLECMA_UNDEFINED;
-    if (glecma_script_function_home(agent, fv, &hv, &ov) == GLECMA_OK && glecma_value_is_object(ov)) {
-      GLECMA_Value ignored = GLECMA_UNDEFINED;
-      if (glecma_script_function_home(agent, ov, &hv, &ignored) != GLECMA_OK) {
-        hv = GLECMA_UNDEFINED;
-      }
+    if (!glecma_value_is_object(SLOT(r, in->operands[at + 1]))) {
+      p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result); // a null prototype: ToObject of the base
+      break;
     }
-    if (!glecma_value_is_object(hv)) {
-      (void)glecma_scope_close(agent);
-      return engine_limit(r, GLECMA_REASON_INTERNAL);
-    }
-    GLECMA_Handle hh, base, recv, key = GLECMA_NO_HANDLE;
-    s = glecma_handle_new(agent, hv, &hh, NULL);
+    GLECMA_Handle base, recv, key = GLECMA_NO_HANDLE;
+    s = glecma_handle_new(agent, SLOT(r, in->operands[at + 1]), &base, NULL);
     if (s == GLECMA_OK) {
-      s = glecma_object_get_prototype(agent, hh, &base, NULL);
-    }
-    if (s == GLECMA_OK) {
-      GLECMA_Value bv = GLECMA_UNDEFINED;
-      (void)glecma_handle_get(agent, base, &bv);
-      if (!glecma_value_is_object(bv)) {
-        p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result); // a null prototype: ToObject of the base
-        break;
-      }
-      s = glecma_handle_new(agent, SLOT(r, in->operands[get ? 1 : 0]), &recv, NULL);
+      s = glecma_handle_new(agent, SLOT(r, in->operands[at]), &recv, NULL);
     }
     if (s == GLECMA_OK) {
       if (keyed) {
         GLECMA_ConvStatus st = GLECMA_CONV_DONE;
-        s = glecma_fast_to_property_key(agent, SLOT(r, in->operands[get ? 2 : 1]), &key, &st, NULL);
+        s = glecma_fast_to_property_key(agent, SLOT(r, in->operands[at + 2]), &key, &st, NULL);
         if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
           (void)glecma_scope_close(agent);
           return engine_limit(r, GLECMA_REASON_INTERNAL); // the compiler converts the key first
         }
       } else {
-        s = name_atom(r, (uint32_t)in->operands[get ? 2 : 1], &key);
+        s = name_atom(r, (uint32_t)in->operands[at + 2], &key);
       }
     }
     if (s == GLECMA_OK && !get) {
-      s = glecma_handle_new(agent, SLOT(r, in->operands[2]), &v, NULL);
+      s = glecma_handle_new(agent, SLOT(r, in->operands[3]), &v, NULL);
     }
     if (s == GLECMA_OK) {
       s = glecma_outcome_prepare(agent, &o, NULL);
@@ -6245,14 +6239,13 @@ again:;
   case GLECMA_OP_LoadUninitialized: SLOT(r, in.operands[0]) = GLECMA_UNINITIALIZED; break;
   case GLECMA_OP_LoadNewTarget: SLOT(r, in.operands[0]) = r->S[GLECMA_FRAME_NEW_TARGET]; break;
   case GLECMA_OP_LoadCallee: SLOT(r, in.operands[0]) = r->S[GLECMA_FRAME_FUNCTION]; break;
-  case GLECMA_OP_LoadHomeObject: {
-    // The [[HomeObject]] of the active function: an arrow function's is the one of the function around it.
-    GLECMA_Value fv = r->S[GLECMA_FRAME_FUNCTION], home = GLECMA_UNDEFINED, outer = GLECMA_UNDEFINED;
-    if (glecma_script_function_home(r->agent, fv, &home, &outer) == GLECMA_OK && glecma_value_is_object(outer) &&
-        glecma_script_function_home(r->agent, outer, &home, &outer) != GLECMA_OK) {
-      home = GLECMA_UNDEFINED;
+  case GLECMA_OP_LoadHomeObject: SLOT(r, in.operands[0]) = active_home_object(r); break;
+  case GLECMA_OP_GetSuperBase: {
+    const GLECMA_Value home = active_home_object(r);
+    if (!glecma_value_is_object(home)) {
+      return engine_limit(r, GLECMA_REASON_INTERNAL);
     }
-    SLOT(r, in.operands[0]) = home;
+    SLOT(r, in.operands[0]) = glecma_object_prototype_word(home);
     break;
   }
   case GLECMA_OP_Debugger:

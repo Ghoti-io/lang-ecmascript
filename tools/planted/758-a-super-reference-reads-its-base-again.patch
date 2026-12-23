@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -1853,7 +1853,7 @@
+     return;
+   case REF_NAMED: {
+     if (ref->is_super) {
+-      emit5(f, GLECMA_OP_SetSuperNamed, ref->obj, ref->home_proto, ref->key, src, new_site(f, GLECMA_OP_SetSuperNamed));
++      emit5(f, GLECMA_OP_SetSuperNamed, ref->obj, super_base(f), ref->key, src, new_site(f, GLECMA_OP_SetSuperNamed));
+     } else {
+       emit4(f, GLECMA_OP_SetNamed, ref->obj, ref->key, src, new_site(f, GLECMA_OP_SetNamed));
+     }
