@@ -544,6 +544,19 @@ TEST(Run, ARestPatternLeavesOutAnIndexHoweverItIsSpelled) {
       "big,text,text,s,e,1,d,0");
 }
 
+// A BigInt literal as a property name is the text of its value, wherever a name may be written.
+TEST(Run, ABigIntLiteralNamesAProperty) {
+  Machine m;
+  EXPECT_EQ(Eval(m, "var o = {999999999999999999n: 1, 0x10n() { return 2; }, get 3n() { return 3; }, set 3n(x) {}, *4n() {}, 5n: function () {}, 6n: () => 1}, d = Object.getOwnPropertyDescriptor(o, '3');"
+                    " [Object.keys(o), o['999999999999999999'], o[16](), o[3], o[16].name, d.get.name, d.set.name, o[4].name, o[5].name, o[6].name].join();"),
+      "3,4,5,6,16,999999999999999999,1,2,3,16,get 3,set 3,4,5,6");
+  EXPECT_EQ(Eval(m, "class C { 1n() { return 'm'; } static 2n() { return 's'; } get 3n() { return 'g'; } 4n = 'f'; static 5n = function () {}; } var c = new C();"
+                    " [c[1](), C[2](), c[3], c[4], C[5].name, C.prototype[1].name].join();"),
+      "m,s,g,f,5,1");
+  EXPECT_EQ(Eval(m, "var {1n: a, 2n: b = 'default', ...rest} = {1: 'one', 3: 'three'}; function f({1n: x}) { return x; } [a, b, Object.keys(rest), f(['p', 'q'])].join();"),
+      "one,default,3,q");
+}
+
 // A machine whose engine options hold the given caps (0: the default).
 static WorldConfig WithCaps(uint64_t depth, uint64_t bytes, uint64_t host_guest_depth = 0) {
   WorldConfig c;

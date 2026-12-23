@@ -3499,8 +3499,10 @@ static bool literal_key(Fn * f, const GLECMA_Node * key, uint32_t * name, int32_
     return true;
   }
   case GLECMA_NODE_BIGINT_LITERAL: {
-    uint32_t r = alloc_slot(f);
-    emit2(f, GLECMA_OP_LoadConst, r, add_bigint(f, key));
+    // The name is the text of the value, so it is made a key here: what defines a method or names a function takes no other.
+    const uint32_t value = alloc_slot(f), r = alloc_slot(f);
+    emit2(f, GLECMA_OP_LoadConst, value, add_bigint(f, key));
+    emit_unary(f, GLECMA_OP_ToPropertyKey, r, value);
     *reg = (int32_t)r;
     *is_name = false;
     return true;

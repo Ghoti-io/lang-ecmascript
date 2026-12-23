@@ -4498,7 +4498,8 @@ BigInt operators, a primitive receiver of a property access or spread (wrapper o
 **Classes.** A class is compiled whole by `class_value`: the class scope (its inner name binding is an immutable
 binding in its dead zone until the class is made, which is why it is a lexical declaration of the analysis), the
 constructor, then each method and accessor defined non-enumerable by `DefineMethod` on the prototype object or, for a
-`static` member, on the constructor. `CreateClass` makes the constructor from its constant and defines `length`,
+`static` member, on the constructor. Its key is a string, a symbol or a Number: a computed name and a BigInt literal go through
+`ToPropertyKey` first. `CreateClass` makes the constructor from its constant and defines `length`,
 `name` and the non-writable `prototype` in that order, with `constructor` on the prototype object; its register operand
 is the first of three consecutive registers: the parent of the prototype object, the parent of the constructor and the
 name. The name of a class that has none of its own is passed in (clause 8.4.5) so that a static member called `name`

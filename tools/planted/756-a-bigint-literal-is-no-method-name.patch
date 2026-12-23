@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -3503,7 +3503,7 @@
+     const uint32_t value = alloc_slot(f), r = alloc_slot(f);
+     emit2(f, GLECMA_OP_LoadConst, value, add_bigint(f, key));
+     emit_unary(f, GLECMA_OP_ToPropertyKey, r, value);
+-    *reg = (int32_t)r;
++    *reg = (int32_t)value;
+     *is_name = false;
+     return true;
+   }

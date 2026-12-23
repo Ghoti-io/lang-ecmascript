@@ -1291,8 +1291,6 @@ def clear_milestone(cause):
     # What M3 does not build, each scheduled where the facility it waits for is built.
     scheduled = {
         "not built: RegExpLiteral": "M4 s10 (RegExp: a literal creates a RegExp object)",
-        "not built: DeleteKeyed": "M4 s5 (String: the wrapper a primitive string's delete needs)",
-        "not built: DefineMethod": "M4 s4 (BigInt: the property key of a BigInt literal name)",
     }
     if cause in scheduled:
         return scheduled[cause]
