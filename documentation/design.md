@@ -1815,7 +1815,9 @@ of three answers:
 Every pair that is not a pass must be named, with its cause, by the execution ledger `tests/data-test262-exec-pending.tsv`
 (a directory selector when one cause covers the whole directory, otherwise a file). The gate fails on a pair that is not a pass
 and not listed, on a listed pair that now passes, on a pair that ends for another cause than the one recorded, and on a row that
-matches no pair, so the ledger only shrinks. The whole run is made in the lazy and in the eager compile mode, which must agree
+matches no pair, so the ledger only shrinks. Each row also names the story that clears its cause, which for a built-in is the
+catalog's; a cause no story is known for, and a story the catalog marks done, fail the gate, so a defect of finished work cannot
+stay listed as work to come. The whole run is made in the lazy and in the eager compile mode, which must agree
 pair for pair (a pair that is pending in the eager mode only, because eager compiles functions the lazy mode never calls, is
 counted and allowed), and a sample of the passing pairs (every fortieth) is run again with the collector at every allocation and
 must still pass. `check-test262.py execute --update-ledger` rewrites the ledger from what was observed; the change is reviewed

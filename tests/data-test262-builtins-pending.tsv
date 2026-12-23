@@ -521,10 +521,10 @@ test/built-ins/Atomics/xor/non-views.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Atomics/xor/not-a-constructor.js	*	M4 s13 (Atomics)	M4 s13
 test/built-ins/Atomics/xor/validate-arraytype-before-index-coercion.js	*	M4 s13 (SharedArrayBuffer)	M4 s13
 test/built-ins/Atomics/xor/validate-arraytype-before-value-coercion.js	*	M4 s13 (SharedArrayBuffer)	M4 s13
-test/built-ins/BigInt/wrapper-object-ordinary-toprimitive.js	*	M4 s12 (BigInt)	M4 s12
+test/built-ins/BigInt/wrapper-object-ordinary-toprimitive.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Boolean/S9.2_A6_T1.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Boolean/prototype/toString/S15.6.4.2_A2_T3.js	*	M4 s12 (Date)	M4 s12
-test/built-ins/Boolean/prototype/valueOf/S15.6.4.3_A2_T3.js	*	M4 s12 (Boolean)	M4 s12
+test/built-ins/Boolean/prototype/valueOf/S15.6.4.3_A2_T3.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/DataView/buffer-does-not-have-arraybuffer-data-throws-sab.js	*	M4 s13 (SharedArrayBuffer)	M4 s13
 test/built-ins/DataView/buffer-reference-sab.js	*	M4 s13 (SharedArrayBuffer)	M4 s13
 test/built-ins/DataView/byteoffset-is-negative-throws-sab.js	*	M4 s13 (SharedArrayBuffer)	M4 s13
@@ -670,7 +670,7 @@ test/built-ins/Object/create/15.2.3.5-4-252.js	*	M4 s9 (JSON)	M4 s9
 test/built-ins/Object/create/15.2.3.5-4-285.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Object/create/15.2.3.5-4-286.js	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/Object/create/15.2.3.5-4-287.js	*	M4 s9 (JSON)	M4 s9
-test/built-ins/Object/create/15.2.3.5-4-297.js	*	M4 s12 (Object)	M4 s12
+test/built-ins/Object/create/15.2.3.5-4-297.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Object/create/15.2.3.5-4-34.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Object/create/15.2.3.5-4-35.js	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/Object/create/15.2.3.5-4-36.js	*	M4 s9 (JSON)	M4 s9
@@ -775,7 +775,7 @@ test/built-ins/Object/defineProperty/15.2.3.6-4-584.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Object/defineProperty/15.2.3.6-4-585.js	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/Object/defineProperty/15.2.3.6-4-586.js	*	M4 s9 (JSON)	M4 s9
 test/built-ins/Object/defineProperty/15.2.3.6-4-589.js	*	M4 s12 (Date)	M4 s12
-test/built-ins/Object/defineProperty/15.2.3.6-4-591.js	*	M4 s12 (Object)	M4 s12
+test/built-ins/Object/defineProperty/15.2.3.6-4-591.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Object/defineProperty/15.2.3.6-4-622.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Object/defineProperty/15.2.3.6-4-623.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Object/defineProperty/15.2.3.6-4-624.js	*	M4 s12 (Date)	M4 s12
@@ -842,7 +842,7 @@ test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-213.js	*	M4 s10 (RegEx
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-214.js	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-215.js	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/Object/getOwnPropertyDescriptors/order-after-define-property.js	*	M4 s10 (Object)	M4 s10
-test/built-ins/Object/getOwnPropertyNames/15.2.3.4-4-1.js	*	M4 s12 (Object)	M4 s12
+test/built-ins/Object/getOwnPropertyNames/15.2.3.4-4-1.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Object/getPrototypeOf/15.2.3.2-2-10.js	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/Object/getPrototypeOf/15.2.3.2-2-18.js	*	M4 s9 (JSON)	M4 s9
 test/built-ins/Object/getPrototypeOf/15.2.3.2-2-25.js	*	M4 s12 (Date)	M4 s12
@@ -2133,7 +2133,7 @@ test/built-ins/TypedArrayConstructors/internals/Get/BigInt/indexed-value-sab.js	
 test/built-ins/TypedArrayConstructors/internals/Get/indexed-value-sab.js	*	M4 s13 (SharedArrayBuffer)	M4 s13
 test/built-ins/global/S10.2.3_A1.1_T3.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/global/S10.2.3_A1.2_T3.js	*	M4 s12 (Date)	M4 s12
-test/built-ins/global/S10.2.3_A1.3_T3.js	*	M4 s12 (Global object)	M4 s12
+test/built-ins/global/S10.2.3_A1.3_T3.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/global/global-object.js	*	M4 s12 (Date)	M4 s12
 test/harness/assertRelativeDateMs.js	*	M4 s12 (Date)	M4 s12
 test/harness/deepEqual-array.js	*	M4 s9 (Map)	M4 s9

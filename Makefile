@@ -630,6 +630,7 @@ check-test262-exec: $(T262_EXEC) ## The test262 execution score of language/: bo
 		--root $(T262_ROOT) --sums tools/test262/SHA256SUMS \
 		--classification tests/data-test262-classification.tsv \
 		--tags tests/data-test262-tags.tsv --exec-pending $(T262_EXEC_PENDING) \
+		--catalog documentation/builtins-catalog.tsv --stories tests/data-test262-builtins-stories.tsv \
 		--exec-driver $(T262_EXEC) --torture-stride 40 $(T262_EXEC_ARGS)
 
 T262_BUILTINS_ARGS ?=

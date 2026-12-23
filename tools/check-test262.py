@@ -39,6 +39,7 @@ import argparse
 import itertools
 import fnmatch
 import hashlib
+import importlib.util
 import os
 import re
 import subprocess
@@ -663,6 +664,8 @@ def _derive_table():
     # of the table.
     prototype_members["String"].add("length")
     prototype_members["Array"].add("length")
+    # Function.prototype is a function, and every function has these two of its own.
+    prototype_members["Function"] |= {"length", "name"}
     return roots, table_members, prototype_members
 
 
@@ -702,15 +705,10 @@ def test_text(root, name):
         return ""
 
 
-# A failing pair whose cause is a construct the language stories after this one build, or a built-in the table does not
-# list, is pending for that cause. The rules read the failing pair only (a passing pair needs none), so a rule cannot hide
-# a pass; each names the story or milestone that clears it.
-BARE_NAMES = ("Math", "Date", "JSON", "RegExp", "Map", "Set", "WeakMap", "WeakSet", "parseInt", "parseFloat", "isNaN",
-              "isFinite")
-BARE_METHODS = ("toFixed", "forEach", "concat", "slice", "indexOf", "map", "filter", "reduce", "split", "replace", "charAt",
-                "keys", "toLowerCase", "toUpperCase")
-PARAMETER_SCOPE = re.compile(r"dflt-params-ref|params-dflt|paramsbody|arguments-with-arguments|scope-body-lex-open|"
-                             r"scope-param|S13_A15_T4")
+# A failing pair that names a built-in the table does not list yet is pending for it. The rule reads the failing pair only (a
+# passing pair needs none), so it cannot hide a pass. It reads the test's code, not its comments: the edition's text quoted
+# there is full of words that are also names of built-ins.
+BARE_NAMES = ("Date", "JSON", "RegExp", "Map", "Set", "WeakMap", "WeakSet")
 
 
 # No function has an own caller, so a read of it throws (clause 10.2.4). A test that expects undefined instead relies
@@ -721,25 +719,10 @@ IMPLEMENTATION_DEFINED_CALLER = "implementation-defined: reads a sloppy function
 def failure_cause(root, name, detail):
     """The pending cause of a failing pair that a later story or milestone clears, or None when it is a defect."""
     text = test_text(root, name)
-    if PARAMETER_SCOPE.search(name):
-        return "not built: parameter scope and the arguments binding of function declaration instantiation (M3 story 5)"
     if "/arguments-object/" in name and re.search(r"\bcallee\.caller\b", text):
         return IMPLEMENTATION_DEFINED_CALLER
-    if BARE_OUTSIDE.search(text) or re.search(r"\bsymA\b.*valueOf|valueOf\(\).*\bsymA\b", text, re.S):
-        return "outside the table: a built-in the minimal intrinsics do not list (M4)"
-    if "is not a constructor" in detail and ".bind(" in text:
-        return "outside the table: a bound function's [[Construct]], which Function.prototype.bind's functions lack (M4)"
-    if "Array.prototype.toString" in detail or "[object Array]" in detail or re.search(r"\[\[?_\s*=", text):
-        return "outside the table: Array.prototype.toString (M4)"
-    if re.search(r"Object\(Symbol\(", text):
-        return "outside the table: Object(symbol), the Symbol wrapper object (M4)"
-    if "[object Arguments]" in detail:
-        return "outside the table: Object.prototype.toString and the Arguments class tag (M4)"
-    if "/builtin-objects/GeneratorFunction/" in name:
-        return "outside the table: the GeneratorFunction constructor (M4)"
-    if name.endswith("assign-to-global-undefined.js"):
-        return "not built: a reference to an unresolvable global is resolved before the right-hand side (M3 story 5)"
-    return None
+    bare = BARE_OUTSIDE.search(without_comments(text))
+    return "outside the table: %s" % bare.group("name") if bare else None
 
 
 OUTSIDE_ROOTS = ("Object", "Function", "Array", "String", "Number", "Boolean", "Symbol", "BigInt", "Promise", "Math", "JSON",
@@ -773,20 +756,10 @@ EDITION_MEMBERS = _edition_members()
 
 
 def _bare_outside():
-    """The pattern of a bare global name, or a method called on a value, that the table lacks. Read from the table, so
-    that a built-in leaves the pattern when it is built: a failing pair is then a defect and is not excused. A method is
-    lacking while Array, String or Number has it in the edition and not in the table."""
+    """The pattern of a bare global name that the table lacks. Read from the table, so that a built-in leaves the pattern when
+    it is built: a failing pair is then a defect and is not excused."""
     names = [n for n in BARE_NAMES if n not in TABLE_ROOTS]
-    methods = [m for m in BARE_METHODS
-               if any(m in EDITION_MEMBERS.get(owner + ".prototype", ()) and m not in PROTOTYPE_MEMBERS.get(owner, ())
-                      for owner in ("Array", "String", "Number"))]
-    parts = []
-    if names:
-        parts.append(r"(?<![\w$.])(?:%s)\b" % "|".join(names))
-        parts.append(r"\b(?:this|global)\.(?:%s)\b" % "|".join(names))
-    if methods:
-        parts.append(r"\.(?:%s)\(" % "|".join(methods))
-    return re.compile("|".join(parts) or r"(?!)")
+    return re.compile(r"(?:(?<![\w$.])|\b(?:this|global|globalThis)\.)(?P<name>%s)\b" % "|".join(names)) if names else re.compile("(?!)")
 
 
 BARE_OUTSIDE = _bare_outside()
@@ -863,6 +836,7 @@ def _selftest_outside_cases():
              ("Object.prototype.prototype === undefined; Symbol.xyz;", None),
              ("Function.indicator = 1; Function.indicator;", None),
              ("Boolean.prototype.length = 2;", None),
+             ("Function.prototype.length; Function.prototype.name;", None),
              ("Number.MAX_VALUE = 42;", "Number.MAX_VALUE"),
              ("Array.prototype.reduce = f;", "Array.prototype.reduce")]
     with tempfile.TemporaryDirectory() as d:
@@ -1113,6 +1087,8 @@ def execute(args):
     lazy = run_exec_driver(args.exec_driver, lines, {"GLECMA_TEST_COMPILE_MODE": "lazy"})
     eager = run_exec_driver(args.exec_driver, lines, {"GLECMA_TEST_COMPILE_MODE": "eager"})
     selftest_outside()
+    selftest_stories()
+    catalog = load_catalog(args.catalog, args.stories)
 
     def classify_pair(key, answer):
         return classify_observed(args.root, key[0], answer)
@@ -1156,16 +1132,16 @@ def execute(args):
                       "# - a pair that does not pass and no row names fails the gate;\n"
                       "# - a row that names a pair that now passes fails the gate (the ledger only shrinks);\n"
                       "# - a row whose cause is not the one observed fails the gate (a change of cause is seen, then recorded);\n"
-                      "# - a row that names no pair fails the gate.\n"
+                      "# - a row that names no pair fails the gate;\n"
+                      "# - a row whose cause no story is known to clear, or whose story the catalog marks done, fails the gate.\n"
                       "# Causes: `not built: <construct>` (the run ended with the unsupported reason: pending, never a pass),\n"
-                      "# `outside the table: <built-in>` (needs a built-in M3 does not build; moves to M4's ledger),\n"
-                      "# `host: <member>` ($262 members of M4 and M5), `module ...`/`import() ...` (M5), `async test: ...`\n"
-                      "# (until Promise and the job queue are built), `M3 defect: ...` (must be empty at the close of story 9).\n"
+                      "# `outside the table: <built-in>` (needs a built-in that no story has built yet), `host: <member>` ($262),\n"
+                      "# `module resolution` and `import() and import.meta` (module loading).\n"
                       "# A selector ending in / names every file under that directory; the mode is * or one mode.\n"
                       "# selector\tmode\tcause\tcleared by\n")
             for selector, mode, cause in rows:
-                cleared = clear_milestone(cause)
-                out.write("%s\t%s\t%s\t%s\n" % (selector, mode, cause, cleared))
+                story = clearing_story(catalog, cause)
+                out.write("%s\t%s\t%s\t%s\n" % (selector, mode, cause, story[0] if story else "no story"))
         print("check-test262: wrote %d ledger rows to %s" % (len(rows), args.exec_pending))
 
     if args.dump:
@@ -1174,6 +1150,7 @@ def execute(args):
                 dump.write("%s\t%s\t%s\t%s\n" % (key[0], key[1], observed[key][0], observed[key][1]))
 
     ledger = read_exec_ledger(args.exec_pending)
+    storyless = ledger_story_problems(catalog, ledger)
     exact, prefixes = {}, []
     for number, selector, mode, cause, cleared in ledger:
         (prefixes if selector.endswith("/") else None)
@@ -1272,29 +1249,81 @@ def execute(args):
         print("check-test262: %d ledger row(s) match no pair:" % len(stale), file=sys.stderr)
         for n, s, m in stale[:shown]:
             print("  row %d: %s [%s]" % (n, s, m), file=sys.stderr)
+    if storyless:
+        bad = True
+        print("check-test262: %d ledger row(s) name no story that is still to come:" % len(storyless), file=sys.stderr)
+        for line in storyless[:shown]:
+            print("  %s" % line, file=sys.stderr)
     if bad:
         raise SystemExit(1)
     print("check-test262: execution ok")
 
 
-def clear_milestone(cause):
+def load_catalog(path, stories):
+    """The catalog of the built-ins (documentation/builtins-catalog.tsv) as the built-ins score reads it."""
+    spec = importlib.util.spec_from_file_location(
+        "check_test262_builtins", os.path.join(os.path.dirname(os.path.abspath(__file__)), "check-test262-builtins.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.Catalog(path, stories, argparse.Namespace(read_table=read_table))
+
+
+def clearing_story(catalog, cause):
+    """(text, done) of the story that makes the pairs with this cause pass, and whether that story is done; None for a cause no
+    story is known for. A built-in's story and its state are the catalog's."""
     if cause.startswith("implementation-defined"):
-        return "never: documentation/design.md records the choice"
-    if cause.startswith("outside the table"):
-        return "M4 (the story of that built-in's group)"
-    if cause.startswith(("module", "import()", "host: $262.agent")):
-        return "M5 s8" if not cause.startswith("host") else "M4 s13"
-    if cause.startswith("host"):
-        return "M4 s1b"
-    if cause.startswith("async test"):
-        return "M3 story 7"
-    # What M3 does not build, each scheduled where the facility it waits for is built.
-    scheduled = {
-        "not built: RegExpLiteral": "M4 s10 (RegExp: a literal creates a RegExp object)",
-    }
-    if cause in scheduled:
-        return scheduled[cause]
-    return "M3 (must be empty at the close of story 9)"
+        return "never: documentation/design.md records the choice", False
+    if cause.startswith(("module resolution", "import() and import.meta")):
+        return "M5 s3 (module loading and import())", False
+    number = text = None
+    if cause.startswith("host: $262.agent"):
+        number, text = 13, "M4 s13 ($262.agent)"
+    elif cause == "not built: RegExpLiteral":
+        number, text = 10, "M4 s10 (RegExp: a literal creates a RegExp object)"
+    else:
+        m = re.match(r"outside the table: ([A-Za-z_$][\w$]*)", cause)
+        owner = catalog.story_of_root(m.group(1)) if m else None
+        if owner is not None:
+            number, text = owner[0], "M4 s%d (%s)" % owner
+    return None if number is None else (text, number in catalog.closed_stories())
+
+
+def ledger_story_problems(catalog, rows):
+    """What is wrong with the last column of the ledger's rows, a line each. `rows` are read_exec_ledger's."""
+    out = []
+    for number, selector, _mode, cause, cleared in rows:
+        story = clearing_story(catalog, cause)
+        if story is None:
+            out.append("row %d: %s: no story is known to clear the cause %r" % (number, selector, cause))
+        elif story[1]:
+            out.append("row %d: %s: waits for %s, which is done" % (number, selector, story[0]))
+        elif cleared != story[0]:
+            out.append("row %d: %s: says %r clears it, and it is %r" % (number, selector, cleared, story[0]))
+    return out
+
+
+def selftest_stories():
+    """The story of a cause, on a made-up catalog in which story 9 is done, story 10 has one group left and story 13 none begun."""
+    with tempfile.TemporaryDirectory() as d:
+        catalog, stories = os.path.join(d, "catalog.tsv"), os.path.join(d, "stories.tsv")
+        with open(catalog, "w", encoding="utf-8") as f:
+            f.write("id\tgroup\tclause\ttest262\tstatus\tkernels\tstory\n"
+                    "MP\tMap\t24.1\tMap\tdone\t\t9\nRX\tRegExp, its iterator\t22.2\tRegExp\tpending\t\t10\n"
+                    "XX\tother\t1\tOther\tdone\t\t10\nSB\tSharedArrayBuffer\t25.2\tSharedArrayBuffer\tpending\t\t13\n")
+        open(stories, "w").close()
+        c = load_catalog(catalog, stories)
+        cases = [("outside the table: RegExp.prototype.exec", "M4 s10 (RegExp)", None),
+                 ("not built: RegExpLiteral", "M4 s10 (RegExp: a literal creates a RegExp object)", None),
+                 ("module resolution (M5)", "M5 s3 (module loading and import())", None),
+                 ("host: $262.agent", "M4 s13 ($262.agent)", None),
+                 ("outside the table: RegExp", "M4 s11 (RegExp)", "and it is"),
+                 ("outside the table: Map", "M4 s9 (Map)", "which is done"),
+                 ("outside the table: arr.reduce", "M4 s10 (RegExp)", "no story"),
+                 ("not built: DefineMethod", "M4 s4 (BigInt)", "no story"), ("M3 defect: x", "M3", "no story")]
+        for cause, cleared, want in cases:
+            got = ledger_story_problems(c, [(1, "t.js", "*", cause, cleared)])
+            if (len(got) != 0) != (want is not None) or (want is not None and want not in got[0]):
+                fail("the check of a row's story answered %r for %r [%s]" % (got, cause, cleared))
 
 
 def main():
@@ -1302,6 +1331,8 @@ def main():
     parser.add_argument("command", choices=("check", "integrity", "sums", "execute", "host"))
     parser.add_argument("--exec-driver", help="the execution host (execute)")
     parser.add_argument("--exec-pending", help="the execution ledger (execute)")
+    parser.add_argument("--catalog", help="the built-ins catalog: the story of a built-in and whether it is done (execute)")
+    parser.add_argument("--stories", help="the exceptions to the catalog's stories (execute)")
     parser.add_argument("--ledgers", help="the execution ledgers, comma separated (host)")
     parser.add_argument("--update-ledger", action="store_true", help="rewrite the execution ledger from what was observed")
     parser.add_argument("--torture-stride", type=int, default=0,
@@ -1330,7 +1361,7 @@ def main():
                 fail("host needs --%s" % needed.replace("_", "-"))
         host(args)
     elif args.command == "execute":
-        for needed in ("classification", "tags", "exec_driver", "exec_pending"):
+        for needed in ("classification", "tags", "exec_driver", "exec_pending", "catalog", "stories"):
             if getattr(args, needed) is None:
                 fail("execute needs --%s" % needed.replace("_", "-"))
         execute(args)

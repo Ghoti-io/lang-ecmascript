@@ -686,4 +686,5 @@ def main():
     main_run(args)
 
 
-main()
+if __name__ == "__main__":
+    main()
