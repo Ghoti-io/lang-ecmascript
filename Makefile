@@ -467,6 +467,9 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-refusals check-lazy check-result-mixing
 .PHONY: check-node-builtins check-node-numbers check-node-strings check-node-arrays check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
 .PHONY: all install test test-full test-units test-quiet test-build test-refusals-dense test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
+.PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
+.PHONY: check-node-builtins check-node-numbers check-node-strings check-node-arrays check-node-buffers check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
+.PHONY: all install test test-full test-units test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
 check-aliasing: ## Fail if -Wstrict-aliasing is not armed at level 1
@@ -786,6 +789,7 @@ check-node-selftest: ## The differential's comparison logic and tables, offline
 	@python3 tools/check-node-numbers.py --selftest
 	@python3 tools/check-node-strings.py --selftest
 	@python3 tools/check-node-arrays.py --selftest
+	@python3 tools/check-node-buffers.py --selftest
 
 check-node-differential: $(T262_DRIVER) ## Compare accept/refuse with the pinned Node over test262, the corpus, the fuzz seeds and generated programs
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-differential.py \
@@ -823,6 +827,12 @@ check-node-arrays: $(T262_EXEC) ## Compare the methods of Array over generated r
 		--engine "$(NODE_ORACLE_ENGINE)" --count $(NODE_ARRAYS_ROUNDS)
 
 NODE_ARRAYS_ROUNDS ?= 100
+
+check-node-buffers: $(T262_EXEC) ## Compare programs over typed arrays, DataView and a buffer that changes under them with the pinned Node
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-buffers.py --driver $(T262_EXEC) \
+		--engine "$(NODE_ORACLE_ENGINE)" --count $(NODE_BUFFERS_PROGRAMS)
+
+NODE_BUFFERS_PROGRAMS ?= 20000
 
 # Unicode's own test files, fetched by hash and never committed: an absent one fails and names the script.
 fetch-ucd: ## Fetch the pinned files of the Unicode Character Database (needs the network)

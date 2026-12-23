@@ -1649,6 +1649,15 @@ made from a seed: dense, with holes, sparse, with accessors, over a prototype th
 log each internal method. A callback may change the receiver, and a species may answer anything. The answer is the completion, the receiver
 afterwards and the log. It leaves out what the edition leaves to the engine, and where V8 departs from the edition; the tool names each.
 
+### The buffers differential
+
+`make check-node-buffers` (`tools/check-node-buffers.py`) runs programs made from a seed over up to three views of one buffer: views of every
+element type, of a fixed length or following a resizable buffer, whose steps call the methods of `%TypedArray%`, `DataView` and `ArrayBuffer`, read and
+write elements by canonical and other keys, and resize or detach the buffer, also from conversions, callbacks, comparators and species
+constructors. The answer is what each step gave, the log, the extent of each view and the bytes at the end. What V8 does otherwise is a table of
+programs with both answers and the reason, and a row that the oracle no longer answers so fails. The pinned Node lacks `Float16Array` and the base64
+and hexadecimal methods, for which `tests/data/builtins/` has a model.
+
 ### The adversarial harness
 
 `tests/unit/test_adversarial.cpp` (`make check-adversarial`, also part of `make test`, and of both torture modes in `make test-full`) drives
