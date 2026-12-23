@@ -431,6 +431,13 @@ const LongWalk long_walks[] = {
     // A typed array made of another, of the same type and of a second.
     {"var a = new Int16Array(9000); a[8999] = 7;", "new Int16Array(a)[8999]", "7", 4},
     {"var a = new Int8Array(9000); a[8999] = 7;", "new Float64Array(a)[8999]", "7", 16},
+    // The elements of a typed array: filled, turned, looked for, sorted by bytes and by passes, copied.
+    {"var a = new Int32Array(9000);", "a.fill(3)[8999]", "3", 2},
+    {"var a = new Int32Array(18000); a[0] = 7;", "a.reverse()[17999]", "7", 2},
+    {"var a = new Int32Array(9000); a[0] = 7; a[8999] = 8;", "a.indexOf(8) + '/' + a.lastIndexOf(7) + '/' + a.includes(9)", "8999/0/false", 6},
+    {"var a = new Uint8Array(9000); a[0] = 7;", "a.sort()[8999]", "7", 4},
+    {"var a = new Int16Array(9000); a[0] = 7;", "a.sort()[8999]", "7", 8},
+    {"var a = new Int16Array(9000); a[8] = 7;", "a.copyWithin(1, 0)[9]", "7", 2},
     {"var a = [s, t, s, t];", "a.join(s).length", "917504", 200},
     {"var a = [s + 'b', t + 'a'];", "a.sort()[0] === t + 'a'", "true", 30},
     // Those of a sparse array, whose indices are put in order.

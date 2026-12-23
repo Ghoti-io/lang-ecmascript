@@ -296,7 +296,11 @@ TEST(TypedArray, ALongConversionIsWhole) {
 
 namespace {
 
-const char * const kOperations[] = {"new Int8Array(5000)", "new Int16Array(src)", "new Uint8Array(src)", "new Int8Array(src.buffer, 8)", "new Int8Array([1, 2, 3])", "Int8Array.of(1, 2)", "Int8Array.from({length: 3, 0: 1, 2: 5}, function (x) { return x; })", "[...new Int8Array([1, 2]).entries()].flat()"};
+const char * const kOperations[] = {"new Int8Array(5000)", "new Int16Array(src)", "new Uint8Array(src)", "new Int8Array(src.buffer, 8)", "new Int8Array([1, 2, 3])", "Int8Array.of(1, 2)", "Int8Array.from({length: 3, 0: 1, 2: 5}, function (x) { return x; })",
+    // Those that change the array they are given: an effect done twice would show.
+    "new Int16Array([1, 2, 3]).reverse()", "new Int16Array([1, 2, 3]).fill(4, 1)", "new Int16Array([1, 2, 3]).copyWithin(1, 0)", "new Int16Array(src).sort()", "new Int8Array([3, 1, 2]).sort()",
+    "new Int8Array([3, 1, 2]).sort(function (x, y) { return x - y; })", "src.slice(5, 9)", "src.subarray(5, 9)", "new Int8Array([1, 2]).with(0, 5)", "new Int8Array([1, 2]).toReversed()",
+    "new Int16Array(src).toSorted()", "(function () { var t = new Int8Array(4); t.set([1, {valueOf: function () { return 2; }}], 1); return t; })()", "[new Int8Array([1, 2, 3]).join('ab')]", "[...new Int8Array([1, 2]).entries()].flat()"};
 
 std::string operation(const char * call) {
   return std::string("var r, tries = 0; function f() { var a = ") + call +
@@ -368,6 +372,101 @@ TEST_P(TypedArrayRefusals, EveryAllocationRefusedInTurnLeavesTheAnswer) {
       }
     }
   }
+}
+
+/* ---- The methods that call nothing back -------------------------------------------------------------------------------- */
+
+// What the matrix (tests/data/builtins/typed-array-matrix.js) does not ask: receivers, defaults, limits, errors.
+TEST(TypedArray, TheMethodsThatCallNothingBack) {
+  const Case cases[] = {
+      {"['at', 'copyWithin', 'fill', 'includes', 'indexOf', 'join', 'lastIndexOf', 'reverse', 'set', 'slice', 'sort', 'subarray', 'toReversed', 'toSorted', 'with'].filter(function (k) {"
+       " return [TP, {}, [], undefined, 1, buf(8)].some(function (x) { try { TP[k].call(x); return true; } catch (e) { return !(e instanceof TypeError); } }); }).join()", ""},
+      {"(function () { var a = new Int8Array(2); kill(a.buffer); return ['at', 'copyWithin', 'fill', 'includes', 'indexOf', 'join', 'lastIndexOf', 'reverse', 'set', 'slice', 'sort', 'subarray', 'toReversed', 'toSorted', 'with']"
+       ".filter(function (k) { try { TP[k].call(a, undefined); return true; } catch (e) { return !(e instanceof TypeError); } }).join(); })()", ""},
+      // The receiver is looked at before an argument.
+      {"new Int8Array(1).fill.call({}, v('x', 1))", "TypeError"}, {"new Int8Array(1).set.call({}, 1, v('x', 1))", "TypeError"}, {"new Int8Array(1).sort.call({}, 1)", "TypeError"},
+      {"(function () { var a = new Int8Array([1, 2, 3]); return [a.at(), a.at(-1), a.at(-4), a.at(3), a.at(Infinity), a.at(-Infinity), a.at('1')].join(); })()", "1,3,,,,,2"},
+      {"s(new Int8Array([1, 2, 3, 4, 5]).copyWithin(1, 3)) + s(new Int8Array([1, 2, 3, 4, 5]).copyWithin(1)) + s(new Int8Array([1, 2, 3, 4, 5]).copyWithin(-2, -4, -3))", "Int8Array[1,4,5,4,5]Int8Array[1,1,2,3,4]Int8Array[1,2,3,2,5]"},
+      {"s(new Uint8Array(3).fill(257, -2)) + s(new Uint8ClampedArray(2).fill(1.5)) + s(new Float32Array(2).fill()) + s(new BigUint64Array(2).fill(-1n, 1))", "Uint8Array[0,1,1]Uint8ClampedArray[2,2]Float32Array[NaN,NaN]BigUint64Array[0,18446744073709551615]"},
+      {"new BigInt64Array(1).fill(1)", "TypeError"}, {"new Int8Array(1).fill(1n)", "TypeError"}, {"new BigInt64Array(0).fill(1)", "TypeError"},
+      {"new Int8Array(0).includes(1, v('from', 0)) + '' + new Int8Array(0).indexOf(1, v('from', 0)) + new Int8Array(0).lastIndexOf(1, v('from', 0))", "false-1-1"},
+      {"(function () { var a = new Int8Array([1, 2, 1]); return [a.lastIndexOf(1), a.lastIndexOf(1, undefined), a.lastIndexOf(1, -2), a.lastIndexOf(1, -4), a.lastIndexOf(1, NaN), a.indexOf(1, -1), a.indexOf(1, 3)].join(); })()", "2,0,0,-1,0,2,-1"},
+      {"new Int8Array([1, 2]).join() + new Int8Array(3).join('') + new Int8Array(0).join('x') + new Int8Array([7]).join('x') + new Float64Array([NaN, -0, 1e21]).join('/') + (new BigInt64Array([-1n, 2n]).join('\\u0100') === '-1\\u01002')", "1,20007NaN/0/1e+21true"},
+      {"new Int8Array(3).join('x'.repeat(536870911))", "RangeError"}, {"new Int8Array(1).join(Symbol())", "TypeError"},
+      {"(function () { var a = new Int16Array(4); a.set([1, 2]); a.set('34', 2); a.set(5); a.set({length: 1, 0: '7'}, 1); return s(a); })()", "Int16Array[1,7,3,4]"},
+      {"new Int8Array(2).set([1], -1)", "RangeError"}, {"new Int8Array(2).set([1], Infinity)", "RangeError"}, {"new Int8Array(2).set([1, 2, 3])", "RangeError"}, {"new Int8Array(2).set([], 3)", "RangeError"}, {"new Int8Array(2).set([], 2)", "undefined"},
+      {"new Int8Array(2).set([], -0.5)", "undefined"}, {"new Int8Array(2).set(null)", "TypeError"}, {"new Int8Array(2).set(new BigInt64Array(1))", "TypeError"}, {"new BigInt64Array(2).set(new Int8Array(0))", "TypeError"}, {"new Int8Array(1).set(new BigInt64Array(2))", "RangeError"},
+      {"new BigInt64Array(2).set([1])", "TypeError"}, {"new Int8Array(2).set({length: 9007199254740991})", "RangeError"},
+      {"(function () { var a = new Int8Array([1, 2, 3, 4]), b = a.slice(1, 3), c = a.subarray(1, 3); a[1] = 9; return s(b) + s(c) + (c.buffer === a.buffer) + c.byteOffset + s(a.slice()) + s(a.slice(3, 1)) + s(a.subarray(-1)); })()",
+          "Int8Array[2,3]Int8Array[9,3]true1Int8Array[1,9,3,4]Int8Array[]Int8Array[4]"},
+      {"(function () { class A extends Int8Array {} var a = new A([1, 2]); return [a.slice(), a.subarray(), a.toReversed(), a.toSorted(), a.with(0, 1)].map(function (x) { return x instanceof A; }).join(); })()", "true,true,false,false,false"},
+      {"(function () { var a = new Int8Array(2); a.constructor = {[Symbol.species]: Array}; return a.slice(); })()", "TypeError"},
+      {"(function () { var a = new Int8Array(2); a.constructor = {[Symbol.species]: BigInt64Array}; return a.slice(); })()", "TypeError"},
+      {"(function () { var a = new Int8Array(8); a.constructor = {[Symbol.species]: BigInt64Array}; return a.subarray(0, 1); })()", "TypeError"},
+      {"(function () { var a = new Int8Array(2); a.constructor = {[Symbol.species]: function () { return new Int8Array(1); }}; return a.slice(); })()", "TypeError"},
+      {"(function () { var a = new Int8Array([1, 2]); a.constructor = {[Symbol.species]: function (n) { return new Float64Array(n + 1); }}; return s(a.slice()); })()", "Float64Array[1,2,0]"},
+      {"(function () { var a = new Int8Array(2); a.constructor = 1; return a.slice(); })()", "TypeError"},
+      {"(function () { var a = new Int8Array(2); a.constructor = undefined; return s(a.slice()); })()", "Int8Array[0,0]"},
+      // The number of arguments subarray gives a species.
+      {"[buf(8), buf(8, 8)].map(function (b) { var a = new Int8Array(b), r = []; a.constructor = {[Symbol.species]: function () { r.push(arguments.length); return new Int8Array(1); }}; a.subarray(1); a.subarray(1, 2); return r.join(); }).join('/')", "3,3/2,3"},
+      {"new Int8Array(2).sort(null)", "TypeError"}, {"new Int8Array(2).toSorted({})", "TypeError"},
+      {"(function () { var a = new Float64Array([3, NaN, -0, 0, -Infinity, 1, -1]), b = a.toSorted(); return (a.sort() === a) + s(a) + s(b); })()", "trueFloat64Array[-Infinity,-1,-0,0,1,3,NaN]Float64Array[-Infinity,-1,-0,0,1,3,NaN]"},
+      {"s(new Int8Array([3, 1, 2]).sort(function (x, y) { return y - x; })) + s(new BigInt64Array([3n, -1n, 2n]).sort(function (x, y) { return x < y ? -1 : 1; })) + s(new Int8Array([3, 1, 2]).sort(function () { return NaN; }))", "Int8Array[3,2,1]BigInt64Array[-1,2,3]Int8Array[3,1,2]"},
+      {"(function () { var a = new Int8Array([2, 1]); try { a.sort(function () { throw 'x'; }); } catch (e) { return e + s(a); } })()", "xInt8Array[2,1]"},
+      {"(function () { var a = new Int8Array([1, 2]), b = a.with(-1, '5'); return s(a) + s(b); })()", "Int8Array[1,2]Int8Array[1,5]"}, {"new Int8Array(2).with(2, 0)", "RangeError"}, {"new Int8Array(2).with(-3, 0)", "RangeError"},
+      {"new Int8Array(2).with(9, v('value', 1))", "value RangeError"}, {"new BigInt64Array(2).with(0, 1)", "TypeError"},
+  };
+  check(cases);
+}
+
+// The sort with no comparator against the sort with one that says the same order, over every type and lengths on both sides of
+// each of its ways, with the values a type's order turns on. With a collection at every point, one length on each side and the
+// last kind of values only.
+TEST(TypedArray, TheSortIsTheOrderOfTheEdition) {
+  Machine m;
+  Eval(m, kPrelude);
+  EXPECT_EQ(Eval(m,
+                "function order(x, y) { if (x !== x) return y !== y ? 0 : 1; if (y !== y || x < y) return -1; if (x > y) return 1; return x === 0 && y === 0 && typeof x === 'number' ? 1 / x < 1 / y ? -1 : 1 / x > 1 / y ? 1 : 0 : 0; }"
+                " var seed = 1; function random() { seed = seed * 48271 % 2147483647; return seed; }"
+                " var edges = [0, -0, 1, -1, NaN, Infinity, -Infinity, 127, 128, -128, 255, 32767, 32768, -32768, 65535, 2147483647, 2147483648, -2147483648, 4294967295, 5e-324, -5e-324, 1.7976931348623157e308, 65504, 6e-8, 1e-45];"
+                + std::string(tortured() ? " var lengths = [3, 65], fills = [2];" : " var lengths = [0, 1, 2, 3, 24, 63, 64, 65, 66, 300], fills = [0, 1, 2];") +
+                " var wrong = '', ran = 0; all.forEach(function (C) { var big = C.name.indexOf('Big') === 0; lengths.forEach(function (n) { fills.forEach(function (few) {"
+                "  var a = new C(n), bytes = new Uint8Array(a.buffer);"
+                "  for (var i = 0; i < bytes.length; i++) bytes[i] = few === 1 && i % C.BYTES_PER_ELEMENT !== 0 ? 0 : random() >> 8;"
+                "  if (few === 2 && !big) for (i = 0; i < n; i++) a[i] = edges[random() % edges.length];"
+                "  if (few === 2 && big) for (i = 0; i < n; i++) a[i] = BigInt(random() % 5 - 2) << BigInt(random() % 64);"
+                "  var want = s(a.toSorted(order)), copy = s(a.toSorted()), old = s(a); if (copy !== want || s(a.sort()) !== want || n > 24 && old === want && few === 0) wrong += C.name + n + ' '; ran++; }); }); }); wrong + ran;"),
+      tortured() ? "24" : "360");
+}
+
+// Every search against the loop that defines it, for values an element can be and for values none is. With a collection at every
+// point, a type of each kind (integer, float, BigInt) from one place.
+TEST(TypedArray, ASearchIsTheLoopThatDefinesIt) {
+  Machine m;
+  Eval(m, kPrelude);
+  EXPECT_EQ(Eval(m,
+                "var values = [0, -0, 1, -1, 1.5, 0.1, NaN, Infinity, -Infinity, 127, 128, 255, 256, -128, -129, 65535, 65536, 4294967295, 4294967296, 2147483648, 9007199254740993, 5e-324, 1e39, 65504, 65520,"
+                "  0n, 1n, -1n, 9223372036854775807n, 9223372036854775808n, -9223372036854775808n, 18446744073709551615n, 18446744073709551616n, '1', null, undefined, true, {}];"
+                + std::string(tortured() ? " var types = [Int8Array, Float64Array, BigInt64Array], places = [3], least = [200, 30];" : " var types = all, places = [0, 3, -2], least = [2000, 500];") +
+                " var wrong = '', ran = 0, found = 0; types.forEach(function (C) { var big = C.name.indexOf('Big') === 0; var a = new C(values.filter(function (x) { return typeof x === (big ? 'bigint' : 'number'); }).reduce(function (r, x) { r.push(x); r.unshift(x); return r; }, []));"
+                "  values.concat(Array.prototype.slice.call(a)).forEach(function (x) { places.forEach(function (from) {"
+                "   var first = -1, last = -1, has = false, start = from < 0 ? a.length + from : from; for (var i = start; i < a.length; i++) { if (a[i] === x && first < 0) first = i; if (a[i] === x || a[i] !== a[i] && x !== x) has = true; }"
+                "   for (i = start; i >= 0; i--) if (a[i] === x && last < 0) last = i;"
+                "   if (a.indexOf(x, from) !== first || a.lastIndexOf(x, from) !== last || a.includes(x, from) !== has) wrong += C.name + String(x) + '/' + from + ' '; ran++; found += has; }); }); });"
+                " wrong + (ran > least[0]) + (found > least[1]);"),
+      "truetrue");
+}
+
+// Over many polls, and past the first of them.
+TEST(TypedArray, ALongMethodIsWhole) {
+  Machine m;
+  Eval(m, kPrelude);
+  EXPECT_EQ(Eval(m, "var n = 10001, a = new Uint32Array(n), i, bad = 0; for (i = 0; i < n; i++) a[i] = i * 7919 % n;"
+                    " var up = a.toSorted(); for (i = 0; i < n; i++) bad += up[i] !== i; var down = up.toReversed(); for (i = 0; i < n; i++) bad += down[i] !== n - 1 - i;"
+                    " bad += up.indexOf(9000) !== 9000; bad += up.lastIndexOf(20) !== 20; bad += !up.includes(10000); up.copyWithin(1, 0); for (i = 1; i < n; i++) bad += up[i] !== i - 1;"
+                    " up.fill(5, 1, 10000); for (i = 1; i < 10000; i++) bad += up[i] !== 5; bad += up[0] !== 0 || up[10000] !== 9999;"
+                    " var b = new Uint8Array(a); b.sort(); for (i = 1; i < n; i++) bad += b[i] < b[i - 1]; var c = new Int8Array(a); c.sort(); for (i = 1; i < n; i++) bad += c[i] < c[i - 1]; bad;"),
+      "0");
 }
 
 /* ---- The iterators ------------------------------------------------------------------------------------------------- */

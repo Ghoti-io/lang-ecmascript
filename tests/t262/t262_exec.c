@@ -791,8 +791,10 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
       goto done;
     }
     GRCORE_Result r = grcore_run(w.ctx, glecma_agent_entry, agent, &outcome);
+    // The fuel bounds a run that goes on. This bounds one that pauses again and again and gets nowhere, and is far above what
+    // the longest script takes when it pauses at every poll.
     uint64_t pauses = 0;
-    while (r == GRCORE_OK && outcome == GRCORE_OUTCOME_PAUSED && pauses++ < 1000000) {
+    while (r == GRCORE_OK && outcome == GRCORE_OUTCOME_PAUSED && pauses++ < 100000000) {
       r = grcore_resume(w.ctx, &outcome);
     }
     bool runtime_negative = strncmp(negative, "runtime:", 8) == 0;

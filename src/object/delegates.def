@@ -230,3 +230,9 @@ GLECMA_DELEGATE(TYPED_ARRAY_FILL_FROM, "typed_array_fill_from", 5, "image:builti
 GLECMA_DELEGATE(TYPED_ARRAY_CONSTRUCT, "typed_array_construct", 2, "image:builtin_typed_array_from")
 GLECMA_DELEGATE(TYPED_ARRAY_VALIDATE, "typed_array_validate", 1, "image:builtin_typed_array_values")
 GLECMA_DELEGATE(ARRAY_ITERATOR, "array_iterator", 2, "image:builtin_array_values")
+
+/* What the typed arrays' methods share (clauses 23.2.3 and 23.2.4). */
+GLECMA_DELEGATE(TYPED_ARRAY_SPECIES_CREATE, "typed_array_species_create", 2, "image:builtin_typed_array_slice")
+GLECMA_DELEGATE(TYPED_ARRAY_ELEMENT_VALUE, "typed_array_element_value", 2, "image:builtin_typed_array_fill")
+GLECMA_DELEGATE(TYPED_ARRAY_SORT_INTO, "typed_array_sort_into", 4, "image:builtin_typed_array_sort")
+GLECMA_DELEGATE(TYPED_ARRAY_COPY, "typed_array_copy", 3, "image:builtin_typed_array_with")

@@ -617,6 +617,21 @@ P	%TypedArray.prototype%	buffer	--c	accessor
 P	%TypedArray.prototype%	byteLength	--c	accessor
 P	%TypedArray.prototype%	byteOffset	--c	accessor
 P	%TypedArray.prototype%	length	--c	accessor
+P	%TypedArray.prototype%	at	w-c	fn name=at length=1 ctor=0
+P	%TypedArray.prototype%	copyWithin	w-c	fn name=copyWithin length=2 ctor=0
+P	%TypedArray.prototype%	fill	w-c	fn name=fill length=1 ctor=0
+P	%TypedArray.prototype%	includes	w-c	fn name=includes length=1 ctor=0
+P	%TypedArray.prototype%	indexOf	w-c	fn name=indexOf length=1 ctor=0
+P	%TypedArray.prototype%	join	w-c	fn name=join length=1 ctor=0
+P	%TypedArray.prototype%	lastIndexOf	w-c	fn name=lastIndexOf length=1 ctor=0
+P	%TypedArray.prototype%	reverse	w-c	fn name=reverse length=0 ctor=0
+P	%TypedArray.prototype%	set	w-c	fn name=set length=1 ctor=0
+P	%TypedArray.prototype%	slice	w-c	fn name=slice length=2 ctor=0
+P	%TypedArray.prototype%	sort	w-c	fn name=sort length=1 ctor=0
+P	%TypedArray.prototype%	subarray	w-c	fn name=subarray length=2 ctor=0
+P	%TypedArray.prototype%	toReversed	w-c	fn name=toReversed length=0 ctor=0
+P	%TypedArray.prototype%	toSorted	w-c	fn name=toSorted length=1 ctor=0
+P	%TypedArray.prototype%	with	w-c	fn name=with length=2 ctor=0
 P	%TypedArray.prototype%	entries	w-c	fn name=entries length=0 ctor=0
 P	%TypedArray.prototype%	keys	w-c	fn name=keys length=0 ctor=0
 P	%TypedArray.prototype%	values	w-c	obj %TypedArray.prototype.values%

@@ -5246,6 +5246,29 @@ writes (`slice` into a view of the same buffer) asks for the other mode, in whic
 object's prototype is the running realm's own of its type, and the object has no property of its own. Otherwise the unit reads
 `constructor` and `@@species` as the edition has it. The second condition is what sends a subclass's object to the general path.
 
+**The methods that call nothing back** convert their arguments, measure the array again, and give a kernel what is left of the range.
+`typedarray_fill`, `typedarray_reverse` and `typedarray_search` go over it in parts and look at the view anew after each poll, since a
+host may change a buffer there; what is no longer there is passed over. A search turns the value it is given into the bits an
+element of the type would have, and answers at once when no element can equal it: 1.5 is in no Int8Array, a Number in no BigInt64Array.
+Either zero is both, and only `includes` finds a NaN. An index that the length had and has no more reads as undefined, which `includes`
+finds and `indexOf` does not.
+
+**The sort with no comparator** is `typedarray_sort`. It copies the elements out as unsigned integers whose order is the wanted one (a
+signed type has its sign bit turned, a floating one every bit of a negative and the sign bit of any other, and every NaN is the
+greatest), sorts by their bytes from the least, and writes them back. That is linear in the length and compares nothing. Its
+memory is twice the elements' bytes, from the agent's allocator, had before anything is written: a refusal is the engine's own, and
+the instruction runs again. Bytes are counted instead, and 64 elements or fewer are sorted by insertion on the C stack. With a
+comparator the elements are read into a list, which the merge sort of Array.prototype.sort orders, and written back one by one.
+
+**`with`** looks at its index again after the value is converted, and copies the elements that are still there. One that is not reads as
+undefined, whose conversion makes a zero, a NaN, or, for a BigInt type, a TypeError that goes to the caller. The 17th edition asserts there
+that nothing is thrown; every engine throws, and later text agrees with them.
+
+**The matrix.** `tests/data/builtins/typed-array-matrix.js` runs every operation that can run a program's code with each place where it can
+as a hook that changes the buffer once, in seven ways, over six types and four kinds of view, and compares the answer, the order of
+what ran and the bytes left with a model: the clause's steps over a plain array, with no typed array in it. A step that uses a length from
+before a call shows as a cell.
+
 **The iterators** are those of arrays, made by `_routine_array_iterator`; a kind three greater says that the array is a typed one. `next` then
 asks the view for its length, so a `length` property of the array's own is not read. A typed array out of bounds is an error each time
 `next` is called and does not end the iterator, which goes on when the array is back in bounds; one that has ended stays ended.

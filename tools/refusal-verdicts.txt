@@ -169,6 +169,12 @@ kernel typedarray_convert	last	the answer's handle is made before the first elem
 kernel typedarray_is_big	pure	reads its operands and makes one result
 kernel typedarray_set	last	the element is written after the answer is made
 kernel typedarray_kind	pure	reads its operands and makes one result
+kernel typedarray_offset	pure	reads its operands and makes one result
+kernel typedarray_tracks	pure	reads its operands and makes one result
+kernel typedarray_fill	last	the answer's handle is made before the first element is written
+kernel typedarray_reverse	last	the answer's handle is made before the first element is written
+kernel typedarray_search	pure	reads its operands and makes one result
+kernel typedarray_sort	last	the answer's handle and the room to sort in are had before the first element is written
 instruction Break	pure	registers only, or one result
 instruction Mov	pure	registers only, or one result
 instruction LoadUndefined	pure	registers only, or one result

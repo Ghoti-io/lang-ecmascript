@@ -155,7 +155,11 @@ TEST(Legacy, ForwardersAreSeenThroughAndOtherBuiltinsAreNot) {
       "new Int8Array([{valueOf: cb}])",
       "new Int8Array({length: {valueOf: cb}})",
       "new Int8Array(new ArrayBuffer(8), {valueOf: cb})",
-      "Int8Array.from([1], cb)"};
+      "Int8Array.from([1], cb)",
+      "new Int8Array(4).at({valueOf: cb})",
+      "new Int8Array(4).set([{valueOf: cb}])",
+      "new Int8Array(4).slice({valueOf: cb})",
+      "new Int8Array(4).sort(cb)"};
   for (const char * call : hidden) {
     Machine m;
     EXPECT_EQ(Ev(m, std::string("var seen = 'unset'; function cb() { seen = cb.caller; return 0; } function f() { ") + call +
@@ -171,7 +175,12 @@ TEST(Legacy, ForwardersAreSeenThroughAndOtherBuiltinsAreNot) {
       "new ArrayBuffer(8).slice({valueOf: cb})",
       "new ArrayBuffer(8, {maxByteLength: 8}).resize({valueOf: cb})",
       "new ArrayBuffer(8).transfer({valueOf: cb})",
-      "new ArrayBuffer(8).transferToFixedLength({valueOf: cb})"};
+      "new ArrayBuffer(8).transferToFixedLength({valueOf: cb})",
+      "new Int8Array(4).copyWithin({valueOf: cb})",
+      "new Int8Array(4).fill({valueOf: cb})",
+      "new Int8Array(4).includes(9, {valueOf: cb})",
+      "new Int8Array(4).indexOf(9, {valueOf: cb})",
+      "new Int8Array(4).lastIndexOf(9, {valueOf: cb})"};
   for (const char * call : seen) {
     Machine m;
     EXPECT_EQ(Ev(m, std::string("var seen = 'unset'; function cb() { seen = cb.caller; return 0; } function f() { try { ") +

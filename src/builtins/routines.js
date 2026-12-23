@@ -6379,6 +6379,287 @@ function _routine_typed_array_validate(O) {
   return len;
 }
 
+// TypedArraySpeciesCreate (clause 23.2.4.1) with a length. No script runs between the last look at the new object and the
+// caller's next step.
+function _routine_typed_array_species_create(exemplar, length) {
+  const kind = %typedarray_kind(exemplar);
+  if (%buffer_species(exemplar) !== undefined) {
+    return %Routine("typed_array_allocate", kind, length, %typedarray_intrinsic(kind, true));
+  }
+  const made = %Routine("typed_array_construct", %Routine("species_constructor", exemplar, %typedarray_intrinsic(kind, false)), length);
+  if (%typedarray_is_big(made) !== %typedarray_is_big(exemplar)) {
+    %Throw("TYPED_ARRAY_CONTENT");
+  }
+  return made;
+}
+
+// The value as an element of a typed array of O's content type.
+function _routine_typed_array_element_value(O, value) {
+  return %typedarray_is_big(O) ? %Routine("to_bigint", value) : +value;
+}
+
+// %TypedArray%.prototype.at (clause 23.2.3.1).
+function builtin_typed_array_at(thisv, newTarget, callee, data, args, index) {
+  const len = %Routine("typed_array_validate", thisv);
+  const relative = %math_trunc(+index);
+  const k = relative >= 0 ? relative : relative < 0 ? len + relative : 0;
+  return k < 0 || k >= len ? undefined : thisv[k];
+}
+
+// %TypedArray%.prototype.copyWithin (clause 23.2.3.6). The bytes that both the source and the target still have are copied.
+function builtin_typed_array_copy_within(thisv, newTarget, callee, data, args, target, start, end) {
+  const len = %Routine("typed_array_validate", thisv);
+  const to = %Routine("relative_index", target, len);
+  const from = %Routine("relative_index", start, len);
+  const final = end === undefined ? len : %Routine("relative_index", end, len);
+  let count = final - from < len - to ? final - from : len - to;
+  if (count > 0) {
+    const now = %Routine("typed_array_validate", thisv);
+    count = count < now - from ? count : now - from;
+    count = count < now - to ? count : now - to;
+    if (count > 0) {
+      %typedarray_convert(thisv, to, thisv, from, count, 0);
+    }
+  }
+  return thisv;
+}
+
+// %TypedArray%.prototype.fill (clause 23.2.3.9): the value is converted once, before the range.
+function builtin_typed_array_fill(thisv, newTarget, callee, data, args, value, start, end) {
+  const len = %Routine("typed_array_validate", thisv);
+  const element = %Routine("typed_array_element_value", thisv, value);
+  const first = %Routine("relative_index", start, len);
+  const final = end === undefined ? len : %Routine("relative_index", end, len);
+  const now = %Routine("typed_array_validate", thisv);
+  %typedarray_fill(thisv, first, final < now ? final : now, element);
+  return thisv;
+}
+
+// %TypedArray%.prototype.includes and indexOf (clauses 23.2.3.16 and 23.2.3.17; `data` 0 and 1). An index that the length
+// had and has no more reads as undefined, which `includes` finds and `indexOf` passes over.
+function builtin_typed_array_search(thisv, newTarget, callee, data, args, searchElement, fromIndex) {
+  const len = %Routine("typed_array_validate", thisv);
+  if (len === 0) {
+    return data === 0 ? false : -1;
+  }
+  const k = %Routine("relative_index", fromIndex, len);
+  if (data === 0) {
+    if (searchElement === undefined) {
+      const now = %typedarray_length(thisv);
+      return k < len && now < len;
+    }
+    return %typedarray_search(thisv, searchElement, k, len, 0) >= 0;
+  }
+  return %typedarray_search(thisv, searchElement, k, len, 1);
+}
+
+// %TypedArray%.prototype.lastIndexOf (clause 23.2.3.20). It asks whether fromIndex is there, not whether it is undefined.
+function builtin_typed_array_last_index_of(thisv, newTarget, callee, data, args, searchElement, fromIndex) {
+  const len = %Routine("typed_array_validate", thisv);
+  if (len === 0) {
+    return -1;
+  }
+  let k = len - 1;
+  if (%Ordinary("ListLength", args) > 1) {
+    const n = %math_trunc(+fromIndex);
+    k = n < 0 ? len + n : n < len ? n : n >= len ? len - 1 : 0; // NaN is 0
+  }
+  return k < 0 ? -1 : %typedarray_search(thisv, searchElement, 0, k + 1, 2);
+}
+
+// %TypedArray%.prototype.join (clause 23.2.3.18): elements that the separator's conversion took away are empty strings.
+function builtin_typed_array_join(thisv, newTarget, callee, data, args, separator) {
+  const len = %Routine("typed_array_validate", thisv);
+  const sep = separator === undefined ? "," : `${separator}`;
+  const now = %typedarray_length(thisv);
+  const width = sep.length;
+  const cap = %string_units_cap();
+  if ((len - 1) * width > cap) {
+    %Throw("STRING_LENGTH");
+  }
+  const count = now < 0 ? 0 : now < len ? now : len;
+  const parts = [];
+  let units = (len - 1) * width;
+  for (let k = 0; k < count; k++) {
+    const S = `${thisv[k]}`;
+    %CreateDataPropertyOrThrow(parts, k, S);
+    units = units + S.length;
+    if (units > cap) {
+      %Throw("STRING_LENGTH");
+    }
+  }
+  if (count < len) {
+    %CreateDataPropertyOrThrow(parts, count, len - count); // so many empty ones
+  }
+  return %array_join_copy(parts, sep);
+}
+
+// %TypedArray%.prototype.reverse (clause 23.2.3.25).
+function builtin_typed_array_reverse(thisv) {
+  %Routine("typed_array_validate", thisv);
+  %typedarray_reverse(thisv);
+  return thisv;
+}
+
+// %TypedArray%.prototype.set (clause 23.2.3.26).
+function builtin_typed_array_set(thisv, newTarget, callee, data, args, source, offset) {
+  if (%typedarray_kind(thisv) === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const targetOffset = %math_trunc(+offset);
+  if (targetOffset < 0) {
+    %Throw("TYPED_ARRAY_OFFSET");
+  }
+  const at = targetOffset > 0 ? targetOffset : 0;
+  const targetLength = %Routine("typed_array_validate", thisv);
+  if (%typedarray_kind(source) !== undefined) {
+    // SetTypedArrayFromTypedArray (clause 23.2.3.26.1).
+    const count = %Routine("typed_array_validate", source);
+    if (count + at > targetLength) {
+      %Throw("TYPED_ARRAY_OFFSET");
+    }
+    if (%typedarray_is_big(thisv) !== %typedarray_is_big(source)) {
+      %Throw("TYPED_ARRAY_CONTENT");
+    }
+    %typedarray_convert(thisv, at, source, 0, count, 0);
+    return undefined;
+  }
+  // SetTypedArrayFromArrayLike (clause 23.2.3.26.2).
+  const src = %ToObject(source);
+  const srcLength = %ToLength(src.length);
+  if (srcLength + at > targetLength) {
+    %Throw("TYPED_ARRAY_OFFSET");
+  }
+  for (let k = 0; k < srcLength; k++) {
+    thisv[at + k] = src[k];
+  }
+}
+
+// %TypedArray%.prototype.slice (clause 23.2.3.27). A species may answer a view of the same buffer: the bytes, or the elements
+// of two types, are then copied upward one by one, each read seeing the writes before it.
+function builtin_typed_array_slice(thisv, newTarget, callee, data, args, start, end) {
+  const len = %Routine("typed_array_validate", thisv);
+  const first = %Routine("relative_index", start, len);
+  let final = end === undefined ? len : %Routine("relative_index", end, len);
+  const count = final > first ? final - first : 0;
+  const A = %Routine("typed_array_species_create", thisv, count);
+  if (count > 0) {
+    const now = %Routine("typed_array_validate", thisv);
+    final = final < now ? final : now;
+    if (final > first) {
+      %typedarray_convert(A, 0, thisv, first, final - first, 1);
+    }
+  }
+  return A;
+}
+
+// The elements of a typed array sorted by a comparator (clause 23.2.4.7), in `target`.
+function _routine_typed_array_sort_into(target, source, len, comparator) {
+  const items = [];
+  for (let k = 0; k < len; k++) {
+    %CreateDataPropertyOrThrow(items, k, source[k]);
+  }
+  %Routine("merge_sort", items, len, comparator);
+  for (let k = 0; k < len; k++) {
+    target[k] = items[k];
+  }
+  return target;
+}
+
+// %TypedArray%.prototype.sort (clause 23.2.3.29).
+function builtin_typed_array_sort(thisv, newTarget, callee, data, args, comparator) {
+  if (comparator !== undefined && typeof comparator !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const len = %Routine("typed_array_validate", thisv);
+  if (comparator === undefined) {
+    %typedarray_sort(thisv);
+    return thisv;
+  }
+  return len < 2 ? thisv : %Routine("typed_array_sort_into", thisv, thisv, len, comparator);
+}
+
+// %TypedArray%.prototype.subarray (clause 23.2.3.30). The view may be out of bounds: the constructor looks. The offset is the
+// one the view was made with, and a view that follows its buffer gives one that does when no end is asked for.
+function builtin_typed_array_subarray(thisv, newTarget, callee, data, args, start, end) {
+  const kind = %typedarray_kind(thisv);
+  if (kind === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  const buffer = %typedarray_get_buffer(thisv);
+  const now = %typedarray_length(thisv);
+  const len = now < 0 ? 0 : now;
+  const first = %Routine("relative_index", start, len);
+  const tracks = end === undefined && %typedarray_tracks(thisv);
+  let length;
+  if (!tracks) {
+    const final = end === undefined ? len : %Routine("relative_index", end, len);
+    length = final > first ? final - first : 0;
+  }
+  const byteOffset = %typedarray_offset(thisv) + first * %typedarray_width(kind);
+  if (%buffer_species(thisv) !== undefined) {
+    return %Routine("typed_array_of_buffer", kind, buffer, byteOffset, length, %typedarray_intrinsic(kind, true));
+  }
+  const C = %Routine("species_constructor", thisv, %typedarray_intrinsic(kind, false));
+  const made = tracks ? %Construct(C, [buffer, byteOffset], C) : %Construct(C, [buffer, byteOffset, length], C);
+  %Routine("typed_array_validate", made);
+  if (%typedarray_is_big(made) !== %typedarray_is_big(thisv)) {
+    %Throw("TYPED_ARRAY_CONTENT");
+  }
+  return made;
+}
+
+// A new typed array of O's element type with the first `count` elements of O, and `len` in all (TypedArrayCreateSameType,
+// clause 23.2.4.3).
+function _routine_typed_array_copy(O, len, count) {
+  const kind = %typedarray_kind(O);
+  const A = %Routine("typed_array_allocate", kind, len, %typedarray_intrinsic(kind, true));
+  %typedarray_convert(A, 0, O, 0, count, 0);
+  return A;
+}
+
+// %TypedArray%.prototype.toReversed (clause 23.2.3.32).
+function builtin_typed_array_to_reversed(thisv) {
+  const len = %Routine("typed_array_validate", thisv);
+  const A = %Routine("typed_array_copy", thisv, len, len);
+  %typedarray_reverse(A);
+  return A;
+}
+
+// %TypedArray%.prototype.toSorted (clause 23.2.3.33).
+function builtin_typed_array_to_sorted(thisv, newTarget, callee, data, args, comparator) {
+  if (comparator !== undefined && typeof comparator !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const len = %Routine("typed_array_validate", thisv);
+  const A = %Routine("typed_array_copy", thisv, len, len);
+  if (comparator === undefined) {
+    %typedarray_sort(A);
+    return A;
+  }
+  return len < 2 ? A : %Routine("typed_array_sort_into", A, thisv, len, comparator);
+}
+
+// %TypedArray%.prototype.with (clause 23.2.3.36). The index is looked at again after the value's conversion. An element that
+// the conversion took away reads as undefined, which is no BigInt: the error of its conversion goes to the caller, as in
+// every engine, and as the text has it after the 17th edition (tc39/ecma262 pull request 3979).
+function builtin_typed_array_with(thisv, newTarget, callee, data, args, index, value) {
+  const len = %Routine("typed_array_validate", thisv);
+  const relative = %math_trunc(+index);
+  const actualIndex = relative >= 0 ? relative : relative < 0 ? len + relative : 0;
+  const element = %Routine("typed_array_element_value", thisv, value);
+  const now = %typedarray_length(thisv);
+  if (actualIndex < 0 || actualIndex >= now) {
+    %Throw("INDEX_OUT_OF_RANGE");
+  }
+  const A = %Routine("typed_array_copy", thisv, len, now < len ? now : len);
+  for (let k = now; k < len; k++) {
+    A[k] = undefined;
+  }
+  A[actualIndex] = element;
+  return A;
+}
+
 // %TypedArray%.prototype.values, keys and entries (clauses 23.2.3.35, 23.2.3.19 and 23.2.3.7; `data` as an array's).
 function builtin_typed_array_values(thisv, newTarget, callee, data) {
   %Routine("typed_array_validate", thisv);

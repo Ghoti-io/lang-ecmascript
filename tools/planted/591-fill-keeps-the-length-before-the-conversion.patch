@@ -1,0 +1,12 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -6415,8 +6415,7 @@
+   const element = %Routine("typed_array_element_value", thisv, value);
+   const first = %Routine("relative_index", start, len);
+   const final = end === undefined ? len : %Routine("relative_index", end, len);
+-  const now = %Routine("typed_array_validate", thisv);
+-  %typedarray_fill(thisv, first, final < now ? final : now, element);
++  %typedarray_fill(thisv, first, final, element);
+   return thisv;
+ }
+ 

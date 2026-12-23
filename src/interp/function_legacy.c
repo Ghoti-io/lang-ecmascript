@@ -72,7 +72,8 @@ static bool forwards(const GLECMA_Agent * agent, GLECMA_Value function) {
       "String.fromCodePoint", "String.raw", "String.lastIndexOf", "String.localeCompare", "String.normalize",
       "String.toUpperCase", "String.toLocaleUpperCase", "Symbol",
       "Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError", "AggregateError",
-      "ArrayBuffer", "ArrayBuffer.slice", "ArrayBuffer.resize", "ArrayBuffer.transfer", "ArrayBuffer.transferToFixedLength"};
+      "ArrayBuffer", "ArrayBuffer.slice", "ArrayBuffer.resize", "ArrayBuffer.transfer", "ArrayBuffer.transferToFixedLength",
+      "TypedArray.copyWithin", "TypedArray.fill", "TypedArray.includes", "TypedArray.indexOf", "TypedArray.lastIndexOf"};
   char name[128];
   if (!glecma_builtin_qualified_name(agent, function, name, sizeof(name))) {
     return false;

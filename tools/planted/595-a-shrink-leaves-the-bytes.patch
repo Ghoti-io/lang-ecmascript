@@ -1,0 +1,11 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -458,7 +458,7 @@
+   // What is given up is zeroed: the part the block keeps first, the rest only if it has to keep that too.
+   size_t was = block->length;
+   size_t stays = was < least ? was : least;
+-  memset(block->base + bytes, 0, stays - bytes);
++  memset(block->base + bytes, 0, 0);
+   block->length = bytes;
+   if (least < block->capacity) {
+     uint8_t * base = gcu_allocator_realloc(block->memory, block->base, least);

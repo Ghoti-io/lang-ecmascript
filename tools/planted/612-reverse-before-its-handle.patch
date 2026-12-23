@@ -1,0 +1,22 @@
+--- a/src/interp/kernel_typedarray.c
++++ b/src/interp/kernel_typedarray.c
+@@ -123,10 +123,6 @@
+     return GLECMA_KSTATUS_NOT_APPLICABLE;
+   }
+   // The handle is had before an element moves: a refusal after it would turn the array twice.
+-  const GLECMA_KernelStatus handle = done(call, GLECMA_UNDEFINED);
+-  if (handle != GLECMA_KSTATUS_DONE) {
+-    return handle;
+-  }
+   const uint64_t length = look(call).length;
+   for (uint64_t low = 0; low < length / 2u;) {
+     const GLECMA_Witness w = look(call);
+@@ -144,7 +140,7 @@
+       return GLECMA_KSTATUS_UNWIND;
+     }
+   }
+-  return GLECMA_KSTATUS_DONE;
++  return done(call, GLECMA_UNDEFINED);
+ }
+ 
+ /* ---- Search (clauses 23.2.3.16, 23.2.3.17 and 23.2.3.20) ---------------------------------------------------------- */

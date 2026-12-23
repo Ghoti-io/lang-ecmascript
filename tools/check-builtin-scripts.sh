@@ -6,15 +6,22 @@
 # inside a getter, a coercion, an iterator step, a callback passed to a built-in and a routine reached by a delegate,
 # and the answer must not change.
 #
+# The runs go side by side, one for each processor (GLECMA_SCRIPT_JOBS sets another number).
+#
 # Usage: check-builtin-scripts.sh <t262_exec binary> <root>
 
 set -eu
+if [ "${1:-}" = --one ]; then # --one <t262_exec> <root> <mode> <file> <flags> <every>: one run, for xargs below
+  said=$(printf '%s\t%s/%s\t-\t%s\t-\n' "$4" "$3" "$5" "$6" | GLECMA_TEST_PAUSE_EVERY=$7 "$2") || said="$said (exit $?)"
+  [ "$said" != PASS ] || exit 0
+  printf 'check-builtin-scripts: %s [%s, paused every %s]: %s\n' "$5" "$4" "$7" "$said" >&2
+  exit 1
+fi
 EXEC="${1:?usage: check-builtin-scripts.sh <t262_exec> <root>}"
 ROOT="${2:?usage: check-builtin-scripts.sh <t262_exec> <root>}"
 cd "$ROOT"
-count=0
-out=$(mktemp)
-trap 'rm -f "$out"' EXIT
+runs=$(mktemp)
+trap 'rm -f "$runs"' EXIT
 for f in tests/data/builtins/*.js; do
   modes="sloppy strict"
   # A script of sloppy code only (`with`, an arguments object that maps its parameters) says so on its first line.
@@ -41,14 +48,12 @@ for f in tests/data/builtins/*.js; do
       everys=0
     fi
     for every in $everys; do
-      printf '%s\t%s/%s\t-\t%s\t-\n' "$mode" "$ROOT" "$f" "$flags" | GLECMA_TEST_PAUSE_EVERY=$every "$EXEC" > "$out"
-      if [ "$(cat "$out")" != "PASS" ]; then
-        printf 'check-builtin-scripts: %s [%s, paused every %s]: %s\n' "$f" "$mode" "$every" "$(cat "$out")" >&2
-        exit 1
-      fi
-      count=$((count + 1))
+      printf '%s %s %s %s\n' "$mode" "$f" "$flags" "$every" >> "$runs"
     done
   done
 done
+count=$(grep -c . "$runs") || true
 [ "$count" -gt 0 ] || { printf 'check-builtin-scripts: no script; this gate is measuring nothing\n' >&2; exit 1; }
+jobs=${GLECMA_SCRIPT_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}
+xargs -n 4 -P "$jobs" sh "$0" --one "$EXEC" "$ROOT" < "$runs" || exit 1
 printf 'check-builtin-scripts: %d runs passed\n' "$count"

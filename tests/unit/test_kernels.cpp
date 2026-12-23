@@ -318,6 +318,10 @@ const std::vector<const char *> * elements_row(const Row & row) {
       {"arraybuffer_transfer", {"T", "2000000", "U", "T"}},
       {"arraybuffer_copy", {"T", "1", "T", "0", "999999", "0"}},
       {"typedarray_convert", {"T", "1", "T", "0", "999999", "0"}},
+      {"typedarray_fill", {"T", "0", "1000000", "7"}},
+      {"typedarray_reverse", {"T"}},
+      {"typedarray_search", {"T", "7", "0", "1000000", "1"}},
+      {"typedarray_sort", {"T"}},
   };
   const auto found = list.find(row.id);
   return found == list.end() ? nullptr : &found->second;
@@ -634,7 +638,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     }
     if (row.units < 4096 || row.operand == "string_key" || row.id == "string_trim" || row.id == "string_to_key" ||
         row.id == "array_truncate" || row.id == "array_join_enter" || row.id == "array_copy_run" || row.id == "array_fill_run" ||
-        row.id == "arraybuffer_copy" || row.id == "typedarray_convert") {
+        row.id == "arraybuffer_copy" || row.id.rfind("typedarray_", 0) == 0) {
       // A kernel whose allocation is one small fixed object (units below the budget; the link of a join; the empty string trim makes of white
       // space; an atom table's first build; a shape whose `length` is not writable; none, for a run over places or
       // bytes that are there) is not refused by a budget

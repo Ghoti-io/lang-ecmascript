@@ -1,0 +1,12 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -6400,8 +6400,7 @@
+   let count = final - from < len - to ? final - from : len - to;
+   if (count > 0) {
+     const now = %Routine("typed_array_validate", thisv);
+-    count = count < now - from ? count : now - from;
+-    count = count < now - to ? count : now - to;
++    count = now < 0 ? now : count;
+     if (count > 0) {
+       %typedarray_convert(thisv, to, thisv, from, count, 0);
+     }

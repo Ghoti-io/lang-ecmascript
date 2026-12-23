@@ -666,3 +666,8 @@
 606|the-typed-iterator-cell-forgets-values|the iterator cell of the typed arrays does not know keys and entries|606-the-typed-iterator-cell-forgets-values.patch|test-quiet
 757|a-rest-pattern-compares-an-index-as-text|a rest pattern compares the keys it leaves out as they are spelled, so an index given as a string stays in|757-a-rest-pattern-compares-an-index-as-text.patch|test-quiet
 756|a-bigint-literal-is-no-method-name|a method named by a BigInt literal is given the BigInt itself, which the instruction that defines it does not take|756-a-bigint-literal-is-no-method-name.patch|test-quiet
+591|fill-keeps-the-length-before-the-conversion|fill of a typed array does not look at the length again after its arguments are converted, so a view that is gone is no error|591-fill-keeps-the-length-before-the-conversion.patch|check-builtin-scripts
+592|slice-keeps-the-length-before-the-species|slice of a typed array does not look at the length again after the species has run|592-slice-keeps-the-length-before-the-species.patch|check-builtin-scripts
+612|reverse-before-its-handle|reverse of a typed array makes its result's handle after the elements have changed places, so a refusal turns them twice|612-reverse-before-its-handle.patch|test-quiet
+593|copy-within-keeps-the-old-length|copyWithin of a typed array copies by the length it had before its arguments were converted|593-copy-within-keeps-the-old-length.patch|check-builtin-scripts
+595|a-shrink-leaves-the-bytes|the bytes a shrunk buffer gives up are not zeroed, so they are there again when it grows|595-a-shrink-leaves-the-bytes.patch|check-builtin-scripts

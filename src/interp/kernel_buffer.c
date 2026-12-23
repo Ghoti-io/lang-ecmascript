@@ -455,6 +455,20 @@ GLECMA_KernelStatus glecma_kernel_typedarray_kind(GLECMA_KernelCall * call) {
   return done(call, kind == GLECMA_KIND_COUNT ? GLECMA_UNDEFINED : glecma_number_from_int32((int32_t)kind));
 }
 
+/* typedarray_offset(view) and typedarray_tracks(view): the byte the view was made to start at, in bounds or not, and whether
+ * its length follows the buffer's. */
+GLECMA_KernelStatus glecma_kernel_typedarray_offset(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  return glecma_value_is_typed_array(call->agent, v) ? done(call, glecma_number((double)glecma_view_byte_offset(call->agent, v)))
+                                                     : GLECMA_KSTATUS_NOT_APPLICABLE;
+}
+
+GLECMA_KernelStatus glecma_kernel_typedarray_tracks(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  return glecma_value_is_typed_array(call->agent, v) ? done(call, glecma_value_from_bool(glecma_view_tracks(call->agent, v)))
+                                                     : GLECMA_KSTATUS_NOT_APPLICABLE;
+}
+
 /* typedarray_create(kind, buffer, byteOffset, length, proto): the view, of a buffer and a range the unit has checked.
  * `length` undefined: it follows the buffer's. */
 GLECMA_KernelStatus glecma_kernel_typedarray_create(GLECMA_KernelCall * call) {

@@ -161,3 +161,9 @@ typedarray_length	string_pair	1000	200
 buffer_species	string_pair	1000	200
 typedarray_convert	bytes_convert	1000000	200
 typedarray_kind	string_pair	1000	200
+typedarray_offset	string_pair	1000	200
+typedarray_tracks	string_pair	1000	200
+typedarray_fill	bytes_fill	1000000	200
+typedarray_reverse	bytes_reverse	1000000	200
+typedarray_search	bytes_search	1000000	200
+typedarray_sort	bytes_sort	1000000	200
