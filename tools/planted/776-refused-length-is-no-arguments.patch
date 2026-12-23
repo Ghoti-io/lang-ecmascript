@@ -1,0 +1,14 @@
+--- a/src/interp/kernel.c
++++ b/src/interp/kernel.c
+@@ -350,7 +350,10 @@
+   uint32_t length = 0;
+   GLECMA_Handle list = GLECMA_NO_HANDLE;
+   GLECMA_Result r =
+-      glecma_value_is_array(agent, v) ? glecma_array_length(agent, call->args[0], &length, NULL) : GLECMA_OK;
++      GLECMA_OK;
++  if (glecma_value_is_array(agent, v) && glecma_array_length(agent, call->args[0], &length, NULL) != GLECMA_OK) {
++    length = 0;
++  }
+   if (r == GLECMA_OK) {
+     r = glecma_slots_new(agent, length, &list, NULL);
+   }

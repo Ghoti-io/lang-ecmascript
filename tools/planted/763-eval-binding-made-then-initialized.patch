@@ -1,0 +1,17 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3881,7 +3881,13 @@
+   if (s == GLECMA_OK) {
+     // The sloppy set of a missing name makes the deletable binding with its value in one step (clause 9.1.1.1.5
+     // step 1.b): a refusal between a create and an initialize would leave it uninitialized, and found by the rerun.
+-    s = glecma_env_set_mutable_binding(agent, var_env, name, undef, false, &o, NULL);
++    s = glecma_env_create_mutable_binding(agent, var_env, name, true, &o, NULL);
++    if (s == GLECMA_OK) {
++      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &undef, NULL);
++    }
++    if (s == GLECMA_OK) {
++      s = glecma_env_initialize_binding(agent, var_env, name, undef, &o, NULL);
++    }
+   }
+   return s;
+ }

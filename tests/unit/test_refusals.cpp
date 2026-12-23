@@ -18,10 +18,18 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// A refusal of the budget is never an exception a script could catch.
+// A refusal of memory is never seen but as a pause or as the end of the run (documentation/design.md, "What a refused step
+// may have done").
 //
-// Ordinary budgets, with nothing armed: a program whose one operand is large runs with every amount of room, and each
-// refusal is a pause, after which the run goes on to its answer.
+// Whole programs, each run again and again on a machine as it was, with one refusal a run: the nth handle or scope, or the
+// nth allocation, refused by the budget or by the allocator. A budget's refusal pauses the run, the budget is raised, and
+// the step runs again: the run then gives the answer it gives with nothing refused, and everything the host saw, it saw as
+// often. An allocator's ends the run, with the reason that is memory's and no other, leaves no effect a full run does not
+// have, and leaves the objects the script could reach as the edition allows them to be. The sweep goes on until the
+// refusal falls past the run's last allocation: it ends where the fault no longer fires, not where the answers look right.
+//
+// The other half is ordinary budgets, with nothing armed: a program whose one operand is large runs with every amount of
+// room, and no refusal of the budget is ever an exception the script could catch.
 
 #include "../script_machine.h"
 
@@ -163,6 +171,100 @@ struct Program {
   const char * source;
   const char * query = ""; // read after the run; "" for the completion value
   bool native = false;     // a built-in whose C code the call runs directly: a refusal in it ends the run
+  bool slow = false;       // minutes a run with a collection at every allocation, and nothing a shorter program lacks
+};
+
+const Program programs[] = {
+    // Declarations.
+    {"let a = 1; let b = 2; a + b;"},
+    {"const a = 1, b = 2; class C {} a + b;"},
+    {"var x = 1; function f() { return 2; } let y = 3; class Z {} x + f() + y;"},
+    {"var v1, v2, v3 = 3; function g1() { return 1; } function g2() { return 2; } g1() + g2() + v3;"},
+    {"let a = 1, b = 2; var c = 3; a + b + c;"},
+    {"let a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8, i = 9, j = 10; a + j;"},
+    {"function f() { eval('var x'); return typeof x + x; } f();"},
+    {"function f() { eval('var x = 5; function g() { return 7; }'); return x + g(); } f();"},
+    {"function f() { eval('var x = 1'); var r = delete x; return r + typeof x; } f();"},
+    {"function f() { eval('var x = 1, y = 2'); x = 4; return x + y; } f();"},
+    {"eval('var q = 3; let z = 1; var q2 = q + z;'); q + q2;"},
+    {"(0, eval)('var q = 3; function h() { return 4; }'); q + h() + '' + delete q + typeof q;"},
+    {"undeclared = 1; undeclared += 1; undeclared + '' + delete undeclared + typeof undeclared;"},
+    // Jobs.
+    {"var out = ''; Promise.resolve().then(() => { out += 'a'; }).then(() => { out += 'b'; });", "out;"},
+    {"var out = ''; Promise.resolve({then(f) { out += 't'; f(1); }}).then((v) => { out += v; });", "out;"},
+    {"var out = ''; new Promise((a, b) => { out += 'x'; b(1); }).catch((e) => { out += e; }).finally(() => { out += 'f'; });", "out;"},
+    {"var out = ''; Promise.all([1, 2]).then((v) => { out += v.join(); }); Promise.race([3, 4]).then((v) => { out += v; });", "out;"},
+    {"var out = ''; async function f() { out += 1; await 0; out += 2; try { await Promise.reject(3); } catch (e) { out += e; } return 4; } f().then((v) => { out += v; });", "out;"},
+    {"var out = ''; async function* g() { out += 'a'; yield 1; out += 'b'; yield 2; } (async () => { for await (var v of g()) { out += v; } })();", "out;"},
+    // Generators.
+    {"var out = ''; function* g() { try { out += 'a'; var x = yield 1; out += x; yield 2; } finally { out += 'f'; } } var i = g(); i.next(); i.next('q'); out += i.return(5).value; out += i.next().done; out;"},
+    {"function* g() { yield* [1, 2]; yield* (function* () { yield 3; })(); } [...g()].join();"},
+    {"function* g() { yield 1; } var i = g(); i.return(4).value + '' + i.next().done;"},
+    // Private elements.
+    {"class A { #x = 1; #y = 2; #z = 3; #m() { return 4; } get #g() { return 5; } set #g(v) { this.#x = v; } s() { this.#g = 10; return this.#x + this.#y + this.#z + this.#m() + this.#g; } } new A().s();"},
+    {"class A { static #n = 0; static inc() { return ++A.#n; } static has(o) { return #n in o; } } A.inc(); A.inc() + '' + A.has(A) + A.has({});"},
+    {"class B { constructor() { this.b = 1; } } class D extends B { #p = 7; f = 8; constructor() { super(); this.c = this.#p; } get() { return super.toString === Object.prototype.toString; } } var d = new D(); d.b + d.c + d.f + '' + d.get();"},
+    // Numbers.
+    {"Math.sumPrecise([1, 2, 3, 4]) + Math.hypot(1, 2, 3, 4);"},
+    {"[3n ** 700n % 1000007n, (7n ** 900n / 7n ** 899n), (5n ** 500n).toString().length, BigInt('123456789'.repeat(40)) % 97n].join();"},
+    {"BigInt(' '.repeat(3000) + '12') + 1n + '';"},
+    {"var r; try { r = '' + BigInt(' '.repeat(894) + '-'); } catch (e) { r = e.name; } r;"},
+    {"var r; try { r = '' + BigInt(' '.repeat(3000) + '0x'); } catch (e) { r = e.name; } r;"},
+    {"var r = 0, n = 0; for (var i = 800; i < 1000; i++) { try { BigInt(' '.repeat(i) + '-'); r++; } catch (e) { n++; } } r + ',' + n;", "", false, true},
+    {"BigInt.asIntN(8, 255n) + '' + BigInt.asUintN(8, -1n) + (255).toString(16) + (1.5).toFixed(3) + (12345.678).toExponential(2);"},
+    {"(123456789012345678901234567890n).toLocaleString() + (1234.5).toLocaleString();"},
+    // Strings.
+    {"[...'a\\u{1F600}b'].length + '' + Array.from('xyz').join('-');"},
+    {"var i = 'abc'[Symbol.iterator](); i.next().value + i.next().value + i.next().value + i.next().done;"},
+    {"var s = 'e\\u0301'.repeat(3000); s.normalize('NFC').length + ',' + s.toUpperCase().length + ',' + s.localeCompare(s + 'a');"},
+    {"'a,b,c'.split(',').join('|') + 'abcabc'.replaceAll('b', '[$&]') + ' x '.trim() + 'ab'.padStart(6, 'xy') + 'q'.repeat(5);"},
+    {"var p = {toString() { n++; return 'b'; }}, n = 0; 'abc'.replace(p, () => { n++; return 'z'; }) + n;"},
+    // Proxies and Reflect.
+    {"var r = Proxy.revocable({a: 1}, {}); var v = r.proxy.a; r.revoke(); r.revoke(); try { r.proxy.a; } catch (e) { v += e.name; } v;"},
+    {"var log = ''; var p = new Proxy({a: 1}, {get(t, k, q) { log += 'g'; return Reflect.get(t, k, q); }, set(t, k, v, q) { log += 's'; return Reflect.set(t, k, v, q); }, has(t, k) { log += 'h'; return k in t; }, deleteProperty(t, k) { log += 'd'; return delete t[k]; }, defineProperty(t, k, d) { log += 'D'; return Reflect.defineProperty(t, k, d); }, ownKeys(t) { log += 'o'; return Reflect.ownKeys(t); }}); p.b = p.a; 'b' in p; delete p.a; Object.keys(p); log;"},
+    {"var o = {a: 1, b: 2}; [Reflect.deleteProperty(o, 'a'), Reflect.deleteProperty(o, 'a'), Reflect.defineProperty(o, 'c', {value: 1}), Reflect.defineProperty(o, 'c', {value: 2}), Reflect.set(o, 'b', 3), Reflect.setPrototypeOf(o, null), Reflect.preventExtensions(o), Reflect.defineProperty(o, 'z', {value: 1}), Object.isExtensible(o), Reflect.ownKeys(o).join('')].join();"},
+    {"var a = [1, 2, 3, 4, 5]; Object.defineProperty(a, 1, {configurable: false}); [Reflect.defineProperty(a, 'length', {value: 0, writable: false}), a.length, Reflect.defineProperty(a, 'length', {value: 0}), Reflect.set(a, 9, 1), a.join('')].join();"},
+    {"var a = []; a[5] = 1; Object.defineProperty(a, 7, {value: 2, writable: false, configurable: false}); a.length + Object.freeze(a).length;"},
+    {"var n = 0, o = {set x(v) { n++; }, get x() { n += 10; return 1; }}; o.x = 1; o.x; o.x += 1; o['x'] = 2; n;"},
+    // Arrays.
+    {"var a = []; a.push(1); a.push(2, 3); a.unshift(0); a.pop(); a.shift(); a.push(9); a.join() + a.length;"},
+    {"var a = [5, 3, 1, 4]; a.sort((x, y) => x - y); a.reverse(); a.splice(1, 2, 'p', 'q', 'r'); a.join() + a.concat([1, [2]]).length + a.copyWithin(0, 2).join('') + [1, 2, 3].fill(0, 1).join('') + [1, [2, [3]]].flat(9).join('');"},
+    {"var n = 0; var b = [1, 2, 3].map((x) => { n++; return x * 2; }).filter((x) => { n++; return x > 2; }); b.reduce((s, x) => { n++; return s + x; }) + ',' + n;"},
+    {"var a = []; for (var i = 0; i < 600; i++) a[i] = i; a.splice(100, 5); a.splice(50, 0, 1, 2, 3); a.unshift(7, 8); var s = a.slice(1, 599), t = a.concat(s); a.length = 40; [t.length, t.reduce((x, y) => x + y), a.length, a.at(-1), s.indexOf(450), t.toSorted((x, y) => y - x)[0]].join();", "", false, true},
+    {"[1, , 3, ...[4, 5]].length + [, ,].length + Array.of(1, 2).length + [3, 4].entries().next().value.join('');"},
+    {"function f(a, b) { arguments[0] = 9; var d = delete arguments[0]; arguments[1] = 8; return a + b + d + arguments.length + arguments[0]; } f(1, 2, 3);"},
+    {"function f(a, b, c) { return a + b + c + arguments.length; } class C { constructor(...z) { this.n = z.length; } } var a = [1, 2]; f(...a, 3) + f(0, ...a) + new C(...a, ...a).n + Math.max(...a, 7);"},
+    // Syntax with an environment.
+    {"var o = {x: 1}; with (o) { x = 2; var y = x; } o.x + y;"},
+    {"let x = 1; try { { let x = 2; throw 3; } } catch (e) { x + e; }"},
+    {"var fs = []; for (let i = 0; i < 3; i++) { fs.push(() => i++); } fs[0](); fs[0]() + fs[1]() * 10 + fs[2]() * 100;"},
+    {"function t(s) { return s; } function k() { return t`a${1}b`; } (k() === k()) + k().raw.join();"},
+    {"var {a, ...r} = {a: 1, b: 2, c: 3}; var [p, , q = 5, ...z] = [1, 2, undefined, 7, 8]; a + r.b + r.c + p + q + z.length;"},
+    {"var n = 0; var o = {[(n++, 'k')]: 1, get g() { return 2; }, m() { return super.toString; }, __proto__: {z: 3}, ...{s: 4}}; o.k + o.g + o.s + o.z + n;"},
+    {"class C {} function F() {} new F(); var r; try { r = C(); } catch (e) { r = e.name; } r;"},
+    {"new Function('a', 'return a * 2')(4) + eval('1 + 1') + (0, eval)('3');"},
+    {"Symbol.for('q') === Symbol.for('q') && Symbol('d').description + Symbol.keyFor(Symbol.for('q'));"},
+    {"var e = new Error('m', {cause: 1}); e.message + e.cause + typeof e.stack + Object.keys(e).length;"},
+    {"var n = 0; class K { static [(n++, 's')] = n++; static { n++; } [(n++, 'i')] = n; } K.s + '' + n + new K().i;"},
+    // The environment a handler runs in.
+    {"function g() { let x = 1; var h = () => x; try { let x = 2; let f = () => x; throw 3; } catch (e) { return x + e; } } g();"},
+    // Built-in constructors reached by [[Construct]].
+    {"var m = new Array(3), d = new Boolean(false), n = new Number(4), s = new String('ab'); m.length + n + s.length + typeof d;"},
+    // What a host sees: a native's C code, a host object's writing methods, a watched property and the job hooks.
+    {"host(function () { return 5; });"},
+    {"host(function f() { let x = 1; return [x].map((y) => y + (() => x)())[0]; }) + host(host);"},
+    {"plain() + plain();"},
+    {"H.a = 1; H.a = 2; H['b'] = 3; H.a + H.b;"},
+    {"'use strict'; H.a = 1; var r = delete H.a; r += Reflect.deleteProperty(H, 'zz'); r;"},
+    {"[Reflect.set(H, 'a', 1), Reflect.defineProperty(H, 'b', {value: 2}), Object.defineProperty(H, 'c', {get() { return 3; }}) === H, Reflect.setPrototypeOf(H, null), Reflect.preventExtensions(H)].join();"},
+    {"var o = {__proto__: H}; o.x = 1; o.x + Object.keys(o).length;"},
+    {"with (H) { a = 1; var b = 2; } H.a;"},
+    {"C(1, 2) + new C(3).made + Reflect.construct(C, [4], Object).made;"},
+    {"class D extends C { x = 1; } new D().x;"},
+    {"W.p = 1; W.p = 2; W['p'] = 3; Object.defineProperty(W, 'p', {value: 4}); Reflect.set(W, 'p', 5); Reflect.defineProperty(W, 'p', {value: 6}); delete W.p;"},
+    {"L.length = 5; L[7] = 1; L.push(2); L.pop(); Reflect.defineProperty(L, 20, {value: 1}); L.length = 0; L.length;"},
+    {"var out = ''; var p = new Promise((a) => { p1 = a; }), p1; p.then((v) => { out += v; }).finally(() => { out += 'f'; }); p1(1); Promise.reject(2); Promise.reject(3).catch((e) => { out += e; });", "out;"},
+    {"var out = ''; async function f() { for await (var x of [Promise.resolve(1), 2]) out += x; throw 5; } f(); (async () => { await null; out += 'z'; })();", "out;"},
 };
 
 // The machine of every program: the host's functions and objects, a watched property and a watched `length`.
@@ -228,14 +330,138 @@ Copies<Rig> rigs() {
   return Copies<Rig>([config] { return std::make_unique<Rig>(config); });
 }
 
+enum End { FINISHED, ENDED };
+struct Answer {
+  std::string text;
+  End end = FINISHED;
+  bool fired = false;
+  uint64_t pauses = 0;
+};
+
+// What must hold of the objects a script reaches wherever a run ended: no element is past an array's `length`.
+constexpr char kSound[] =
+    "(() => { var bad = '', names = Object.getOwnPropertyNames(globalThis); for (var i = 0; i < names.length; i++) {"
+    " var d = Object.getOwnPropertyDescriptor(globalThis, names[i]), a = d.value; if (!Array.isArray(a)) continue;"
+    " var keys = Object.getOwnPropertyNames(a); for (var j = 0; j < keys.length; j++)"
+    " if (String(keys[j] >>> 0) === keys[j] && !((keys[j] >>> 0) < a.length)) bad += names[i] + '[' + keys[j] + ']'; } return bad; })();";
+
+Answer run(Copies<Rig> & machines, const Program & program, bool handles, GLECMA_FaultKind kind, uint64_t nth) {
+  const StepResult out = machines.step([&](Rig & rig, StepResult & result) {
+    Machine & m = rig.m;
+    m.fault_handles = handles;
+    const Ran r = m.Run(program.source, false, kind, nth);
+    m.fault_handles = false;
+    result.n[0] = m.pauses;
+    result.n[1] = m.fault_left == 0;
+    const std::string host = seen_text();
+    if (r.result == GRCORE_ERR_GUEST) {
+      result.text = "threw " + m.ThrownText(r.thrown);
+    } else if (r.result == GRCORE_OK) {
+      result.text = program.query[0] == '\0' ? r.text : m.Run(program.query).text;
+    } else {
+      result.n[2] = 1;
+      // Memory's end, and never an internal error or work not built, which is what a refusal taken for an answer makes.
+      EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "result " << r.result;
+      EXPECT_EQ(r.reason, GLECMA_REASON_NONE);
+      EXPECT_TRUE(glecma_value_is_undefined(r.thrown));
+      EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u);
+      if (!tortured()) { // it walks every global, and what a collection could spoil is not what it looks for
+        EXPECT_EQ(m.Run(kSound).text, "") << "an element past `length`";
+      }
+    }
+    result.text += host;
+  });
+  return {out.text, out.n[2] != 0 ? ENDED : FINISHED, out.n[1] != 0, out.n[0]};
+}
+
+// No effect of a run that ended is one the whole run does not have.
+bool within(const std::string & part, const std::string & whole) {
+  const size_t a = part.rfind(" host "), b = whole.rfind(" host ");
+  if (a == std::string::npos || b == std::string::npos) {
+    return false;
+  }
+  const char *p = part.c_str() + a + 6, *w = whole.c_str() + b + 6;
+  for (int i = 0; i < EFFECTS; i++) {
+    char *pe = nullptr, *we = nullptr;
+    if (std::strtoul(p, &pe, 10) > std::strtoul(w, &we, 10)) {
+      return false;
+    }
+    p = pe + 1;
+    w = we + 1;
+  }
+  return true;
+}
+
+class EveryRefusal : public ::testing::TestWithParam<std::tuple<size_t, bool, GLECMA_FaultKind>> {};
+
+}  // namespace
+
+TEST_P(EveryRefusal, IsAPauseOrTheEndOfTheRun) {
+  const Program & program = programs[std::get<0>(GetParam())];
+  if (program.slow && tortured()) {
+    GTEST_SKIP() << "too slow under a collector torture: " << program.source;
+  }
+  const bool handles = std::get<1>(GetParam());
+  const GLECMA_FaultKind kind = std::get<2>(GetParam());
+  Copies<Rig> machines = rigs();
+  const Answer clean = run(machines, program, false, GLECMA_FAULT_NONE, 0);
+  ASSERT_EQ(clean.end, FINISHED) << program.source;
+  // Most programs make fewer than 1200 handles, and a step that is wrong to run again is often wrong at one of them only,
+  // so a sweep of pauses takes each. A loop repeats itself: past those the steps are longer. The end of a run is the same
+  // code wherever it comes, so it is asked about less often. The dense gate takes each of nearly every program.
+  const uint64_t every = tortured() ? 4 : dense() ? 10000 : kind == GLECMA_FAULT_BUDGET ? 1200 : 200;
+  const uint64_t rate = dense() ? 60 : 25;
+  uint64_t paused = 0, ended = 0;
+  for (uint64_t nth = 1, step = 1;; nth += step) {
+    const Answer a = run(machines, program, handles, kind, nth);
+    SCOPED_TRACE(std::string(handles ? "handle " : "allocation ") + std::to_string(nth) + ": " + program.source);
+    if (::testing::Test::HasFailure()) {
+      return;
+    }
+    if (!a.fired) {
+      EXPECT_EQ(a.text, clean.text);
+      break; // the run has fewer than that
+    }
+    if (a.end == ENDED) {
+      EXPECT_TRUE(within(a.text, clean.text)) << a.text << " of" << clean.text;
+      ended++;
+    } else {
+      EXPECT_EQ(a.text, clean.text) << a.pauses << " pauses";
+      paused += a.pauses != 0;
+    }
+    if (::testing::Test::HasFailure()) {
+      return;
+    }
+    step = nth < every ? 1 : tortured() ? 3 * nth : 1 + nth / rate;
+  }
+  if (kind == GLECMA_FAULT_BUDGET) {
+    EXPECT_GT(paused, 0u) << "no step was refused and run again: " << program.source;
+  } else {
+    EXPECT_GT(ended, 0u) << program.source;
+    EXPECT_EQ(paused, 0u) << program.source;
+  }
+  RecordProperty("paused", static_cast<int>(paused));
+  RecordProperty("ended", static_cast<int>(ended));
+}
+
+INSTANTIATE_TEST_SUITE_P(Programs, EveryRefusal,
+    ::testing::Combine(::testing::Range(size_t{0}, sizeof(programs) / sizeof(programs[0])), ::testing::Bool(),
+        ::testing::Values(GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM)),
+    [](const ::testing::TestParamInfo<EveryRefusal::ParamType> & info) {
+      return "P" + std::to_string(std::get<0>(info.param)) + (std::get<1>(info.param) ? "Handle" : "Allocation") +
+             (std::get<2>(info.param) == GLECMA_FAULT_BUDGET ? "Budget" : "Allocator");
+    });
+
+namespace {
+
 // One operand of each is large.
 const Program large[] = {
     {"'a'.repeat(1 << 20).length;"},
     {"'ab'.padStart(1 << 20, 'xyz').length;"},
     {"var s = 'a'; for (var i = 0; i < 20; i++) s += s; s.charCodeAt(5) + s.length;"},
     {"var s = 'a'; for (var i = 0; i < 20; i++) s += s; (s < s + 'b') + s.length;"},
-    {"(7n ** 60000n).toString().length;"},
-    {"(7n ** 300000n) % 1000n + '';"},
+    {"(7n ** 60000n).toString().length;", "", false, true},
+    {"(7n ** 300000n) % 1000n + '';", "", false, true},
     {"(1n << 4000000n) > 1n;"},
     {"BigInt('0x' + 'f'.repeat(400000)) > 1n;"},
     {"encodeURIComponent('\\u00e9'.repeat(100000)).length;"},
@@ -245,7 +471,7 @@ const Program large[] = {
     {"'\\u00e9'.repeat(200000).toUpperCase().length;"},
     {"'e\\u0301'.repeat(100000).normalize('NFC').length;"},
     {"'ab'.repeat(200000).replaceAll('b', 'cde').length;"},
-    {"'a,b'.repeat(50000).split(',').join(';').length;"},
+    {"'a,b'.repeat(50000).split(',').join(';').length;", "", false, true},
     {"String.fromCharCode.apply(null, Array(60000).fill(233)).length;", "", true},
     {"'x' + '<'.repeat(300000).anchor('n').length;"},
 };
@@ -258,12 +484,15 @@ class LargeOperand : public ::testing::TestWithParam<size_t> {};
 // limit as a cap of its own throws a RangeError instead, which a script could catch.
 TEST_P(LargeOperand, MeetsTheBudgetAsAPauseAndNeverAsACap) {
   const Program & program = large[GetParam()];
+  if (program.slow && tortured()) {
+    GTEST_SKIP() << "too slow under a collector torture: " << program.source;
+  }
   Copies<Rig> machines = rigs();
   const std::string expected =
       machines.step([&](Rig & rig, StepResult & out) { out.text = rig.m.Run(program.source).text; }).text;
   ASSERT_NE(expected, "") << program.source;
   uint64_t paused = 0;
-  for (uint64_t room = 4096; room < (uint64_t{8} << 20) && !HasFailure(); room += room / (tortured() ? 1 : dense() ? 12 : 5)) {
+  for (uint64_t room = 4096; room < (uint64_t{8} << 20) && !HasFailure(); room += tortured() ? 15 * room : room / (dense() ? 12 : 5)) {
     const StepResult out = machines.step([&](Rig & rig, StepResult & result) {
       rig.m.room = room;
       const Ran r = rig.m.Run(program.source);
@@ -286,6 +515,18 @@ TEST_P(LargeOperand, MeetsTheBudgetAsAPauseAndNeverAsACap) {
 
 INSTANTIATE_TEST_SUITE_P(Programs, LargeOperand, ::testing::Range(size_t{0}, sizeof(large) / sizeof(large[0])));
 
+// Not a refusal of memory: what a construct refused by the stack caps leaves in the run for the next call of a class.
+TEST(Refusals, AConstructThatPushedNoFrameLeavesNoTarget) {
+  Machine m;
+  if (tortured()) {
+    m.w.agent->options[GLECMA_OPTION_CALL_DEPTH] = 100;
+  }
+  EXPECT_EQ(m.Run("class C { constructor() { this.ran = 1; } }"
+                  "class K { constructor() { K.deep = K.deep + 1; new K(); } } K.deep = 0;"
+                  "var r = 'none'; try { new K(); } catch (e) { try { C(); r = 'ran'; } catch (f) { r = f.name; } } r;").text,
+      "TypeError");
+}
+
 // An error whose message has the greatest length a string may have: the header and the frames do not fit after it, and
 // that is not a refusal of anything the program asked for.
 TEST(Refusals, AnErrorsStackLeavesOutWhatDoesNotFitAfterItsMessage) {
@@ -297,6 +538,57 @@ TEST(Refusals, AnErrorsStackLeavesOutWhatDoesNotFitAfterItsMessage) {
     EXPECT_EQ(r.result, GRCORE_OK) << n << " reason " << static_cast<int>(r.reason);
     EXPECT_EQ(r.text, std::string(n) + ",true");
   }
+}
+
+// A call of Math.random that was refused draws nothing: the next call gives the number it would have given.
+TEST(Refusals, ARefusedDrawLeavesTheSequenceAsItWas) {
+  Copies<Rig> machines = rigs();
+  const char source[] = "Math.random();";
+  const std::string expected = machines.step([&](Rig & rig, StepResult & out) { out.text = rig.m.Run(source).text; }).text;
+  uint64_t ended = 0;
+  bool past = false;
+  for (uint64_t nth = 1; !past && !HasFailure(); nth++) {
+    ASSERT_LT(nth, 5000u);
+    const StepResult out = machines.step([&](Rig & rig, StepResult & result) {
+      rig.m.fault_handles = true;
+      const Ran r = rig.m.Run(source, false, GLECMA_FAULT_OOM, nth);
+      rig.m.fault_handles = false;
+      result.n[0] = rig.m.fault_left != 0;
+      result.n[1] = r.result != GRCORE_OK;
+      result.text = r.result == GRCORE_OK ? r.text : rig.m.Run(source).text;
+    });
+    past = out.n[0] != 0;
+    ended += out.n[1];
+    EXPECT_EQ(out.text, expected) << "handle " << nth;
+  }
+  EXPECT_GT(ended, 0u);
+}
+
+// A job refused before it has begun is not lost: the run ends, and the agent's next run starts it.
+TEST(Refusals, AJobThatCouldNotBeginIsRunByTheNextRun) {
+  Copies<Rig> machines = rigs();
+  uint64_t ended = 0;
+  std::string first;
+  bool past = false;
+  for (uint64_t nth = 1; !past && !HasFailure(); nth++) {
+    ASSERT_LT(nth, 5000u);
+    const StepResult out = machines.step([&](Rig & rig, StepResult & result) {
+      const Ran r = rig.m.Run("var out = '', go; new Promise((a) => { go = a; }).then(() => { out += 'j'; }); var ran = 1; go(); ran = 2;", false,
+          GLECMA_FAULT_OOM, nth);
+      result.n[0] = rig.m.fault_left != 0;
+      if (r.result != GRCORE_OK && rig.m.Run("typeof ran === 'number' ? ran : 0;").text == "2") {
+        result.n[1] = 1; // the script had finished, so what was refused was the job
+        result.text = rig.m.Run("out;").text;
+      }
+    });
+    past = out.n[0] != 0;
+    if (out.n[1] != 0) {
+      ended++;
+      first = ended == 1 ? out.text : first;
+    }
+  }
+  EXPECT_GT(ended, 1u);
+  EXPECT_EQ(first, "j") << "the first refusal after the script is of the call that starts the job; the later ones are the job's own";
 }
 
 int main(int argc, char ** argv) {

@@ -410,13 +410,13 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     refresh(r);
     if (s == GLECMA_OK && o.completion == GLECMA_DONE && op == GLECMA_OP_IntrinsicHasProperty) {
-      s = glecma_handle_new(agent, glecma_value_from_bool(o.boolean), &value, NULL);
+      s = outcome_word(agent, &o, glecma_value_from_bool(o.boolean), &value);
       p = s == GLECMA_OK ? P_DONE : P_REFUSED;
       result = s;
       break;
     }
     if (s == GLECMA_OK && o.completion == GLECMA_DONE && !w) {
-      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
+      s = outcome_word(agent, &o, GLECMA_UNDEFINED, &value);
       p = s == GLECMA_OK ? P_DONE : P_REFUSED;
       result = s;
       break;
@@ -426,9 +426,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       GLECMA_Value mv = GLECMA_UNDEFINED;
       (void)glecma_handle_get(agent, value, &mv);
       if (glecma_value_is_undefined(mv) || glecma_value_is_null(mv)) {
-        s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
-        result = s;
-        p = s == GLECMA_OK ? P_DONE : P_REFUSED;
+        (void)glecma_handle_set(agent, value, GLECMA_UNDEFINED);
       } else if (!glecma_is_callable(agent, mv)) {
         p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CALLABLE, &result);
       }
@@ -511,10 +509,10 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       s = glecma_slots_set(agent, args, i - 1, SLOT(r, first + i));
     }
     if (s == GLECMA_OK) {
-      s = glecma_job_enqueue(agent, h1, args, h2);
+      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
     }
     if (s == GLECMA_OK) {
-      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
+      s = glecma_job_enqueue(agent, h1, args, h2); // last: a step refused after it would queue the job again
     }
     refresh(r);
     result = s;
@@ -761,7 +759,7 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         // The descriptor an ordinary [[GetOwnProperty]] found, as the object a routine reads.
         s = glecma_from_property_descriptor(agent, o.boolean ? &d : NULL, GLECMA_NO_HANDLE, &value, NULL);
       } else {
-        s = glecma_handle_new(agent, glecma_value_from_bool(o.boolean), &value, NULL);
+        s = outcome_word(agent, &o, glecma_value_from_bool(o.boolean), &value);
       }
       p = s == GLECMA_OK ? P_DONE : P_REFUSED;
       result = s;
@@ -795,7 +793,7 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     refresh(r);
     if (s == GLECMA_OK && o.completion == GLECMA_DONE) {
-      s = glecma_handle_new(agent, glecma_value_from_bool(o.boolean), &value, NULL);
+      s = outcome_word(agent, &o, glecma_value_from_bool(o.boolean), &value);
       result = s;
       p = s == GLECMA_OK ? P_DONE : P_REFUSED;
     } else {
@@ -805,14 +803,15 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   }
   case IO_REMOVE_OWN_PROPERTY:
     s = glecma_fast_to_property_key(agent, w[1], &key, &st, NULL);
-    if (s == GLECMA_OK && st == GLECMA_CONV_DONE) {
-      s = glecma_object_remove_own_property(agent, a[0], key, NULL);
-    } else if (s == GLECMA_OK) {
+    if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
       (void)glecma_scope_close(agent);
       return engine_limit(r, GLECMA_REASON_INTERNAL);
     }
     if (s == GLECMA_OK) {
-      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
+      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL); // first: nothing is refused once it is removed
+    }
+    if (s == GLECMA_OK) {
+      s = glecma_object_remove_own_property(agent, a[0], key, NULL);
     }
     break;
   case IO_LIST_LENGTH: {
@@ -994,7 +993,8 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     refresh(r);
     if (s == GLECMA_OK && o.completion == GLECMA_DONE && id != IO_ENV_GET) {
-      s = glecma_handle_new(agent, glecma_value_from_bool(o.boolean), &value, NULL);
+      // Run again after the binding has gone, a delete would find none.
+      s = outcome_word(agent, &o, glecma_value_from_bool(o.boolean), &value);
       p = s == GLECMA_OK ? P_DONE : P_REFUSED;
       result = s;
       goto finish;

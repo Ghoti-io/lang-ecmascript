@@ -1,0 +1,14 @@
+--- a/src/env/env.c
++++ b/src/env/env.c
+@@ -1247,6 +1247,11 @@
+     (void)glecma_slots_get(agent, names, i, &atom);
+     (void)glecma_slots_get(agent, names, i + 1u, &constant);
+     (void)glecma_handle_set(agent, name, atom);
++    GLECMA_Handle extra;
++    r = glecma_handle_new(agent, atom, &extra, failure);
++    if (r != GLECMA_OK) {
++      break;
++    }
+     r = decl_create(agent, dh, name, constant == GLECMA_TRUE ? GLECMA_BINDING_STRICT : GLECMA_BINDING_MUTABLE, failure);
+   }
+   (void)glecma_scope_close(agent);

@@ -78,6 +78,10 @@ typedef enum GLECMA_TraceField {
  * A script-free callback: it may make only calls that cannot run script, and a run prepared from inside it is refused.
  * It may omit frames.
  *
+ * It is asked again for the same error when it answers ::GLECMA_ERR_LIMIT for memory or ::GLECMA_ERR_OOM, and when anything
+ * after it in the making of the error is refused memory: the step that makes the error then runs again from its start, if
+ * the host raises the budget. So it must have no effect of its own that being asked twice would double.
+ *
  * @param realm The realm in which the error was constructed.
  * @param header The string `name: message`.
  * @param trace The trace, read with glecma_trace_frame_count() and glecma_slots_get().

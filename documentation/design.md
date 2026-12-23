@@ -229,7 +229,7 @@ start of the step, takes the allocation poll, and runs the instruction again on
 a resume (RC-5). An allocation refused inside a host function's C frame, or in
 a continuation (which has no step to start again from), ends the run with
 core's out-of-memory unwind after the native returns; so does one that fails
-with nothing refused. Memory exhaustion is never catchable. The bytes of a
+with nothing refused. "What a refused step may have done" gives the rule in full. Memory exhaustion is never catchable. The bytes of a
 data block are not memory exhaustion: a block the budget or the allocator refuses is one that cannot be created, which
 the edition makes a RangeError (see "Data blocks").
 
@@ -282,6 +282,36 @@ never catchable.
 **The anonymous-code placeholder** is `<anonymous>`: the descriptor's
 function-name callback answers it for every frame until the compiler story
 gives a unit a name.
+
+### What a refused step may have done
+
+**The rule.** A step answers "refused, run me again" only when nothing it did would be repeated or seen. A step that has
+gone past that point must finish, or end the run. A handle, a scope, an atom, a byte of the context's allocator and a cell
+of the heap can each be refused, so each is made before the effect and never after it: the answer's own handle too, which
+is written once the effect is made (`outcome_word`), and the storage an effect grows. A step with several effects makes
+them all possible first (`glecma_env_create_lexical_bindings`), or keeps its progress in a record it goes on from.
+
+**Where the run ends instead.** Three places have no step to run again: a native's own C frame, whether the native is a
+host's or a built-in the call runs directly (one whose C code only enters its routine has done nothing, and the call runs
+again); a continuation or the finish of an instruction with the value its callee
+answered; and the start of a job. A refusal there ends the run as out of memory, with the budget as with the allocator. A
+native that asked for a call and is then refused the callee's frame is such a place, since the native has run. A job that
+was refused before it began goes back to the head of the queue, and the agent's next run starts it.
+
+**A refusal is no answer.** A budget's refusal is `GLECMA_ERR_LIMIT` with the limit `memory`, and so are the engine's caps
+with names of their own. A cap is a RangeError the program can catch and a refusal never is, so a kernel tells them apart
+by the name (`glecma_kernel_cap`), and a predicate that has to make a handle to answer hands its refusal on. What reads a
+word it already has makes no handle and cannot be refused.
+
+**Host code.** The host's effect happens once, or its header says when it may be asked again: `src/object/host.h` for the
+methods of a host type, `src/object/error_stack.h` for a stack formatter.
+
+**How it is held.** `tests/unit/test_refusals.cpp` runs whole programs with the n-th allocation, and with the n-th handle
+or scope, refused by the budget and by the allocator, and compares the answer, how often each host function ran and the
+reason a run ended with those of a run that nothing refused. A budget sweep in which no run paused fails, because its fault
+did not work. `make test` refuses each of a program's first 1200 to the budget, which is all of them for most programs, and
+strides past those; `make test-refusals-dense`, in `make test-full`, takes the rest. The same file gives large operands to
+ordinary budgets.
 
 ## Source text
 

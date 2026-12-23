@@ -835,6 +835,9 @@ static GLECMA_KernelStatus from_string_increment(GLECMA_KernelCall * call, uint6
   if (p->phase != STAGE_JOB) {
     Scan s = {p->phase, p->radix, p->negative, (uint32_t)p->at, (uint32_t)p->end, (uint32_t)p->count};
     const ScanEnd end = scan(&s, operand(call, 0), glecma_progress_bytes(p), INCREMENT_ELEMENTS, spent);
+    if (end == SCAN_INVALID) {
+      return answer_undefined(call); // the scan is not kept: a refusal here reads the same units again to the same end
+    }
     p->phase = s.stage;
     p->radix = s.radix;
     p->negative = s.negative;
@@ -843,9 +846,6 @@ static GLECMA_KernelStatus from_string_increment(GLECMA_KernelCall * call, uint6
     p->count = s.count;
     if (end == SCAN_MORE) {
       return GLECMA_KSTATUS_MORE;
-    }
-    if (end == SCAN_INVALID) {
-      return answer_undefined(call);
     }
     if (s.count == 0) {
       return answer_bigint(call, false, NULL, 0);

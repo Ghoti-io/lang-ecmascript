@@ -101,7 +101,7 @@ static void refuse_every_allocation(const std::string & program, GLECMA_FaultKin
     const std::string & answer = "", int share = -1) {
   const bool tortured = under_torture();
   Copies<Machine> machines = refusal_machines();
-  uint64_t unwound = 0, finished = 0, past = 0;
+  uint64_t unwound = 0, finished = 0, paused = 0, past = 0;
   int turn = 0;
   for (uint64_t n = 1; n <= 4000 && past <= (tortured ? 4u : 40u); n += n < 40 ? 1 : tortured ? 13 : 1) {
     if (share >= 0 && turn++ % 2 != share) {
@@ -112,9 +112,16 @@ static void refuse_every_allocation(const std::string & program, GLECMA_FaultKin
       return;
     }
     (end == Refusal::UNWOUND ? unwound : finished)++;
+    paused += end == Refusal::PAUSED;
     past = end == Refusal::CLEAN ? past + 1 : 0;
   }
-  EXPECT_GT(unwound, 0u) << program;
+  if (kind == GLECMA_FAULT_BUDGET) {
+    // A native that is refused, and a job being started, end the run whichever refused: neither has a step to run again.
+    EXPECT_GT(paused, unwound) << "too few steps were refused by the budget and run again: " << program;
+  } else {
+    EXPECT_GT(unwound, 0u) << program;
+    EXPECT_EQ(paused, 0u) << program;
+  }
   EXPECT_GT(finished, 0u) << program;
 }
 
@@ -659,12 +666,15 @@ TEST_P(RefusalSweep, MemoryExhaustionIsNeverCatchableNorFinalized) {
       "  var o = {a: 1}; var s = 'x' + 1 + o.a; var f = function() { return o; }; var p = {b: f, c: o.a + 1};\n"
       "  ended = 1;\n"
       "} catch (e) { caught = 1; } finally { fin = 1; }\n";
-  uint64_t unwound_inside = 0;
+  uint64_t unwound_inside = 0, paused = 0;
   Copies<Machine> machines = refusal_machines();
   for (uint64_t n = 1 + part; n <= 400; n += PARTS) {
-    unwound_inside += machines.step([&, kind = kind](Machine & m, StepResult & result) {
+    const StepResult out = machines.step([&, kind = kind](Machine & m, StepResult & result) {
       Ran r = m.Run(program, false, kind, n);
+      result.n[1] = m.pauses;
       if (r.result == GRCORE_OK) {
+        // The budget's refusal is a pause, and the block then runs to its end: no script saw it either.
+        EXPECT_EQ(Eval(m, "ended + ',' + caught + ',' + fin;"), "1,0,1") << "kind " << kind << " n " << n;
         return;
       }
       EXPECT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "kind " << kind << " n " << n;
@@ -686,9 +696,11 @@ TEST_P(RefusalSweep, MemoryExhaustionIsNeverCatchableNorFinalized) {
         EXPECT_EQ(read("caught"), 0.0) << "kind " << kind << " n " << n;
         EXPECT_EQ(read("fin"), 0.0) << "kind " << kind << " n " << n;
       }
-    }).n[0];
+    });
+    unwound_inside += out.n[0];
+    paused += out.n[1];
   }
-  EXPECT_GT(unwound_inside, 0u);
+  EXPECT_GT(kind == GLECMA_FAULT_BUDGET ? paused : unwound_inside, 0u);
 }
 
 // Every allocation of a run that uses the instructions of this story refused in turn, as a budget refusal and as an
@@ -707,7 +719,7 @@ TEST_P(RefusalSweep, EveryAllocationOfTheStoryInstructionsRefusedInTurn) {
   for (uint64_t n = 1 + part; n <= 700; n += PARTS) {
     ends[static_cast<int>(refuse(machines, program, kind, n, "15"))]++;
   }
-  EXPECT_GT(ends[static_cast<int>(Refusal::UNWOUND)], 0u);
+  EXPECT_GT(ends[static_cast<int>(kind == GLECMA_FAULT_BUDGET ? Refusal::PAUSED : Refusal::UNWOUND)], 0u);
   EXPECT_GT(ends[static_cast<int>(Refusal::CLEAN)], 0u);
 }
 

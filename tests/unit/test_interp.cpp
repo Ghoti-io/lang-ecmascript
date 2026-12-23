@@ -443,7 +443,8 @@ TEST(Interp, EveryAllocationOfEveryStepRefusedInTurn) {
       Asm s;
       GLECMA_Handle record = objects_unit(r, s);
       ASSERT_EQ(glecma_run_prepare_script(r.w.agent, record, GLECMA_NO_HANDLE, nullptr), GLECMA_OK);
-      uint64_t limit = grcore_context_memory_limit(r.w.ctx);
+      const uint64_t limit = uint64_t{1} << 40;  // which nothing but the fault meets
+      ASSERT_EQ(grcore_context_set_memory_bytes(r.w.ctx, limit), GRCORE_OK);
       ASSERT_EQ(glecma_agent_set_alloc_fault(r.w.agent, kind, n), GLECMA_OK);
       GRCORE_Outcome outcome;
       GRCORE_Result res = grcore_run(r.w.ctx, glecma_agent_entry, r.w.agent, &outcome);
@@ -459,9 +460,7 @@ TEST(Interp, EveryAllocationOfEveryStepRefusedInTurn) {
         EXPECT_EQ(glecma_number_value(r.result()), 5.0) << "n " << n;
         paused ? paused_runs++ : clean_runs++;
       } else {
-        // A squeezed budget starves the context's own allocations too, so a
-        // refusal that reaches the end of the run is the memory unwind, which is
-        // all a refusal outside a step can be.
+        EXPECT_EQ(kind, GLECMA_FAULT_OOM) << "a budget that the host raises ends no run: n " << n;
         EXPECT_EQ(grcore_context_unwind_reason(r.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << "n " << n << " result " << res;
         EXPECT_TRUE(glecma_value_is_undefined(r.pending()));
         EXPECT_EQ(grcore_stack_frame_count(grcore_context_stack(r.w.ctx)), 0u);
@@ -471,7 +470,7 @@ TEST(Interp, EveryAllocationOfEveryStepRefusedInTurn) {
   }
   EXPECT_GT(unwound_runs, 0u);
   EXPECT_GT(clean_runs, 0u);
-  (void)paused_runs;
+  EXPECT_GT(paused_runs, 0u);
 }
 
 // The allocation poll's retry, taken. A finite budget with no reserve behind it refuses what the run

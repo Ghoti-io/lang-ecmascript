@@ -535,6 +535,11 @@ GLECMA_Result glecma_env_new_global(GLECMA_Agent * agent, GLECMA_Handle global_o
   return r;
 }
 
+GLECMA_Value glecma_env_outer_word(const GLECMA_Agent * agent, GLECMA_Value env) {
+  const EnvCell * c = env_ptr(agent, env, NULL);
+  return c == NULL ? GLECMA_UNDEFINED : c->w[W_OUTER];
+}
+
 GLECMA_Result glecma_env_outer(GLECMA_Agent * agent, GLECMA_Handle env, GLECMA_Handle * out_outer,
     GLECMA_Failure * failure) {
   const EnvCell * c = env_h(agent, env, NULL);
@@ -1208,6 +1213,41 @@ GLECMA_Result glecma_env_create_mutable_binding(GLECMA_Agent * agent, GLECMA_Han
     } else {
       r = op_create_mutable(agent, dh, an, GLECMA_NO_HANDLE, deletable, out, failure);
     }
+  }
+  (void)glecma_scope_close(agent);
+  return r;
+}
+
+GLECMA_Result glecma_env_create_lexical_bindings(GLECMA_Agent * agent, GLECMA_Handle env, GLECMA_Handle names,
+    GLECMA_Failure * failure) {
+  uint32_t n = 0;
+  GLECMA_Result r = glecma_slots_length(agent, names, &n);
+  if (r != GLECMA_OK) {
+    return invalid(failure, "The names are no slot array");
+  }
+  r = glecma_scope_open(agent, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  GLECMA_Handle dh, name;
+  GLECMA_EnvKind kind;
+  r = decl_handle(agent, env, &dh, &kind, failure);
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, GLECMA_UNDEFINED, &name, failure);
+  }
+  // Room for them all first: from there on nothing can be refused.
+  if (r == GLECMA_OK && (uint64_t)env_h(agent, dh, NULL)->live + n / 2u > agent->options[GLECMA_OPTION_ENVIRONMENT_BINDINGS]) {
+    r = limit_bindings(failure);
+  }
+  while (r == GLECMA_OK && env_h(agent, dh, NULL)->cap - env_h(agent, dh, NULL)->used < n / 2u) {
+    r = table_grow(agent, dh, failure);
+  }
+  for (uint32_t i = 0; r == GLECMA_OK && i + 1u < n; i += 2u) {
+    GLECMA_Value atom = GLECMA_UNDEFINED, constant = GLECMA_UNDEFINED;
+    (void)glecma_slots_get(agent, names, i, &atom);
+    (void)glecma_slots_get(agent, names, i + 1u, &constant);
+    (void)glecma_handle_set(agent, name, atom);
+    r = decl_create(agent, dh, name, constant == GLECMA_TRUE ? GLECMA_BINDING_STRICT : GLECMA_BINDING_MUTABLE, failure);
   }
   (void)glecma_scope_close(agent);
   return r;

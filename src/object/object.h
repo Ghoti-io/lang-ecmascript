@@ -532,6 +532,11 @@ GLECMA_INTERNAL_API bool glecma_object_own_data(const GLECMA_Agent * agent, GLEC
  *  caller has done. Not a GC point. */
 GLECMA_INTERNAL_API void glecma_object_store_own_data(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
     GLECMA_Value value);
+/** @brief What a definition of [[Value]] alone does to an own writable data property, in storage: the store and every
+ *  report of it, a watch's included. Nothing in it can be refused, so it can be the second half of a change whose first
+ *  half is done. Not a GC point. */
+GLECMA_INTERNAL_API void glecma_object_redefine_own_data(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_Value value);
 
 /** @brief Whether Set(O, k, v, true) of an index O has no own element of and that no object on its chain has is exactly
  *  "add the element to O": O is extensible and, with every object on its chain, answers [[GetOwnProperty]], [[Set]] and

@@ -238,8 +238,8 @@ TEST(Bignum, TheCapIsMadeAndOnePastIsARangeError) {
 // A refusal at each allocation of a program of large operations: the instruction runs again and the answer is the same.
 TEST(Bignum, ARefusalAtAnyAllocationChangesNothing) {
   const std::string source = "var a = 7n ** 3000n, b = (1n << 5000n) - 1n; var s = '' + a * b; BigInt(s) / b === a && s == a * b && (a * b) % a === 0n;";
-  uint64_t unwound = 0, paused = 0;
   for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
+    uint64_t unwound = 0, paused = 0;
     for (uint64_t at = 1, clean = 0; clean < 4 && at < 3000; at += tortured() ? 13 : 1) {
       WorldConfig c;
       c.reserve = 0;
@@ -255,8 +255,13 @@ TEST(Bignum, ARefusalAtAnyAllocationChangesNothing) {
         unwound++;
       }
     }
+    EXPECT_GT(kind == GLECMA_FAULT_BUDGET ? paused : unwound, tortured() ? 1u : 20u);
+    if (kind == GLECMA_FAULT_BUDGET) {
+      EXPECT_GT(paused, 10 * unwound) << "only what a native allocates in its C frame ends a run the budget refused";
+    } else {
+      EXPECT_EQ(paused, 0u);
+    }
   }
-  EXPECT_GT(unwound + paused, tortured() ? 1u : 20u);
 }
 
 // The two cells a progress names move and die with it as any traced slot's do, and the tail keeps its bytes.

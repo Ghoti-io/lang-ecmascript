@@ -66,6 +66,9 @@ GLECMA_INTERNAL_API bool glecma_job_queue_empty(const GLECMA_Agent * agent);
 /** @brief Takes the oldest job off the engine's queue; undefined when it is empty. Allocates nothing. */
 GLECMA_INTERNAL_API GLECMA_Value glecma_job_queue_take(GLECMA_Agent * agent);
 
+/** @brief Puts a job just taken, and not begun, back at the head of the queue. Nothing is refused. */
+GLECMA_INTERNAL_API void glecma_job_queue_put_back(GLECMA_Agent * agent, GLECMA_Value job);
+
 /** @brief ClearKeptObjects (clause 9.10): the agent's [[KeptAlive]] list is emptied. The drain calls it wherever a
  *   sequence of synchronous executions ends: after the script of the run and after each job. */
 GLECMA_INTERNAL_API void glecma_clear_kept_objects(GLECMA_Agent * agent);

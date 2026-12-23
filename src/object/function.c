@@ -920,16 +920,14 @@ bool glecma_value_is_constructor(GLECMA_Agent * agent, GLECMA_Value v) {
   if (!glecma_value_is_script_function(agent, v)) {
     return glecma_is_constructor(agent, v);
   }
-  GLECMA_Handle function, origin = GLECMA_NO_HANDLE;
-  uint32_t index = UINT32_MAX;
-  GLECMA_UnitRecordView view;
-  if (glecma_handle_new(agent, v, &function, NULL) != GLECMA_OK ||
-      glecma_script_function_origin(agent, function, &origin, &index) != GLECMA_OK || origin == GLECMA_NO_HANDLE ||
-      glecma_unit_record_view(agent, origin, &view) != GLECMA_OK || view.unit == NULL ||
-      index >= view.unit->constant_count) {
+  // Words, not handles: a refused handle would read as "not a constructor".
+  const ScriptTail * t = glecma_object_tail(glecma_cell_of(v));
+  const uint32_t index = t->index;
+  const GLECMA_Unit * unit = glecma_unit_record_unit(agent, t->origin);
+  if (unit == NULL || index >= unit->constant_count) {
     return false;
   }
-  const GLECMA_Constant * c = &view.unit->constants[index];
+  const GLECMA_Constant * c = &unit->constants[index];
   uint32_t kind = c->type == GLECMA_CONSTANT_UNIT         ? c->u.unit->kind
                   : c->type == GLECMA_CONSTANT_UNCOMPILED ? c->u.uncompiled.kind
                                                           : 0u;

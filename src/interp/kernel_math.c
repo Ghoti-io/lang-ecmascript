@@ -365,9 +365,15 @@ GLECMA_KernelStatus glecma_kernel_math_hypot_result(GLECMA_KernelCall * call) {
 
 /* math_random(): Math.random (clause 21.3.2.28), bound directly: the next draw of the current realm's generator. */
 GLECMA_KernelStatus glecma_kernel_math_random(GLECMA_KernelCall * call) {
+  // The handle first: a refusal of it after the draw would leave a draw out of the sequence.
+  const GLECMA_KernelStatus status = done(call, 0.0);
   double d = 0.0;
+  if (status != GLECMA_KSTATUS_DONE) {
+    return status;
+  }
   if (glecma_realm_random(call->agent, &d) != GLECMA_OK) {
     return GLECMA_KSTATUS_NOT_APPLICABLE; // no realm is current
   }
-  return done(call, d);
+  (void)glecma_handle_set(call->agent, call->result, glecma_number(d));
+  return status;
 }

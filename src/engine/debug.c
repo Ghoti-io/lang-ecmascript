@@ -127,15 +127,17 @@ typedef struct Collect {
   size_t count;
 } Collect;
 
-static bool collect_unit(Collect * c, const GLECMA_Unit * unit, uint32_t depth) {
+static GRCORE_Result collect_unit(Collect * c, const GLECMA_Unit * unit, uint32_t depth) {
   if (depth > 256u) {
-    return false; // a tree this deep is not one the compiler makes (the nesting limit is far lower)
+    return GRCORE_ERR_LIMIT; // a tree this deep is not one the compiler makes (the nesting limit is far lower)
   }
   GLECMA_Handle record = GLECMA_NO_HANDLE;
   bool found = false;
   GLECMA_UnitRecordView view;
-  if (glecma_unit_record_find(c->agent, c->realm, unit->identity, unit->ordinal, &record, &found, NULL) == GLECMA_OK &&
-      found && glecma_unit_record_view(c->agent, record, &view) == GLECMA_OK) {
+  if (glecma_unit_record_find(c->agent, c->realm, unit->identity, unit->ordinal, &record, &found, NULL) != GLECMA_OK) {
+    return GRCORE_ERR_OOM; // with the unit left out, the list would look whole
+  }
+  if (found && glecma_unit_record_view(c->agent, record, &view) == GLECMA_OK) {
     for (uint32_t i = 0; i < unit->position_count; i++) {
       const GLECMA_Position * p = &unit->positions[i];
       if (p->kind == GLECMA_LOCATION_NONE || p->line < c->first || p->line > c->last) {
@@ -151,11 +153,14 @@ static bool collect_unit(Collect * c, const GLECMA_Unit * unit, uint32_t depth) 
     }
   }
   for (uint32_t i = 0; i < unit->constant_count; i++) {
-    if (unit->constants[i].type == GLECMA_CONSTANT_UNIT && !collect_unit(c, unit->constants[i].u.unit, depth + 1u)) {
-      return false;
+    if (unit->constants[i].type == GLECMA_CONSTANT_UNIT) {
+      const GRCORE_Result r = collect_unit(c, unit->constants[i].u.unit, depth + 1u);
+      if (r != GRCORE_OK) {
+        return r;
+      }
     }
   }
-  return true;
+  return GRCORE_OK;
 }
 
 static GRCORE_Result breakable_locations(const GRCORE_Context * context, GRCORE_EngineId engine, const char * source,
@@ -172,9 +177,11 @@ static GRCORE_Result breakable_locations(const GRCORE_Context * context, GRCORE_
   }
   GRCORE_Result result = GRCORE_OK;
   if (glecma_realm_current(agent, &c.realm, NULL) != GLECMA_OK) {
+    result = GRCORE_ERR_OOM;
+  } else if (c.realm == GLECMA_NO_HANDLE) {
     result = GRCORE_ERR_INVALID; // no current realm: nothing is bound
-  } else if (!collect_unit(&c, root, 0)) {
-    result = GRCORE_ERR_LIMIT;
+  } else {
+    result = collect_unit(&c, root, 0);
   }
   (void)glecma_scope_close(agent);
   *out_count = c.count;

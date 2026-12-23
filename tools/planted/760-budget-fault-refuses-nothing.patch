@@ -1,0 +1,12 @@
+--- a/src/heap/slots.c
++++ b/src/heap/slots.c
+@@ -101,7 +101,8 @@
+   }
+   uint64_t refusals = grcore_context_memory_refusals(context);
+   uint64_t past = grcore_context_memory_limit(context) + grcore_context_memory_reserve(context) + 1u;
+-  void * probe = gcu_allocator_malloc(agent->allocator, past < SIZE_MAX ? (size_t)past : SIZE_MAX);
++  (void)past;
++  void * probe = NULL;
+   if (limit == GRCORE_UNLIMITED) {
+     (void)grcore_context_set_memory_bytes(context, limit);
+   }

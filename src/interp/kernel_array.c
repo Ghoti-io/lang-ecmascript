@@ -431,9 +431,12 @@ static bool put(GLECMA_KernelCall * call, GLECMA_Handle built, uint32_t * at, GL
 GLECMA_KernelStatus glecma_kernel_array_join_copy(GLECMA_KernelCall * call) {
   GLECMA_Agent * agent = call->agent;
   uint32_t count = 0;
-  if (call->argc != 2 || !glecma_value_is_array(agent, operand(call, 0)) || !glecma_value_is_string(operand(call, 1)) ||
-      glecma_array_length(agent, call->args[0], &count, NULL) != GLECMA_OK) {
+  if (call->argc != 2 || !glecma_value_is_array(agent, operand(call, 0)) || !glecma_value_is_string(operand(call, 1))) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  const GLECMA_Result measured = glecma_array_length(agent, call->args[0], &count, NULL);
+  if (measured != GLECMA_OK) {
+    return refused(call, measured);
   }
   const uint32_t width = glecma_string_value_length(operand(call, 1));
   const uint64_t cap = agent->options[GLECMA_OPTION_STRING_UNITS];

@@ -112,6 +112,9 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_unit_record_flush(GLECMA_Agent * agent,
 GLECMA_INTERNAL_API GLECMA_Result glecma_unit_record_view(const GLECMA_Agent * agent, GLECMA_Handle record,
     GLECMA_UnitRecordView * out);
 
+/** @brief The unit of the record `record` names, or NULL: a word read now, with no handle, so there is nothing to refuse. */
+GLECMA_INTERNAL_API const GLECMA_Unit * glecma_unit_record_unit(const GLECMA_Agent * agent, GLECMA_Value record);
+
 /**
  * @brief The stream dispatch reads for a frame: the record's own (the per-context, per-unit stream
  *   a patch replaces), or the unit's bytes when the value is no record or the record has none.

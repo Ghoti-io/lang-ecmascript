@@ -337,7 +337,8 @@ static Copies<Machine> operation_machines() {
 static std::string before_tries(const std::string & text) { return text.substr(0, text.find('#')); }
 
 // Every allocation of every operation refused in turn. Refused bytes are the RangeError, and the operation asked again gives
-// the answer it has with nothing refused; any other refusal ends the run, and no script sees it.
+// the answer it has with nothing refused; any other refusal of the budget pauses the run, which goes on to the same answer
+// with no try refused, and any other of the allocator ends it. No script sees either.
 TEST(ArrayBufferBuiltins, EveryAllocationRefusedInTurnLeavesTheAnswer) {
   for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
     for (const char * call : kOperations) {
@@ -348,7 +349,7 @@ TEST(ArrayBufferBuiltins, EveryAllocationRefusedInTurnLeavesTheAnswer) {
       Copies<Machine> machines = operation_machines();
       const std::string expected = machines.step([&](Machine & m, StepResult & out) { out.text = m.Run(source).text; }).text;
       ASSERT_EQ(expected.substr(before_tries(expected).size()), "#0") << call;
-      size_t blocks = 0, unwound = 0;
+      size_t blocks = 0, unwound = 0, paused = 0;
       for (uint64_t n = 1; !HasFailure(); n++) {
         ASSERT_LT(n, 5000u) << call;
         const StepResult out = machines.step([&](Machine & m, StepResult & result) {
@@ -357,6 +358,7 @@ TEST(ArrayBufferBuiltins, EveryAllocationRefusedInTurnLeavesTheAnswer) {
           result.n[0] = hit;
           result.n[1] = ran.result != GRCORE_OK;
           result.n[2] = m.fault_left != 0;
+          result.n[3] = m.pauses;
           if (ran.result == GRCORE_OK) {
             EXPECT_EQ(ran.text, before_tries(expected) + (hit ? "#1" : "#0")) << call << " " << n;
           } else {
@@ -365,6 +367,7 @@ TEST(ArrayBufferBuiltins, EveryAllocationRefusedInTurnLeavesTheAnswer) {
         });
         blocks += out.n[0] != 0;
         unwound += out.n[1] != 0;
+        paused += out.n[3] != 0;
         if (out.n[2] != 0) {
           break; // the run has fewer allocations than that
         }
@@ -372,7 +375,9 @@ TEST(ArrayBufferBuiltins, EveryAllocationRefusedInTurnLeavesTheAnswer) {
       // A shrink and a move ask for no bytes.
       const bool asks = std::strstr(call, "(3)") == nullptr && std::strcmp(call, "a.transfer()") != 0 && std::strstr(call, "(9)") == nullptr;
       EXPECT_EQ(blocks, asks ? 1u : 0u) << call << static_cast<int>(kind);
-      EXPECT_GE(unwound, 1u) << call;
+      // A refused budget pauses, but for what a native allocates in its own C frame, which ends the run.
+      EXPECT_GE(kind == GLECMA_FAULT_BUDGET ? paused : unwound, 1u) << call;
+      EXPECT_LE(kind == GLECMA_FAULT_BUDGET ? unwound : paused, kind == GLECMA_FAULT_BUDGET ? 2u : 0u) << call;
     }
   }
 }

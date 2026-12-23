@@ -1,0 +1,16 @@
+--- a/src/interp/intrinsic.inc
++++ b/src/interp/intrinsic.inc
+@@ -509,10 +509,10 @@
+       s = glecma_slots_set(agent, args, i - 1, SLOT(r, first + i));
+     }
+     if (s == GLECMA_OK) {
++      s = glecma_job_enqueue(agent, h1, args, h2);
++    }
++    if (s == GLECMA_OK) {
+       s = glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
+-    }
+-    if (s == GLECMA_OK) {
+-      s = glecma_job_enqueue(agent, h1, args, h2); // last: a step refused after it would queue the job again
+     }
+     refresh(r);
+     result = s;

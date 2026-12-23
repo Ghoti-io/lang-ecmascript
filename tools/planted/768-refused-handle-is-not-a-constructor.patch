@@ -1,0 +1,14 @@
+--- a/src/object/function.c
++++ b/src/object/function.c
+@@ -920,7 +920,10 @@
+   if (!glecma_value_is_script_function(agent, v)) {
+     return glecma_is_constructor(agent, v);
+   }
+-  // Words, not handles: a refused handle would read as "not a constructor".
++  GLECMA_Handle function;
++  if (glecma_handle_new(agent, v, &function, NULL) != GLECMA_OK) {
++    return false;
++  }
+   const ScriptTail * t = glecma_object_tail(glecma_cell_of(v));
+   const uint32_t index = t->index;
+   const GLECMA_Unit * unit = glecma_unit_record_unit(agent, t->origin);

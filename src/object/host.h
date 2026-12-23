@@ -47,6 +47,28 @@
  * `host_stray_words`) and aborting under verify-abort. The instance is not
  * an object to script: only its host object is.
  *
+ * **When a method is asked again.** A step that is refused memory runs again
+ * from its start once the host has raised the budget, so what a host method
+ * did in the first try must be known:
+ *
+ * - A method that answers ::GLECMA_ERR_LIMIT for memory or ::GLECMA_ERR_OOM
+ *   has changed nothing, and is asked again.
+ * - A method that reads ([[GetPrototypeOf]], [[IsExtensible]],
+ *   [[GetOwnProperty]], [[HasProperty]], [[Get]], [[OwnPropertyKeys]]), and
+ *   any method that answers a delegate, may be asked again although it
+ *   answered: it has no effect that being asked twice would double.
+ * - A method that writes ([[Set]], [[DefineOwnProperty]], [[Delete]],
+ *   [[SetPrototypeOf]], [[PreventExtensions]]) and answered true, or threw, is
+ *   not asked again for the same step. One that answered false has changed
+ *   nothing and may be asked again, because the TypeError the answer becomes
+ *   can itself be refused.
+ * - [[Call]], [[Construct]] and an operation of the type are entered once. A
+ *   refusal in one, or in what the engine does with its answer, ends the run.
+ *
+ * One step asks more than one writing method: the declarations of a script
+ * whose global object is a host object. Refused part of the way, it defines
+ * the script's functions and vars again, each to the same value.
+ *
  * **Not here.** Weak slots (a type that lists any is refused here), the
  * registries and their seal, finalizers' scheduling and the raw bytes'
  * images belong to the host API that registers descriptors; a type with a

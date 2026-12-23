@@ -1,0 +1,14 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3392,7 +3392,10 @@
+   if (from <= to) {
+     return;
+   }
+-  // Words, not handles: a refusal here would leave the handler in the environment of the block that threw.
++  GLECMA_Handle h;
++  if (glecma_handle_new(r->agent, r->S[GLECMA_FRAME_ENVIRONMENT], &h, NULL) != GLECMA_OK) {
++    return;
++  }
+   GLECMA_Value env = r->S[GLECMA_FRAME_ENVIRONMENT];
+   for (uint32_t i = to; i < from; i++) {
+     env = glecma_env_outer_word(r->agent, env);

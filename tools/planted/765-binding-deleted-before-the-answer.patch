@@ -1,0 +1,12 @@
+--- a/src/interp/intrinsic.inc
++++ b/src/interp/intrinsic.inc
+@@ -993,8 +993,7 @@
+     }
+     refresh(r);
+     if (s == GLECMA_OK && o.completion == GLECMA_DONE && id != IO_ENV_GET) {
+-      // Run again after the binding has gone, a delete would find none.
+-      s = outcome_word(agent, &o, glecma_value_from_bool(o.boolean), &value);
++      s = glecma_handle_new(agent, glecma_value_from_bool(o.boolean), &value, NULL);
+       p = s == GLECMA_OK ? P_DONE : P_REFUSED;
+       result = s;
+       goto finish;

@@ -46,20 +46,20 @@ static GLECMA_Result length_key(GLECMA_Agent * agent, GLECMA_Handle * out, GLECM
   return glecma_key_from_latin1(agent, (const uint8_t *)"length", 6, out, failure);
 }
 
+// Compares the text, with no handle and no atom: there is nothing to refuse.
 static bool key_is_length(GLECMA_Agent * agent, GLECMA_Handle key) {
-  GLECMA_Handle length;
-  if (glecma_scope_open(agent, NULL) != GLECMA_OK) {
+  static const char name[] = "length";
+  GLECMA_Value k = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, key, &k);
+  if (!glecma_value_is_string(k) || glecma_string_value_length(k) != 6u) {
     return false;
   }
-  bool same = false;
-  if (length_key(agent, &length, NULL) == GLECMA_OK) {
-    GLECMA_Value a = GLECMA_UNDEFINED, b = GLECMA_UNDEFINED;
-    (void)glecma_handle_get(agent, key, &a);
-    (void)glecma_handle_get(agent, length, &b);
-    same = a == b;
+  for (uint32_t i = 0; i < 6u; i++) {
+    if (glecma_string_value_unit_at(k, i) != (uint16_t)name[i]) {
+      return false;
+    }
   }
-  (void)glecma_scope_close(agent);
-  return same;
+  return true;
 }
 
 /* The length and whether it is writable, read from the own property. */
@@ -198,11 +198,21 @@ static GLECMA_Result array_define_own_property(GLECMA_Agent * agent, GLECMA_Hand
     if (index >= old_length && !writable) {
       return glecma_done_boolean(out, false, failure);
     }
-    r = glecma_ordinary_define_own_property(agent, array, key, desc, out, failure);
-    if (r != GLECMA_OK || out->completion != GLECMA_DONE || !out->boolean || index < old_length) {
+    if (index < old_length) {
+      return glecma_ordinary_define_own_property(agent, array, key, desc, out, failure);
+    }
+    // Step 3.h after step 3.f with nothing between them that could be refused: a run that ended there would leave an
+    // element past `length`.
+    GLECMA_Handle length;
+    r = length_key(agent, &length, failure);
+    if (r != GLECMA_OK) {
       return r;
     }
-    return define_length(agent, array, index + 1.0, true, false, false, out, failure);
+    r = glecma_ordinary_define_own_property(agent, array, key, desc, out, failure);
+    if (r == GLECMA_OK && out->completion == GLECMA_DONE && out->boolean) {
+      glecma_object_redefine_own_data(agent, glecma_hv(agent, array), glecma_hv(agent, length), glecma_number(index + 1.0));
+    }
+    return r;
   }
   return glecma_ordinary_define_own_property(agent, array, key, desc, out, failure);
 }

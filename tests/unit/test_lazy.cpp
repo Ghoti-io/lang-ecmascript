@@ -50,6 +50,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace glecma_test;
@@ -245,6 +246,7 @@ Seen run(const std::string & source, const Options & o = Options()) {
     EXPECT_EQ(grcore_group_set_memory_limit(w.group, grcore_group_memory_in_use(w.group) + o.group_headroom), GRCORE_OK);
   }
   if (o.fault != GLECMA_FAULT_NONE) {
+    EXPECT_EQ(grcore_context_set_memory_bytes(w.ctx, uint64_t{1} << 40), GRCORE_OK); // a budget only the fault meets
     EXPECT_EQ(glecma_agent_set_alloc_fault(w.agent, o.fault, o.fault_at), GLECMA_OK);
   }
   uint64_t memory_limit = grcore_context_memory_limit(w.ctx);
@@ -541,36 +543,46 @@ TEST(Lazy, ThePauseAtEachPollOfTheStory5ProgramsLeavesTheAnswerUnchanged) {
 // number is past the run's last allocation, so it covers all of them. No finish of a story-5 instruction allocates (they
 // store words and slots); this sweep is what sees a finish that began to: a lost value, a step run twice, or a catchable
 // error where memory ran out.
-TEST(Lazy, EveryAllocationOfTheStory5ProgramsRefusedInTurn) {
-  for (const auto & program : story_programs()) {
-    for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
-      uint64_t unwound = 0, paused = 0;
-      bool past = false;
-      for (uint64_t n = 1; n <= 20000 && !past; n++) {
-        Options o;
-        o.fault = kind;
-        o.fault_at = n;
-        Seen s = run(program.source, o);
-        SCOPED_TRACE("kind " + std::to_string(kind) + " allocation " + std::to_string(n) + ": " + program.source);
-        if (s.result == GRCORE_OK) {
-          EXPECT_EQ(s.text, program.value);
-          if (s.pauses == 0) {
-            past = true;
-          } else {
-            paused++;
-          }
-        } else {
-          EXPECT_FALSE(s.threw) << "an allocation failure is never a catchable error";
-          EXPECT_EQ(s.unwind, GRCORE_UNWIND_OUT_OF_MEMORY) << "result " << s.result << " outcome " << s.outcome;
-          EXPECT_EQ(s.frames_left, 0u);
-          unwound++;
-        }
+class EveryAllocationRefused : public ::testing::TestWithParam<std::tuple<size_t, GLECMA_FaultKind>> {};
+
+TEST_P(EveryAllocationRefused, IsAPauseOrTheMemoryUnwind) {
+  const Story5Program program = story_programs()[std::get<0>(GetParam())];
+  const GLECMA_FaultKind kind = std::get<1>(GetParam());
+  uint64_t unwound = 0, paused = 0;
+  bool past = false;
+  for (uint64_t n = 1; n <= 20000 && !past; n++) {
+    Options o;
+    o.fault = kind;
+    o.fault_at = n;
+    Seen s = run(program.source, o);
+    SCOPED_TRACE("allocation " + std::to_string(n) + ": " + program.source);
+    if (s.result == GRCORE_OK) {
+      EXPECT_EQ(s.text, program.value);
+      if (s.pauses == 0) {
+        past = true;
+      } else {
+        paused++;
       }
-      EXPECT_TRUE(past) << "the sweep never got past the allocations of: " << program.source;
-      EXPECT_GT(unwound + paused, 0u) << program.source;
+    } else {
+      EXPECT_FALSE(s.threw) << "an allocation failure is never a catchable error";
+      EXPECT_EQ(s.unwind, GRCORE_UNWIND_OUT_OF_MEMORY) << "result " << s.result << " outcome " << s.outcome;
+      EXPECT_EQ(s.frames_left, 0u);
+      unwound++;
     }
   }
+  EXPECT_TRUE(past) << "the sweep never got past the allocations of: " << program.source;
+  if (kind == GLECMA_FAULT_BUDGET) {
+    // What a native allocates in its own C frame, or an instruction in its finish, ends the run whichever refused it.
+    EXPECT_GT(paused, 10 * unwound) << program.source;
+  } else {
+    EXPECT_GT(unwound, 0u) << program.source;
+    EXPECT_EQ(paused, 0u) << program.source;
+  }
 }
+
+INSTANTIATE_TEST_SUITE_P(Story5Programs, EveryAllocationRefused,
+    ::testing::Combine(::testing::Range(size_t{0}, story_programs().size()),
+        ::testing::Values(GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM)));
 
 TEST(Lazy, AFreeLexicalNameStillChecksItsInitializationInTheFunctionCompiledAlone) {
   for (uint32_t mode : {GLECMA_COMPILE_EAGER, GLECMA_COMPILE_LAZY}) {

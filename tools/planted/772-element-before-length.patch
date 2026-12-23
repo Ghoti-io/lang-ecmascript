@@ -1,0 +1,16 @@
+--- a/src/object/array.c
++++ b/src/object/array.c
+@@ -204,11 +204,11 @@
+     // Step 3.h after step 3.f with nothing between them that could be refused: a run that ended there would leave an
+     // element past `length`.
+     GLECMA_Handle length;
+-    r = length_key(agent, &length, failure);
++    r = glecma_ordinary_define_own_property(agent, array, key, desc, out, failure);
+     if (r != GLECMA_OK) {
+       return r;
+     }
+-    r = glecma_ordinary_define_own_property(agent, array, key, desc, out, failure);
++    r = length_key(agent, &length, failure);
+     if (r == GLECMA_OK && out->completion == GLECMA_DONE && out->boolean) {
+       glecma_object_redefine_own_data(agent, glecma_hv(agent, array), glecma_hv(agent, length), glecma_number(index + 1.0));
+     }

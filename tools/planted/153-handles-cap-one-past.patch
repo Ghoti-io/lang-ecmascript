@@ -1,11 +1,11 @@
 --- a/src/agent/handles.c
 +++ b/src/agent/handles.c
-@@ -189,7 +189,7 @@
-     return invalid(failure, "No handle scope is open");
-   }
-   GLECMA_Scope * scope = &agent->scopes[agent->depth - 1];
--  if ((uint64_t)scope->count >= agent->options[GLECMA_OPTION_HANDLES]) {
-+  if ((uint64_t)scope->count > agent->options[GLECMA_OPTION_HANDLES]) {
-     return limit(failure, "handles", "The handle scope holds as many handles as the cap");
-   }
-   if (agent->slot_top == agent->slot_capacity) {
+@@ -119,7 +119,7 @@
+ 
+ /* A handle or a scope that met its cap, `have` being how many there are: the cap's refusal, an armed fault's, or none. */
+ static GLECMA_Result at_cap(GLECMA_Agent * agent, GLECMA_Option option, uint64_t have, GLECMA_Failure * failure) {
+-  if (have >= cap_of(agent, option)) {
++  if (have > cap_of(agent, option)) {
+     return option == GLECMA_OPTION_HANDLES
+         ? limit(failure, "handles", "The handle scope holds as many handles as the cap")
+         : limit(failure, "handle_scope_depth", "The handle scopes are nested as deep as the cap");

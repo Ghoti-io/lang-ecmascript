@@ -81,20 +81,30 @@ GLECMA_Result glecma_alloc(GLECMA_Agent * agent, const GRHEAP_Type * type, size_
 }
 
 // The refusal an armed fault stands for. The budget's is made as the heap's
-// would be: the budget is squeezed to what the context holds for one probe
-// allocation of the context's own allocator, which it refuses and counts,
-// and the budget is put back, so that what the caller sees is the real
-// accounting (the refusal count has risen) and the real mapping to a limit.
+// would be: a probe allocation of the context's own allocator asks for more
+// than the whole budget and its reserve, which it refuses and counts, so that
+// what the caller sees is the real accounting (the refusal count has risen)
+// and the real mapping to a limit. A budget cannot be set while a run is
+// running, so with no budget there the fault has nothing to refuse by: that is
+// a mistake of the test's, and says so, or its sweep would test nothing.
 GLECMA_Result glecma_alloc_fault_refuse(GLECMA_Agent * agent, GLECMA_FaultKind kind, GLECMA_Failure * failure) {
   if (kind == GLECMA_FAULT_OOM) {
     return glecma_agent_heap_result(agent, GRHEAP_ERR_OOM, failure);
   }
   GRCORE_Context * context = agent->context;
-  uint64_t refusals = grcore_context_memory_refusals(context);
   uint64_t limit = grcore_context_memory_limit(context);
-  (void)grcore_context_set_memory_bytes(context, grcore_context_memory_in_use(context));
-  void * probe = gcu_allocator_malloc(agent->allocator, 1);
-  (void)grcore_context_set_memory_bytes(context, limit);
+  if (limit == GRCORE_UNLIMITED &&
+      grcore_context_set_memory_bytes(context, grcore_context_memory_in_use(context)) != GRCORE_OK) {
+    glecma_failure_set(failure, GLECMA_ERR_INTERNAL,
+        "A budget fault was armed for a run that has no memory budget", NULL, NULL, 0, NULL);
+    return GLECMA_ERR_INTERNAL;
+  }
+  uint64_t refusals = grcore_context_memory_refusals(context);
+  uint64_t past = grcore_context_memory_limit(context) + grcore_context_memory_reserve(context) + 1u;
+  void * probe = gcu_allocator_malloc(agent->allocator, past < SIZE_MAX ? (size_t)past : SIZE_MAX);
+  if (limit == GRCORE_UNLIMITED) {
+    (void)grcore_context_set_memory_bytes(context, limit);
+  }
   if (probe != NULL) {
     gcu_allocator_free(agent->allocator, probe);
   }

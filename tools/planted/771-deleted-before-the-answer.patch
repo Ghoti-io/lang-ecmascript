@@ -1,0 +1,13 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -2762,8 +2762,8 @@
+ /* An operation's answer as a word, in the handle its outcome was prepared with: a handle of its own could be refused, and
+  * the step would then run the operation, which may have written or asked a host, a second time. */
+ static GLECMA_Result outcome_word(GLECMA_Agent * agent, GLECMA_Outcome * o, GLECMA_Value word, GLECMA_Handle * out) {
+-  *out = o->value;
+-  return glecma_done_value(agent, o, word, NULL);
++  (void)o;
++  return glecma_handle_new(agent, word, out, NULL);
+ }
+ 
+ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {

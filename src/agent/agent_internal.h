@@ -211,6 +211,10 @@ struct GLECMA_Agent {
   struct {
     uint64_t countdown;
     int kind;
+    uint64_t handles;     ///< How many handles and scopes from the one refused (glecma_agent_set_handle_fault); 0: none is.
+    uint64_t handles_cap; ///< The options the armed fault stands in for.
+    uint64_t scopes_cap;
+    int handles_kind;
     bool hit_block; ///< The fault that fired refused a data block's bytes, which is an answer script can catch.
   } fault;
   /** What an access to a buffer with no room for it addresses (buffer/element.h). */

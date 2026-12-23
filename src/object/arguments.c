@@ -113,14 +113,13 @@ static void unmap(GLECMA_Agent * agent, GLECMA_Handle object, uint32_t index) {
   if (glecma_handle_get(agent, object, &ov) != GLECMA_OK) {
     return;
   }
-  if (glecma_scope_open(agent, NULL) != GLECMA_OK) {
-    return;
+  // Written in place, with no handle: an index left mapped after its property is deleted would answer for the parameter.
+  uint32_t n = 0;
+  GLECMA_Value flags = tail_of(ov)->flags;
+  GLECMA_Value * words = glecma_slots_value_words(flags, &n);
+  if (words != NULL && index < n) {
+    glecma_store(agent, glecma_value_cell(flags), &words[index], GLECMA_FALSE);
   }
-  GLECMA_Handle flags;
-  if (glecma_handle_new(agent, tail_of(ov)->flags, &flags, NULL) == GLECMA_OK) {
-    (void)glecma_slots_set(agent, flags, index, GLECMA_FALSE);
-  }
-  (void)glecma_scope_close(agent);
 }
 
 /* The value of the mapped parameter binding, as a word (read now, used before the next collection point). */

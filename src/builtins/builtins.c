@@ -455,6 +455,18 @@ const char * glecma_builtin_initial_name(const GLECMA_Agent * agent, GLECMA_Valu
   return entry >= entries && entry < entries + ROW_COUNT ? entry->name : NULL;
 }
 
+bool glecma_builtin_only_enters(const GLECMA_Agent * agent, GLECMA_Value v) {
+  if (!glecma_value_is_native_function(agent, v)) {
+    return false;
+  }
+  const GLECMA_Native * entry = glecma_native_entry(agent, v);
+  if (entry < entries || entry >= entries + ROW_COUNT) {
+    return false;
+  }
+  const uint32_t kind = fn_rows[entry - entries].kind;
+  return (kind == GLECMA_FKIND_UNIT || kind == GLECMA_FKIND_CTOR) && fn_rows[entry - entries].fast == NULL;
+}
+
 bool glecma_builtin_qualified_name(const GLECMA_Agent * agent, GLECMA_Value v, char * out, size_t size) {
   if (!glecma_value_is_native_function(agent, v)) {
     return false;

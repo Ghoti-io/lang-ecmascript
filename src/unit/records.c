@@ -507,6 +507,13 @@ GLECMA_Result glecma_unit_record_view(const GLECMA_Agent * agent, GLECMA_Handle 
   return GLECMA_OK;
 }
 
+const GLECMA_Unit * glecma_unit_record_unit(const GLECMA_Agent * agent, GLECMA_Value record) {
+  if (!glecma_value_is_object(record) || grheap_type_of(agent->heap, glecma_value_cell(record)) != &record_type) {
+    return NULL;
+  }
+  return ((const UnitRecord *)glecma_value_cell(record))->unit;
+}
+
 const uint8_t * glecma_unit_record_stream(const GLECMA_Agent * agent, GLECMA_Value record, const GLECMA_Unit * unit) {
   if (glecma_value_is_object(record)) {
     const UnitRecord * r = glecma_value_cell(record);

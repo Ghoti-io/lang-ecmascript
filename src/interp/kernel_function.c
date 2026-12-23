@@ -243,14 +243,16 @@ static GLECMA_Limits run_time_limits(GLECMA_Agent * agent) {
   return limits;
 }
 
-/* The feature set of the current realm, which text compiled at run time is read and compiled under. */
-static GLECMA_FeatureSet run_time_features(GLECMA_Agent * agent) {
+/* The feature set of the current realm, which text compiled at run time is read and compiled under. A refusal is the
+ * kernel's own: under the defaults the text could be other code. */
+static GLECMA_Result run_time_features(GLECMA_Agent * agent, GLECMA_FeatureSet * out) {
   GLECMA_Handle realm = GLECMA_NO_HANDLE;
-  GLECMA_FeatureSet features = GLECMA_FEATURE_SET_INIT;
-  if (glecma_realm_current(agent, &realm, NULL) == GLECMA_OK) {
-    glecma_realm_features(agent, realm, &features);
+  *out = (GLECMA_FeatureSet)GLECMA_FEATURE_SET_INIT;
+  const GLECMA_Result r = glecma_realm_current(agent, &realm, NULL);
+  if (r == GLECMA_OK) {
+    glecma_realm_features(agent, realm, out);
   }
-  return features;
+  return r;
 }
 
 /* compile_source(kind, a, b): the code of a string as a function that runs it, in the current realm. Kind 0 is indirect
@@ -308,7 +310,12 @@ GLECMA_KernelStatus glecma_kernel_compile_source(GLECMA_KernelCall * call) {
   }
   GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
   options.limits = &limits;
-  const GLECMA_FeatureSet features = run_time_features(agent);
+  GLECMA_FeatureSet features;
+  r = run_time_features(agent, &features);
+  if (r != GLECMA_OK) {
+    call->failure = r;
+    goto done;
+  }
   options.features = &features;
   if (function) {
     r = glecma_source_create_utf16(units_b, nb, &limits, allocator, &f, &second);
@@ -472,7 +479,12 @@ GLECMA_KernelStatus glecma_kernel_direct_eval_source(GLECMA_KernelCall * call) {
   context.private_names = names;
   GLECMA_ParseOptions options = GLECMA_PARSE_OPTIONS_INIT;
   options.limits = &limits;
-  const GLECMA_FeatureSet features = run_time_features(agent);
+  GLECMA_FeatureSet features;
+  r = run_time_features(agent, &features);
+  if (r != GLECMA_OK) {
+    call->failure = r;
+    goto done;
+  }
   options.features = &features;
   options.goal = GLECMA_PARSE_DIRECT_EVAL;
   options.eval_context = &context;

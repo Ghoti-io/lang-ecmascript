@@ -77,6 +77,16 @@ GLECMA_Value glecma_job_queue_take(GLECMA_Agent * agent) {
   return job;
 }
 
+void glecma_job_queue_put_back(GLECMA_Agent * agent, GLECMA_Value job) {
+  const GLECMA_Value queue = agent->roots[GLECMA_ROOT_JOB_QUEUE];
+  const GLECMA_Value head = at(queue, QUEUE_HEAD);
+  put(agent, job, GLECMA_JOB_NEXT, head);
+  put(agent, queue, QUEUE_HEAD, job);
+  if (glecma_value_is_undefined(head)) {
+    put(agent, queue, QUEUE_TAIL, job);
+  }
+}
+
 GLECMA_Result glecma_job_enqueue(GLECMA_Agent * agent, GLECMA_Handle callback, GLECMA_Handle arguments,
     GLECMA_Handle realm) {
   GLECMA_Result r = GLECMA_OK;

@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -3090,7 +3090,7 @@
+           (void)glecma_handle_get(agent, h1, &cv);
+           result = s;
+           p = entered && (s == GLECMA_ERR_LIMIT || s == GLECMA_ERR_OOM) && glecma_value_is_host_object(agent, cv)
+-              ? P_NATIVE_REFUSED : P_REFUSED;
++              ? P_REFUSED : P_REFUSED;
+           goto constructed;
+         }
+         if (co.completion == GLECMA_THREW) {

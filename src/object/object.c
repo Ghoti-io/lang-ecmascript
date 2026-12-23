@@ -1186,6 +1186,19 @@ static GLECMA_Result apply(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Ha
   return r;
 }
 
+void glecma_object_redefine_own_data(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, GLECMA_Value value) {
+  const Own w = own_find(agent, object, key);
+  if (!w.found || glecma_info_kind(w.info) != GLECMA_PROP_DATA) {
+    return;
+  }
+  const GLECMA_Value before = data_or_absent(object, &w);
+  own_store(agent, object, &w, value);
+  glecma_global_key_changed(agent, object, key, GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
+  if ((glecma_info_watch(w.info) & GLECMA_WATCH_WRITE) != 0) {
+    glecma_watch_notify(agent, GLECMA_WATCH_WRITE, object, key, before, value);
+  }
+}
+
 // OrdinaryDefineOwnProperty over the storage alone (the object's own
 // [[GetOwnProperty]] and [[IsExtensible]] being the Ordinary ones).
 static GLECMA_Result define(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Handle key,

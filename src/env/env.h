@@ -196,6 +196,9 @@ GLECMA_INTERNAL_API uint32_t glecma_env_marks(const GLECMA_Agent * agent, GLECMA
  *  (::GLECMA_BINDING_LEXICAL); nothing when the record has no such binding. */
 GLECMA_INTERNAL_API void glecma_env_mark_lexical(GLECMA_Agent * agent, GLECMA_Handle env, GLECMA_Handle name);
 
+/** @brief The [[OuterEnv]] of the environment `env`, as a word read now; undefined when it is none. Nothing is refused. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_env_outer_word(const GLECMA_Agent * agent, GLECMA_Value env);
+
 /** @brief The environment's [[OuterEnv]] (null for none), in a new handle. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_env_outer(GLECMA_Agent * agent, GLECMA_Handle env, GLECMA_Handle * out_outer,
     GLECMA_Failure * failure);
@@ -213,6 +216,11 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_env_has_binding(GLECMA_Agent * agent, G
  *  clause asserts it) and a TypeError for the global record. Answers true. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_env_create_mutable_binding(GLECMA_Agent * agent, GLECMA_Handle env,
     GLECMA_Handle name, bool deletable, GLECMA_Outcome * out, GLECMA_Failure * failure);
+
+/** @brief Creates every lexical binding named in `names`, a slot array of (atom, whether it is a const) pairs, or none
+ *  of them: a refusal changes nothing. No name may be bound already. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_env_create_lexical_bindings(GLECMA_Agent * agent, GLECMA_Handle env,
+    GLECMA_Handle names, GLECMA_Failure * failure);
 
 /** @brief CreateImmutableBinding (clauses 9.1.1.1.3, 9.1.1.4.3): an
  *  uninitialized immutable binding, strict when `strict`. The object record's

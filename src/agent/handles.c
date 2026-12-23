@@ -94,6 +94,45 @@ static bool owner_ok(const GLECMA_Agent * agent) {
   return agent != NULL && grcore_context_is_owner(agent->context);
 }
 
+/* A cap of the handles, as the agent was given it: a handle fault puts zero in the option's place while it is armed. */
+static uint64_t cap_of(const GLECMA_Agent * agent, GLECMA_Option option) {
+  return agent->fault.handles == 0 ? agent->options[option]
+      : option == GLECMA_OPTION_HANDLES ? agent->fault.handles_cap
+                                        : agent->fault.scopes_cap;
+}
+
+void glecma_agent_set_handle_fault(GLECMA_Agent * agent, GLECMA_FaultKind kind, uint64_t nth) {
+  if (agent->fault.handles != 0) {
+    agent->options[GLECMA_OPTION_HANDLES] = agent->fault.handles_cap;
+    agent->options[GLECMA_OPTION_HANDLE_SCOPE_DEPTH] = agent->fault.scopes_cap;
+  }
+  agent->fault.handles = kind == GLECMA_FAULT_NONE ? 0 : nth;
+  agent->fault.handles_kind = kind;
+  if (agent->fault.handles != 0) {
+    // Every handle and scope then meets its cap, so an unarmed agent pays nothing for the instrument.
+    agent->fault.handles_cap = agent->options[GLECMA_OPTION_HANDLES];
+    agent->fault.scopes_cap = agent->options[GLECMA_OPTION_HANDLE_SCOPE_DEPTH];
+    agent->options[GLECMA_OPTION_HANDLES] = 0;
+    agent->options[GLECMA_OPTION_HANDLE_SCOPE_DEPTH] = 0;
+  }
+}
+
+/* A handle or a scope that met its cap, `have` being how many there are: the cap's refusal, an armed fault's, or none. */
+static GLECMA_Result at_cap(GLECMA_Agent * agent, GLECMA_Option option, uint64_t have, GLECMA_Failure * failure) {
+  if (have >= cap_of(agent, option)) {
+    return option == GLECMA_OPTION_HANDLES
+        ? limit(failure, "handles", "The handle scope holds as many handles as the cap")
+        : limit(failure, "handle_scope_depth", "The handle scopes are nested as deep as the cap");
+  }
+  if (agent->fault.handles > 1) {
+    agent->fault.handles--;
+    return GLECMA_OK;
+  }
+  const GLECMA_FaultKind kind = (GLECMA_FaultKind)agent->fault.handles_kind;
+  glecma_agent_set_handle_fault(agent, GLECMA_FAULT_NONE, 0);
+  return glecma_alloc_fault_refuse(agent, kind, failure);
+}
+
 GLECMA_Result glecma_scope_open(GLECMA_Agent * agent, GLECMA_Failure * failure) {
   if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
     return GLECMA_ERR_INVALID;
@@ -102,7 +141,10 @@ GLECMA_Result glecma_scope_open(GLECMA_Agent * agent, GLECMA_Failure * failure) 
     return invalid(failure, "A NULL agent, or a thread that does not own it");
   }
   if ((uint64_t)agent->depth >= agent->options[GLECMA_OPTION_HANDLE_SCOPE_DEPTH]) {
-    return limit(failure, "handle_scope_depth", "The handle scopes are nested as deep as the cap");
+    const GLECMA_Result r = at_cap(agent, GLECMA_OPTION_HANDLE_SCOPE_DEPTH, agent->depth, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
   }
   if (agent->depth == agent->scope_capacity) {
     GLECMA_FaultKind fault = glecma_alloc_fault_take(agent);
@@ -194,7 +236,10 @@ GLECMA_Result glecma_handle_new(GLECMA_Agent * agent, GLECMA_Value value,
   }
   GLECMA_Scope * scope = &agent->scopes[agent->depth - 1];
   if ((uint64_t)scope->count >= agent->options[GLECMA_OPTION_HANDLES]) {
-    return limit(failure, "handles", "The handle scope holds as many handles as the cap");
+    const GLECMA_Result r = at_cap(agent, GLECMA_OPTION_HANDLES, scope->count, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
   }
   if (agent->slot_top == agent->slot_capacity) {
     GLECMA_FaultKind fault = glecma_alloc_fault_take(agent);
@@ -262,7 +307,7 @@ GLECMA_Result glecma_scope_close_escape(GLECMA_Agent * agent, GLECMA_Handle hand
     return invalid(failure, "The handle is not one of the top scope's");
   }
   GLECMA_Scope * parent = &agent->scopes[agent->depth - 2];
-  if ((uint64_t)parent->count >= agent->options[GLECMA_OPTION_HANDLES]) {
+  if ((uint64_t)parent->count >= cap_of(agent, GLECMA_OPTION_HANDLES)) {
     return limit(failure, "handles", "The parent scope holds as many handles as the cap");
   }
   GLECMA_Value value = agent->slots[slot_of(top, handle)];

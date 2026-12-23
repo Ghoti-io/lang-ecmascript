@@ -341,11 +341,12 @@ GLECMA_KernelStatus glecma_kernel_args_from_array(GLECMA_KernelCall * call) {
   }
   GLECMA_Agent * agent = call->agent;
   uint32_t length = 0;
-  if (glecma_value_is_array(agent, v) && glecma_array_length(agent, call->args[0], &length, NULL) != GLECMA_OK) {
-    length = 0;
-  }
   GLECMA_Handle list = GLECMA_NO_HANDLE;
-  GLECMA_Result r = glecma_slots_new(agent, length, &list, NULL);
+  GLECMA_Result r =
+      glecma_value_is_array(agent, v) ? glecma_array_length(agent, call->args[0], &length, NULL) : GLECMA_OK;
+  if (r == GLECMA_OK) {
+    r = glecma_slots_new(agent, length, &list, NULL);
+  }
   if (r != GLECMA_OK) {
     call->failure = r;
     return GLECMA_KSTATUS_RETRY_MEMORY;

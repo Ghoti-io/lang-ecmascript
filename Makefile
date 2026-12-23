@@ -466,7 +466,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-edition-properties check-test262-host check-test262-exec check-test262-builtins check-test262-builtins-whole check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
 .PHONY: check-node-builtins check-node-numbers check-node-strings check-node-arrays check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
-.PHONY: all install test test-full test-units test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
+.PHONY: all install test test-full test-units test-quiet test-build test-refusals-dense test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
 check-aliasing: ## Fail if -Wstrict-aliasing is not armed at level 1
@@ -867,7 +867,13 @@ test-units: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run every unit suite, ma
 	+@$(MAKE) --no-print-directory -k $(TORTURE_PARALLEL) unit-arms ARM_RUN=$(ARM_RUN)
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-arms.sh $(ARM_DIR) unit $(TEST_EXECUTABLES)
 
-test-full: test $(TORTURE_GATES) ## Everything `make test` runs, and the torture gates (needs RELOCATE_PREFIX)
+# The refusal sweeps of tests/unit/test_refusals.cpp through every place, where `make test` takes longer strides once a
+# program repeats itself.
+test-refusals-dense: $(APP_DIR)/testRefusals$(EXE_EXTENSION) ## Refuse the allocations, handles and scopes of whole programs one by one
+	+@GLECMA_TEST_DENSE=1 $(MAKE) --no-print-directory -k $(TORTURE_PARALLEL) $(foreach i,$(call arm-shards,testRefusals),arm-unit-testRefusals-$(i)) ARM_RUN=$(ARM_RUN)-dense
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-arms.sh $(BUILD_DIR)/arms/$(ARM_RUN)-dense unit $<
+
+test-full: test $(TORTURE_GATES) test-refusals-dense ## Everything `make test` runs, and the torture gates (needs RELOCATE_PREFIX)
 
 test-build: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TIMING_EXECUTABLES) ## Build the library and every test binary, and run nothing
 
@@ -940,6 +946,8 @@ TORTURE_SHARDS_testNumber := 4
 TORTURE_SHARDS_testRealm := 4
 TORTURE_SHARDS_testArraybuiltins := 2
 TORTURE_SHARDS_testViews := 2
+TORTURE_SHARDS_testRefusals := 16
+TORTURE_SHARDS_testLazy := 8
 # Arms at once when the caller gave no -j: one a processor, and no more than one a gigabyte of available memory.
 TORTURE_JOBS ?= $(shell awk -v n="$$(nproc 2>/dev/null || echo 1)" '/^MemAvailable:/ { g = int($$2 / 1048576); if (g < n) n = g } END { print (n < 1) ? 1 : n }' /proc/meminfo 2>/dev/null || echo 1)
 TORTURE_PARALLEL = $(if $(filter -j% --jobserver%,$(MAKEFLAGS)),,-j$(TORTURE_JOBS))

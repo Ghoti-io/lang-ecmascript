@@ -122,10 +122,13 @@ struct Machine {
   }
 
   // Compiles and runs a script; the value is its completion value.
-  // A fault kind and count refuse that allocation of the run (as in test_interp's sweep); a pause for memory is answered
-  // with the limit the world started with.
+  // A fault kind and count refuse that allocation of the run, or with `fault_handles` that handle or scope; a pause for
+  // memory is answered with the limit the world started with. A budget's refusal needs a budget: a world without one has
+  // kFaultBudget for the run, which nothing but the fault meets.
+  static constexpr uint64_t kFaultBudget = uint64_t{1} << 40;
+  bool fault_handles = false;
   uint64_t pauses = 0;
-  uint64_t fault_left = 0; // after a run with a fault: how many allocations short of it the run ended, 0 when it fired
+  uint64_t fault_left = 0; // after a run with a fault: how many allocations (or handles) short of it the run ended, 0 when it fired
   bool keep_pending = false; // leave the uncaught exception in the agent for the test to read
   bool resume_pauses = true; // false: a paused run is returned as it is, and the machine is done with
   bool opaque_natives = false; // the programs call natives that run script, whose C frames a poll sees
@@ -153,19 +156,29 @@ struct Machine {
     if (room != UINT64_MAX) {
       EXPECT_EQ(grcore_context_set_memory_bytes(w.ctx, grcore_context_memory_in_use(w.ctx) + room), GRCORE_OK);
     }
-    if (fault != GLECMA_FAULT_NONE) {
+    const uint64_t raised = limit == GRCORE_UNLIMITED && fault == GLECMA_FAULT_BUDGET ? kFaultBudget : limit;
+    if (fault == GLECMA_FAULT_BUDGET && grcore_context_memory_limit(w.ctx) == GRCORE_UNLIMITED) {
+      EXPECT_EQ(grcore_context_set_memory_bytes(w.ctx, raised), GRCORE_OK);
+    }
+    if (fault_handles) {
+      glecma_agent_set_handle_fault(w.agent, fault, fault_at);
+    } else if (fault != GLECMA_FAULT_NONE) {
       EXPECT_EQ(glecma_agent_set_alloc_fault(w.agent, fault, fault_at), GLECMA_OK);
     }
     out.result = grcore_run(w.ctx, glecma_agent_entry, w.agent, &out.outcome);
     pauses = 0;
     while (resume_pauses && out.result == GRCORE_OK && out.outcome == GRCORE_OUTCOME_PAUSED) {
       pauses++;
-      grcore_context_set_memory_bytes(w.ctx, limit);
+      grcore_context_set_memory_bytes(w.ctx, raised);
       out.result = grcore_resume(w.ctx, &out.outcome);
     }
     if (fault != GLECMA_FAULT_NONE) {
-      fault_left = w.agent->fault.countdown;
+      fault_left = fault_handles ? w.agent->fault.handles : w.agent->fault.countdown;
       (void)glecma_agent_set_alloc_fault(w.agent, GLECMA_FAULT_NONE, 0);
+      glecma_agent_set_handle_fault(w.agent, GLECMA_FAULT_NONE, 0);
+      if (raised != limit && out.outcome != GRCORE_OUTCOME_PAUSED) {
+        EXPECT_EQ(grcore_context_set_memory_bytes(w.ctx, limit), GRCORE_OK);
+      }
     }
     out.reason = glecma_interp_reason(w.agent);
     // The host-C-frame statistic: no poll of a program that calls no opaque native sees a declared C segment.

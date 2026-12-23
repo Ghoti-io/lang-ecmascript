@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -1774,7 +1774,7 @@
+           return P_DONE_NATIVE;
+         }
+         if (pending) {
+-          *out_requested = true;
++          *out_requested = false;
+           s = take_request(r, step, &callee, &args);
+           if (s == GLECMA_OK) {
+             s = glecma_handle_new(agent, GLECMA_UNDEFINED, &this_value, NULL);

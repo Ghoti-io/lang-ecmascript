@@ -233,9 +233,11 @@ typedef enum {
   GLECMA_FAULT_NONE = 0,
   /** The heap's allocation answers out of memory, as when the allocator returns NULL. */
   GLECMA_FAULT_OOM,
-  /** The context's memory budget is squeezed to what is in use for one probe
-   *  allocation, which it refuses (the context's refusal count rises), and
-   *  the heap's allocation answers a limit naming `memory`. */
+  /** The context's memory budget refuses one probe allocation, larger than
+   *  the whole of it (the context's refusal count rises), and the heap's
+   *  allocation answers a limit naming `memory`: in a run, a pause, after
+   *  which the step runs again. A run that has no budget ends as an internal
+   *  error instead, for it has nothing to refuse by. */
   GLECMA_FAULT_BUDGET,
 } GLECMA_FaultKind;
 
@@ -254,6 +256,17 @@ typedef enum {
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_agent_set_alloc_fault(GLECMA_Agent * agent, GLECMA_FaultKind kind,
     uint64_t nth);
+
+/**
+ * @brief A test instrument: the `nth` (1-based) handle or scope from now is
+ *   refused as `kind` says, once, as if the handle stack or the scope stack
+ *   had to grow for it. Any handle may be the one that does, so an operation
+ *   must be right whichever it is; the growths alone are too few to show it.
+ *   `GLECMA_FAULT_NONE` or an `nth` of zero disarms it. It costs an unarmed
+ *   agent nothing. Owner thread only; the agent's caps on handles and scopes
+ *   must not be read or set while it is armed.
+ */
+GLECMA_INTERNAL_API void glecma_agent_set_handle_fault(GLECMA_Agent * agent, GLECMA_FaultKind kind, uint64_t nth);
 
 /** @brief Whether the last fault armed fired on a data block's bytes: then the
  *  operation ends in a RangeError and not in a refusal. */
