@@ -240,6 +240,32 @@ static inline void glecma_raw_fill(const GLECMA_Agent * agent, const GLECMA_Witn
   }
 }
 
+/** @brief Copies `n` bytes at a checked position to memory that is no buffer's, and ::glecma_raw_write from it. */
+static inline void glecma_raw_read(const GLECMA_Agent * agent, const GLECMA_Witness * w, size_t position, uint8_t * out,
+    size_t n) {
+  if (n == 0) {
+    return;
+  }
+  const uint8_t * s = glecma_buffer_at(agent, w, position, 1);
+  if (w->shared) {
+    (void)grcore_shared_copy(out, s, n, 1);
+  } else {
+    memcpy(out, s, n);
+  }
+}
+static inline void glecma_raw_write(const GLECMA_Agent * agent, const GLECMA_Witness * w, size_t position,
+    const uint8_t * bytes, size_t n) {
+  if (n == 0) {
+    return;
+  }
+  uint8_t * d = glecma_buffer_at(agent, w, position, 1);
+  if (w->shared) {
+    (void)grcore_shared_copy(d, bytes, n, 1);
+  } else {
+    memcpy(d, bytes, n);
+  }
+}
+
 /** @brief The position an access would really touch: what ::glecma_buffer_at does with a position no check let through,
  *  for the masking test. SIZE_MAX for the pad. */
 GLECMA_INTERNAL_API size_t glecma_buffer_probe(const GLECMA_Agent * agent, const GLECMA_Witness * w, size_t position,

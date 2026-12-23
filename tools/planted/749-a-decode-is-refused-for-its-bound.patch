@@ -1,0 +1,14 @@
+--- a/src/interp/kernel_codec.c
++++ b/src/interp/kernel_codec.c
+@@ -318,7 +318,10 @@
+     }
+     p = glecma_progress_of(call->agent, word_of(call, call->result));
+     p->kernel = PROGRESS_DECODE;
+-    p->phase = answer == GLECMA_BLOCK_DONE ? PHASE_STORE : PHASE_COUNT;
++    if (answer != GLECMA_BLOCK_DONE) {
++      return block_not_had(call, answer);
++    }
++    p->phase = PHASE_STORE;
+     if (answer == GLECMA_BLOCK_DONE) {
+       glecma_progress_set_out(call->agent, p, word_of(call, buffer));
+     }

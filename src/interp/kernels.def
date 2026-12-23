@@ -251,3 +251,7 @@ GLECMA_KERNEL(dataview_get_byte_length, glecma_kernel_dataview_get_byte_length, 
 GLECMA_KERNEL(dataview_get_byte_offset, glecma_kernel_dataview_get_byte_offset, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
 GLECMA_KERNEL(dataview_get, glecma_kernel_dataview_get, BOUNDED, NONE, 4, ALLOC, OBJECT, NONE)
 GLECMA_KERNEL(dataview_set, glecma_kernel_dataview_set, BOUNDED, NONE, 5, ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(uint8array_to_base64, glecma_kernel_uint8array_to_base64, INCREMENTAL, BYTES, 4, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(uint8array_to_hex, glecma_kernel_uint8array_to_hex, INCREMENTAL, BYTES, 2, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(uint8array_from_base64, glecma_kernel_uint8array_from_base64, INCREMENTAL, STRING_CODE_UNITS, 6, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(uint8array_from_hex, glecma_kernel_uint8array_from_hex, INCREMENTAL, STRING_CODE_UNITS, 4, THROW | ALLOC, OBJECT, OBJECT)

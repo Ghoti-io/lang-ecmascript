@@ -715,9 +715,15 @@ P	%Uint8Array%	length	--c	num 3
 P	%Uint8Array%	name	--c	str Uint8Array
 P	%Uint8Array%	prototype	---	obj %Uint8Array.prototype%
 P	%Uint8Array%	BYTES_PER_ELEMENT	---	num 1
+P	%Uint8Array%	fromBase64	w-c	fn name=fromBase64 length=1 ctor=0
+P	%Uint8Array%	fromHex	w-c	fn name=fromHex length=1 ctor=0
 OBJ	%Uint8Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
 P	%Uint8Array.prototype%	constructor	w-c	obj %Uint8Array%
 P	%Uint8Array.prototype%	BYTES_PER_ELEMENT	---	num 1
+P	%Uint8Array.prototype%	toBase64	w-c	fn name=toBase64 length=0 ctor=0
+P	%Uint8Array.prototype%	setFromBase64	w-c	fn name=setFromBase64 length=1 ctor=0
+P	%Uint8Array.prototype%	toHex	w-c	fn name=toHex length=0 ctor=0
+P	%Uint8Array.prototype%	setFromHex	w-c	fn name=setFromHex length=1 ctor=0
 OBJ	%Uint8ClampedArray%	proto=%TypedArray%	callable=1	ctor=1
 P	%Uint8ClampedArray%	length	--c	num 3
 P	%Uint8ClampedArray%	name	--c	str Uint8ClampedArray

@@ -25,7 +25,7 @@ WM	WeakMap (incl. getOrInsert), WeakSet	24.3, 24.4	WeakMap, WeakSet	pending		9
 WR	WeakRef, FinalizationRegistry	26.1, 26.2, 9.9 to 9.13	WeakRef, FinalizationRegistry	pending		9
 RX	RegExp, RegExp string iterator, RegExp.escape, Annex B compile; extension: legacy statics	22.2, B.2.4	RegExp, RegExpStringIteratorPrototype; annexB: RegExp	pending		10
 AB	ArrayBuffer (resizable, transfer)	25.1	ArrayBuffer	done	arraybuffer_get_byte_length,arraybuffer_get_detached,arraybuffer_get_max_byte_length,arraybuffer_get_resizable,arraybuffer_is_view	11
-TA	%TypedArray%, the twelve constructors, Uint8Array base64/hex	23.2, 23.3	TypedArray, TypedArrayConstructors, Uint8Array; annexB: TypedArrayConstructors	started	typedarray_get_buffer,typedarray_get_byte_length,typedarray_get_byte_offset,typedarray_get_length,typedarray_get_to_string_tag	11
+TA	%TypedArray%, the twelve constructors, Uint8Array base64/hex	23.2, 23.3	TypedArray, TypedArrayConstructors, Uint8Array; annexB: TypedArrayConstructors	done	typedarray_get_buffer,typedarray_get_byte_length,typedarray_get_byte_offset,typedarray_get_length,typedarray_get_to_string_tag	11
 DV	DataView	25.3	DataView	done	dataview_get_buffer,dataview_get_byte_length,dataview_get_byte_offset	11
 D	Date, Annex B getYear/setYear/toGMTString	21.4, B.2.3	Date; annexB: Date	pending		12
 SB	SharedArrayBuffer (growable)	25.2	SharedArrayBuffer	pending		13

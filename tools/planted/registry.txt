@@ -676,3 +676,6 @@
 602|a-dataview-ignores-the-order|a DataView's accessors use the host's order whatever is asked|602-a-dataview-ignores-the-order.patch|test-quiet
 620|a-dataviews-extent-is-zero-out-of-bounds|the length and offset of a DataView out of bounds are 0, as a typed array's, instead of an error|620-a-dataviews-extent-is-zero-out-of-bounds.patch|test-quiet
 748|a-dataview-reads-past-its-end|an element of a DataView is looked for in its buffer and not in the view|748-a-dataview-reads-past-its-end.patch|test-quiet
+609|a-decode-goes-on-past-a-shorter-target|a decode whose target became shorter between two steps goes on, and counts bytes it did not write|609-a-decode-goes-on-past-a-shorter-target.patch|test-quiet
+749|a-decode-is-refused-for-its-bound|a decode is refused for the most its text could come to, before the text is read|749-a-decode-is-refused-for-its-bound.patch|test-quiet
+750|a-text-error-drops-what-stood-before-it|setFromHex and setFromBase64 write nothing when the text has an error|750-a-text-error-drops-what-stood-before-it.patch|test-quiet

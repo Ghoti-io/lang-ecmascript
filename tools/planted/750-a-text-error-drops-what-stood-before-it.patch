@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_codec.c
++++ b/src/interp/kernel_codec.c
+@@ -230,7 +230,7 @@
+     p->kernel = PROGRESS_DECODE;
+     *(Decoder *)(void *)glecma_progress_bytes(p) = d;
+   }
+-  if (status != GLECMA_KSTATUS_RETRY_MEMORY) {
++  if (status != GLECMA_KSTATUS_RETRY_MEMORY && status != GLECMA_KSTATUS_THREW) {
+     target_put(call, operand(call, t->view), at, piece, room); // before an error too (clause 23.3.2.1)
+   }
+   return status;

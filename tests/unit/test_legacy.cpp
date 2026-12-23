@@ -188,7 +188,10 @@ TEST(Legacy, ForwardersAreSeenThroughAndOtherBuiltinsAreNot) {
       "new Int8Array(4).includes(9, {valueOf: cb})",
       "new Int8Array(4).indexOf(9, {valueOf: cb})",
       "new Int8Array(4).lastIndexOf(9, {valueOf: cb})",
-      "new DataView(new ArrayBuffer(8), {valueOf: cb})"};
+      "new DataView(new ArrayBuffer(8), {valueOf: cb})",
+      "Uint8Array.fromBase64('', Object.defineProperty({}, 'alphabet', {get: cb}))",
+      "new Uint8Array(4).setFromBase64('', Object.defineProperty({}, 'alphabet', {get: cb}))",
+      "new Uint8Array(4).toBase64(Object.defineProperty({}, 'alphabet', {get: cb}))"};
   for (const char * call : seen) {
     Machine m;
     EXPECT_EQ(Ev(m, std::string("var seen = 'unset'; function cb() { seen = cb.caller; return 0; } function f() { try { ") +

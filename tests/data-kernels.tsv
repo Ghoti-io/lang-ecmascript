@@ -174,3 +174,7 @@ dataview_get_byte_length	string_pair	1000	200
 dataview_get_byte_offset	string_pair	1000	200
 dataview_get	string_pair	1000	200
 dataview_set	string_pair	1000	200
+uint8array_to_base64	bytes_encode	1000000	200
+uint8array_to_hex	bytes_encode	1000000	200
+uint8array_from_base64	measured_decode	1000000	200
+uint8array_from_hex	measured_decode	1000000	200

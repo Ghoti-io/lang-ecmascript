@@ -6800,6 +6800,112 @@ function builtin_typed_array_values(thisv, newTarget, callee, data) {
   return %Routine("array_iterator", thisv, data + 3);
 }
 
+// ---- Uint8Array in base64 and hexadecimal (clause 23.3) --------------------------------------------------------------
+//
+// The options are read here, and may run script, before a kernel measures the view. The kernels work in increments.
+
+// ValidateUint8Array (clause 23.3.3.1), which asks nothing of the buffer.
+function _routine_uint8_array_validate(O) {
+  if (%typedarray_kind(O) !== 1) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+}
+
+// GetOptionsObject (clause 7.3.36) and the option `alphabet`: whether it is base64url.
+function _routine_base64_url(options) {
+  if (options === undefined) {
+    return false;
+  }
+  if ((typeof options !== "object" || options === null) && typeof options !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const alphabet = options.alphabet;
+  if (alphabet === undefined || alphabet === "base64") {
+    return false;
+  }
+  if (alphabet !== "base64url") {
+    %Throw("CODEC_OPTION");
+  }
+  return true;
+}
+
+// The option `lastChunkHandling`, read after it, as the kernel's number.
+function _routine_base64_last_chunk(options) {
+  const handling = options === undefined ? undefined : options.lastChunkHandling;
+  if (handling === undefined || handling === "loose") {
+    return 0;
+  }
+  if (handling === "strict") {
+    return 1;
+  }
+  if (handling !== "stop-before-partial") {
+    %Throw("CODEC_OPTION");
+  }
+  return 2;
+}
+
+// A Uint8Array of this realm over a buffer no script has seen.
+function _routine_uint8_array_over(buffer) {
+  return %typedarray_create(1, buffer, 0, %arraybuffer_length(buffer), %Get("%Uint8Array.prototype%"));
+}
+
+// The { read, written } of the methods that write in a view.
+function _routine_codec_counts(counts) {
+  return { read: %Ordinary("ListGet", counts, 0), written: %Ordinary("ListGet", counts, 1) };
+}
+
+// Uint8Array.fromBase64 (clause 23.3.1.1), which has no use for its receiver.
+function builtin_uint8_array_from_base64(thisv, newTarget, callee, data, args, string, options) {
+  if (typeof string !== "string") {
+    %Throw("CODEC_STRING");
+  }
+  const url = %Routine("base64_url", options);
+  const last = %Routine("base64_last_chunk", options);
+  return %Routine("uint8_array_over", %uint8array_from_base64(string, url, last, undefined, %Get("%ArrayBuffer.prototype%"), undefined));
+}
+
+// Uint8Array.fromHex (clause 23.3.1.2).
+function builtin_uint8_array_from_hex(thisv, newTarget, callee, data, args, string) {
+  if (typeof string !== "string") {
+    %Throw("CODEC_STRING");
+  }
+  return %Routine("uint8_array_over", %uint8array_from_hex(string, undefined, %Get("%ArrayBuffer.prototype%"), undefined));
+}
+
+// Uint8Array.prototype.setFromBase64 (clause 23.3.2.1).
+function builtin_uint8_array_set_from_base64(thisv, newTarget, callee, data, args, string, options) {
+  %Routine("uint8_array_validate", thisv);
+  if (typeof string !== "string") {
+    %Throw("CODEC_STRING");
+  }
+  const url = %Routine("base64_url", options);
+  const last = %Routine("base64_last_chunk", options);
+  return %Routine("codec_counts", %uint8array_from_base64(string, url, last, thisv, undefined, undefined));
+}
+
+// Uint8Array.prototype.setFromHex (clause 23.3.2.2).
+function builtin_uint8_array_set_from_hex(thisv, newTarget, callee, data, args, string) {
+  %Routine("uint8_array_validate", thisv);
+  if (typeof string !== "string") {
+    %Throw("CODEC_STRING");
+  }
+  return %Routine("codec_counts", %uint8array_from_hex(string, thisv, undefined, undefined));
+}
+
+// Uint8Array.prototype.toBase64 (clause 23.3.2.3).
+function builtin_uint8_array_to_base64(thisv, newTarget, callee, data, args, options) {
+  %Routine("uint8_array_validate", thisv);
+  const url = %Routine("base64_url", options);
+  const omit = options === undefined ? false : !!options.omitPadding;
+  return %uint8array_to_base64(thisv, url, omit, undefined);
+}
+
+// Uint8Array.prototype.toHex (clause 23.3.2.4).
+function builtin_uint8_array_to_hex(thisv) {
+  %Routine("uint8_array_validate", thisv);
+  return %uint8array_to_hex(thisv, undefined);
+}
+
 // ---- DataView (clause 25.3) ------------------------------------------------------------------------------------------
 
 // The constructor (clause 25.3.2.1). The buffer is measured again after the prototype is read.

@@ -60,7 +60,7 @@ TEST(TypedArray, TheObjects) {
   const Case cases[] = {
       {"all.map(function (C) { return C.name + C.length + C.BYTES_PER_ELEMENT + C.prototype.BYTES_PER_ELEMENT; }).join()",
           "Int8Array311,Uint8Array311,Uint8ClampedArray311,Int16Array322,Uint16Array322,Int32Array344,Uint32Array344,BigInt64Array388,BigUint64Array388,Float16Array322,Float32Array344,Float64Array388"},
-      {"all.every(function (C) { return Object.getPrototypeOf(C) === TA && Object.getPrototypeOf(C.prototype) === TP && C.prototype.constructor === C && Reflect.ownKeys(C).join() === 'length,name,prototype,BYTES_PER_ELEMENT' && Reflect.ownKeys(C.prototype).join() === 'constructor,BYTES_PER_ELEMENT'; })", "true"},
+      {"all.every(function (C) { return Object.getPrototypeOf(C) === TA && Object.getPrototypeOf(C.prototype) === TP && C.prototype.constructor === C && Reflect.ownKeys(C).join() === 'length,name,prototype,BYTES_PER_ELEMENT' + (C === Uint8Array ? ',fromBase64,fromHex' : '') && Reflect.ownKeys(C.prototype).join() === 'constructor,BYTES_PER_ELEMENT' + (C === Uint8Array ? ',toBase64,setFromBase64,toHex,setFromHex' : ''); })", "true"},
       {"TA.name + TA.length + (TP.constructor === TA) + (TA[Symbol.species] === TA) + (TP.toString === Array.prototype.toString) + (Object.getPrototypeOf(TA) === Function.prototype)", "TypedArray0truetruetruetrue"},
       {"new TA()", "TypeError"}, {"TA()", "TypeError"}, {"Reflect.construct(TA, [], Int8Array)", "TypeError"}, {"new (class extends TA {})", "TypeError"},
       {"all.map(function (C) { try { return C(1); } catch (e) { return e.name; } }).join('') === 'TypeError'.repeat(12)", "true"},
@@ -301,7 +301,10 @@ const char * const kOperations[] = {"new Int8Array(5000)", "new Int16Array(src)"
     "new Int16Array([1, 2, 3]).reverse()", "new Int16Array([1, 2, 3]).fill(4, 1)", "new Int16Array([1, 2, 3]).copyWithin(1, 0)", "new Int16Array(src).sort()", "new Int8Array([3, 1, 2]).sort()",
     "new Int8Array([3, 1, 2]).sort(function (x, y) { return x - y; })", "src.slice(5, 9)", "src.subarray(5, 9)", "new Int8Array([1, 2]).with(0, 5)", "new Int8Array([1, 2]).toReversed()",
     "new Int16Array(src).toSorted()", "(function () { var t = new Int8Array(4); t.set([1, {valueOf: function () { return 2; }}], 1); return t; })()", "[new Int8Array([1, 2, 3]).join('ab')]",
-    "new Int8Array([1, 2]).map(function (x) { return x + 1; })", "new Int8Array([1, 2]).filter(function (x) { return x > 1; })", "[...new Int8Array([1, 2]).entries()].flat()", "[new Int8Array([1, 2]).toLocaleString()]"};
+    "new Int8Array([1, 2]).map(function (x) { return x + 1; })", "new Int8Array([1, 2]).filter(function (x) { return x > 1; })", "[...new Int8Array([1, 2]).entries()].flat()", "[new Int8Array([1, 2]).toLocaleString()]",
+    // The texts, longer than a step of their kernels.
+    "Uint8Array.fromBase64(text)", "Uint8Array.fromHex(text)", "src.toHex()", "big.toBase64()", "(function () { var t = new Uint8Array(4000); t.setFromBase64(text); return t; })()",
+    "(function () { var t = new Uint8Array(4000); t.setFromHex(text); return t; })()", "(function () { var t = new Uint8Array(3); try { t.setFromHex('01!!'); } catch (e) { if (e.name !== 'SyntaxError') throw e; } return t; })()"};
 
 std::string operation(const char * call) {
   return std::string("var r, tries = 0; function f() { var a = ") + call +
@@ -313,7 +316,7 @@ Copies<Machine> operation_machines() {
   config.reserve = 0;
   return Copies<Machine>([config] {
     auto m = std::make_unique<Machine>(config);
-    Eval(*m, std::string(kPrelude) + "var src = new Uint8Array(3000); src[7] = 9; 0;");
+    Eval(*m, std::string(kPrelude) + "var src = new Uint8Array(3000); src[7] = 9; var big = new Uint8Array(5000), text = 'abcd'.repeat(1300); 0;");
     return m;
   });
 }

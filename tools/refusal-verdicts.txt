@@ -182,6 +182,10 @@ kernel dataview_get_byte_length	pure	reads its operands and makes one result
 kernel dataview_get_byte_offset	pure	reads its operands and makes one result
 kernel dataview_get	pure	reads its operands and makes one result
 kernel dataview_set	last	the answer's handle is made before the store
+kernel uint8array_to_base64	resumes	the text so far is in the kernel's record, which a step moves on when all it needs has been had
+kernel uint8array_to_hex	resumes	the text so far is in the kernel's record, which a step moves on when all it needs has been had
+kernel uint8array_from_base64	resumes	the decoder's state is in the kernel's record, and a step writes when all it needs has been had
+kernel uint8array_from_hex	resumes	the decoder's state is in the kernel's record, and a step writes when all it needs has been had
 instruction Break	pure	registers only, or one result
 instruction Mov	pure	registers only, or one result
 instruction LoadUndefined	pure	registers only, or one result

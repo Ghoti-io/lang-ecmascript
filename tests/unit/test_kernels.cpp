@@ -322,13 +322,15 @@ const std::vector<const char *> * elements_row(const Row & row) {
       {"typedarray_reverse", {"T"}},
       {"typedarray_search", {"T", "7", "0", "1000000", "1"}},
       {"typedarray_sort", {"T"}},
+      {"uint8array_to_base64", {"T", "F", "F", "U"}},
+      {"uint8array_to_hex", {"T", "U"}},
   };
   const auto found = list.find(row.id);
   return found == list.end() ? nullptr : &found->second;
 }
 
 // The arguments of a text_ or measured_ row: the string repeats `unit` and ends in `last`, and each argument is that string
-// again (T), `undefined` (U), or the Number of its digits.
+// again (T), `undefined` (U), null (N), or the Number of its digits.
 struct TextRow {
   const char * kernel;
   char16_t unit, last;
@@ -351,6 +353,8 @@ const TextRow * text_row(const Row & row) {
       {"string_normalize", u'\u00E9', u'\u00E9', {"T", "1", "U"}},
       {"string_case_map", u'\u0100', u'\u0100', {"T", "U", "U"}},
       {"string_collate", u'a', u'a', {"T", "T", "U"}},
+      {"uint8array_from_base64", u'A', u'A', {"T", "U", "0", "U", "N", "U"}},
+      {"uint8array_from_hex", u'A', u'A', {"T", "U", "N", "U"}},
   };
   if (elements_row(row) != nullptr) {
     return nullptr;
@@ -419,7 +423,7 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
     GLECMA_BlockAnswer answer = GLECMA_BLOCK_REFUSED;
     EXPECT_EQ(glecma_array_buffer_create(agent, GLECMA_NO_HANDLE, row.units, row.units * 4u, &h, &answer, nullptr), GLECMA_OK);
     EXPECT_EQ(answer, GLECMA_BLOCK_DONE);
-    if (row.id.rfind("typedarray_", 0) == 0) { // a view of all of it
+    if (row.id.rfind("arraybuffer_", 0) != 0) { // a view of all of it
       GLECMA_Handle view = GLECMA_NO_HANDLE;
       EXPECT_EQ(glecma_typed_array_create(agent, GLECMA_NO_HANDLE, GLECMA_KIND_UINT8, h, 0, GLECMA_VIEW_TRACKS, &view, nullptr), GLECMA_OK);
       return view;
@@ -549,6 +553,8 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
       s.emit(GLECMA_OP_LoadThis, {static_cast<int64_t>(i)});
     } else if (a[0] == 'U') {
       s.emit(GLECMA_OP_LoadUndefined, {static_cast<int64_t>(i)});
+    } else if (a[0] == 'N') {
+      s.emit(GLECMA_OP_LoadNull, {static_cast<int64_t>(i)});
     } else {
       s.emit(GLECMA_OP_LoadInt, {static_cast<int64_t>(i), std::stoll(a)}, 4);
     }
@@ -700,8 +706,8 @@ TEST(Kernels, ARunRefusedPartWayAnswersHowFarItCame) {
 TEST(Kernels, AStringKernelStopsWithinItsBoundOnTextAtTheCap) {
   for (const Row & row : rows()) {
     if (text_row(row) == nullptr || row.id == "string_from_units" || row.id == "string_trim" || row.id == "string_repeat" ||
-        row.id == "string_pad" || row.id == "string_html") {
-      continue; // a list, or a result past the cap or text of its own, which the suite of the built-ins has
+        row.id == "string_pad" || row.id == "string_html" || row.id.rfind("uint8array_", 0) == 0) {
+      continue; // a list, or a result past the cap or text of its own, which other suites have
     }
     const bool wide = row.id == "string_is_well_formed" || row.id == "string_to_well_formed" || row.id == "string_case_map" ||
         row.id == "string_normalize";

@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_codec.c
++++ b/src/interp/kernel_codec.c
+@@ -211,7 +211,7 @@
+   const uint64_t at = decoder_written(&d, t);
+   const Stepped stepped = decoder_step(&d, t, operand(call, 0), piece, spent);
+   const size_t had = (size_t)(decoder_written(&d, t) - at);
+-  const size_t room = target_room(&w, at, had);
++  const size_t room = had;
+   GLECMA_KernelStatus status = GLECMA_KSTATUS_MORE;
+   if (room < had) {
+     status = counts(call, decoder_read(&d, t), at + room); // the target became shorter, and is full

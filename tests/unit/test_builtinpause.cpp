@@ -438,6 +438,13 @@ const LongWalk long_walks[] = {
     {"var a = new Uint8Array(9000); a[0] = 7;", "a.sort()[8999]", "7", 4},
     {"var a = new Int16Array(9000); a[0] = 7;", "a.sort()[8999]", "7", 8},
     {"var a = new Int16Array(9000); a[8] = 7;", "a.copyWithin(1, 0)[9]", "7", 2},
+    // The texts of a Uint8Array, a step of a kernel at a time.
+    {"var a = new Uint8Array(12000); a[11999] = 7;", "var r = a.toBase64(); r.length + r.slice(-4)", "16000AAAH", 2},
+    {"var a = new Uint8Array(12000); a[11999] = 7;", "var r = a.toHex(); r.length + r.slice(-4)", "240000007", 2},
+    {"var a = s.slice(0, 9000);", "var r = Uint8Array.fromBase64(a); r.length + '/' + r[6749] + '/' + r.buffer.byteLength", "6750/117/6750", 2},
+    {"var a = s.slice(0, 9000);", "var r = Uint8Array.fromHex(a); r.length + '/' + r[4499]", "4500/17", 2},
+    {"var a = s.slice(0, 9000), b = new Uint8Array(6748);", "var r = b.setFromBase64(a); r.read + '/' + r.written + '/' + b[6746] + '/' + b[6747]", "8996/6747/117/0", 2},
+    {"var a = s.slice(0, 9000), b = new Uint8Array(4400);", "var r = b.setFromHex(a); r.read + '/' + r.written + '/' + b[4399]", "8800/4400/17", 2},
     {"var a = [s, t, s, t];", "a.join(s).length", "917504", 200},
     {"var a = [s + 'b', t + 'a'];", "a.sort()[0] === t + 'a'", "true", 30},
     // Those of a sparse array, whose indices are put in order.

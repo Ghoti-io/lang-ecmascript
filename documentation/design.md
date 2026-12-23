@@ -5285,6 +5285,20 @@ passes through a floating register. The getters `byteLength` and `byteOffset` th
 Each accessor has a fast path that gives the same kernel the arguments as they are; the kernel declines, before any effect, an index
 that is not an integer inside the view, an order that is not a Boolean or absent, and a value that has still to be converted.
 
+**Base64 and hexadecimal.** The six methods of `Uint8Array` (clause 23.3) are units that check the receiver and the text, read and check the
+options, and give the rest to four incremental kernels of `src/interp/kernel_codec.c`. The alphabets, the white space and the rules of the last
+group are `cutil`'s, whose resumable decoder is written to the edition's FromBase64 and FromHex; one call looks at 4096 characters, or encodes 4098 bytes,
+whole groups of three. What goes in and out of a view passes through the stack, so the element layer alone touches the buffer.
+
+A text of one step is decoded before anything is made. A longer one is given a buffer of the most it can come to, which no script has seen, and
+that is cut to size at the end. Where such a buffer cannot be had, or is past `buffer_bytes`, the bytes are counted first and the text is gone over again: so
+an error of the text comes before one of the length, and a text that is mostly white space is not refused for its length. `setFromBase64` and `setFromHex` write what stood
+before an error, as the edition says.
+
+A pause between two steps may run other code, so each step looks at the view again. A decode whose target became shorter ends there, as if it were full, and
+says how much it wrote; an encode whose source became shorter is the TypeError of a view out of bounds. No program can see either without a host that
+runs code in a pause.
+
 **Cells.** `typedarray_prototype_initial` is valid while each of the thirteen prototypes has the properties and the prototype the realm
 was made with. `typedarray_species` is valid while `%TypedArray%[Symbol.species]`, `ArrayBuffer[Symbol.species]` and the `constructor` of the twelve prototypes and
 of `ArrayBuffer.prototype` are the realm's, and the twelve constructors still inherit the first: one that is given a `@@species` of its own,

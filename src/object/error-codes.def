@@ -178,3 +178,7 @@ GLECMA_ECODE(TYPED_ARRAY_TOO_SHORT, 0x4FF, TYPE, "the constructor made a typed a
 GLECMA_ECODE(TYPED_ARRAY_OFFSET, 0x500, RANGE, "the elements do not fit at that offset")
 GLECMA_ECODE(VIEW_START, 0x501, RANGE, "the offset is outside the buffer")
 GLECMA_ECODE(VIEW_INDEX, 0x502, RANGE, "the element at that offset is not inside the view")
+GLECMA_ECODE(CODEC_STRING, 0x503, TYPE, "the argument must be a string")
+GLECMA_ECODE(CODEC_OPTION, 0x504, TYPE, "the option must be one of the names it can have")
+GLECMA_ECODE(BASE64_SYNTAX, 0x505, SYNTAX, "the string is not valid base64")
+GLECMA_ECODE(HEX_SYNTAX, 0x506, SYNTAX, "the string is not valid hexadecimal")
