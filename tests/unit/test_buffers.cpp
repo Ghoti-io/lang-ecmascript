@@ -473,7 +473,7 @@ TEST(BufferElements, TheKindsAreTheTablesOwn) {
     EXPECT_EQ(glecma_kind_width(static_cast<GLECMA_ElementKind>(k)), widths[k]) << k;
     EXPECT_EQ(glecma_kind_is_big(static_cast<GLECMA_ElementKind>(k)), k == 7 || k == 8) << k;
   }
-#define GLECMA_ELEMENT_KIND(id, name, bytes, big) EXPECT_EQ(glecma_kind_is_big(GLECMA_KIND_##id), big) << name;
+#define GLECMA_ELEMENT_KIND(id, name, constructor, bytes, big) EXPECT_EQ(glecma_kind_is_big(GLECMA_KIND_##id), big) << name;
 #include "buffer/kinds.def"
 #undef GLECMA_ELEMENT_KIND
 }

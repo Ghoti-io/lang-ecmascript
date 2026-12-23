@@ -18,18 +18,19 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  *
  * The element types of a typed array (clause 23.2, Table 71), in the table's order, and what a DataView reads:
- * GLECMA_ELEMENT_KIND(id, "constructor name", bytes, big), where `big` says the elements are BigInts.
+ * GLECMA_ELEMENT_KIND(id, "constructor name", INTRINSIC, bytes, big), where INTRINSIC is the constructor's row of
+ * intrinsics.def and `big` says the elements are BigInts.
  */
 
-GLECMA_ELEMENT_KIND(INT8, "Int8Array", 1, false)
-GLECMA_ELEMENT_KIND(UINT8, "Uint8Array", 1, false)
-GLECMA_ELEMENT_KIND(UINT8_CLAMPED, "Uint8ClampedArray", 1, false)
-GLECMA_ELEMENT_KIND(INT16, "Int16Array", 2, false)
-GLECMA_ELEMENT_KIND(UINT16, "Uint16Array", 2, false)
-GLECMA_ELEMENT_KIND(INT32, "Int32Array", 4, false)
-GLECMA_ELEMENT_KIND(UINT32, "Uint32Array", 4, false)
-GLECMA_ELEMENT_KIND(BIGINT64, "BigInt64Array", 8, true)
-GLECMA_ELEMENT_KIND(BIGUINT64, "BigUint64Array", 8, true)
-GLECMA_ELEMENT_KIND(FLOAT16, "Float16Array", 2, false)
-GLECMA_ELEMENT_KIND(FLOAT32, "Float32Array", 4, false)
-GLECMA_ELEMENT_KIND(FLOAT64, "Float64Array", 8, false)
+GLECMA_ELEMENT_KIND(INT8, "Int8Array", INT_8_ARRAY, 1, false)
+GLECMA_ELEMENT_KIND(UINT8, "Uint8Array", UINT_8_ARRAY, 1, false)
+GLECMA_ELEMENT_KIND(UINT8_CLAMPED, "Uint8ClampedArray", UINT_8_CLAMPED_ARRAY, 1, false)
+GLECMA_ELEMENT_KIND(INT16, "Int16Array", INT_16_ARRAY, 2, false)
+GLECMA_ELEMENT_KIND(UINT16, "Uint16Array", UINT_16_ARRAY, 2, false)
+GLECMA_ELEMENT_KIND(INT32, "Int32Array", INT_32_ARRAY, 4, false)
+GLECMA_ELEMENT_KIND(UINT32, "Uint32Array", UINT_32_ARRAY, 4, false)
+GLECMA_ELEMENT_KIND(BIGINT64, "BigInt64Array", BIG_INT_64_ARRAY, 8, true)
+GLECMA_ELEMENT_KIND(BIGUINT64, "BigUint64Array", BIG_UINT_64_ARRAY, 8, true)
+GLECMA_ELEMENT_KIND(FLOAT16, "Float16Array", FLOAT_16_ARRAY, 2, false)
+GLECMA_ELEMENT_KIND(FLOAT32, "Float32Array", FLOAT_32_ARRAY, 4, false)
+GLECMA_ELEMENT_KIND(FLOAT64, "Float64Array", FLOAT_64_ARRAY, 8, false)

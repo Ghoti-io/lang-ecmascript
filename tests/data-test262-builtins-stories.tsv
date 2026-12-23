@@ -78,3 +78,5 @@ test/built-ins/Array/prototype/findLastIndex/predicate-is-not-callable-throws.js
 test/built-ins/Array/prototype/sort/comparefn-nonfunction-call-throws.js	10	needs regular expressions
 test/built-ins/Array/prototype/toSorted/comparefn-not-a-function.js	10	needs regular expressions
 test/built-ins/ArrayBuffer/prototype/slice/this-is-sharedarraybuffer.js	13	makes a SharedArrayBuffer where assert.throws hides that there is none
+test/harness/deepEqual-primitives.js	10	its harness file holds a regular expression literal
+test/harness/testTypedArray-conversions.js	11	calls fill of a typed array

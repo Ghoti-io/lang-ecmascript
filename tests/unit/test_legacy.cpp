@@ -151,7 +151,11 @@ TEST(Legacy, ForwardersAreSeenThroughAndOtherBuiltinsAreNot) {
       "Number({valueOf: cb})", "Array.prototype.join.call({length: 1, get 0() { return {toString: cb}; }})",
       "Reflect.get(Object.defineProperty({}, 'a', {get: cb}), 'a')",
       "Object.assign({}, Object.defineProperty({}, 'a', {get: cb, enumerable: true}))",
-      "Object.entries(Object.defineProperty({}, 'a', {get: cb, enumerable: true}))"};
+      "Object.entries(Object.defineProperty({}, 'a', {get: cb, enumerable: true}))",
+      "new Int8Array([{valueOf: cb}])",
+      "new Int8Array({length: {valueOf: cb}})",
+      "new Int8Array(new ArrayBuffer(8), {valueOf: cb})",
+      "Int8Array.from([1], cb)"};
   for (const char * call : hidden) {
     Machine m;
     EXPECT_EQ(Ev(m, std::string("var seen = 'unset'; function cb() { seen = cb.caller; return 0; } function f() { ") + call +
@@ -162,7 +166,12 @@ TEST(Legacy, ForwardersAreSeenThroughAndOtherBuiltinsAreNot) {
   // What V8 writes in C++ has no frame there, so the caller is the function that called it.
   const char * const seen[] = {"new Error({toString: cb})", "Symbol({toString: cb})",
       "Array.prototype.push.call({length: {valueOf: cb}}, 1)",
-      "Object.defineProperties({}, Object.defineProperty({}, 'a', {get: cb, enumerable: true}))"};
+      "Object.defineProperties({}, Object.defineProperty({}, 'a', {get: cb, enumerable: true}))",
+      "new ArrayBuffer({valueOf: cb})",
+      "new ArrayBuffer(8).slice({valueOf: cb})",
+      "new ArrayBuffer(8, {maxByteLength: 8}).resize({valueOf: cb})",
+      "new ArrayBuffer(8).transfer({valueOf: cb})",
+      "new ArrayBuffer(8).transferToFixedLength({valueOf: cb})"};
   for (const char * call : seen) {
     Machine m;
     EXPECT_EQ(Ev(m, std::string("var seen = 'unset'; function cb() { seen = cb.caller; return 0; } function f() { try { ") +

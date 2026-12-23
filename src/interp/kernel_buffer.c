@@ -42,18 +42,24 @@
 #include "object/function.h"
 #include "object/methods.h"
 #include "object/view_object.h"
+#include "realm/realm.h"
+#include "string/str.h"
 #include "value/value.h"
+
+#include <string.h>
 
 static bool buffer_work(void * context, uint64_t units) {
   return glecma_kernel_work(context, units);
 }
 
-static GLECMA_Value operand(const GLECMA_KernelCall * call, uint32_t i) {
+static GLECMA_Value word_of(const GLECMA_KernelCall * call, GLECMA_Handle handle) {
   GLECMA_Value v = GLECMA_UNDEFINED;
-  if (i < call->argc) {
-    (void)glecma_handle_get(call->agent, call->args[i], &v);
-  }
+  (void)glecma_handle_get(call->agent, handle, &v);
   return v;
+}
+
+static GLECMA_Value operand(const GLECMA_KernelCall * call, uint32_t i) {
+  return i < call->argc ? word_of(call, call->args[i]) : GLECMA_UNDEFINED;
 }
 
 static GLECMA_Value result_of(const GLECMA_KernelCall * call) {
@@ -85,22 +91,13 @@ static GLECMA_KernelStatus done(GLECMA_KernelCall * call, GLECMA_Value v) {
   return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);
 }
 
-static GLECMA_KernelStatus throw_code(GLECMA_KernelCall * call, uint32_t code) {
-  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-  GLECMA_Result r = glecma_outcome_prepare(call->agent, &o, NULL);
-  if (r == GLECMA_OK) {
-    r = glecma_throw_code(call->agent, &o, code, NULL, NULL);
-  }
-  return r == GLECMA_OK ? GLECMA_KSTATUS_THREW : refused(call, r);
-}
-
 /* What a block's answer other than DONE comes to: a RangeError, a refusal of a small allocation, or the run's end. */
 static GLECMA_KernelStatus not_had(GLECMA_KernelCall * call, GLECMA_BlockAnswer answer) {
   switch (answer) {
     case GLECMA_BLOCK_STOPPED: return GLECMA_KSTATUS_UNWIND;
     case GLECMA_BLOCK_OOM: return refused(call, GLECMA_ERR_OOM);
     case GLECMA_BLOCK_LIMIT: return refused(call, GLECMA_ERR_LIMIT);
-    default: return throw_code(call, (uint32_t)glecma_block_error_code(answer));
+    default: return glecma_kernel_throw(call, (uint32_t)glecma_block_error_code(answer), NULL);
   }
 }
 
@@ -115,7 +112,7 @@ GLECMA_KernelStatus glecma_kernel_arraybuffer_is_view(GLECMA_KernelCall * call) 
 GLECMA_KernelStatus glecma_kernel_arraybuffer_get_byte_length(GLECMA_KernelCall * call) {
   const GLECMA_Value v = operand(call, 0);
   if (!glecma_value_is_array_buffer(call->agent, v)) {
-    return throw_code(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER);
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
   }
   const GLECMA_Witness w = glecma_witness_of_block(glecma_buffer_block(call->agent, v), GLECMA_LENGTH_SEQ_CST);
   return done(call, glecma_number((double)w.length));
@@ -124,7 +121,7 @@ GLECMA_KernelStatus glecma_kernel_arraybuffer_get_byte_length(GLECMA_KernelCall 
 GLECMA_KernelStatus glecma_kernel_arraybuffer_get_max_byte_length(GLECMA_KernelCall * call) {
   const GLECMA_Value v = operand(call, 0);
   if (!glecma_value_is_array_buffer(call->agent, v)) {
-    return throw_code(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER);
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
   }
   const GLECMA_Witness w = glecma_witness_of_block(glecma_buffer_block(call->agent, v), GLECMA_LENGTH_SEQ_CST);
   const uint64_t max = glecma_buffer_max_length(call->agent, v);
@@ -134,7 +131,7 @@ GLECMA_KernelStatus glecma_kernel_arraybuffer_get_max_byte_length(GLECMA_KernelC
 GLECMA_KernelStatus glecma_kernel_arraybuffer_get_resizable(GLECMA_KernelCall * call) {
   const GLECMA_Value v = operand(call, 0);
   if (!glecma_value_is_array_buffer(call->agent, v)) {
-    return throw_code(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER);
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
   }
   return done(call, glecma_value_from_bool(glecma_buffer_max_length(call->agent, v) != GLECMA_BLOCK_FIXED));
 }
@@ -142,7 +139,7 @@ GLECMA_KernelStatus glecma_kernel_arraybuffer_get_resizable(GLECMA_KernelCall * 
 GLECMA_KernelStatus glecma_kernel_arraybuffer_get_detached(GLECMA_KernelCall * call) {
   const GLECMA_Value v = operand(call, 0);
   if (!glecma_value_is_array_buffer(call->agent, v)) {
-    return throw_code(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER);
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
   }
   return done(call, glecma_value_from_bool(glecma_buffer_block(call->agent, v) == NULL));
 }
@@ -252,7 +249,7 @@ GLECMA_KernelStatus glecma_kernel_arraybuffer_transfer(GLECMA_KernelCall * call)
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
   if (glecma_block_detach_key(block) != NULL) {
-    return throw_code(call, GLECMA_ERROR_CODE_BUFFER_DETACH_KEY);
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_BUFFER_DETACH_KEY, NULL);
   }
   const GLECMA_Result r = glecma_array_buffer_of_block(agent,
       glecma_value_is_object(operand(call, 3)) ? call->args[3] : GLECMA_NO_HANDLE, NULL, max, &call->result, NULL);
@@ -296,25 +293,22 @@ static size_t common_element(uint64_t a, uint64_t b, uint64_t c) {
   return (size_t)(bits & (~bits + 1u));
 }
 
-/* arraybuffer_copy(to, toByte, from, fromByte, bytes, mode): bytes from one buffer to another or within one; `mode` is a
- * GLECMA_CopyMode. A buffer that a poll left without the range ends the copy there. */
-GLECMA_KernelStatus glecma_kernel_arraybuffer_copy(GLECMA_KernelCall * call) {
+/* The buffer an operand is, or is a view of. */
+static GLECMA_Value buffer_operand(const GLECMA_KernelCall * call, uint32_t i) {
+  const GLECMA_Value v = operand(call, i);
+  const GLECMA_Value viewed = glecma_view_buffer(call->agent, v);
+  return glecma_value_is_undefined(viewed) ? v : viewed;
+}
+
+/* Copies `bytes` bytes from position `s` of the buffer of operand 2 to position `d` of that of operand 0, in parts. The
+ * call's result is made already. A buffer that a poll left without the range ends the copy there. */
+static GLECMA_KernelStatus copy_bytes(GLECMA_KernelCall * call, uint64_t d, uint64_t s, uint64_t bytes, GLECMA_CopyMode mode) {
   GLECMA_Agent * agent = call->agent;
-  uint64_t d = 0, s = 0, bytes = 0, mode = 0;
-  if (!whole(operand(call, 1), &d) || !whole(operand(call, 3), &s) || !whole(operand(call, 4), &bytes) ||
-      !whole(operand(call, 5), &mode) || mode > GLECMA_COPY_FORWARD) {
-    return GLECMA_KSTATUS_NOT_APPLICABLE;
-  }
-  const GLECMA_KernelStatus handle = done(call, GLECMA_UNDEFINED);
-  if (handle != GLECMA_KSTATUS_DONE) {
-    return handle;
-  }
-  const bool same = operand(call, 0) == operand(call, 2);
-  const bool down = mode == GLECMA_COPY_MOVE && same && d > s; // the parts go from the last to the first
-  const size_t element = mode == GLECMA_COPY_FORWARD && same ? 1u : common_element(d, s, bytes);
   for (uint64_t copied = 0;;) {
-    const GLECMA_Witness to = glecma_witness_of_block(glecma_buffer_block(agent, operand(call, 0)), GLECMA_LENGTH_UNORDERED);
-    const GLECMA_Witness from = glecma_witness_of_block(glecma_buffer_block(agent, operand(call, 2)), GLECMA_LENGTH_UNORDERED);
+    const GLECMA_Witness to =
+        glecma_witness_of_block(glecma_buffer_block(agent, buffer_operand(call, 0)), GLECMA_LENGTH_UNORDERED);
+    const GLECMA_Witness from =
+        glecma_witness_of_block(glecma_buffer_block(agent, buffer_operand(call, 2)), GLECMA_LENGTH_UNORDERED);
     if (to.out_of_bounds || from.out_of_bounds || bytes > to.length || d > to.length - bytes || bytes > from.length ||
         s > from.length - bytes) {
       return copied == 0 ? GLECMA_KSTATUS_NOT_APPLICABLE : GLECMA_KSTATUS_DONE;
@@ -322,15 +316,30 @@ GLECMA_KernelStatus glecma_kernel_arraybuffer_copy(GLECMA_KernelCall * call) {
     if (copied == bytes) {
       return GLECMA_KSTATUS_DONE;
     }
+    const bool same = glecma_witness_same(&to, &from);
+    const bool down = mode == GLECMA_COPY_MOVE && same && d > s; // the parts go from the last to the first
+    const size_t element = mode == GLECMA_COPY_FORWARD && same ? 1u : common_element(d, s, bytes);
     const uint64_t rest = bytes - copied;
     const size_t part = (size_t)(rest < GLECMA_KERNEL_POLL_INTERVAL ? rest : GLECMA_KERNEL_POLL_INTERVAL);
     const uint64_t at = down ? rest - part : copied;
-    glecma_raw_copy(agent, &to, (size_t)(d + at), &from, (size_t)(s + at), part, element, (GLECMA_CopyMode)mode);
+    glecma_raw_copy(agent, &to, (size_t)(d + at), &from, (size_t)(s + at), part, element, mode);
     copied += part;
     if (!glecma_kernel_work(call, part)) {
       return GLECMA_KSTATUS_UNWIND;
     }
   }
+}
+
+/* arraybuffer_copy(to, toByte, from, fromByte, bytes, mode): bytes from one buffer to another or within one; `mode` is a
+ * GLECMA_CopyMode. */
+GLECMA_KernelStatus glecma_kernel_arraybuffer_copy(GLECMA_KernelCall * call) {
+  uint64_t d = 0, s = 0, bytes = 0, mode = 0;
+  if (!whole(operand(call, 1), &d) || !whole(operand(call, 3), &s) || !whole(operand(call, 4), &bytes) ||
+      !whole(operand(call, 5), &mode) || mode > GLECMA_COPY_FORWARD) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  const GLECMA_KernelStatus handle = done(call, GLECMA_UNDEFINED);
+  return handle != GLECMA_KSTATUS_DONE ? handle : copy_bytes(call, d, s, bytes, (GLECMA_CopyMode)mode);
 }
 
 /* ---- Typed arrays (clause 23.2) ------------------------------------------------------------------------------- */
@@ -357,4 +366,282 @@ GLECMA_KernelStatus glecma_kernel_typedarray_set(GLECMA_KernelCall * call) {
     glecma_typed_array_set(call->agent, operand(call, 0), index, v);
   }
   return status;
+}
+
+/* The five getters (clauses 23.2.3.2 to 23.2.3.4, 23.2.3.21 and 23.2.3.38). Out of bounds is 0, and no error. */
+GLECMA_KernelStatus glecma_kernel_typedarray_get_buffer(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  return glecma_value_is_typed_array(call->agent, v) ? done(call, glecma_view_buffer(call->agent, v))
+                                                     : glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
+}
+
+GLECMA_KernelStatus glecma_kernel_typedarray_get_byte_length(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  if (!glecma_value_is_typed_array(call->agent, v)) {
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
+  }
+  const GLECMA_Witness w = glecma_witness_of_view(call->agent, v, GLECMA_LENGTH_SEQ_CST);
+  return done(call, glecma_number((double)w.length * w.width));
+}
+
+GLECMA_KernelStatus glecma_kernel_typedarray_get_byte_offset(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  if (!glecma_value_is_typed_array(call->agent, v)) {
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
+  }
+  const GLECMA_Witness w = glecma_witness_of_view(call->agent, v, GLECMA_LENGTH_SEQ_CST);
+  return done(call, glecma_number(w.out_of_bounds ? 0.0 : (double)w.start));
+}
+
+GLECMA_KernelStatus glecma_kernel_typedarray_get_length(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  return glecma_value_is_typed_array(call->agent, v)
+      ? done(call, glecma_number((double)glecma_witness_of_view(call->agent, v, GLECMA_LENGTH_SEQ_CST).length))
+      : glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
+}
+
+GLECMA_KernelStatus glecma_kernel_typedarray_get_to_string_tag(GLECMA_KernelCall * call) {
+  static const char * const names[GLECMA_KIND_COUNT] = {
+#define GLECMA_ELEMENT_KIND(id, name, constructor, bytes, big) name,
+#include "buffer/kinds.def"
+#undef GLECMA_ELEMENT_KIND
+  };
+  const GLECMA_ElementKind kind = glecma_typed_array_kind(call->agent, operand(call, 0));
+  if (kind == GLECMA_KIND_COUNT) {
+    return done(call, GLECMA_UNDEFINED);
+  }
+  const GLECMA_Result r = glecma_string_from_latin1(call->agent, (const uint8_t *)names[kind], strlen(names[kind]),
+      &call->result, NULL);
+  return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);
+}
+
+/* An element type as a routine names it. */
+static bool kind_operand(const GLECMA_KernelCall * call, uint32_t i, GLECMA_ElementKind * out) {
+  uint64_t kind;
+  if (!whole(operand(call, i), &kind) || kind >= GLECMA_KIND_COUNT) {
+    return false;
+  }
+  *out = (GLECMA_ElementKind)kind;
+  return true;
+}
+
+/* typedarray_width(kind): the bytes of an element. */
+GLECMA_KernelStatus glecma_kernel_typedarray_width(GLECMA_KernelCall * call) {
+  GLECMA_ElementKind kind;
+  return kind_operand(call, 0, &kind) ? done(call, glecma_number_from_int32(glecma_kind_width(kind)))
+                                      : GLECMA_KSTATUS_NOT_APPLICABLE;
+}
+
+/* typedarray_intrinsic(kind, prototype): the running realm's constructor of the element type, or its prototype. */
+GLECMA_KernelStatus glecma_kernel_typedarray_intrinsic(GLECMA_KernelCall * call) {
+  GLECMA_ElementKind kind;
+  if (!kind_operand(call, 0, &kind)) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  GLECMA_Handle realm = GLECMA_NO_HANDLE;
+  bool populated = false;
+  GLECMA_Result r = glecma_realm_current(call->agent, &realm, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_realm_intrinsic(call->agent, realm,
+        operand(call, 1) == GLECMA_TRUE ? glecma_kind_prototype(kind) : glecma_kind_constructor(kind), &call->result,
+        &populated, NULL);
+  }
+  return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);
+}
+
+/* typedarray_kind(value): the element type of a typed array; undefined for any other value. */
+GLECMA_KernelStatus glecma_kernel_typedarray_kind(GLECMA_KernelCall * call) {
+  const GLECMA_ElementKind kind = glecma_typed_array_kind(call->agent, operand(call, 0));
+  return done(call, kind == GLECMA_KIND_COUNT ? GLECMA_UNDEFINED : glecma_number_from_int32((int32_t)kind));
+}
+
+/* typedarray_create(kind, buffer, byteOffset, length, proto): the view, of a buffer and a range the unit has checked.
+ * `length` undefined: it follows the buffer's. */
+GLECMA_KernelStatus glecma_kernel_typedarray_create(GLECMA_KernelCall * call) {
+  GLECMA_ElementKind kind;
+  uint64_t offset = 0, length = GLECMA_VIEW_TRACKS;
+  if (!kind_operand(call, 0, &kind) || !glecma_value_is_array_buffer(call->agent, operand(call, 1)) ||
+      !whole(operand(call, 2), &offset) || offset % glecma_kind_width(kind) != 0 ||
+      (!glecma_value_is_undefined(operand(call, 3)) && !whole(operand(call, 3), &length)) ||
+      !glecma_value_is_object(operand(call, 4))) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  const GLECMA_Result r =
+      glecma_typed_array_create(call->agent, call->args[4], kind, call->args[1], offset, length, &call->result, NULL);
+  return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);
+}
+
+/* typedarray_length(value): the length now; -1 for a typed array out of bounds; undefined for any other value. What the
+ * units validate with (clause 23.2.4.4). */
+GLECMA_KernelStatus glecma_kernel_typedarray_length(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  if (!glecma_value_is_typed_array(call->agent, v)) {
+    return done(call, GLECMA_UNDEFINED);
+  }
+  const GLECMA_Witness w = glecma_witness_of_view(call->agent, v, GLECMA_LENGTH_SEQ_CST);
+  return done(call, w.out_of_bounds ? glecma_number_from_int32(-1) : glecma_number((double)w.length));
+}
+
+/* buffer_species(value): the constructor that SpeciesConstructor (clause 7.3.22) answers for a typed array or an
+ * ArrayBuffer, when nothing it reads has changed: the cell stands, the object's prototype is the running realm's own of its
+ * type, and the object has no property of its own that could be a `constructor`. Undefined otherwise, for the unit to read
+ * them. */
+GLECMA_KernelStatus glecma_kernel_buffer_species(GLECMA_KernelCall * call) {
+  GLECMA_Agent * agent = call->agent;
+  const GLECMA_ElementKind kind = glecma_typed_array_kind(agent, operand(call, 0));
+  if ((kind == GLECMA_KIND_COUNT && !glecma_value_is_array_buffer(agent, operand(call, 0))) || agent->slow_paths_only ||
+      glecma_object_own_key_count(operand(call, 0)) != 0) {
+    return done(call, GLECMA_UNDEFINED);
+  }
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, cell = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE, constructor = GLECMA_NO_HANDLE;
+  GLECMA_Result r = glecma_realm_current(agent, &realm, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_realm_typedarray_species_cell(agent, realm, &cell, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_realm_intrinsic(agent, realm,
+        kind == GLECMA_KIND_COUNT ? GLECMA_INTRINSIC_ARRAY_BUFFER_PROTOTYPE : glecma_kind_prototype(kind), &proto, NULL, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_realm_intrinsic(agent, realm,
+        kind == GLECMA_KIND_COUNT ? GLECMA_INTRINSIC_ARRAY_BUFFER : glecma_kind_constructor(kind), &constructor, NULL, NULL);
+  }
+  if (r != GLECMA_OK) {
+    return refused(call, r);
+  }
+  const bool intact = glecma_cell_value_valid(agent, word_of(call, cell)) &&
+      glecma_object_prototype_word(operand(call, 0)) == word_of(call, proto);
+  return done(call, intact ? word_of(call, constructor) : GLECMA_UNDEFINED);
+}
+
+/* ---- Elements from one typed array to another ----------------------------------------------------------------- */
+
+/* A conversion in progress: `count` elements from element `s` of operand 2 to element `d` of operand 0. */
+typedef struct {
+  GLECMA_KernelCall * call;
+  GLECMA_ElementKind to_kind, from_kind;
+  uint64_t d, s, count;
+} Conversion;
+
+/* One look at both views; false when a poll left either without its range. */
+static bool conversion_look(const Conversion * c, GLECMA_Witness * to, GLECMA_Witness * from) {
+  *to = glecma_witness_of_view(c->call->agent, operand(c->call, 0), GLECMA_LENGTH_UNORDERED);
+  *from = glecma_witness_of_view(c->call->agent, operand(c->call, 2), GLECMA_LENGTH_UNORDERED);
+  return c->count <= to->length && c->d <= to->length - c->count && c->count <= from->length &&
+      c->s <= from->length - c->count;
+}
+
+static uint64_t converted_load(const Conversion * c, const GLECMA_Witness * from, uint64_t i) {
+  const uint64_t bits =
+      glecma_raw_load(c->call->agent, from, from->start + (size_t)(c->s + i) * from->width, from->width);
+  // The two BigInt types have the same bits; any other pair goes by way of the Number.
+  return glecma_kind_is_big(c->to_kind) ? bits
+                                        : glecma_value_to_raw(c->to_kind, glecma_raw_to_number(c->from_kind, bits));
+}
+
+static void converted_store(const Conversion * c, const GLECMA_Witness * to, uint64_t i, uint64_t bits) {
+  glecma_raw_store(c->call->agent, to, to->start + (size_t)(c->d + i) * to->width, to->width, bits);
+}
+
+/* Converts elements `low` to `high`, from the last to the first with `down`. False when the run is ending; a range that is
+ * gone ends the conversion, with `*gone`. */
+static bool conversion_run(const Conversion * c, uint64_t low, uint64_t high, bool down, bool * gone) {
+  while (low < high && !*gone) {
+    GLECMA_Witness to, from;
+    if (!conversion_look(c, &to, &from)) {
+      *gone = true;
+      return true;
+    }
+    const uint64_t part = high - low < GLECMA_KERNEL_POLL_INTERVAL ? high - low : GLECMA_KERNEL_POLL_INTERVAL;
+    for (uint64_t k = 0; k < part; k++) {
+      const uint64_t i = down ? high - 1u - k : low + k;
+      converted_store(c, &to, i, converted_load(c, &from, i));
+    }
+    if (down) {
+      high -= part;
+    } else {
+      low += part;
+    }
+    if (!glecma_kernel_work(c->call, part)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/*
+ * As if through a copy of the source, in place, for two ranges of one buffer whose elements may differ in width. Let g(i) be
+ * where element i of the target starts less where element i of the source does. Going up is right at i when the target's
+ * element ends no later than the source's next one starts, g(i + 1) <= 0; going down, when it starts no earlier than the
+ * source's own, g(i) >= 0. g is linear, so each holds on one side of a point.
+ *
+ * Wider targets: going up is right below the point and down above it, with at most one element between them for which
+ * neither is. That one is read first and written last; the upper side goes first, for it writes past every source below.
+ * Narrower targets: down below the point, then up above it, which writes over sources below. Equal widths: g is constant.
+ */
+static bool conversion_in_place(const Conversion * c, int64_t g0, int64_t slope, bool * gone) {
+  if (slope == 0) {
+    return conversion_run(c, 0, c->count, g0 >= 0, gone);
+  }
+  const uint64_t step = (uint64_t)(slope > 0 ? slope : -slope);
+  if (slope < 0) {
+    // g(i) >= 0 for i up to g0 / step.
+    const uint64_t below = g0 < 0 ? 0u : (uint64_t)g0 / step + 1u;
+    const uint64_t point = below < c->count ? below : c->count;
+    return conversion_run(c, 0, point, true, gone) && conversion_run(c, point, c->count, false, gone);
+  }
+  if (g0 >= 0) {
+    return conversion_run(c, 0, c->count, true, gone);
+  }
+  const uint64_t up = (uint64_t)-g0 / step;                                 // g(i + 1) <= 0 for i below this
+  const uint64_t down = ((uint64_t)-g0 + step - 1u) / step;                 // g(i) >= 0 from here on
+  const uint64_t low = up < c->count ? up : c->count, high = down < c->count ? down : c->count;
+  uint64_t held = 0;
+  if (low < high) {
+    GLECMA_Witness to, from;
+    if (!conversion_look(c, &to, &from)) {
+      *gone = true;
+      return true;
+    }
+    held = converted_load(c, &from, low);
+  }
+  if (!conversion_run(c, high, c->count, true, gone) || !conversion_run(c, 0, low, false, gone)) {
+    return false;
+  }
+  if (low < high && !*gone) {
+    GLECMA_Witness to, from;
+    if (conversion_look(c, &to, &from)) {
+      converted_store(c, &to, low, held);
+    }
+  }
+  return true;
+}
+
+/* typedarray_convert(target, targetIndex, source, sourceIndex, count, mode): elements of one content type, each converted to
+ * the target's type; of one type, the bytes. MOVE is as if through a copy of the source, FORWARD in ascending order with
+ * each read seeing the writes before it. */
+GLECMA_KernelStatus glecma_kernel_typedarray_convert(GLECMA_KernelCall * call) {
+  GLECMA_Agent * agent = call->agent;
+  Conversion c = {call, glecma_typed_array_kind(agent, operand(call, 0)), glecma_typed_array_kind(agent, operand(call, 2)), 0, 0, 0};
+  uint64_t mode = 0;
+  GLECMA_Witness to, from;
+  if (c.to_kind == GLECMA_KIND_COUNT || c.from_kind == GLECMA_KIND_COUNT ||
+      glecma_kind_is_big(c.to_kind) != glecma_kind_is_big(c.from_kind) || !whole(operand(call, 1), &c.d) ||
+      !whole(operand(call, 3), &c.s) || !whole(operand(call, 4), &c.count) || !whole(operand(call, 5), &mode) ||
+      mode > GLECMA_COPY_FORWARD || !conversion_look(&c, &to, &from)) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  const GLECMA_KernelStatus handle = done(call, GLECMA_UNDEFINED);
+  if (handle != GLECMA_KSTATUS_DONE || c.count == 0) {
+    return handle;
+  }
+  const uint64_t d = to.start + c.d * to.width, s = from.start + c.s * from.width;
+  if (c.to_kind == c.from_kind) {
+    return copy_bytes(call, d, s, c.count * to.width, (GLECMA_CopyMode)mode);
+  }
+  bool gone = false;
+  const bool finished = mode == GLECMA_COPY_MOVE && glecma_witness_same(&to, &from)
+      ? conversion_in_place(&c, (int64_t)d - (int64_t)s, (int64_t)to.width - (int64_t)from.width, &gone)
+      : conversion_run(&c, 0, c.count, false, &gone);
+  return finished ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_UNWIND;
 }

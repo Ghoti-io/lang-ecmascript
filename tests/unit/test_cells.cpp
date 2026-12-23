@@ -37,6 +37,7 @@
 #include "key/key.h"
 #include "object/function.h"
 #include "object/object_internal.h"
+#include "object/view_object.h"
 #include "realm/realm.h"
 
 #include <functional>
@@ -1665,6 +1666,178 @@ class CellsDefEnvironment : public ::testing::Environment {
 };
 
 }  // namespace
+
+/* ---- The cells of the typed arrays ---------------------------------------------------------- */
+
+namespace {
+
+// A realm with the cells held, and the properties each names: those of the thirteen prototypes, read from the tables, and
+// what a species is found by.
+struct Views {
+  enum Which { PROTOTYPE = 0, SPECIES = 1, ITERATOR = 2, COUNT = 3 };
+  struct Named {
+    GLECMA_Intrinsic object;
+    std::string key;
+    bool cells[COUNT];
+    bool accessor; // with no setter: a write changes nothing
+    bool absent;   // the realm is made without it
+  };
+  static bool prototype(GLECMA_Intrinsic which) {
+    if (which == GLECMA_INTRINSIC_TYPED_ARRAY_PROTOTYPE) {
+      return true;
+    }
+    for (int k = 0; k < GLECMA_KIND_COUNT; k++) {
+      if (which == glecma_kind_prototype(static_cast<GLECMA_ElementKind>(k))) {
+        return true;
+      }
+    }
+    return false;
+  }
+  static std::vector<Named> named() {
+    std::vector<Named> out;
+    size_t constructors = 0, iterators = 0;
+    for (size_t i = 0; i < glecma_builtin_row_count; i++) {
+      const GLECMA_PropertyRow & row = glecma_builtin_rows[i];
+      const auto owner = static_cast<GLECMA_Intrinsic>(row.owner);
+      if (row.type != GLECMA_ROW_OBJECT && prototype(owner) && row.attrs != 0) {
+        const std::string key = row.key;
+        const bool species = key == "constructor" && owner != GLECMA_INTRINSIC_TYPED_ARRAY_PROTOTYPE;
+        constructors += species;
+        const bool iterator = key == "values" || key == "keys" || key == "entries" || key == "@@iterator";
+        iterators += iterator;
+        out.push_back({owner, key, {true, species, iterator}, row.type == GLECMA_ROW_FUNCTION && row.role == GLECMA_ROLE_GETTER, false});
+      }
+    }
+    EXPECT_EQ(constructors, 12u);
+    EXPECT_EQ(iterators, 4u);
+    EXPECT_GE(out.size(), 19u);
+    for (int k = 0; k < GLECMA_KIND_COUNT; k++) {
+      out.push_back({glecma_kind_constructor(static_cast<GLECMA_ElementKind>(k)), "@@species", {false, true, false}, true, true});
+    }
+    out.push_back({GLECMA_INTRINSIC_TYPED_ARRAY, "@@species", {false, true, false}, true, false});
+    out.push_back({GLECMA_INTRINSIC_ARRAY_BUFFER, "@@species", {false, true, false}, true, false});
+    out.push_back({GLECMA_INTRINSIC_ARRAY_BUFFER_PROTOTYPE, "constructor", {false, true, false}, false, false});
+    return out;
+  }
+  World w;
+  Scope scope;
+  GLECMA_Agent * a;
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, held[COUNT] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  Recipient recipient;
+  Views() : scope(w.agent), a(w.agent) {
+    EXPECT_EQ(glecma_realm_create(a, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_typedarray_prototype_cell(a, realm, &held[PROTOTYPE], nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_typedarray_species_cell(a, realm, &held[SPECIES], nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_typedarray_iterator_cell(a, realm, &held[ITERATOR], nullptr), GLECMA_OK);
+    EXPECT_TRUE(valid(PROTOTYPE) && valid(SPECIES) && valid(ITERATOR));
+    recipient.cells = {held[0], held[1], held[2]};
+    recipient.reports = {0, 0, 0};
+    recipient.install(a);
+  }
+  bool valid(int which) { return glecma_cell_value_valid(a, get(a, held[which])); }
+  GLECMA_Handle object(GLECMA_Intrinsic which) {
+    GLECMA_Handle o = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_realm_intrinsic(a, realm, which, &o, nullptr, nullptr), GLECMA_OK);
+    return o;
+  }
+  GLECMA_Handle key(const std::string & name) {
+    GLECMA_Handle k = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_builtin_key(a, name.c_str(), &k, nullptr), GLECMA_OK);
+    return k;
+  }
+  // `change` under each store row counts once for each cell that names the property, and leaves the others.
+  template <class Change>
+  void spends(const Named & n, const GLECMA_CellStore (&stores)[COUNT], const std::string & what, Change change) {
+    const uint64_t before[COUNT] = {glecma_cell_store_count(stores[0]), glecma_cell_store_count(stores[1]), glecma_cell_store_count(stores[2])};
+    change();
+    for (int i = 0; i < COUNT; i++) {
+      EXPECT_EQ(valid(i), !n.cells[i]) << n.object << " " << n.key << " " << what << " cell " << i;
+      EXPECT_EQ(glecma_cell_store_count(stores[i]) - before[i], n.cells[i] ? 1u : 0u) << n.object << " " << n.key << " " << what << " cell " << i;
+      EXPECT_EQ(recipient.reports[static_cast<size_t>(i)], n.cells[i] ? 1 : 0) << n.object << " " << n.key << " " << what << " cell " << i;
+    }
+  }
+};
+
+#define VIEW_STORES(store) {GLECMA_CELL_STORE_TYPEDARRAY_PROTOTYPE_INITIAL_##store, GLECMA_CELL_STORE_TYPEDARRAY_SPECIES_##store, \
+                            GLECMA_CELL_STORE_TYPEDARRAY_ITERATOR_INITIAL_##store}
+
+}  // namespace
+
+TEST(ViewCells, DefiningANamedPropertyInvalidatesTheCells) {
+  const GLECMA_CellStore stores[] = VIEW_STORES(PROPERTY_DEFINED);
+  for (const auto & n : Views::named()) {
+    Views f;
+    f.spends(n, stores, "defined", [&] { ASSERT_TRUE(put(f.a, f.object(n.object), f.key(n.key), 1)); });
+  }
+}
+
+TEST(ViewCells, DeletingANamedPropertyInvalidatesTheCells) {
+  const GLECMA_CellStore stores[] = VIEW_STORES(PROPERTY_DELETED);
+  for (const auto & n : Views::named()) {
+    if (n.absent) {
+      continue;
+    }
+    Views f;
+    f.spends(n, stores, "deleted", [&] {
+      bool deleted = false;
+      ASSERT_EQ(glecma_object_delete(f.a, f.object(n.object), f.key(n.key), &deleted, nullptr), GLECMA_OK);
+      ASSERT_TRUE(deleted);
+    });
+  }
+}
+
+TEST(ViewCells, WritingANamedPropertyInvalidatesTheCells) {
+  const GLECMA_CellStore stores[] = VIEW_STORES(PROPERTY_SET);
+  for (const auto & n : Views::named()) {
+    for (bool general : {false, true}) {
+      if (n.accessor) {
+        continue;
+      }
+      Views f;
+      f.spends(n, stores, general ? "set, general" : "set, fast", [&] {
+        glecma_agent_set_slow_paths_only(f.a, general);
+        ASSERT_TRUE(set_value(f.a, f.object(n.object), f.key(n.key), num(f.a, 2)));
+        glecma_agent_set_slow_paths_only(f.a, false);
+      });
+    }
+  }
+}
+
+// Of a prototype both cells know, for `constructor` may be found by it; of a constructor, which takes @@species from its own
+// prototype, the species alone.
+TEST(ViewCells, ChangingAPrototypeInvalidatesTheCells) {
+  const GLECMA_CellStore stores[] = {GLECMA_CELL_STORE_TYPEDARRAY_PROTOTYPE_INITIAL_PROTOTYPE_CHANGED,
+      GLECMA_CELL_STORE_TYPEDARRAY_SPECIES_PROTOTYPE_CHANGED, GLECMA_CELL_STORE_COUNT}; // the third names no prototype
+  std::vector<Views::Named> objects = {{GLECMA_INTRINSIC_TYPED_ARRAY_PROTOTYPE, "", {true, false, false}, false, false}};
+  for (int k = 0; k < GLECMA_KIND_COUNT; k++) {
+    objects.push_back({glecma_kind_prototype(static_cast<GLECMA_ElementKind>(k)), "", {true, true, false}, false, false});
+    objects.push_back({glecma_kind_constructor(static_cast<GLECMA_ElementKind>(k)), "", {false, true, false}, false, false});
+  }
+  for (const auto & n : objects) {
+    Views f;
+    f.spends(n, stores, "prototype", [&] {
+      bool ok = false;
+      ASSERT_EQ(glecma_object_set_prototype(f.a, f.object(n.object), new_object(f.a), &ok, nullptr), GLECMA_OK);
+      ASSERT_TRUE(ok);
+    });
+  }
+}
+
+// A property of another name, and another realm's, leave them.
+TEST(ViewCells, WhatTheCellsDoNotNameLeavesThemValid) {
+  Views f;
+  for (GLECMA_Intrinsic which : {GLECMA_INTRINSIC_TYPED_ARRAY_PROTOTYPE, GLECMA_INTRINSIC_INT_8_ARRAY_PROTOTYPE, GLECMA_INTRINSIC_INT_8_ARRAY, GLECMA_INTRINSIC_TYPED_ARRAY, GLECMA_INTRINSIC_ARRAY_BUFFER}) {
+    ASSERT_TRUE(put(f.a, f.object(which), f.key("another"), 1));
+  }
+  GLECMA_Handle other = GLECMA_NO_HANDLE, object = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_realm_create(f.a, GLECMA_REALM_HOST_HELD, nullptr, &other, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_realm_intrinsic(f.a, other, GLECMA_INTRINSIC_INT_8_ARRAY_PROTOTYPE, &object, nullptr, nullptr), GLECMA_OK);
+  ASSERT_TRUE(put(f.a, object, f.key("constructor"), 1));
+  collect(f.w);
+  EXPECT_TRUE(f.valid(Views::PROTOTYPE));
+  EXPECT_TRUE(f.valid(Views::SPECIES));
+  EXPECT_TRUE(f.valid(Views::ITERATOR));
+}
 
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);

@@ -104,10 +104,12 @@ def main():
             fail('%s repeated' % (name if name in seen_n else ident))
         seen_n.add(name)
         seen_i.add(ident)
-        if source not in ('table', 'named', 'test'):
-            fail('%s: source %r is not table, named or test' % (name, source))
+        if source not in ('table', 'named', 'family', 'test'):
+            fail('%s: source %r is not table, named, family or test' % (name, source))
         if not re.fullmatch(r'[A-Z][A-Z0-9_]*', ident):
             fail('%s: identifier %r' % (name, ident))
+        if source == 'family' and not (re.fullmatch(r'%\w+Array\.prototype%', name) and name.replace('.prototype', '') in names):
+            fail('%s is the prototype of no typed array of the table' % name)
         if source == 'named' and name not in s:
             fail('%s is named by no text of the 17th edition' % name)
         if feature != '-':

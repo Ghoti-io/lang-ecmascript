@@ -36,6 +36,18 @@ P	GLOBAL	parseFloat	w-c	obj %parseFloat%
 P	GLOBAL	parseInt	w-c	obj %parseInt%
 P	GLOBAL	Math	w-c	obj %Math%
 P	GLOBAL	ArrayBuffer	w-c	obj %ArrayBuffer%
+P	GLOBAL	Int8Array	w-c	obj %Int8Array%
+P	GLOBAL	Uint8Array	w-c	obj %Uint8Array%
+P	GLOBAL	Uint8ClampedArray	w-c	obj %Uint8ClampedArray%
+P	GLOBAL	Int16Array	w-c	obj %Int16Array%
+P	GLOBAL	Uint16Array	w-c	obj %Uint16Array%
+P	GLOBAL	Int32Array	w-c	obj %Int32Array%
+P	GLOBAL	Uint32Array	w-c	obj %Uint32Array%
+P	GLOBAL	BigInt64Array	w-c	obj %BigInt64Array%
+P	GLOBAL	BigUint64Array	w-c	obj %BigUint64Array%
+P	GLOBAL	Float16Array	w-c	obj %Float16Array%
+P	GLOBAL	Float32Array	w-c	obj %Float32Array%
+P	GLOBAL	Float64Array	w-c	obj %Float64Array%
 OBJ	%AggregateError%	proto=%Error%	callable=1	ctor=1
 P	%AggregateError%	length	--c	num 2
 P	%AggregateError%	name	--c	str AggregateError
@@ -93,9 +105,12 @@ P	%Array.prototype%	toSorted	w-c	fn name=toSorted length=1 ctor=0
 P	%Array.prototype%	toSpliced	w-c	fn name=toSpliced length=2 ctor=0
 P	%Array.prototype%	with	w-c	fn name=with length=2 ctor=0
 P	%Array.prototype%	toLocaleString	w-c	fn name=toLocaleString length=0 ctor=0
-P	%Array.prototype%	toString	w-c	fn name=toString length=0 ctor=0
+P	%Array.prototype%	toString	w-c	obj %Array.prototype.toString%
 P	%Array.prototype%	@@Symbol.iterator	w-c	obj %Array.prototype.values%
 P	%Array.prototype%	@@Symbol.unscopables	--c	object
+OBJ	%Array.prototype.toString%	proto=%Function.prototype%	callable=1	ctor=0
+P	%Array.prototype.toString%	length	--c	num 0
+P	%Array.prototype.toString%	name	--c	str toString
 OBJ	%Array.prototype.values%	proto=%Function.prototype%	callable=1	ctor=0
 P	%Array.prototype.values%	length	--c	num 0
 P	%Array.prototype.values%	name	--c	str values
@@ -158,6 +173,22 @@ P	%BigInt.prototype%	toLocaleString	w-c	fn name=toLocaleString length=0 ctor=0
 P	%BigInt.prototype%	toString	w-c	fn name=toString length=0 ctor=0
 P	%BigInt.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
 P	%BigInt.prototype%	@@Symbol.toStringTag	--c	str BigInt
+OBJ	%BigInt64Array%	proto=%TypedArray%	callable=1	ctor=1
+P	%BigInt64Array%	length	--c	num 3
+P	%BigInt64Array%	name	--c	str BigInt64Array
+P	%BigInt64Array%	prototype	---	obj %BigInt64Array.prototype%
+P	%BigInt64Array%	BYTES_PER_ELEMENT	---	num 8
+OBJ	%BigInt64Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%BigInt64Array.prototype%	constructor	w-c	obj %BigInt64Array%
+P	%BigInt64Array.prototype%	BYTES_PER_ELEMENT	---	num 8
+OBJ	%BigUint64Array%	proto=%TypedArray%	callable=1	ctor=1
+P	%BigUint64Array%	length	--c	num 3
+P	%BigUint64Array%	name	--c	str BigUint64Array
+P	%BigUint64Array%	prototype	---	obj %BigUint64Array.prototype%
+P	%BigUint64Array%	BYTES_PER_ELEMENT	---	num 8
+OBJ	%BigUint64Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%BigUint64Array.prototype%	constructor	w-c	obj %BigUint64Array%
+P	%BigUint64Array.prototype%	BYTES_PER_ELEMENT	---	num 8
 OBJ	%Boolean%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Boolean%	length	--c	num 1
 P	%Boolean%	name	--c	str Boolean
@@ -186,6 +217,30 @@ OBJ	%EvalError.prototype%	proto=%Error.prototype%	callable=0	ctor=0
 P	%EvalError.prototype%	constructor	w-c	obj %EvalError%
 P	%EvalError.prototype%	name	w-c	str EvalError
 P	%EvalError.prototype%	message	w-c	str 
+OBJ	%Float16Array%	proto=%TypedArray%	callable=1	ctor=1
+P	%Float16Array%	length	--c	num 3
+P	%Float16Array%	name	--c	str Float16Array
+P	%Float16Array%	prototype	---	obj %Float16Array.prototype%
+P	%Float16Array%	BYTES_PER_ELEMENT	---	num 2
+OBJ	%Float16Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%Float16Array.prototype%	constructor	w-c	obj %Float16Array%
+P	%Float16Array.prototype%	BYTES_PER_ELEMENT	---	num 2
+OBJ	%Float32Array%	proto=%TypedArray%	callable=1	ctor=1
+P	%Float32Array%	length	--c	num 3
+P	%Float32Array%	name	--c	str Float32Array
+P	%Float32Array%	prototype	---	obj %Float32Array.prototype%
+P	%Float32Array%	BYTES_PER_ELEMENT	---	num 4
+OBJ	%Float32Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%Float32Array.prototype%	constructor	w-c	obj %Float32Array%
+P	%Float32Array.prototype%	BYTES_PER_ELEMENT	---	num 4
+OBJ	%Float64Array%	proto=%TypedArray%	callable=1	ctor=1
+P	%Float64Array%	length	--c	num 3
+P	%Float64Array%	name	--c	str Float64Array
+P	%Float64Array%	prototype	---	obj %Float64Array.prototype%
+P	%Float64Array%	BYTES_PER_ELEMENT	---	num 8
+OBJ	%Float64Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%Float64Array.prototype%	constructor	w-c	obj %Float64Array%
+P	%Float64Array.prototype%	BYTES_PER_ELEMENT	---	num 8
 OBJ	%Function%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Function%	length	--c	num 1
 P	%Function%	name	--c	str Function
@@ -215,6 +270,30 @@ P	%GeneratorPrototype%	next	w-c	fn name=next length=1 ctor=0
 P	%GeneratorPrototype%	return	w-c	fn name=return length=1 ctor=0
 P	%GeneratorPrototype%	throw	w-c	fn name=throw length=1 ctor=0
 P	%GeneratorPrototype%	@@Symbol.toStringTag	--c	str Generator
+OBJ	%Int16Array%	proto=%TypedArray%	callable=1	ctor=1
+P	%Int16Array%	length	--c	num 3
+P	%Int16Array%	name	--c	str Int16Array
+P	%Int16Array%	prototype	---	obj %Int16Array.prototype%
+P	%Int16Array%	BYTES_PER_ELEMENT	---	num 2
+OBJ	%Int16Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%Int16Array.prototype%	constructor	w-c	obj %Int16Array%
+P	%Int16Array.prototype%	BYTES_PER_ELEMENT	---	num 2
+OBJ	%Int32Array%	proto=%TypedArray%	callable=1	ctor=1
+P	%Int32Array%	length	--c	num 3
+P	%Int32Array%	name	--c	str Int32Array
+P	%Int32Array%	prototype	---	obj %Int32Array.prototype%
+P	%Int32Array%	BYTES_PER_ELEMENT	---	num 4
+OBJ	%Int32Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%Int32Array.prototype%	constructor	w-c	obj %Int32Array%
+P	%Int32Array.prototype%	BYTES_PER_ELEMENT	---	num 4
+OBJ	%Int8Array%	proto=%TypedArray%	callable=1	ctor=1
+P	%Int8Array%	length	--c	num 3
+P	%Int8Array%	name	--c	str Int8Array
+P	%Int8Array%	prototype	---	obj %Int8Array.prototype%
+P	%Int8Array%	BYTES_PER_ELEMENT	---	num 1
+OBJ	%Int8Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%Int8Array.prototype%	constructor	w-c	obj %Int8Array%
+P	%Int8Array.prototype%	BYTES_PER_ELEMENT	---	num 1
 OBJ	%Iterator%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Iterator%	length	--c	num 0
 P	%Iterator%	name	--c	str Iterator
@@ -525,6 +604,28 @@ OBJ	%TypeError.prototype%	proto=%Error.prototype%	callable=0	ctor=0
 P	%TypeError.prototype%	constructor	w-c	obj %TypeError%
 P	%TypeError.prototype%	name	w-c	str TypeError
 P	%TypeError.prototype%	message	w-c	str 
+OBJ	%TypedArray%	proto=%Function.prototype%	callable=1	ctor=1
+P	%TypedArray%	length	--c	num 0
+P	%TypedArray%	name	--c	str TypedArray
+P	%TypedArray%	prototype	---	obj %TypedArray.prototype%
+P	%TypedArray%	of	w-c	fn name=of length=0 ctor=0
+P	%TypedArray%	from	w-c	fn name=from length=1 ctor=0
+P	%TypedArray%	@@Symbol.species	--c	accessor
+OBJ	%TypedArray.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%TypedArray.prototype%	constructor	w-c	obj %TypedArray%
+P	%TypedArray.prototype%	buffer	--c	accessor
+P	%TypedArray.prototype%	byteLength	--c	accessor
+P	%TypedArray.prototype%	byteOffset	--c	accessor
+P	%TypedArray.prototype%	length	--c	accessor
+P	%TypedArray.prototype%	entries	w-c	fn name=entries length=0 ctor=0
+P	%TypedArray.prototype%	keys	w-c	fn name=keys length=0 ctor=0
+P	%TypedArray.prototype%	values	w-c	obj %TypedArray.prototype.values%
+P	%TypedArray.prototype%	toString	w-c	obj %Array.prototype.toString%
+P	%TypedArray.prototype%	@@Symbol.iterator	w-c	obj %TypedArray.prototype.values%
+P	%TypedArray.prototype%	@@Symbol.toStringTag	--c	accessor
+OBJ	%TypedArray.prototype.values%	proto=%Function.prototype%	callable=1	ctor=0
+P	%TypedArray.prototype.values%	length	--c	num 0
+P	%TypedArray.prototype.values%	name	--c	str values
 OBJ	%URIError%	proto=%Error%	callable=1	ctor=1
 P	%URIError%	length	--c	num 1
 P	%URIError%	name	--c	str URIError
@@ -533,6 +634,38 @@ OBJ	%URIError.prototype%	proto=%Error.prototype%	callable=0	ctor=0
 P	%URIError.prototype%	constructor	w-c	obj %URIError%
 P	%URIError.prototype%	name	w-c	str URIError
 P	%URIError.prototype%	message	w-c	str 
+OBJ	%Uint16Array%	proto=%TypedArray%	callable=1	ctor=1
+P	%Uint16Array%	length	--c	num 3
+P	%Uint16Array%	name	--c	str Uint16Array
+P	%Uint16Array%	prototype	---	obj %Uint16Array.prototype%
+P	%Uint16Array%	BYTES_PER_ELEMENT	---	num 2
+OBJ	%Uint16Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%Uint16Array.prototype%	constructor	w-c	obj %Uint16Array%
+P	%Uint16Array.prototype%	BYTES_PER_ELEMENT	---	num 2
+OBJ	%Uint32Array%	proto=%TypedArray%	callable=1	ctor=1
+P	%Uint32Array%	length	--c	num 3
+P	%Uint32Array%	name	--c	str Uint32Array
+P	%Uint32Array%	prototype	---	obj %Uint32Array.prototype%
+P	%Uint32Array%	BYTES_PER_ELEMENT	---	num 4
+OBJ	%Uint32Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%Uint32Array.prototype%	constructor	w-c	obj %Uint32Array%
+P	%Uint32Array.prototype%	BYTES_PER_ELEMENT	---	num 4
+OBJ	%Uint8Array%	proto=%TypedArray%	callable=1	ctor=1
+P	%Uint8Array%	length	--c	num 3
+P	%Uint8Array%	name	--c	str Uint8Array
+P	%Uint8Array%	prototype	---	obj %Uint8Array.prototype%
+P	%Uint8Array%	BYTES_PER_ELEMENT	---	num 1
+OBJ	%Uint8Array.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%Uint8Array.prototype%	constructor	w-c	obj %Uint8Array%
+P	%Uint8Array.prototype%	BYTES_PER_ELEMENT	---	num 1
+OBJ	%Uint8ClampedArray%	proto=%TypedArray%	callable=1	ctor=1
+P	%Uint8ClampedArray%	length	--c	num 3
+P	%Uint8ClampedArray%	name	--c	str Uint8ClampedArray
+P	%Uint8ClampedArray%	prototype	---	obj %Uint8ClampedArray.prototype%
+P	%Uint8ClampedArray%	BYTES_PER_ELEMENT	---	num 1
+OBJ	%Uint8ClampedArray.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
+P	%Uint8ClampedArray.prototype%	constructor	w-c	obj %Uint8ClampedArray%
+P	%Uint8ClampedArray.prototype%	BYTES_PER_ELEMENT	---	num 1
 OBJ	%WrapForValidIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
 P	%WrapForValidIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
 P	%WrapForValidIteratorPrototype%	return	w-c	fn name=return length=0 ctor=0

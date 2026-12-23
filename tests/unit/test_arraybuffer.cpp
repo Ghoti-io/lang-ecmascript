@@ -16,6 +16,7 @@
 #include "object/function.h"
 #include "object/object.h"
 
+#include <algorithm>
 #include <ghoti.io/runtime-core/b/budget.h>
 
 // ArrayBuffer in script (clause 25.1): the constructor, the getters, resize, slice, transfer and transferToFixedLength, over
@@ -382,9 +383,9 @@ TEST(ArrayBufferBuiltins, EveryAllocationRefusedInTurnLeavesTheAnswer) {
   }
 }
 
-// With every amount of room, from too little for anything: the run pauses where something other than bytes does not fit, and
+// With every amount of room, from none at all: the run pauses where something other than bytes does not fit, and
 // with the budget raised the step runs again, once in all; or the bytes are refused, and nothing is changed. The calls that
-// make a buffer of their own pause with the least room, in every arm; the others find room in the heap as it is.
+// make a buffer of their own pause with no room, in every arm; the others find room in the heap as it is.
 TEST(ArrayBufferBuiltins, AnOperationPastTheBudgetResumesToItsAnswer) {
   for (const char * call : kOperations) {
     if (HasFailure()) {
@@ -394,7 +395,7 @@ TEST(ArrayBufferBuiltins, AnOperationPastTheBudgetResumesToItsAnswer) {
     const std::string source = operation(call);
     Copies<Machine> machines = operation_machines();
     const std::string expected = machines.step([&](Machine & m, StepResult & out) { out.text = m.Run(source).text; }).text;
-    for (uint64_t room = 1024; !HasFailure(); room += room / (tortured() ? 2 : 8)) {
+    for (uint64_t room = 0; !HasFailure(); room += tortured() ? std::max<uint64_t>(512, room / 2) : std::max<uint64_t>(128, room / 8)) {
       ASSERT_LT(room, 256u << 20) << call;
       const StepResult out = machines.step([&](Machine & m, StepResult & result) {
         m.room = room;

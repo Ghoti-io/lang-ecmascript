@@ -38,6 +38,7 @@
 #include "buffer/element.h"
 #include "object/methods.h"
 #include "object/object.h"
+#include "realm/realm.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -76,6 +77,10 @@ GLECMA_INTERNAL_API bool glecma_value_is_data_view(const GLECMA_Agent * agent, G
 
 /** @brief The element type of a typed array; ::GLECMA_KIND_COUNT for any other word. */
 GLECMA_INTERNAL_API GLECMA_ElementKind glecma_typed_array_kind(const GLECMA_Agent * agent, GLECMA_Value v);
+
+/** @brief The intrinsic constructor of an element type, and its prototype. */
+GLECMA_INTERNAL_API GLECMA_Intrinsic glecma_kind_constructor(GLECMA_ElementKind kind);
+GLECMA_INTERNAL_API GLECMA_Intrinsic glecma_kind_prototype(GLECMA_ElementKind kind);
 
 /** @brief The buffer object of a view of either brand; undefined for any other word. */
 GLECMA_INTERNAL_API GLECMA_Value glecma_view_buffer(const GLECMA_Agent * agent, GLECMA_Value view);

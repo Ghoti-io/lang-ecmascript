@@ -190,3 +190,44 @@ GLECMA_CELL_STORE(ARRAY_ITERATOR_INITIAL, PROPERTY_DELETED, "property_deleted",
     "ArrayCells.DeletingANamedPropertyInvalidatesTheCells")
 GLECMA_CELL_STORE(ARRAY_ITERATOR_INITIAL, PROPERTY_SET, "property_set",
     "ArrayCells.WritingANamedPropertyInvalidatesTheCells")
+
+/* The initial state of the typed arrays' prototypes, which are thirteen: %TypedArray%.prototype, and the one of each element
+ * type. What a method call on a typed array runs is then known, when its prototype is the realm's own of its type. */
+GLECMA_CELL(TYPEDARRAY_PROTOTYPE_INITIAL, "typedarray_prototype_initial",
+    "%TypedArray%.prototype and the prototype of each of the twelve constructors have the own properties, and the prototypes, "
+    "that realm creation gave them")
+GLECMA_CELL_STORE(TYPEDARRAY_PROTOTYPE_INITIAL, PROPERTY_DEFINED, "property_defined",
+    "ViewCells.DefiningANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(TYPEDARRAY_PROTOTYPE_INITIAL, PROPERTY_DELETED, "property_deleted",
+    "ViewCells.DeletingANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(TYPEDARRAY_PROTOTYPE_INITIAL, PROPERTY_SET, "property_set",
+    "ViewCells.WritingANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(TYPEDARRAY_PROTOTYPE_INITIAL, PROTOTYPE_CHANGED, "prototype_changed",
+    "ViewCells.ChangingAPrototypeInvalidatesTheCells")
+
+/* What SpeciesConstructor reads (clause 7.3.22) for a typed array or an ArrayBuffer whose prototype is the realm's own of its
+ * type and that has no `constructor` itself: it answers the intrinsic constructor. The twelve constructors have no
+ * @@species and take %TypedArray%'s by their prototype, so one that is given its own, or another prototype, spends the
+ * cell. */
+GLECMA_CELL(TYPEDARRAY_SPECIES, "typedarray_species",
+    "%TypedArray%[Symbol.species], ArrayBuffer[Symbol.species] and the `constructor` of ArrayBuffer.prototype and of each of the "
+    "twelve typed-array prototypes are the ones realm creation gave them, and the twelve constructors inherit the first")
+GLECMA_CELL_STORE(TYPEDARRAY_SPECIES, PROPERTY_DEFINED, "property_defined",
+    "ViewCells.DefiningANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(TYPEDARRAY_SPECIES, PROPERTY_DELETED, "property_deleted",
+    "ViewCells.DeletingANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(TYPEDARRAY_SPECIES, PROPERTY_SET, "property_set",
+    "ViewCells.WritingANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(TYPEDARRAY_SPECIES, PROTOTYPE_CHANGED, "prototype_changed",
+    "ViewCells.ChangingAPrototypeInvalidatesTheCells")
+
+/* Iterating a typed array: what a spread, a destructuring or a for-of of one runs, with `array_iterator_initial`, which has
+ * the `next` that both kinds of array use. */
+GLECMA_CELL(TYPEDARRAY_ITERATOR_INITIAL, "typedarray_iterator_initial",
+    "%TypedArray%.prototype's [Symbol.iterator], values, keys and entries are the ones realm creation gave it")
+GLECMA_CELL_STORE(TYPEDARRAY_ITERATOR_INITIAL, PROPERTY_DEFINED, "property_defined",
+    "ViewCells.DefiningANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(TYPEDARRAY_ITERATOR_INITIAL, PROPERTY_DELETED, "property_deleted",
+    "ViewCells.DeletingANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(TYPEDARRAY_ITERATOR_INITIAL, PROPERTY_SET, "property_set",
+    "ViewCells.WritingANamedPropertyInvalidatesTheCells")

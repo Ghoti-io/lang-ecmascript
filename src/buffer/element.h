@@ -88,6 +88,11 @@ static inline GLECMA_Witness glecma_witness_of_block(const GLECMA_DataBlock * bl
   return w;
 }
 
+/** @brief Whether two witnesses are of the same bytes, whatever part of them each views. */
+static inline bool glecma_witness_same(const GLECMA_Witness * a, const GLECMA_Witness * b) {
+  return a->base == b->base;
+}
+
 /** @brief The address of `width` bytes at `position` of the buffer, a position the caller has checked. */
 static inline uint8_t * glecma_buffer_at(const GLECMA_Agent * agent, const GLECMA_Witness * w, size_t position,
     size_t width) {

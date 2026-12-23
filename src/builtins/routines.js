@@ -3620,10 +3620,15 @@ function builtin_iterator_iterator(thisv) {
 // [[ArrayLikeNextIndex]], which is -1 once the iterator is exhausted.
 function builtin_array_values(thisv, newTarget, callee, data) {
   const O = %ToObject(thisv);
+  return %Routine("array_iterator", O, %typedarray_kind(O) === undefined ? data : data + 3);
+}
+
+// CreateArrayIterator (clause 23.1.5.1): `kind` is 0 for the keys, 1 for the values, 2 for both, and 3 more for a typed array.
+function _routine_array_iterator(O, kind) {
   const iterator = {};
   %InternalMethod("SetPrototypeOf", iterator, %Get("%ArrayIteratorPrototype%"));
   %SetSlot(iterator, 7, 13, O);
-  %SetSlot(iterator, 7, 14, data);
+  %SetSlot(iterator, 7, 14, kind);
   %SetSlot(iterator, 7, 15, 0);
   return iterator;
 }
@@ -3641,13 +3646,23 @@ function builtin_array_iterator_next(thisv) {
   if (index < 0) {
     return { value: undefined, done: true };
   }
-  const len = %ToLength(a.length);
+  let kind = %GetSlot(thisv, 7, 14);
+  let len;
+  if (kind >= 3) {
+    // A typed array out of bounds is an error each time it is asked, and one that is back in bounds goes on.
+    len = %typedarray_length(a);
+    if (len < 0) {
+      %Throw("VIEW_OUT_OF_BOUNDS");
+    }
+    kind = kind - 3;
+  } else {
+    len = %ToLength(a.length);
+  }
   if (index >= len) {
     %SetSlot(thisv, 7, 15, -1);
     return { value: undefined, done: true };
   }
   %SetSlot(thisv, 7, 15, index + 1);
-  const kind = %GetSlot(thisv, 7, 14);
   if (kind === 0) {
     return { value: index, done: false };
   }
@@ -6145,14 +6160,19 @@ function builtin_array_buffer_slice(thisv, newTarget, callee, data, args, start,
   const first = %Routine("relative_index", start, len);
   const final = end === undefined ? len : %Routine("relative_index", end, len);
   const newLen = final > first ? final - first : 0;
-  const C = %Routine("species_constructor", thisv, %Get("%ArrayBuffer%"));
-  const made = %Construct(C, [newLen], C);
-  const room = %arraybuffer_length(made);
-  if (room === undefined) {
-    %Throw("INCOMPATIBLE_RECEIVER");
-  }
-  if (made === thisv || room < newLen) {
-    %Throw("BUFFER_SPECIES"); // a detached one has a length of -1 here
+  let made;
+  if (%buffer_species(thisv) !== undefined) {
+    made = %arraybuffer_allocate(newLen, undefined, %Get("%ArrayBuffer.prototype%"));
+  } else {
+    const C = %Routine("species_constructor", thisv, %Get("%ArrayBuffer%"));
+    made = %Construct(C, [newLen], C);
+    const room = %arraybuffer_length(made);
+    if (room === undefined) {
+      %Throw("INCOMPATIBLE_RECEIVER");
+    }
+    if (made === thisv || room < newLen) {
+      %Throw("BUFFER_SPECIES"); // a detached one has a length of -1 here
+    }
   }
   const currentLen = %arraybuffer_length(thisv);
   if (currentLen < 0) {
@@ -6182,4 +6202,185 @@ function builtin_array_buffer_transfer(thisv, newTarget, callee, data, args, new
     %Throw("BUFFER_PAST_MAXIMUM");
   }
   return %arraybuffer_transfer(thisv, length, max, %Get("%ArrayBuffer.prototype%"));
+}
+
+// ---- The typed arrays (clause 23.2) ---------------------------------------------------------------------------------
+//
+// `data` of a constructor is its element type, a number of src/buffer/kinds.def. As with ArrayBuffer, a kernel is given a
+// range measured after the last step that may run script.
+
+// %TypedArray% (clause 23.2.1.1).
+function builtin_typed_array() {
+  %Throw("TYPED_ARRAY_ABSTRACT");
+}
+
+// AllocateTypedArray with a length (clause 23.2.5.1.1): a typed array of `length` elements, all zero.
+function _routine_typed_array_allocate(kind, length, proto) {
+  const bytes = length * %typedarray_width(kind);
+  // Past the integers that a Number holds, any length is as impossible as the greatest.
+  const buffer = %arraybuffer_allocate(bytes > 9007199254740991 ? 9007199254740991 : bytes, undefined, %Get("%ArrayBuffer.prototype%"));
+  return %typedarray_create(kind, buffer, 0, length, proto);
+}
+
+// The twelve constructors (clause 23.2.5.1).
+function builtin_typed_array_constructor(thisv, newTarget, callee, data, args, first, byteOffset, length) {
+  if (newTarget === undefined) {
+    %Throw("BUFFER_REQUIRES_NEW");
+  }
+  const fallback = %typedarray_intrinsic(data, true);
+  if (first === null || (typeof first !== "object" && typeof first !== "function")) {
+    const elements = %Routine("to_index", first);
+    return %Routine("typed_array_allocate", data, elements, %Routine("proto_from_ctor", newTarget, fallback));
+  }
+  const proto = %Routine("proto_from_ctor", newTarget, fallback);
+  if (%typedarray_is_big(first) !== undefined) {
+    // InitializeTypedArrayFromTypedArray (clause 23.2.5.1.2).
+    const count = %typedarray_length(first);
+    if (count < 0) {
+      %Throw("VIEW_OUT_OF_BOUNDS");
+    }
+    const made = %Routine("typed_array_allocate", data, count, proto);
+    if (%typedarray_is_big(made) !== %typedarray_is_big(first)) {
+      %Throw("TYPED_ARRAY_CONTENT");
+    }
+    %typedarray_convert(made, 0, first, 0, count, 0);
+    return made;
+  }
+  if (%arraybuffer_length(first) !== undefined) {
+    return %Routine("typed_array_of_buffer", data, first, byteOffset, length, proto);
+  }
+  const using = %GetMethod(first, %WellKnown("Symbol.iterator"));
+  if (using !== undefined) {
+    const values = %Routine("iterator_to_list", first, using);
+    return %Routine("typed_array_fill_from", %Routine("typed_array_allocate", data, values.length, proto), values, values.length, undefined, undefined);
+  }
+  const count = %ToLength(first.length);
+  return %Routine("typed_array_fill_from", %Routine("typed_array_allocate", data, count, proto), first, count, undefined, undefined);
+}
+
+// InitializeTypedArrayFromArrayBuffer (clause 23.2.5.1.3). Whether the buffer can be resized is read between the two
+// conversions; nothing changes it.
+function _routine_typed_array_of_buffer(kind, buffer, byteOffset, length, proto) {
+  const width = %typedarray_width(kind);
+  const offset = %Routine("to_index", byteOffset);
+  if (offset % width !== 0) {
+    %Throw("VIEW_OFFSET");
+  }
+  const resizable = %arraybuffer_max_length(buffer) !== undefined;
+  const elements = length === undefined ? undefined : %Routine("to_index", length);
+  const bytes = %arraybuffer_length(buffer);
+  if (bytes < 0) {
+    %Throw("BUFFER_DETACHED");
+  }
+  if (elements !== undefined) {
+    if (offset + elements * width > bytes) {
+      %Throw("VIEW_LENGTH");
+    }
+    return %typedarray_create(kind, buffer, offset, elements, proto);
+  }
+  if (offset > bytes) {
+    %Throw("VIEW_OFFSET");
+  }
+  if (!resizable && bytes % width !== 0) {
+    %Throw("VIEW_LENGTH");
+  }
+  return %typedarray_create(kind, buffer, offset, resizable ? undefined : (bytes - offset) / width, proto);
+}
+
+// IteratorToList of GetIteratorFromMethod (clauses 7.4.4 and 7.4.15).
+function _routine_iterator_to_list(items, method) {
+  const iterator = %Call(method, items);
+  if ((typeof iterator !== "object" || iterator === null) && typeof iterator !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const next = iterator.next;
+  const values = [];
+  for (let n = 0;; n++) {
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return values;
+    }
+    %CreateDataPropertyOrThrow(values, n, result.value);
+  }
+}
+
+// The elements of `source`, mapped when there is a mapper, stored one by one: the end of `from` and of the constructors
+// (clauses 23.2.2.1, 23.2.5.1.4 and 23.2.5.1.5). Each step may run script, and a store checks the target anew.
+function _routine_typed_array_fill_from(target, source, count, mapper, thisArg) {
+  for (let k = 0; k < count; k++) {
+    const value = source[k];
+    target[k] = mapper === undefined ? value : %Call(mapper, thisArg, value, k);
+  }
+  return target;
+}
+
+// TypedArrayCreateFromCtor with a length (clause 23.2.4.2).
+function _routine_typed_array_construct(C, length) {
+  const made = %Construct(C, [length], C);
+  const now = %typedarray_length(made);
+  if (now === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (now < 0) {
+    %Throw("VIEW_OUT_OF_BOUNDS");
+  }
+  if (now < length) {
+    %Throw("TYPED_ARRAY_TOO_SHORT");
+  }
+  return made;
+}
+
+// %TypedArray%.from (clause 23.2.2.1). An iterable is read to its end before the constructor runs; an array-like is read
+// element by element between the mapper's calls.
+function builtin_typed_array_from(thisv, newTarget, callee, data, args, source, mapper, thisArg) {
+  if (!%Ordinary("IsConstructor", thisv)) {
+    %Throw("NOT_CONSTRUCTOR");
+  }
+  if (mapper !== undefined && typeof mapper !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const using = %GetMethod(source, %WellKnown("Symbol.iterator"));
+  let from, count;
+  if (using !== undefined) {
+    from = %Routine("iterator_to_list", source, using);
+    count = from.length;
+  } else {
+    from = %ToObject(source);
+    count = %ToLength(from.length);
+  }
+  return %Routine("typed_array_fill_from", %Routine("typed_array_construct", thisv, count), from, count, mapper, thisArg);
+}
+
+// %TypedArray%.of (clause 23.2.2.2).
+function builtin_typed_array_of(thisv, newTarget, callee, data, args) {
+  const count = %Ordinary("ListLength", args);
+  if (!%Ordinary("IsConstructor", thisv)) {
+    %Throw("NOT_CONSTRUCTOR");
+  }
+  const made = %Routine("typed_array_construct", thisv, count);
+  for (let k = 0; k < count; k++) {
+    made[k] = %Ordinary("ListGet", args, k);
+  }
+  return made;
+}
+
+// ValidateTypedArray (clause 23.2.4.4): the length now.
+function _routine_typed_array_validate(O) {
+  const len = %typedarray_length(O);
+  if (len === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (len < 0) {
+    %Throw("VIEW_OUT_OF_BOUNDS");
+  }
+  return len;
+}
+
+// %TypedArray%.prototype.values, keys and entries (clauses 23.2.3.35, 23.2.3.19 and 23.2.3.7; `data` as an array's).
+function builtin_typed_array_values(thisv, newTarget, callee, data) {
+  %Routine("typed_array_validate", thisv);
+  return %Routine("array_iterator", thisv, data + 3);
 }

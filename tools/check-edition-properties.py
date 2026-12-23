@@ -280,7 +280,7 @@ def expand(rows):
 # ---------------------------------------------------------------- the tables and the catalog
 
 def snake(name):
-    words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+\d*|\d+", name.replace("%", "").replace(".", " "))
+    words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", name.replace("%", "").replace(".", " "))
     return "_".join(w.upper() for w in words)
 
 
@@ -574,7 +574,7 @@ def selftest():
         if attrs_of(text, default) != want:
             fail("selftest: attributes of %r are %r, wanted %r" % (text, attrs_of(text, default), want))
     for name, want in (("Array.prototype", "ARRAY_PROTOTYPE"), ("%ArrayIteratorPrototype%", "ARRAY_ITERATOR_PROTOTYPE"),
-                       ("BigInt", "BIG_INT"), ("URIError", "URI_ERROR"), ("Float64Array.prototype", "FLOAT64_ARRAY_PROTOTYPE"),
+                       ("BigInt", "BIG_INT"), ("URIError", "URI_ERROR"), ("Float64Array.prototype", "FLOAT_64_ARRAY_PROTOTYPE"),
                        ("%TypedArray%.prototype", "TYPED_ARRAY_PROTOTYPE"), ("Global", "GLOBAL")):
         if owner_id(name) != want:
             fail("selftest: owner %s gave %s, wanted %s" % (name, owner_id(name), want))

@@ -1,0 +1,14 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -6335,6 +6335,11 @@
+   } else {
+     from = %ToObject(source);
+     count = %ToLength(from.length);
++    const read = [];
++    for (let k = 0; k < count; k++) {
++      %CreateDataPropertyOrThrow(read, k, from[k]);
++    }
++    from = read;
+   }
+   return %Routine("typed_array_fill_from", %Routine("typed_array_construct", thisv, count), from, count, mapper, thisArg);
+ }

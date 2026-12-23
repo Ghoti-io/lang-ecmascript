@@ -51,7 +51,7 @@ extern "C" {
 
 /** @brief The element types, in the order of kinds.def. */
 typedef enum {
-#define GLECMA_ELEMENT_KIND(id, name, bytes, big) GLECMA_KIND_##id,
+#define GLECMA_ELEMENT_KIND(id, name, constructor, bytes, big) GLECMA_KIND_##id,
 #include "buffer/kinds.def"
 #undef GLECMA_ELEMENT_KIND
   GLECMA_KIND_COUNT
@@ -60,7 +60,7 @@ typedef enum {
 /** @brief Bytes in an element of `kind`. */
 static inline uint8_t glecma_kind_width(GLECMA_ElementKind kind) {
   static const uint8_t widths[GLECMA_KIND_COUNT] = {
-#define GLECMA_ELEMENT_KIND(id, name, bytes, big) bytes,
+#define GLECMA_ELEMENT_KIND(id, name, constructor, bytes, big) bytes,
 #include "buffer/kinds.def"
 #undef GLECMA_ELEMENT_KIND
   };

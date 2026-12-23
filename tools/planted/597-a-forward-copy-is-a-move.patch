@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_buffer.c
++++ b/src/interp/kernel_buffer.c
+@@ -331,7 +331,7 @@
+     const uint64_t rest = bytes - copied;
+     const size_t part = (size_t)(rest < GLECMA_KERNEL_POLL_INTERVAL ? rest : GLECMA_KERNEL_POLL_INTERVAL);
+     const uint64_t at = down ? rest - part : copied;
+-    glecma_raw_copy(agent, &to, (size_t)(d + at), &from, (size_t)(s + at), part, element, mode);
++    glecma_raw_copy(agent, &to, (size_t)(d + at), &from, (size_t)(s + at), part, element, GLECMA_COPY_MOVE);
+     copied += part;
+     if (!glecma_kernel_work(call, part)) {
+       return GLECMA_KSTATUS_UNWIND;

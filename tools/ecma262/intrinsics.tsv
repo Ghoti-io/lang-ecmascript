@@ -10,6 +10,8 @@
 #               named: an object the text names as %Constructor.prototype%, or a
 #                      function it names the same way, and uses as an intrinsic
 #                      though no row lists it
+#               family: %X.prototype% for a typed array %X% of the table; the text
+#                      (clause 23.2.7) speaks of the twelve as one
 #               test: a row that exists only to prove a feature condition
 #   feature     a feature of src/core/features.def a realm's set must have for
 #               the slot to be installed; - for none
@@ -39,8 +41,8 @@
 %AsyncIteratorPrototype%	ASYNC_ITERATOR_PROTOTYPE	table	-	M2
 %Atomics%	ATOMICS	table	-	M4 s13
 %BigInt%	BIG_INT	table	-	M2
-%BigInt64Array%	BIG_INT_64_ARRAY	table	-	M4 s11
-%BigUint64Array%	BIG_UINT_64_ARRAY	table	-	M4 s11
+%BigInt64Array%	BIG_INT_64_ARRAY	table	-	M4 s11 done
+%BigUint64Array%	BIG_UINT_64_ARRAY	table	-	M4 s11 done
 %Boolean%	BOOLEAN	table	-	M2
 %DataView%	DATA_VIEW	table	-	M4 s11
 %Date%	DATE	table	-	M4 s12
@@ -52,16 +54,16 @@
 %eval%	EVAL	table	-	M2
 %EvalError%	EVAL_ERROR	table	-	M2
 %FinalizationRegistry%	FINALIZATION_REGISTRY	table	-	M4 s9
-%Float16Array%	FLOAT_16_ARRAY	table	-	M4 s11
-%Float32Array%	FLOAT_32_ARRAY	table	-	M4 s11
-%Float64Array%	FLOAT_64_ARRAY	table	-	M4 s11
+%Float16Array%	FLOAT_16_ARRAY	table	-	M4 s11 done
+%Float32Array%	FLOAT_32_ARRAY	table	-	M4 s11 done
+%Float64Array%	FLOAT_64_ARRAY	table	-	M4 s11 done
 %ForInIteratorPrototype%	FOR_IN_ITERATOR_PROTOTYPE	table	-	never
 %Function%	FUNCTION	table	-	M2
 %GeneratorFunction%	GENERATOR_FUNCTION	table	-	M4 s7 done
 %GeneratorPrototype%	GENERATOR_PROTOTYPE	table	-	M3
-%Int8Array%	INT_8_ARRAY	table	-	M4 s11
-%Int16Array%	INT_16_ARRAY	table	-	M4 s11
-%Int32Array%	INT_32_ARRAY	table	-	M4 s11
+%Int8Array%	INT_8_ARRAY	table	-	M4 s11 done
+%Int16Array%	INT_16_ARRAY	table	-	M4 s11 done
+%Int32Array%	INT_32_ARRAY	table	-	M4 s11 done
 %isFinite%	IS_FINITE	table	-	M4 s2
 %isNaN%	IS_NA_N	table	-	M4 s2
 %Iterator%	ITERATOR	table	-	M4 s7 done
@@ -89,12 +91,12 @@
 %Symbol%	SYMBOL	table	-	M2
 %SyntaxError%	SYNTAX_ERROR	table	-	M2
 %ThrowTypeError%	THROW_TYPE_ERROR	table	-	M4 s2 done
-%TypedArray%	TYPED_ARRAY	table	-	M4 s11
+%TypedArray%	TYPED_ARRAY	table	-	M4 s11 done
 %TypeError%	TYPE_ERROR	table	-	M2
-%Uint8Array%	UINT_8_ARRAY	table	-	M4 s11
-%Uint8ClampedArray%	UINT_8_CLAMPED_ARRAY	table	-	M4 s11
-%Uint16Array%	UINT_16_ARRAY	table	-	M4 s11
-%Uint32Array%	UINT_32_ARRAY	table	-	M4 s11
+%Uint8Array%	UINT_8_ARRAY	table	-	M4 s11 done
+%Uint8ClampedArray%	UINT_8_CLAMPED_ARRAY	table	-	M4 s11 done
+%Uint16Array%	UINT_16_ARRAY	table	-	M4 s11 done
+%Uint32Array%	UINT_32_ARRAY	table	-	M4 s11 done
 %URIError%	URI_ERROR	table	-	M2
 %WeakMap%	WEAK_MAP	table	-	M4 s9
 %WeakRef%	WEAK_REF	table	-	M4 s9
@@ -130,14 +132,27 @@
 %Symbol.prototype%	SYMBOL_PROTOTYPE	named	-	M2
 %SyntaxError.prototype%	SYNTAX_ERROR_PROTOTYPE	named	-	M2
 %TypeError.prototype%	TYPE_ERROR_PROTOTYPE	named	-	M2
-%TypedArray.prototype%	TYPED_ARRAY_PROTOTYPE	named	-	M4 s11
+%TypedArray.prototype%	TYPED_ARRAY_PROTOTYPE	named	-	M4 s11 done
 %URIError.prototype%	URI_ERROR_PROTOTYPE	named	-	M2
 %WeakMap.prototype%	WEAK_MAP_PROTOTYPE	named	-	M4 s9
 %WeakRef.prototype%	WEAK_REF_PROTOTYPE	named	-	M4 s9
 %WeakSet.prototype%	WEAK_SET_PROTOTYPE	named	-	M4 s9
-%Uint8Array.prototype%	UINT_8_ARRAY_PROTOTYPE	named	-	M4 s11
+%Uint8Array.prototype%	UINT_8_ARRAY_PROTOTYPE	named	-	M4 s11 done
 %IntrinsicsTestOnly%	INTRINSICS_TEST_ONLY	test	intrinsics-test-only	M2
 %Array.prototype.values%	ARRAY_PROTOTYPE_VALUES	named	-	M4 s3 done
 %String.prototype.trimStart%	STRING_PROTOTYPE_TRIM_START	named	-	M4 s5 done
 %String.prototype.trimEnd%	STRING_PROTOTYPE_TRIM_END	named	-	M4 s5 done
 %Object.prototype.toString%	OBJECT_PROTOTYPE_TO_STRING	named	-	M4 s6 done
+%Array.prototype.toString%	ARRAY_PROTOTYPE_TO_STRING	named	-	M4 s11 done
+%TypedArray.prototype.values%	TYPED_ARRAY_PROTOTYPE_VALUES	named	-	M4 s11 done
+%Int8Array.prototype%	INT_8_ARRAY_PROTOTYPE	family	-	M4 s11 done
+%Uint8ClampedArray.prototype%	UINT_8_CLAMPED_ARRAY_PROTOTYPE	family	-	M4 s11 done
+%Int16Array.prototype%	INT_16_ARRAY_PROTOTYPE	family	-	M4 s11 done
+%Uint16Array.prototype%	UINT_16_ARRAY_PROTOTYPE	family	-	M4 s11 done
+%Int32Array.prototype%	INT_32_ARRAY_PROTOTYPE	family	-	M4 s11 done
+%Uint32Array.prototype%	UINT_32_ARRAY_PROTOTYPE	family	-	M4 s11 done
+%BigInt64Array.prototype%	BIG_INT_64_ARRAY_PROTOTYPE	family	-	M4 s11 done
+%BigUint64Array.prototype%	BIG_UINT_64_ARRAY_PROTOTYPE	family	-	M4 s11 done
+%Float16Array.prototype%	FLOAT_16_ARRAY_PROTOTYPE	family	-	M4 s11 done
+%Float32Array.prototype%	FLOAT_32_ARRAY_PROTOTYPE	family	-	M4 s11 done
+%Float64Array.prototype%	FLOAT_64_ARRAY_PROTOTYPE	family	-	M4 s11 done

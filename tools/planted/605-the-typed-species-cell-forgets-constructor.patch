@@ -1,0 +1,11 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -539,7 +539,7 @@
+ #define GLECMA_ELEMENT_KIND(id, name, constructor, bytes, big)                                                         \
+   {GLECMA_CELL_TYPEDARRAY_PROTOTYPE_INITIAL, GLECMA_INTRINSIC_##constructor##_PROTOTYPE, {NULL}, {GLECMA_WELL_KNOWN_COUNT}}, \
+   {GLECMA_CELL_TYPEDARRAY_SPECIES, GLECMA_INTRINSIC_##constructor, {NULL}, {GLECMA_WELL_KNOWN_SPECIES, GLECMA_WELL_KNOWN_COUNT}}, \
+-  {GLECMA_CELL_TYPEDARRAY_SPECIES, GLECMA_INTRINSIC_##constructor##_PROTOTYPE, {"constructor", NULL},                  \
++  {GLECMA_CELL_TYPEDARRAY_SPECIES, GLECMA_INTRINSIC_##constructor##_PROTOTYPE, {"construct", NULL},                    \
+     {GLECMA_WELL_KNOWN_COUNT, GLECMA_WELL_KNOWN_COUNT}},
+ #include "buffer/kinds.def"
+ #undef GLECMA_ELEMENT_KIND

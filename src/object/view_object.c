@@ -104,6 +104,24 @@ GLECMA_ElementKind glecma_typed_array_kind(const GLECMA_Agent * agent, GLECMA_Va
   return t == NULL ? GLECMA_KIND_COUNT : (GLECMA_ElementKind)t->kind;
 }
 
+GLECMA_Intrinsic glecma_kind_constructor(GLECMA_ElementKind kind) {
+  static const GLECMA_Intrinsic constructors[GLECMA_KIND_COUNT] = {
+#define GLECMA_ELEMENT_KIND(id, name, constructor, bytes, big) GLECMA_INTRINSIC_##constructor,
+#include "buffer/kinds.def"
+#undef GLECMA_ELEMENT_KIND
+  };
+  return constructors[kind];
+}
+
+GLECMA_Intrinsic glecma_kind_prototype(GLECMA_ElementKind kind) {
+  static const GLECMA_Intrinsic prototypes[GLECMA_KIND_COUNT] = {
+#define GLECMA_ELEMENT_KIND(id, name, constructor, bytes, big) GLECMA_INTRINSIC_##constructor##_PROTOTYPE,
+#include "buffer/kinds.def"
+#undef GLECMA_ELEMENT_KIND
+  };
+  return prototypes[kind];
+}
+
 GLECMA_Value glecma_view_buffer(const GLECMA_Agent * agent, GLECMA_Value view) {
   const ViewTail * t = tail_of(agent, view);
   return t == NULL ? GLECMA_UNDEFINED : t->buffer;

@@ -36,6 +36,7 @@
 #include "interp/kernel.h"
 #include "object/array.h"
 #include "object/buffer_object.h"
+#include "object/view_object.h"
 #include "object/elements.h"
 #include "object/methods.h"
 #include "heap/heap.h"
@@ -316,6 +317,7 @@ const std::vector<const char *> * elements_row(const Row & row) {
       {"arraybuffer_resize", {"T", "2000000"}},
       {"arraybuffer_transfer", {"T", "2000000", "U", "T"}},
       {"arraybuffer_copy", {"T", "1", "T", "0", "999999", "0"}},
+      {"typedarray_convert", {"T", "1", "T", "0", "999999", "0"}},
   };
   const auto found = list.find(row.id);
   return found == list.end() ? nullptr : &found->second;
@@ -413,6 +415,11 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
     GLECMA_BlockAnswer answer = GLECMA_BLOCK_REFUSED;
     EXPECT_EQ(glecma_array_buffer_create(agent, GLECMA_NO_HANDLE, row.units, row.units * 4u, &h, &answer, nullptr), GLECMA_OK);
     EXPECT_EQ(answer, GLECMA_BLOCK_DONE);
+    if (row.id.rfind("typedarray_", 0) == 0) { // a view of all of it
+      GLECMA_Handle view = GLECMA_NO_HANDLE;
+      EXPECT_EQ(glecma_typed_array_create(agent, GLECMA_NO_HANDLE, GLECMA_KIND_UINT8, h, 0, GLECMA_VIEW_TRACKS, &view, nullptr), GLECMA_OK);
+      return view;
+    }
     return h;
   }
   if (row.operand == "elements_sparse") {
@@ -627,7 +634,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     }
     if (row.units < 4096 || row.operand == "string_key" || row.id == "string_trim" || row.id == "string_to_key" ||
         row.id == "array_truncate" || row.id == "array_join_enter" || row.id == "array_copy_run" || row.id == "array_fill_run" ||
-        row.id == "arraybuffer_copy") {
+        row.id == "arraybuffer_copy" || row.id == "typedarray_convert") {
       // A kernel whose allocation is one small fixed object (units below the budget; the link of a join; the empty string trim makes of white
       // space; an atom table's first build; a shape whose `length` is not writable; none, for a run over places or
       // bytes that are there) is not refused by a budget

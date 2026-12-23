@@ -641,6 +641,11 @@ DIRECT_BUILTIN(arraybuffer_get_byte_length, DIRECT_THIS)
 DIRECT_BUILTIN(arraybuffer_get_max_byte_length, DIRECT_THIS)
 DIRECT_BUILTIN(arraybuffer_get_resizable, DIRECT_THIS)
 DIRECT_BUILTIN(arraybuffer_get_detached, DIRECT_THIS)
+DIRECT_BUILTIN(typedarray_get_buffer, DIRECT_THIS)
+DIRECT_BUILTIN(typedarray_get_byte_length, DIRECT_THIS)
+DIRECT_BUILTIN(typedarray_get_byte_offset, DIRECT_THIS)
+DIRECT_BUILTIN(typedarray_get_length, DIRECT_THIS)
+DIRECT_BUILTIN(typedarray_get_to_string_tag, DIRECT_THIS)
 
 DIRECT_BUILTIN(proxy_revocable, DIRECT_PAIR)
 

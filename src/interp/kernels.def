@@ -224,5 +224,17 @@ GLECMA_KERNEL(arraybuffer_transfer, glecma_kernel_arraybuffer_transfer, POLLED, 
 GLECMA_KERNEL(arraybuffer_copy, glecma_kernel_arraybuffer_copy, POLLED, BYTES, 6, ALLOC, OBJECT, OBJECT)
 
 /* ---- Typed arrays (clause 23.2) ------------------------------------------------------------------------------- */
+GLECMA_KERNEL(typedarray_get_buffer, glecma_kernel_typedarray_get_buffer, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(typedarray_get_byte_length, glecma_kernel_typedarray_get_byte_length, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(typedarray_get_byte_offset, glecma_kernel_typedarray_get_byte_offset, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(typedarray_get_length, glecma_kernel_typedarray_get_length, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(typedarray_get_to_string_tag, glecma_kernel_typedarray_get_to_string_tag, BOUNDED, NONE, 1, ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(typedarray_width, glecma_kernel_typedarray_width, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
+GLECMA_KERNEL(typedarray_intrinsic, glecma_kernel_typedarray_intrinsic, BOUNDED, NONE, 2, ALLOC, AGENT, NONE)
+GLECMA_KERNEL(typedarray_create, glecma_kernel_typedarray_create, BOUNDED, NONE, 5, ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(typedarray_length, glecma_kernel_typedarray_length, BOUNDED, NONE, 1, ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(buffer_species, glecma_kernel_buffer_species, BOUNDED, NONE, 1, ALLOC, OBJECT | AGENT, NONE)
+GLECMA_KERNEL(typedarray_convert, glecma_kernel_typedarray_convert, POLLED, ELEMENTS, 6, ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(typedarray_is_big, glecma_kernel_typedarray_is_big, BOUNDED, NONE, 1, ALLOC, OBJECT, NONE)
 GLECMA_KERNEL(typedarray_set, glecma_kernel_typedarray_set, BOUNDED, NONE, 3, ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(typedarray_kind, glecma_kernel_typedarray_kind, BOUNDED, NONE, 1, ALLOC, OBJECT, NONE)

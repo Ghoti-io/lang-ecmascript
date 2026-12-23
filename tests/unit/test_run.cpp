@@ -493,7 +493,13 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(85), static_cast<uint32_t>(GLECMA_ERROR_CODE_BUFFER_DETACHED));
   EXPECT_EQ(glecma_error_code_of_name(86), static_cast<uint32_t>(GLECMA_ERROR_CODE_BUFFER_PAST_MAXIMUM));
   EXPECT_EQ(glecma_error_code_of_name(87), static_cast<uint32_t>(GLECMA_ERROR_CODE_BUFFER_SPECIES));
-  EXPECT_EQ(glecma_error_code_of_name(88), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(88), static_cast<uint32_t>(GLECMA_ERROR_CODE_VIEW_OUT_OF_BOUNDS));
+  EXPECT_EQ(glecma_error_code_of_name(89), static_cast<uint32_t>(GLECMA_ERROR_CODE_VIEW_OFFSET));
+  EXPECT_EQ(glecma_error_code_of_name(90), static_cast<uint32_t>(GLECMA_ERROR_CODE_VIEW_LENGTH));
+  EXPECT_EQ(glecma_error_code_of_name(91), static_cast<uint32_t>(GLECMA_ERROR_CODE_TYPED_ARRAY_ABSTRACT));
+  EXPECT_EQ(glecma_error_code_of_name(92), static_cast<uint32_t>(GLECMA_ERROR_CODE_TYPED_ARRAY_CONTENT));
+  EXPECT_EQ(glecma_error_code_of_name(93), static_cast<uint32_t>(GLECMA_ERROR_CODE_TYPED_ARRAY_TOO_SHORT));
+  EXPECT_EQ(glecma_error_code_of_name(94), 0u);
 }
 
 // IsIdentifierRef (clause 8.4.4) of a target in parentheses is false, so it names no function (clause 13.15.2, and

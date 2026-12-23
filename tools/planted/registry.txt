@@ -634,6 +634,15 @@
 743|numeric-key-reaches-the-prototype|a numeric key that names no element of a typed array is looked for on its prototype|743-numeric-key-reaches-the-prototype.patch|test-quiet
 744|view-does-not-trace-its-buffer|a view does not keep its buffer alive|744-view-does-not-trace-its-buffer.patch|test-quiet
 751|a-typed-arrays-routine-without-a-test|a routine is said to be returned by a typed array's method and no test drives it|751-a-typed-arrays-routine-without-a-test.patch|test-quiet
+596|an-overlap-of-two-types-goes-up|a conversion within one buffer goes from the first element to the last whatever the ranges, so it reads what it wrote|596-an-overlap-of-two-types-goes-up.patch|test-quiet
+597|a-forward-copy-is-a-move|a copy that must see its own writes, byte by byte, is done as through a copy of the source|597-a-forward-copy-is-a-move.patch|test-quiet
+604|the-typed-prototype-cell-forgets-the-twelve|the initial-state cell of the typed arrays names no property of the twelve prototypes, so a changed method is not seen|604-the-typed-prototype-cell-forgets-the-twelve.patch|test-quiet
+605|the-typed-species-cell-forgets-constructor|a new constructor on a typed-array prototype leaves the species cell standing|605-the-typed-species-cell-forgets-constructor.patch|test-quiet
+611|a-forward-conversion-clones-an-overlap|a conversion that must see its own writes, element by element, is done as through a copy|611-a-forward-conversion-clones-an-overlap.patch|test-quiet
+613|an-own-species-leaves-the-cell|a typed-array constructor given a @@species of its own leaves the species cell standing|613-an-own-species-leaves-the-cell.patch|test-quiet
+614|species-known-whatever-the-prototype|the species of a buffer whose prototype was changed is taken for the intrinsic one|614-species-known-whatever-the-prototype.patch|test-quiet
+615|a-constructors-prototype-leaves-the-cell|a typed-array constructor given another prototype, and so another @@species, leaves the species cell standing|615-a-constructors-prototype-leaves-the-cell.patch|test-quiet
+616|from-reads-an-array-like-first|from reads all of an array-like before it maps, so a mapper that changes what is ahead is not seen|616-from-reads-an-array-like-first.patch|test-quiet
 745|accessor-function-changed-silently|an accessor given another function does not invalidate the cell that names it|745-accessor-function-changed-silently.patch|test-quiet
 760|budget-fault-refuses-nothing|the armed budget fault answers a limit that no budget refused, so no run pauses for it|760-budget-fault-refuses-nothing.patch|test-quiet
 761|global-declarations-one-by-one|a script binds its lexical names one at a time, so a refusal between two makes the step find its own|761-global-declarations-one-by-one.patch|test-quiet
@@ -654,3 +663,4 @@
 776|refused-length-is-no-arguments|a spread call whose length cannot be read for want of memory passes no arguments|776-refused-length-is-no-arguments.patch|test-quiet
 777|refusal-read-as-an-answer|text compiled at run time takes the default features when the realm cannot be read for want of memory|777-refusal-read-as-an-answer.patch|check-refusals
 778|draw-before-the-handle|Math.random draws and then makes its answer, so a refusal leaves a number out of the sequence|778-draw-before-the-handle.patch|test-quiet
+606|the-typed-iterator-cell-forgets-values|the iterator cell of the typed arrays does not know keys and entries|606-the-typed-iterator-cell-forgets-values.patch|test-quiet

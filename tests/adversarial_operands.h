@@ -47,6 +47,10 @@ static const char * const glecma_adversarial_operands[] = {
   // a buffer, one that is detached, and one whose conversion takes its bytes away
   "new ArrayBuffer(8)", "(function () { var b = new ArrayBuffer(8, {maxByteLength: 16}); b.transfer(); return b; })()",
   "(function () { var b = new ArrayBuffer(8, {maxByteLength: 16}); b.valueOf = function () { b.resize(0); return 1; }; return b; })()",
+  // a typed array, one whose buffer is gone, and one that follows its buffer and is shortened by its own conversion
+  "new Float64Array([1, NaN, -0])", "(function () { var a = new Uint8Array([3, 1, 2]); a.buffer.transfer(); return a; })()",
+  "(function () { var a = new BigInt64Array(new ArrayBuffer(16, {maxByteLength: 16}));"
+  " a.valueOf = function () { a.buffer.resize(8); return 1; }; return a; })()",
   // callback exits: conversions and callbacks that throw
   "({valueOf: function () { throw new Error('v'); }, toString: function () { throw new Error('s'); }})",
   "({get length() { throw new Error('l'); }})",

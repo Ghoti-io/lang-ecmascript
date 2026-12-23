@@ -5220,6 +5220,40 @@ from 2^32 - 1 on. Whatever is not an element that is there takes the general pat
 **The keys** are the indices of one read of the length, then the object's own. A list of keys has at most 2^32 - 1 members; a view
 with more elements is a RangeError, before anything is allocated.
 
+### Typed arrays in script
+
+The twelve constructors are one unit, `builtin_typed_array_constructor`, whose `data` is the element type. `src/buffer/kinds.def` is the
+one list of the types: a name, the intrinsic, the width, and whether the elements are BigInts. `%TypedArray%` makes no object.
+
+**A unit reads a length after the last step that may run script, and gives the kernel a range.** `typedarray_length` answers undefined
+for a value that is no typed array, -1 for one out of bounds, and the length otherwise: it is ValidateTypedArray, and it is asked
+again after every conversion, callback and constructor call. The forms of the constructor (clause 23.2.5.1) differ in when the prototype is
+read: before the argument is looked at when it is an object, after its conversion when it is not. An iterable is read to its end
+before the bytes are had; an array-like is read element by element, each stored before the next is read, so a conversion can change
+what comes after it. `from` does the same between the calls of its mapper.
+
+**Elements from one type to another** are the work of `typedarray_convert`. Two arrays of one type are a copy of bytes. For two types
+within one buffer the edition reads a copy of the source, and here none is made. Let g(i) be the place where element i of the target
+starts less the place where element i of the source does. Going up is right at i when g(i + 1) <= 0, and going down when g(i) >= 0.
+g is linear in i, so each holds on one side of a point: a wider target is written down from the end to the point and then up from
+the start to it, with at most one element between them that is read first and written last; a narrower one down from the point, then
+up from it. So the operation needs no memory and cannot be refused. The one operation whose result the edition defines by its own
+writes (`slice` into a view of the same buffer) asks for the other mode, in which an element is read after those before it are written.
+
+**The species.** `buffer_species` answers the intrinsic constructor, with no property read, when the cell `typedarray_species` stands, the
+object's prototype is the running realm's own of its type, and the object has no property of its own. Otherwise the unit reads
+`constructor` and `@@species` as the edition has it. The second condition is what sends a subclass's object to the general path.
+
+**The iterators** are those of arrays, made by `_routine_array_iterator`; a kind three greater says that the array is a typed one. `next` then
+asks the view for its length, so a `length` property of the array's own is not read. A typed array out of bounds is an error each time
+`next` is called and does not end the iterator, which goes on when the array is back in bounds; one that has ended stays ended.
+
+**Cells.** `typedarray_prototype_initial` is valid while each of the thirteen prototypes has the properties and the prototype the realm
+was made with. `typedarray_species` is valid while `%TypedArray%[Symbol.species]`, `ArrayBuffer[Symbol.species]` and the `constructor` of the twelve prototypes and
+of `ArrayBuffer.prototype` are the realm's, and the twelve constructors still inherit the first: one that is given a `@@species` of its own,
+or another prototype, spends the cell. `typedarray_iterator_initial` is valid while `%TypedArray%.prototype`'s `[Symbol.iterator]`, `values`,
+`keys` and `entries` are the realm's; `next` is the arrays' own, which `array_iterator_initial` has.
+
 ## Built-ins and the suite libraries they will use
 
 Each of these becomes a declared dependency in the commit that first uses

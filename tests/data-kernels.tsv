@@ -3,7 +3,7 @@
 # operand: text_<kernel> = the arguments under which that kernel of String reads the whole of a string of `units` units, listed in tests/unit/test_kernels.cpp; measured_<kernel> = the same, for a kernel that reads the text to learn how much to allocate, so that work comes before its refusal.
 # operand: bigint = a BigInt of `units` bits; bigint_op, bigint_add = the same, with the operator number 2 or 0 as the first operand; bigint_width = the same, with its width as the first; digits = a string of `units` decimal digits; number = the least subnormal Number, whose text is the longest, with `units` as the second operand; accumulator = no accumulator yet, and that Number; script_function = a script function whose source is `units` code units long; array = an array of `units` elements; array_and_zero = the same, with zero as the second operand; argument_list = the list of `units` arguments a call keeps.
 # operand: elements_<kernel> = the arguments under which that kernel of Array reads all of an array of `units` elements, or of a sparse one, listed in tests/unit/test_kernels.cpp; measured_array_<kernel> = the same, for a kernel that reads the array to learn how much to allocate.
-# operand: bytes_<kernel> = the arguments under which that kernel of ArrayBuffer makes, moves or copies about `units` bytes or more, given a resizable buffer of `units` bytes, listed in tests/unit/test_kernels.cpp.
+# operand: bytes_<kernel> = the arguments under which that kernel of ArrayBuffer or of typed arrays makes, moves or copies about `units` bytes or more, given a resizable buffer of `units` bytes or a Uint8 view of it, listed in tests/unit/test_kernels.cpp.
 id	operand	units	fuel_budget
 string_concat	string_pair	1000000	200
 string_compare	string_pair	1000000	200
@@ -149,3 +149,15 @@ arraybuffer_transfer	bytes_transfer	1000000	200
 arraybuffer_copy	bytes_copy	1000000	200
 typedarray_is_big	string_pair	1000	200
 typedarray_set	string_pair	1000	200
+typedarray_get_buffer	string_pair	1000	200
+typedarray_get_byte_length	string_pair	1000	200
+typedarray_get_byte_offset	string_pair	1000	200
+typedarray_get_length	string_pair	1000	200
+typedarray_get_to_string_tag	string_pair	1000	200
+typedarray_width	string_pair	1000	200
+typedarray_intrinsic	string_pair	1000	200
+typedarray_create	string_pair	1000	200
+typedarray_length	string_pair	1000	200
+buffer_species	string_pair	1000	200
+typedarray_convert	bytes_convert	1000000	200
+typedarray_kind	string_pair	1000	200

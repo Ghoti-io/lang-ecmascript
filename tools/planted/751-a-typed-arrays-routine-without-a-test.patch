@@ -6,6 +6,6 @@
  /* What BigInt.asIntN and BigInt.asUintN convert their arguments with (clauses 7.1.13 and 7.1.22). */
 -GLECMA_DELEGATE(TO_BIGINT, "to_bigint", 1, "image:builtin_bigint_as_int_n image:_routine_typed_array_set_element")
 +GLECMA_DELEGATE(TO_BIGINT, "to_bigint", 1, "typed_get image:builtin_bigint_as_int_n image:_routine_typed_array_set_element")
- GLECMA_DELEGATE(TO_INDEX, "to_index", 1, "image:builtin_bigint_as_int_n image:builtin_array_buffer")
+ GLECMA_DELEGATE(TO_INDEX, "to_index", 1, "image:builtin_bigint_as_int_n image:builtin_array_buffer image:builtin_typed_array_constructor")
  /* What the methods of String.prototype convert their receiver and arguments with (clause 22.1.3). */
  GLECMA_DELEGATE(STRING_RECEIVER, "string_receiver", 1, "image:builtin_string_at")

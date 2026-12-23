@@ -94,10 +94,13 @@ typedef struct {
   GLECMA_Value array_prototype_cell;
   GLECMA_Value array_species_cell;
   GLECMA_Value array_iterator_cell;
+  GLECMA_Value typedarray_prototype_cell;
+  GLECMA_Value typedarray_species_cell;
+  GLECMA_Value typedarray_iterator_cell;
   GLECMA_Value host_defined;
 } RealmCell;
 
-#define REALM_WORDS 14u
+#define REALM_WORDS 17u
 
 static void realm_trace(GRHEAP_Tracer * tracer, void * payload) {
   RealmCell * c = payload;
@@ -532,6 +535,20 @@ static const NamedRow named_rows[] = {
     {GLECMA_WELL_KNOWN_ITERATOR, GLECMA_WELL_KNOWN_COUNT}},
   {GLECMA_CELL_ARRAY_ITERATOR_INITIAL, GLECMA_INTRINSIC_ARRAY_ITERATOR_PROTOTYPE, {"next", NULL},
     {GLECMA_WELL_KNOWN_COUNT, GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_TYPEDARRAY_PROTOTYPE_INITIAL, GLECMA_INTRINSIC_TYPED_ARRAY_PROTOTYPE, {NULL}, {GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_TYPEDARRAY_ITERATOR_INITIAL, GLECMA_INTRINSIC_TYPED_ARRAY_PROTOTYPE, {"values", "keys", "entries", NULL},
+    {GLECMA_WELL_KNOWN_ITERATOR, GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_TYPEDARRAY_SPECIES, GLECMA_INTRINSIC_TYPED_ARRAY, {NULL}, {GLECMA_WELL_KNOWN_SPECIES, GLECMA_WELL_KNOWN_COUNT}},
+#define GLECMA_ELEMENT_KIND(id, name, constructor, bytes, big)                                                         \
+  {GLECMA_CELL_TYPEDARRAY_PROTOTYPE_INITIAL, GLECMA_INTRINSIC_##constructor##_PROTOTYPE, {NULL}, {GLECMA_WELL_KNOWN_COUNT}}, \
+  {GLECMA_CELL_TYPEDARRAY_SPECIES, GLECMA_INTRINSIC_##constructor, {NULL}, {GLECMA_WELL_KNOWN_SPECIES, GLECMA_WELL_KNOWN_COUNT}}, \
+  {GLECMA_CELL_TYPEDARRAY_SPECIES, GLECMA_INTRINSIC_##constructor##_PROTOTYPE, {"constructor", NULL},                  \
+    {GLECMA_WELL_KNOWN_COUNT, GLECMA_WELL_KNOWN_COUNT}},
+#include "buffer/kinds.def"
+#undef GLECMA_ELEMENT_KIND
+  {GLECMA_CELL_TYPEDARRAY_SPECIES, GLECMA_INTRINSIC_ARRAY_BUFFER, {NULL}, {GLECMA_WELL_KNOWN_SPECIES, GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_TYPEDARRAY_SPECIES, GLECMA_INTRINSIC_ARRAY_BUFFER_PROTOTYPE, {"constructor", NULL},
+    {GLECMA_WELL_KNOWN_COUNT, GLECMA_WELL_KNOWN_COUNT}},
 };
 #undef ITERATION
 
@@ -608,8 +625,18 @@ static GLECMA_Result bind_named_cells(GLECMA_Agent * agent, GLECMA_Handle realm,
   if (r == GLECMA_OK) {
     r = bind_named_cell(agent, realm, GLECMA_CELL_ARRAY_SPECIES, offsetof(RealmCell, array_species_cell), failure);
   }
-  return r == GLECMA_OK ? bind_named_cell(agent, realm, GLECMA_CELL_ARRAY_ITERATOR_INITIAL,
-                              offsetof(RealmCell, array_iterator_cell), failure)
+  if (r == GLECMA_OK) {
+    r = bind_named_cell(agent, realm, GLECMA_CELL_ARRAY_ITERATOR_INITIAL, offsetof(RealmCell, array_iterator_cell), failure);
+  }
+  if (r == GLECMA_OK) {
+    r = bind_named_cell(agent, realm, GLECMA_CELL_TYPEDARRAY_PROTOTYPE_INITIAL, offsetof(RealmCell, typedarray_prototype_cell),
+        failure);
+  }
+  if (r == GLECMA_OK) {
+    r = bind_named_cell(agent, realm, GLECMA_CELL_TYPEDARRAY_SPECIES, offsetof(RealmCell, typedarray_species_cell), failure);
+  }
+  return r == GLECMA_OK ? bind_named_cell(agent, realm, GLECMA_CELL_TYPEDARRAY_ITERATOR_INITIAL,
+                              offsetof(RealmCell, typedarray_iterator_cell), failure)
                         : r;
 }
 
@@ -949,6 +976,9 @@ REALM_WORD_ACCESSOR(string_iterator_cell, string_iterator_cell)
 REALM_WORD_ACCESSOR(array_prototype_cell, array_prototype_cell)
 REALM_WORD_ACCESSOR(array_species_cell, array_species_cell)
 REALM_WORD_ACCESSOR(array_iterator_cell, array_iterator_cell)
+REALM_WORD_ACCESSOR(typedarray_prototype_cell, typedarray_prototype_cell)
+REALM_WORD_ACCESSOR(typedarray_species_cell, typedarray_species_cell)
+REALM_WORD_ACCESSOR(typedarray_iterator_cell, typedarray_iterator_cell)
 REALM_WORD_ACCESSOR(host_defined, host_defined)
 
 GLECMA_Result glecma_realm_set_host_defined(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle value,

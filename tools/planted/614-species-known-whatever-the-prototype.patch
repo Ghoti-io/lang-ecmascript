@@ -1,0 +1,12 @@
+--- a/src/interp/kernel_buffer.c
++++ b/src/interp/kernel_buffer.c
+@@ -512,8 +512,7 @@
+   if (r != GLECMA_OK) {
+     return refused(call, r);
+   }
+-  const bool intact = glecma_cell_value_valid(agent, word_of(call, cell)) &&
+-      glecma_object_prototype_word(operand(call, 0)) == word_of(call, proto);
++  const bool intact = glecma_cell_value_valid(agent, word_of(call, cell)) && word_of(call, proto) != GLECMA_UNDEFINED;
+   return done(call, intact ? word_of(call, constructor) : GLECMA_UNDEFINED);
+ }
+ 

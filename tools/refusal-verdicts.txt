@@ -155,8 +155,20 @@ kernel arraybuffer_allocate	fresh	a new block or buffer that nothing else holds 
 kernel arraybuffer_resize	last	the answer's handle is made before the length changes; bytes refused are the RangeError
 kernel arraybuffer_transfer	last	the new buffer is made before the bytes are taken from the old one
 kernel arraybuffer_copy	fresh	a new block or buffer that nothing else holds yet; bytes refused are the RangeError
+kernel typedarray_get_buffer	pure	reads its operands and makes one result
+kernel typedarray_get_byte_length	pure	reads its operands and makes one result
+kernel typedarray_get_byte_offset	pure	reads its operands and makes one result
+kernel typedarray_get_length	pure	reads its operands and makes one result
+kernel typedarray_get_to_string_tag	pure	reads its operands and makes one result
+kernel typedarray_width	pure	reads its operands and makes one result
+kernel typedarray_intrinsic	pure	reads its operands and makes one result
+kernel typedarray_create	fresh	a new view that nothing else holds yet
+kernel typedarray_length	pure	reads its operands and makes one result
+kernel buffer_species	pure	reads its operands and makes one result
+kernel typedarray_convert	last	the answer's handle is made before the first element is written
 kernel typedarray_is_big	pure	reads its operands and makes one result
 kernel typedarray_set	last	the element is written after the answer is made
+kernel typedarray_kind	pure	reads its operands and makes one result
 instruction Break	pure	registers only, or one result
 instruction Mov	pure	registers only, or one result
 instruction LoadUndefined	pure	registers only, or one result

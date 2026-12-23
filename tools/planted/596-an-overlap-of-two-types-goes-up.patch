@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_buffer.c
++++ b/src/interp/kernel_buffer.c
+@@ -643,7 +643,7 @@
+     return copy_bytes(call, d, s, c.count * to.width, (GLECMA_CopyMode)mode);
+   }
+   bool gone = false;
+-  const bool finished = mode == GLECMA_COPY_MOVE && glecma_witness_same(&to, &from)
++  const bool finished = mode == GLECMA_COPY_MOVE && glecma_witness_same(&to, &from) && c.count == 0
+       ? conversion_in_place(&c, (int64_t)d - (int64_t)s, (int64_t)to.width - (int64_t)from.width, &gone)
+       : conversion_run(&c, 0, c.count, false, &gone);
+   return finished ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_UNWIND;
