@@ -487,7 +487,9 @@ TEST(Collections, AnInsertionThatIsStoppedChangesNothing) {
       big(a, std::vector<GLECMA_BigIntLimb>(10000, 3))};
   for (const GLECMA_Handle key : keys) {
     const bool found = key == keys[2];
-    const int stops = 12; // five of the hash; then five of the comparison, or four of the growth
+    // Five of the hash; then five of the comparison, or four of the growth; and one for each entry of the chain, whose length the agent's
+    // seed decides: with as many entries as places, a chain of twenty is not to be met.
+    const int stops = 32;
     for (int stop = 0; stop <= stops; stop++) {
       Work work;
       work.stop = stop;
