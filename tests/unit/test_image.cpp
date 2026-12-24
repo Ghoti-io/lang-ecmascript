@@ -42,6 +42,7 @@
 #include "collection/weak_table.h"
 #include "interp/async_waits.h"
 #include "interp/jobs.h"
+#include "json/reader.h"
 #include "object/islots.h"
 #include "object/namespace.h"
 #include "object/proxy.h"
@@ -336,7 +337,7 @@ enum Anchor : uint32_t {
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
   A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_PROGRESS, A_VIEW, A_PART,
   A_BUFFER, A_BUFFER_EMPTY, A_BUFFER_RESIZABLE, A_BUFFER_DETACHED, A_BUFFER_LARGE, A_VIEW_FIXED, A_VIEW_TRACKING, A_DATA_VIEW,
-  A_MAP_TABLE, A_WEAK_KEYS, A_WEAK_TABLE, A_WEAK_REF, A_WEAK_REF_DEAD, A_REGISTRY, A_COUNT
+  A_MAP_TABLE, A_WEAK_KEYS, A_WEAK_TABLE, A_WEAK_REF, A_WEAK_REF_DEAD, A_REGISTRY, A_JSON_READER, A_COUNT
 };
 
 // A Map's table with a key of every kind that is hashed in its own way, the second of them removed; each value is the
@@ -486,6 +487,20 @@ void new_coroutine(GLECMA_Agent * a, GLECMA_Handle realm, GLECMA_Handle * out) {
   ASSERT_EQ(glecma_unit_record_bind(a, realm, id.data(), 0, &record, nullptr), GLECMA_OK);
   ASSERT_EQ(glecma_unit_record_install(a, record, code.u, nullptr), GLECMA_OK);
   ASSERT_EQ(glecma_coroutine_new(a, code.u, owner, out, nullptr), GLECMA_OK);
+}
+
+// Reads a part of a text.
+GLECMA_Result read_json(GLECMA_Agent * a, GLECMA_Handle reader) {
+  static const char text[] = "[1, {\"a\": [\"b\", 2]}, 3]";
+  GLECMA_Handle string = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_string_from_latin1(a, reinterpret_cast<const uint8_t *>(text), sizeof text - 1, &string, nullptr), GLECMA_OK);
+  GLECMA_JsonStep step = GLECMA_JSON_MORE;
+  uint32_t at = 0;
+  uint64_t spent = 0;
+  const GLECMA_Result r = glecma_json_read(a, reader, string, 16, hold(a, GLECMA_UNDEFINED), &step, &at, &spent, nullptr, nullptr);
+  EXPECT_EQ(step, GLECMA_JSON_MORE);
+  EXPECT_TRUE(r != GLECMA_OK || (at > 8 && at < sizeof text - 1)) << at;
+  return r;
 }
 
 void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
@@ -676,6 +691,10 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   put_at(A_WEAK_REF_DEAD, h);
   new_registry(a, keys, &h);
   put_at(A_REGISTRY, h);
+  ASSERT_EQ(glecma_realm_set_current(a, slot_at(a, table, A_REALM_HELD), nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_json_reader_new(a, true, 100, &h, nullptr), GLECMA_OK);
+  put_at(A_JSON_READER, h);
+  EXPECT_EQ(read_json(a, h), GLECMA_OK) << "a reader part of the way through its text";
   GLECMA_Outcome detached = GLECMA_OUTCOME_INIT;
   ASSERT_EQ(glecma_buffer_detach(a, slot_at(a, table, A_BUFFER_DETACHED), nullptr, &detached, nullptr), GLECMA_OK);
   *out_anchor = table;
@@ -769,10 +788,13 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   EXPECT_EQ(get(a, atom), get(a, at(A_ATOM)));
   // The weak targets nothing reached are gone: the atom's text is interned anew, and the
   // collectable realm is not live.
-  uint64_t atoms_now = glecma_atom_count(a);
+  // The atoms are listed: the table's own count may be above them after a restore (string/atom.c).
+  size_t atoms_now = 0, atoms_then = 0;
+  glecma_atom_list(a, nullptr, 0, &atoms_now);
   GLECMA_Handle fresh;
   ASSERT_EQ(glecma_atom_from_latin1(a, reinterpret_cast<const uint8_t *>("unreached"), 9, &fresh, nullptr), GLECMA_OK);
-  EXPECT_EQ(glecma_atom_count(a), atoms_now + 1) << "the unreached atom came back cleared, so it is made again";
+  glecma_atom_list(a, nullptr, 0, &atoms_then);
+  EXPECT_EQ(atoms_then, atoms_now + 1) << "the unreached atom came back cleared, so it is made again";
   EXPECT_LT(atoms_now, atoms_before + 1);
   EXPECT_EQ(glecma_realm_live_count(a), 1u) << "the collectable realm nothing reached came back cleared";
   EXPECT_EQ(glecma_realm_held_count(a), 1u);
@@ -868,6 +890,9 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   ASSERT_EQ(glecma_weak_ref_read(a, at(A_WEAK_REF_DEAD), target, nullptr), GLECMA_OK);
   EXPECT_EQ(get(a, target), GLECMA_UNDEFINED);
   check_registry(a, at(A_REGISTRY), at(A_WEAK_KEYS));
+  ASSERT_TRUE(glecma_value_is_json_reader(a, get(a, at(A_JSON_READER))));
+  ASSERT_EQ(glecma_realm_set_current(a, at(A_REALM_HELD), nullptr), GLECMA_OK);
+  EXPECT_EQ(read_json(a, at(A_JSON_READER)), GLECMA_ERR_INVALID) << "a reader out of an image reads no more";
   // The restored heap goes on: it allocates, collects and keeps what it holds.
   GLECMA_Handle more = new_object(a, at(A_CHILD));
   EXPECT_TRUE(put(a, more, name_key(a, "z"), 9));

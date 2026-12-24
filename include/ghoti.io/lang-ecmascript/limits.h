@@ -140,6 +140,13 @@ extern "C" {
 #define GLECMA_LIMIT_FUNCTION_DEPTH_DEFAULT UINT64_C(256)
 
 /**
+ * @brief The default for ::GLECMA_Limits::json_nesting: 2^20 arrays and objects.
+ *
+ * What JSON.parse makes of such a text takes some hundreds of bytes a level. The parse itself uses no native stack at any depth.
+ */
+#define GLECMA_LIMIT_JSON_NESTING_DEFAULT (UINT64_C(1) << 20)
+
+/**
  * @brief Caps checked before the allocation they bound.
  *
  * The first member is the size of the struct the caller was compiled
@@ -186,6 +193,9 @@ typedef struct GLECMA_Limits {
   uint64_t handlers;     ///< Handler table entries one code unit may have.
   uint64_t function_depth; ///< Code units nested one inside another, the
                          ///< outermost included.
+  uint64_t json_nesting; ///< Arrays and objects one inside another in a text
+                         ///< JSON.parse reads. One more is a RangeError the
+                         ///< program can catch.
 } GLECMA_Limits;
 
 /** @brief Initializer for a ::GLECMA_Limits: its size, and every default. */
@@ -196,7 +206,7 @@ typedef struct GLECMA_Limits {
     GLECMA_LIMIT_NATIVE_STACK_BYTES_DEFAULT,                                   \
     GLECMA_LIMIT_INSTRUCTION_BYTES_DEFAULT, GLECMA_LIMIT_CONSTANTS_DEFAULT,    \
     GLECMA_LIMIT_SLOTS_DEFAULT, GLECMA_LIMIT_HANDLERS_DEFAULT,                 \
-    GLECMA_LIMIT_FUNCTION_DEPTH_DEFAULT }
+    GLECMA_LIMIT_FUNCTION_DEPTH_DEFAULT, GLECMA_LIMIT_JSON_NESTING_DEFAULT }
 
 /**
  * @brief Writes the default caps into @p limits.

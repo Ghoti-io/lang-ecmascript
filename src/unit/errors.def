@@ -127,3 +127,6 @@ GLECMA_ERROR(SET_LIKE_SIZE, "TypeError", "the size of the set-like object is not
 GLECMA_ERROR(SET_LIKE_NEGATIVE, "RangeError", "the size of the set-like object is negative")
 GLECMA_ERROR(NOT_HELD_WEAKLY, "TypeError", "the value is not an object or an unregistered symbol, which alone can be held weakly")
 GLECMA_ERROR(SHARED_BUFFER_SPECIES, "TypeError", "the species constructor's buffer is too short, or the same memory")
+GLECMA_ERROR(JSON_RAW_TEXT, "SyntaxError", "raw JSON text is a string, a number, true, false or null, with nothing around it")
+GLECMA_ERROR(JSON_BIGINT, "TypeError", "JSON has no form for a BigInt")
+GLECMA_ERROR(JSON_CYCLIC, "TypeError", "the structure is cyclic, so it has no JSON text")

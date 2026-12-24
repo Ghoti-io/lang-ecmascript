@@ -63,3 +63,4 @@ lang-ecmascript weak index	WeakTables.AgreesWithAModelWhileKeysDie
 lang-ecmascript weak ref	WeakReferences.ATargetIsKeptForAJobAndNoLonger
 lang-ecmascript finalization registry	Registries.AgreesWithAModelWhileTargetsDie
 lang-ecmascript registry list	Registries.TheCallbacksComeInOrder
+lang-ecmascript json reader	JsonReader.EveryTextIsReadTheSameInStepsOfAnyLength

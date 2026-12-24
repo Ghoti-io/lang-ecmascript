@@ -426,6 +426,21 @@ int main(int argc, char ** argv) {
     snprintf(body, sizeof(body), "function f() { %s return N ; } f();", keyed[i][1]);
     report_in(label, body, smoke ? 2000 : 100000);
   }
+  /* JSON: a document of N records, each about 100 units of text, 1 MB in all; each case is the one before it and one thing more. */
+  const char * const json[][2] = {
+      {"the records made", ""},
+      {"that and stringify", "var t = JSON.stringify(a);"},
+      {"that and parse", "var t = JSON.stringify(a); JSON.parse(t);"},
+      {"that and parse with a reviver", "var t = JSON.stringify(a); JSON.parse(t); JSON.parse(t, function (k, v) { return v; });"},
+      {"made and stringify with a replacer", "JSON.stringify(a, function (k, v) { return v; });"},
+      {"made and stringify with a gap", "JSON.stringify(a, null, 2);"}};
+  for (size_t i = 0; i < sizeof(json) / sizeof(json[0]); i++) {
+    char label[80], body[512];
+    snprintf(label, sizeof(label), "JSON: %s, for each record", json[i][0]);
+    snprintf(body, sizeof(body), "function f() { var a = []; for (var i = 0; i < N; i++) { a.push({id: i, name: 'record ' + i, score: i / 8, tags: ['alpha', 'beta'], ok: true, at: {x: 1, y: -2.5}, none: null}); } %s return N ; } f();",
+        json[i][1]);
+    report_in(label, body, smoke ? 100 : 10000);
+  }
   const int64_t least = smoke ? 1000 : 16000, most = smoke ? 2000 : 1024000;
   report_sweep("+= of one unit", "function f() { var s = ''; for (var i = 0; i < N; i++) { s += 'x'; } return s.length; } f();", least, most);
   report_sweep("+= of one unit, read each time", "function f() { var s = '', c = 0; for (var i = 0; i < N; i++) { s += 'x'; c += s.charCodeAt(i); }"

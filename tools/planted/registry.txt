@@ -754,3 +754,9 @@
 790|work-is-taken-for-waiting|the test host ends a script that has worked for as long as a pair may wait|790-work-is-taken-for-waiting.patch|check-test262-host
 808|cleanup-waits-for-the-next-run|The drain looks for cleanup jobs only where no job has run, so targets that die in a run with jobs wait for the next|808-cleanup-waits-for-the-next-run.patch|test-quiet
 809|a-killed-arm-is-a-time-limit|An arm the system killed for memory is reported as one that ran past its time limit|809-a-killed-arm-is-a-time-limit.patch|check-gtest-full
+665|json-reader-advances-before-it-allocates|The JSON reader goes past a bracket before the container is made, so a refusal loses it|665-json-reader-advances-before-it-allocates.patch|test-quiet
+666|json-string-copied-in-one-call|A long JSON string with an escape is written in one call, however long it is|666-json-string-copied-in-one-call.patch|test-quiet
+667|json-proto-sets-the-prototype|A property named __proto__ of a JSON text sets the object's prototype|667-json-proto-sets-the-prototype.patch|test-quiet
+668|json-source-of-a-changed-value|The reviver's context has the source of a value that is not there any more|668-json-source-of-a-changed-value.patch|test-quiet
+669|plain-json-misses-a-tojson-on-the-chain|JSON.stringify writes at once an object whose chain has a toJSON|669-plain-json-misses-a-tojson-on-the-chain.patch|test-quiet
+802|plain-json-writes-a-hole|JSON.stringify writes null for a hole at once, whatever the array's chain has at its index|802-plain-json-writes-a-hole.patch|test-quiet

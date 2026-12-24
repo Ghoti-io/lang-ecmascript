@@ -57,6 +57,7 @@ P	GLOBAL	WeakMap	w-c	obj %WeakMap%
 P	GLOBAL	WeakSet	w-c	obj %WeakSet%
 P	GLOBAL	WeakRef	w-c	obj %WeakRef%
 P	GLOBAL	FinalizationRegistry	w-c	obj %FinalizationRegistry%
+P	GLOBAL	JSON	w-c	obj %JSON%
 OBJ	%AggregateError%	proto=%Error%	callable=1	ctor=1
 P	%AggregateError%	length	--c	num 2
 P	%AggregateError%	name	--c	str AggregateError
@@ -384,6 +385,12 @@ OBJ	%IteratorHelperPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
 P	%IteratorHelperPrototype%	next	w-c	fn name=next length=0 ctor=0
 P	%IteratorHelperPrototype%	return	w-c	fn name=return length=0 ctor=0
 P	%IteratorHelperPrototype%	@@Symbol.toStringTag	--c	str Iterator Helper
+OBJ	%JSON%	proto=%Object.prototype%	callable=0	ctor=0
+P	%JSON%	isRawJSON	w-c	fn name=isRawJSON length=1 ctor=0
+P	%JSON%	parse	w-c	fn name=parse length=2 ctor=0
+P	%JSON%	rawJSON	w-c	fn name=rawJSON length=1 ctor=0
+P	%JSON%	stringify	w-c	fn name=stringify length=3 ctor=0
+P	%JSON%	@@Symbol.toStringTag	--c	str JSON
 OBJ	%Map%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Map%	length	--c	num 0
 P	%Map%	name	--c	str Map

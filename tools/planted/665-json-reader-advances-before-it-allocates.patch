@@ -1,0 +1,10 @@
+--- a/src/json/reader.c
++++ b/src/json/reader.c
+@@ -512,6 +512,7 @@
+     }
+   }
+   if (r != GLECMA_OK) {
++    at(p)->at++;
+     return r;
+   }
+   GLECMA_JsonReader * j = at(p);

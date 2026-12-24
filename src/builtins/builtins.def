@@ -1443,3 +1443,13 @@ GLECMA_FUNCTION(FINALIZATION_REGISTRY_PROTOTYPE_UNREGISTER, WR, DATA, DIRECT, FI
 GLECMA_VALUE(WR, FINALIZATION_REGISTRY_PROTOTYPE, "@@toStringTag", C, STRING("FinalizationRegistry"), NULL, NULL)
 /* The cleanup job of a registry, which the engine makes by name. */
 GLECMA_FUNCTION(FINALIZATION_CLEANUP, WR, DATA, UNIT, HIDDEN, "", "", 1, NONE, builtin_finalization_cleanup, NONE, 0, NONE, NO, NULL, NULL)
+
+/* ---- JSON (clause 25.5) ---------------------------------------------------------------------------------------- */
+GLECMA_OBJECT(J, JSON, ORDINARY, OBJECT_PROTOTYPE)
+GLECMA_VALUE(G, GLOBAL, "JSON", WC, INTRINSIC(JSON), NULL, NULL)
+GLECMA_FUNCTION(JSON_IS_RAW_JSON, J, DATA, DIRECT, JSON, "isRawJSON", "isRawJSON", 1, WC, builtin_kernel_json_is_raw_json, NONE, 0, NONE, YES,
+    NULL, NULL)
+GLECMA_FUNCTION(JSON_PARSE, J, DATA, UNIT, JSON, "parse", "parse", 2, WC, builtin_json_parse, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(JSON_RAW_JSON, J, DATA, UNIT, JSON, "rawJSON", "rawJSON", 1, WC, builtin_json_raw_json, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(JSON_STRINGIFY, J, DATA, UNIT, JSON, "stringify", "stringify", 3, WC, builtin_json_stringify, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(J, JSON, "@@toStringTag", C, STRING("JSON"), NULL, NULL)

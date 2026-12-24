@@ -218,8 +218,11 @@ def extract(path):
         if parsed is None:
             continue
         role, owner, key, params = parsed
+        if kind == "" and params is not None:
+            # A property with parameters is a function though its clause does not say so (JSON.rawJSON).
+            kind = "built-in function"
         if kind == "":
-            if params is not None or " " in title.replace(" [ %Symbol.", "").replace("% ]", ""):
+            if " " in title.replace(" [ %Symbol.", "").replace("% ]", ""):
                 continue
             default = "WC"
             rows.append({"clause": n, "owner": owner, "key": key, "role": "DATA",

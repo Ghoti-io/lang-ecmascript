@@ -2186,22 +2186,67 @@ GLECMA_Result glecma_object_define_lazy(GLECMA_Agent * agent, GLECMA_Handle obje
 
 /* ---- What a test reads ------------------------------------------------------------------- */
 
-GLECMA_OwnPeek glecma_object_peek(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
-    GLECMA_Value * out_value) {
+static GLECMA_OwnPeek peek_at(GLECMA_Value object, const Own * w, GLECMA_Value * out_value) {
   GLECMA_OwnPeek p = {false, 0, 0, 0, 0};
-  Own w = own_find(agent, object, key);
-  if (!w.found) {
+  if (!w->found) {
     return p;
   }
   p.found = true;
-  p.attributes = (uint8_t)glecma_info_attrs(w.info);
-  p.kind = (uint8_t)glecma_info_kind(w.info);
-  p.watch = (uint8_t)glecma_info_watch(w.info);
-  p.materializer = glecma_info_materializer(w.info);
+  p.attributes = (uint8_t)glecma_info_attrs(w->info);
+  p.kind = (uint8_t)glecma_info_kind(w->info);
+  p.watch = (uint8_t)glecma_info_watch(w->info);
+  p.materializer = glecma_info_materializer(w->info);
   if (out_value != NULL) {
-    *out_value = own_value(object, &w);
+    *out_value = own_value(object, w);
   }
   return p;
+}
+
+GLECMA_OwnPeek glecma_object_peek(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_Value * out_value) {
+  const Own w = own_find(agent, object, key);
+  return peek_at(object, &w, out_value);
+}
+
+bool glecma_object_is_plain(const GLECMA_Agent * agent, GLECMA_Value v) {
+  if (agent->slow_paths_only || !glecma_value_is_ordinary_object(agent, v) ||
+      glecma_shape_of_object(v)->type != GLECMA_OBJECT_TYPE_ORDINARY || glecma_object_value_watch_bits(v) != 0) {
+    return false;
+  }
+  const GLECMA_Object * o = glecma_cell_of(v);
+  return glecma_value_is_undefined(o->info) || glecma_value_is_undefined(((const GLECMA_ProtoInfo *)glecma_cell_of(o->info))->privates);
+}
+
+bool glecma_object_elements_packed(GLECMA_Value object, uint32_t * out_count) {
+  const GLECMA_ElementsForm form = glecma_elements_form(object);
+  *out_count = form == GLECMA_ELEMENTS_NONE ? 0 : glecma_elements_count(object);
+  return form == GLECMA_ELEMENTS_NONE || form == GLECMA_ELEMENTS_PACKED;
+}
+
+GLECMA_OwnPeek glecma_object_element_at(const GLECMA_Agent * agent, GLECMA_Value object, uint32_t i, GLECMA_Value * out_value) {
+  const GLECMA_ElementFound f = glecma_elements_find(agent, object, i);
+  const Own w = {f.found, false, f.entry, f.info, true, f.sparse};
+  return peek_at(object, &w, out_value);
+}
+
+uint32_t glecma_object_named_places(GLECMA_Value object) {
+  const GLECMA_Object * o = glecma_cell_of(object);
+  return is_dict(o) ? ((const GLECMA_Dictionary *)glecma_cell_of(o->slots))->used : shape_of(o)->count;
+}
+
+GLECMA_OwnPeek glecma_object_named_at(GLECMA_Value object, uint32_t i, GLECMA_Value * out_key, GLECMA_Value * out_value) {
+  const GLECMA_Object * o = glecma_cell_of(object);
+  Own w = {true, is_dict(o), i, 0, false, false};
+  if (w.dict) {
+    GLECMA_Dictionary * d = glecma_cell_of(o->slots);
+    w.info = glecma_dict_info(d)[i];
+    w.found = (w.info & GLECMA_INFO_DELETED) == 0;
+    *out_key = d->entries[2u * i];
+  } else {
+    w.info = glecma_shape_info_at(o->shape, i);
+    *out_key = glecma_shape_key_at(o->shape, i);
+  }
+  return peek_at(object, &w, out_value);
 }
 
 GLECMA_Value glecma_object_shape_value(GLECMA_Value object) {

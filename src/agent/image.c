@@ -38,6 +38,7 @@
 #include "collection/weak_table.h"
 #include "env/env.h"
 #include "heap/heap.h"
+#include "json/reader.h"
 #include "interp/coroutine.h"
 #include "key/key.h"
 #include "key/key_internal.h"
@@ -144,6 +145,7 @@ static const TypeFn type_fns[] = {
     glecma_weak_ref_type,
     glecma_registry_type,
     glecma_registry_list_type,
+    glecma_json_reader_type,
 };
 
 size_t glecma_heap_type_count(void) {

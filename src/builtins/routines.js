@@ -7446,3 +7446,273 @@ function builtin_finalization_cleanup(thisv, newTarget, callee, data, args, regi
     }
   }
 }
+
+// ---- JSON (clause 25.5) ----------------------------------------------------------------------------------------
+
+// JSON.parse (clause 25.5.2). The text is read by a kernel, in parts. With a reviver it answers a record: the value and, for a
+// primitive, where its source text begins and ends; for an array the records of its elements, in an array without a prototype; for another
+// object those of its properties, by name, in an object without one. Nothing runs between the reading and the first call of the
+// reviver, so the records are the snapshot of CreateJSONParseRecord (clause 25.5.2.3).
+function builtin_json_parse(thisv, newTarget, callee, data, args, text, reviver) {
+  const source = typeof text === "string" ? text : `${text}`;
+  if (typeof reviver !== "function") {
+    return %json_parse(source, false, undefined);
+  }
+  const record = %json_parse(source, true, undefined);
+  return %Routine("json_internalize", { "": record[0] }, "", reviver, record, source);
+}
+
+// EnumerableOwnProperties with the kind key (clause 7.3.24), a list of Strings in an array of the realm's.
+function _routine_enumerable_names(O) {
+  const keys = %OwnKeys(O);
+  const n = %Ordinary("ListLength", keys);
+  const names = [];
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    const k = %Ordinary("ListGet", keys, i);
+    if (typeof k !== "symbol") {
+      const desc = %InternalMethod("GetOwnProperty", O, k);
+      if (desc !== undefined && desc.enumerable) {
+        %CreateDataPropertyOrThrow(names, count, typeof k === "number" ? `${k}` : k);
+        count = count + 1;
+      }
+    }
+  }
+  return names;
+}
+
+// InternalizeJSONProperty (clause 25.5.2.4). `record` is undefined for a value the text has no part for. A name the text has not is no
+// property of the records, whose prototypes are null.
+function _routine_json_internalize(holder, name, reviver, record, source) {
+  const val = holder[name];
+  const context = {};
+  let records;
+  if (record !== undefined && %object_is(record[0], val)) {
+    if (record.length === 3) {
+      %CreateDataPropertyOrThrow(context, "source", %string_substring(source, record[1], record[2]));
+    } else {
+      records = record[1];
+    }
+  }
+  if (val !== null && (typeof val === "object" || typeof val === "function")) {
+    if (%IsArray(val)) {
+      const len = %ToLength(val.length);
+      const known = records === undefined ? 0 : records.length;
+      for (let i = 0; i < len; i++) {
+        const element = %Routine("json_internalize", val, `${i}`, reviver, i < known ? records[i] : undefined, source);
+        const key = %ToPropertyKey(i);
+        if (element === undefined) {
+          %InternalMethod("Delete", val, key);
+        } else {
+          %InternalMethod("DefineOwnProperty", val, key, %Ordinary("Descriptor", element, undefined, undefined, 127));
+        }
+      }
+    } else {
+      const keys = %Routine("enumerable_names", val);
+      const n = keys.length;
+      for (let i = 0; i < n; i++) {
+        const P = keys[i];
+        const element = %Routine("json_internalize", val, P, reviver, records === undefined ? undefined : records[P], source);
+        const key = %ToPropertyKey(P);
+        if (element === undefined) {
+          %InternalMethod("Delete", val, key);
+        } else {
+          %InternalMethod("DefineOwnProperty", val, key, %Ordinary("Descriptor", element, undefined, undefined, 127));
+        }
+      }
+    }
+  }
+  return %Call(reviver, holder, name, val, context);
+}
+
+// JSON.rawJSON (clause 25.5.3).
+function builtin_json_raw_json(thisv, newTarget, callee, data, args, text) {
+  const source = typeof text === "string" ? text : `${text}`;
+  if (!%json_raw_text(source)) {
+    %Throw("JSON_RAW_TEXT");
+  }
+  %json_parse(source, false, undefined);
+  return %json_raw_create(source);
+}
+
+// JSON.stringify (clause 25.5.4). The text is one string that grows: a part is copied into it a constant number of times.
+// `state` is [the replacer function, the names of the property list, the gap, how many objects are still to be written without asking for the
+// plain text, how many that will be after the next time there is none]. The last two are not used with a replacer.
+function builtin_json_stringify(thisv, newTarget, callee, data, args, value, replacer, space) {
+  let call;
+  let names;
+  if (typeof replacer === "function") {
+    call = replacer;
+  } else if (replacer !== null && typeof replacer === "object" && %IsArray(replacer)) {
+    names = [];
+    const seen = %collection_create(%Get("%Set.prototype%"), 1);
+    const len = %ToLength(replacer.length);
+    for (let k = 0; k < len; k++) {
+      const v = replacer[k];
+      let item;
+      if (typeof v === "string") {
+        item = v;
+      } else if (typeof v === "number") {
+        item = `${v}`;
+      } else if (v !== null && typeof v === "object") {
+        const kind = %json_kind(v);
+        if (kind === 1 || kind === 2) {
+          item = `${v}`;
+        }
+      }
+      if (item !== undefined && !%set_has(seen, item)) {
+        %set_add(seen, item);
+        %CreateDataPropertyOrThrow(names, names.length, item);
+      }
+    }
+  }
+  let gap = "";
+  if (space !== null && typeof space === "object") {
+    const kind = %json_kind(space);
+    if (kind === 1) {
+      space = +space;
+    } else if (kind === 2) {
+      space = `${space}`;
+    }
+  }
+  if (typeof space === "number") {
+    gap = space >= 1 ? %string_repeat(" ", space >= 10 ? 10 : space - (space % 1)) : "";
+  } else if (typeof space === "string") {
+    gap = space.length <= 10 ? space : %string_substring(space, 0, 10);
+  }
+  return %Routine("json_property", [call, names, gap, 0, 1], "", { "": value }, "", undefined);
+}
+
+// SerializeJSONProperty (clause 25.5.4.2): the text, or undefined. `key` is a String, or the Number of an array's index. `open` is the
+// chain of the objects the holder is in, itself among them.
+function _routine_json_property(state, key, holder, indent, open) {
+  let value = holder[key];
+  // The last is an object whose typeof is "undefined" (Annex B.3.6).
+  if ((typeof value === "object" && value !== null) || typeof value === "function" || typeof value === "bigint" ||
+      (typeof value === "undefined" && value !== undefined)) {
+    const toJSON = value.toJSON;
+    if (typeof toJSON === "function") {
+      value = %Call(toJSON, value, `${key}`);
+    }
+  }
+  if (state[0] !== undefined) {
+    value = %Call(state[0], holder, `${key}`, value);
+  }
+  if (typeof value === "object" && value !== null) {
+    const kind = %json_kind(value);
+    if (kind === 1) {
+      value = +value;
+    } else if (kind === 2) {
+      value = `${value}`;
+    } else if (kind === 3) {
+      value = %boolean_value_of(value);
+    } else if (kind === 4) {
+      value = %bigint_value_of(value);
+    } else if (kind === 5) {
+      return value.rawJSON;
+    }
+  }
+  if (typeof value === "string") {
+    return %json_quote(value);
+  }
+  if (typeof value === "number") {
+    return value - value === 0 ? `${value}` : "null";
+  }
+  if (value === null) {
+    return "null";
+  }
+  if (typeof value === "boolean") {
+    return value ? "true" : "false";
+  }
+  if (typeof value === "bigint") {
+    %Throw("JSON_BIGINT");
+  }
+  if (typeof value !== "object") {
+    return undefined; // undefined, a symbol, a function, and the object whose typeof is "undefined", which is callable
+  }
+  if (state[0] === undefined && state[1] === undefined) {
+    if (state[3] !== 0) {
+      state[3] = state[3] - 1;
+    } else {
+      const text = %json_plain(value, indent, state[2]);
+      if (text !== undefined) {
+        state[4] = 1;
+        return text;
+      }
+      state[3] = state[4];
+      state[4] = state[4] === 64 ? 64 : state[4] * 2;
+    }
+  }
+  if (%IsArray(value)) {
+    return %Routine("json_array", state, value, indent, open);
+  }
+  return %Routine("json_object", state, value, indent, open);
+}
+
+// SerializeJSONObject (clause 25.5.4.5). A name is written once its value is known to be there.
+function _routine_json_object(state, value, stepBack, outer) {
+  const open = %json_enter(outer, value);
+  if (open === undefined) {
+    %Throw("JSON_CYCLIC");
+  }
+  const gap = state[2];
+  const indent = gap === "" ? "" : stepBack + gap;
+  const names = state[1] === undefined ? %Routine("enumerable_names", value) : state[1];
+  const n = names.length;
+  let text = "";
+  for (let i = 0; i < n; i++) {
+    const P = names[i];
+    const part = %Routine("json_property", state, P, value, indent, open);
+    if (part !== undefined) {
+      if (gap === "") {
+        text += text === "" ? "{" : ",";
+        text += %json_quote(P);
+        text += ":";
+      } else {
+        text += text === "" ? "{\n" : ",\n";
+        text += indent;
+        text += %json_quote(P);
+        text += ": ";
+      }
+      text += part;
+    }
+  }
+  if (text === "") {
+    return "{}";
+  }
+  if (gap !== "") {
+    text += "\n";
+    text += stepBack;
+  }
+  return text + "}";
+}
+
+// SerializeJSONArray (clause 25.5.4.6).
+function _routine_json_array(state, value, stepBack, outer) {
+  const open = %json_enter(outer, value);
+  if (open === undefined) {
+    %Throw("JSON_CYCLIC");
+  }
+  const gap = state[2];
+  const indent = gap === "" ? "" : stepBack + gap;
+  const len = %ToLength(value.length);
+  let text = "";
+  for (let i = 0; i < len; i++) {
+    const part = %Routine("json_property", state, i, value, indent, open);
+    if (gap === "") {
+      text += i === 0 ? "[" : ",";
+    } else {
+      text += i === 0 ? "[\n" : ",\n";
+      text += indent;
+    }
+    text += part === undefined ? "null" : part;
+  }
+  if (len === 0) {
+    return "[]";
+  }
+  if (gap !== "") {
+    text += "\n";
+    text += stepBack;
+  }
+  return text + "]";
+}

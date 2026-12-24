@@ -731,6 +731,20 @@ typedef struct {
 GLECMA_INTERNAL_API GLECMA_OwnPeek glecma_object_peek(const GLECMA_Agent * agent, GLECMA_Value object,
     GLECMA_Value key, GLECMA_Value * out_value);
 
+/** @brief Whether the value is an object whose own properties are all in its storage and are read there with nothing else asked: of the
+ *  ordinary type, watched by nothing, with no private element or internal slot, in an agent that takes fast paths. */
+GLECMA_INTERNAL_API bool glecma_object_is_plain(const GLECMA_Agent * agent, GLECMA_Value v);
+/** @brief Whether the object's elements, `*out_count` of them, are at the first indices, with none missing. */
+GLECMA_INTERNAL_API bool glecma_object_elements_packed(GLECMA_Value object, uint32_t * out_count);
+/** @brief The own property at an array index, as ::glecma_object_peek. */
+GLECMA_INTERNAL_API GLECMA_OwnPeek glecma_object_element_at(const GLECMA_Agent * agent, GLECMA_Value object, uint32_t i,
+    GLECMA_Value * out_value);
+/** @brief The places of an object's named properties in storage, which are in the order the properties were made, and the one at `i`:
+ *  its key and, as ::glecma_object_peek, its value. Not found for a place a deletion left. Not a GC point. */
+GLECMA_INTERNAL_API uint32_t glecma_object_named_places(GLECMA_Value object);
+GLECMA_INTERNAL_API GLECMA_OwnPeek glecma_object_named_at(GLECMA_Value object, uint32_t i, GLECMA_Value * out_key,
+    GLECMA_Value * out_value);
+
 /** @brief The object's shape word, whether it is a dictionary, and its
  *  property count. */
 GLECMA_INTERNAL_API GLECMA_Value glecma_object_shape_value(GLECMA_Value object);

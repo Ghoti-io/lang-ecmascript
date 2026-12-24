@@ -49,6 +49,28 @@ typedef enum {
   GLECMA_CONV_TYPE_ERROR ///< The clause throws a TypeError (a Symbol, a BigInt to a Number).
 } GLECMA_ConvStatus;
 
+/** @brief The significant digits of a numeral that are kept. No double and no point halfway between two neighbors has more than 767 of them, so
+ *  past this many all that can matter is whether one is not zero, which a last digit 1 stands for. */
+#define GLECMA_DIGITS_KEPT 800u
+
+/** @brief The digits of a numeral as they are read. A numeral of any length is read exactly, in parts, and without an allocation. */
+typedef struct GLECMA_Digits {
+  char kept[GLECMA_DIGITS_KEPT + 1u]; ///< The digits, from the first that is not zero on.
+  uint32_t count;                     ///< How many are kept.
+  int64_t scale;                      ///< The value is the kept digits times the radix to this power.
+  bool any;                           ///< A digit was read, a leading zero among them.
+  bool more;                          ///< A digit that was not kept is not zero.
+} GLECMA_Digits;
+
+/** @brief No digits yet. */
+GLECMA_INTERNAL_API void glecma_digits_begin(GLECMA_Digits * d);
+
+/** @brief The next digit, `fraction` when it is behind the point. */
+GLECMA_INTERNAL_API void glecma_digits_take(GLECMA_Digits * d, char c, bool fraction);
+
+/** @brief The Number nearest to the decimal digits taken, times ten to the scale. Ends the taking. */
+GLECMA_INTERNAL_API double glecma_digits_decimal(GLECMA_Digits * d, bool negative);
+
 /** @brief Number::toString (clause 6.1.6.1.20) of `d` in radix 10: writes its characters, with no terminator, and answers
  *  how many. */
 #define GLECMA_NUMBER_TEXT_MAX 48u

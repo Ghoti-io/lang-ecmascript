@@ -100,7 +100,7 @@ documentation and tested as a choice.
 | Benchmark harness | `bench/`, `benchmarks.md` | `make bench`, a smoke run and an empty-`bench/` gate in `make test`, a calibration case, and the decoder, tokenizer, parser, tree destruction, module and function re-parse cases over small seed files and, in `bench_corpus.c`, over the real-world corpus with each case's peak memory; no budget is asserted, and the first figures are in the history |
 | Real-world corpus | `tools/corpus/`, `tools/check-corpus.py`, `bench/bench_corpus.c` | Eighteen files of twelve packages fetched by hash and never committed; `check-corpus` parses each as its goal, in both encodings and with both builders, and reads every function again (see "The real-world corpus") |
 | Node differential | `tools/check-node-differential.py`, `tools/node-oracle/`, `tools/gen-programs.py`, `tests/data-node-differences.tsv` | The accept/refuse decision compared with a pinned Node over test262, the corpus, the fuzz seeds and generated programs, every disagreement classified (see "The Node differential") |
-| Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/timing/timing_hostile.cpp`, `tests/hostile_sweeps.h`, `tests/fuzz/` | The doubling (memory in `make test`, time in `make test-timing`), depth (`make test-timing`), limit, allocation-failure and thread sweeps, and seven fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
+| Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/timing/timing_hostile.cpp`, `tests/hostile_sweeps.h`, `tests/fuzz/` | The doubling (memory in `make test`, time in `make test-timing`), depth (`make test-timing`), limit, allocation-failure and thread sweeps, and eight fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
 | Planted defects | `tools/planted/`, `tools/check-planted.sh` | The registry of defects each gate must be seen to fail on, and the target that applies each to a scratch tree; a planted tree must build before a test-running gate's failure counts, and a test binary that runs past its limit (600 s for a plant) is reported as caught by the limit. `make check-planted-patches`, part of `make test`, builds nothing: it fails when a registered patch no longer applies or the registry and the patch files disagree, and its selftest plants each disagreement |
 | Test runner | `tools/run-gtest-full.sh` | Runs one whole test binary for a gate: no inherited selection, no zero-test or all-skipped pass, and a time limit per binary (`GTEST_FULL_TIMEOUT`, 1800 s, a torture arm included, whose long suites are cut into shards; 14,400 under Valgrind) past which the binary is stopped and the gate fails with a `TIMEOUT` line; `make check-gtest-full` plants each failure, a hang included |
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
@@ -129,6 +129,7 @@ documentation and tested as a choice.
 | Views of a buffer | `src/object/view_object.c` (internal) | The typed array and DataView brands, the one read that answers a view's bounds and length, and the internal methods of clause 10.4.5 (see "Views: typed arrays and DataView") |
 | Collections | `src/collection/table.c` (internal) | The ordered table of Map and Set and its cursor, which keeps its place over removal, growth and `clear`; the `collection_entries` option (see "Collections") |
 | Weak references | `src/collection/weak_table.c`, `weak_ref.c`, `registry.c` (internal) | The table of WeakMap and WeakSet, an ephemeron table with its chains in a second cell; the cell of a WeakRef and the kept objects; the table of FinalizationRegistry and the search for cleanup jobs (see "Weak references") |
+| JSON | `src/json/reader.c`, `src/interp/kernel_json.c` (internal) | The reader of JSON text, which can stop between any two units and keeps its containers in the heap; the kernels of `JSON.rawJSON` and `JSON.stringify`; the `json_nesting` limit (see "JSON") |
 | Internal methods | `src/object/methods.c`, `src/call/`, `src/object/invariants.c` (internal), `make check-calls` | The per-type method table, the three-way result and the routine ids, the call seam with its one-field native entry, minimal errors, and the invariant checker (see "Internal methods and the call seam") |
 | Host types and foreign references | `src/object/host.c` (internal) | The host-object heap type over runtime-heap's host instances, the one fill of a descriptor's method table, and the foreign reference over another engine's codec (see "Host object types", "Foreign references") |
 | Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
@@ -441,7 +442,8 @@ whoever made it:
 | `function_depth` | Units nested one inside another, the outermost counting one | 256 | The `nesting` cap's default, which bounds what a compiler can make |
 
 These five are chosen as bounds on hostile input, not measured from a
-corpus: there is no compiler yet to measure.
+corpus: there is no compiler yet to measure. One more bounds what a program does with a text at run time:
+`json_nesting`, the arrays and objects one inside another that `JSON.parse` reads, 2^20 ("JSON").
 
 **Measured defaults.** Both are measured on one machine class (a 12-thread
 x86-64 laptop, GCC 16.2 `-O2`) over thirteen widely deployed JavaScript files
@@ -1300,7 +1302,7 @@ say, and no host should lose it to the smallest one).
 
 ## Fuzzing
 
-Seven harnesses, five of them over source text: `tests/fuzz/fuzz_tokenizer.c`, `fuzz_source.c`, `fuzz_parser.c`,
+Eight harnesses, five of them over source text: `tests/fuzz/fuzz_tokenizer.c`, `fuzz_source.c`, `fuzz_parser.c`,
 `fuzz_goals.c` and `fuzz_alloc.c`, are libFuzzer targets (`make fuzz-tokenizer`
 and so on) and, with a replay driver, plain programs (`make fuzz-replay`) that
 run every file of the seed corpus through the same entry point. The replay
@@ -1357,7 +1359,7 @@ its end) are under the build directory and never the committed seeds; an
 input that crashed is a regression test once it is copied to
 `tests/fuzz/corpus/<harness>/` with its fix, and the campaign of a changed
 parser is run again from the start, because a campaign over a changed parser is
-not a campaign over the final one. `make -j7 fuzz-campaign` runs all seven side
+not a campaign over the final one. `make -j8 fuzz-campaign` runs all eight side
 by side. The floor for a milestone's close is eight hours per harness; a campaign of a day per
 harness, on the final commit, is a condition for the suite's first release to be
 decided, necessary and never sufficient, because the parser changes in later milestones.
@@ -1369,6 +1371,10 @@ are three units made by the tests (`GLECMA_WRITE_SEEDS=tests/fuzz/corpus/unit`
 with `testUnit` rewrites them, which a change to the instruction catalog
 requires, because it changes the producer identity); a campaign starts from
 those alone. The object harness is described with the object model.
+
+The JSON harness (`fuzz_json.c`) reads an input as a text, of units of eight bits or of sixteen, whole and in parts of one unit
+of work and of a few. A second reader, recursive and written from the grammar (`tests/json_model.h`), must agree on whether it is JSON and at which unit
+it is not, and the values of all three readings must be the same. `tests/fuzz/make-json-seeds.py` writes its seeds.
 
 ## Hostile input
 
@@ -1650,6 +1656,14 @@ Unicode and of CLDR's root table as `unicode` and `locale`; when one of them mov
 made from a seed: dense, with holes, sparse, with accessors, over a prototype that has elements, array-likes with lengths near 2^53, and proxies that
 log each internal method. A callback may change the receiver, and a species may answer anything. The answer is the completion, the receiver
 afterwards and the log. It leaves out what the edition leaves to the engine, and where V8 departs from the edition; the tool names each.
+
+### The collections differential
+
+`make check-node-collections` (`tools/check-node-collections.py`) compares JSON and the keyed collections: JSON texts made from the grammar, and the same
+with a unit changed, read with and without a reviver that changes what is walked next; values with getters, `toJSON`, wrappers and raw text
+written with every kind of replacer and gap; programs over a Map or a Set that change it while iterators and `forEach` walk it; the set methods with sets and
+with set-like objects whose methods change the receiver. The answer is a text of the values, the order of keys and every call. It leaves out what the
+pinned Node has not got and what only a collection of memory would show.
 
 ### The buffers differential
 
@@ -5183,6 +5197,42 @@ the start and an ended run leaves the collection as it was. Whatever calls a pro
 
 **Images.** A table out of an image has its chains made again before they are read, since the hash seed may be another and the image's word is not to be
 trusted. A header that does not fit the cell refuses the image.
+
+## JSON
+
+**The reader** (`src/json/reader.c`, clause 25.5.2.1) is a state machine over ECMA-404 whose whole state is a heap object: the innermost
+container and the property its next value is for, the containers around it in a linked list of slot arrays, and where it is in the token being read. A
+nesting costs no native stack, and a text of 2^30 units is read in parts of a bounded length, between any two of which the program can be
+paused, collected or ended.
+
+- *Nothing of a program runs.* The containers are the realm's own and their properties are defined, not set, so a `__proto__` in a text is a
+  property as any other. Of two equal names the first gives the place and the last the value.
+- *A part is a step at a time.* Each step allocates before it changes the state, so a refusal for memory leaves the reader at the last step it
+  finished, and a repeated part goes on from there.
+- *A long string is read twice:* once to its end, which gives its length and whether it needs sixteen bits a unit, and once to write it.
+  One without escapes shares the text. A numeral's digits are taken one at a time by the converter that `Number` uses, which keeps as many as can
+  matter, so no numeral is copied.
+- *The cap* on containers inside one another is the limit `json_nesting`, 2^20 as it is: a RangeError. (V8 reads four times that; the cap is there so that a host can bound the memory a short text asks for.)
+
+**The reviver** (clause 25.5.2.3) is walked in the internal dialect. With a reviver the reader makes a record beside each value, which has what the reader
+gave and, for a primitive, where its text is. The third argument has `source` only if the value there is still the one that was read, by
+SameValue. Records exist only when there is a reviver.
+
+**`JSON.rawJSON`** (clause 25.5.3) reads its text with the same reader, and makes a frozen object with no prototype, whose internal slot `isRawJSON` and
+`stringify` ask for.
+
+**`JSON.stringify`** (clause 25.5.4) is in the internal dialect too, since a getter, `toJSON` or a replacer may run at any value; the text
+grows as a rope. A string is quoted by one kernel, which measures and then writes. The objects being written are a
+linked chain that a kernel searches, so a cycle is found where the edition finds it, and nesting is bounded by the call depth: a RangeError, as in the browsers.
+
+- *A plain value is written at once* by a kernel, `json_plain`: objects of the ordinary type and arrays, whose own properties are all data and
+  which find no `toJSON` on their chains, with nothing watched. No step of such a value runs a program or can be seen, and nothing is allocated while
+  it is read. Anything else (a hole, an accessor, a wrapper, a proxy, a BigInt, a function) makes it answer that it does not apply, with nothing
+  done, and so do more than 64 levels and more than a poll interval of text; the walk above then takes that object and asks again for the ones inside. After an answer
+  of no it waits 1, 2, 4 and up to 64 objects before it asks again, so a value of which nothing is plain costs little more. A replacer, or a
+  list of names, turns it off.
+- *Array indices* are passed to `toJSON` and the replacer as strings, and are made strings only then.
+- *The names a replacer array lists* are collected with a set, so a long list costs what it is long.
 
 ## Weak references
 

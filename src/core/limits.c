@@ -76,6 +76,9 @@ GLECMA_Result glecma_limits_default(GLECMA_Limits * limits) {
   if (WITHIN(limits->size, function_depth)) {
     limits->function_depth = GLECMA_LIMIT_FUNCTION_DEPTH_DEFAULT;
   }
+  if (WITHIN(limits->size, json_nesting)) {
+    limits->json_nesting = GLECMA_LIMIT_JSON_NESTING_DEFAULT;
+  }
   return GLECMA_OK;
 }
 
@@ -117,6 +120,9 @@ bool glecma_limits_resolve(const GLECMA_Limits * limits, GLECMA_Limits * out) {
     }
     if (WITHIN(limits->size, function_depth)) {
       resolved.function_depth = limits->function_depth;
+    }
+    if (WITHIN(limits->size, json_nesting)) {
+      resolved.json_nesting = limits->json_nesting;
     }
   }
   *out = resolved;

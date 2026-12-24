@@ -1,0 +1,12 @@
+--- a/src/interp/kernel_json.c
++++ b/src/interp/kernel_json.c
+@@ -346,7 +346,8 @@
+     }
+     on = glecma_object_prototype_word(on);
+   }
+-  return !glecma_object_fast_get(p->agent, v, p->to_json, &found) || !glecma_value_is_undefined(found);
++  (void)found;
++  return glecma_object_peek(p->agent, v, p->to_json, NULL).found;
+ }
+ 
+ static bool plain_value(Plain * p, GLECMA_Value v, uint32_t depth);

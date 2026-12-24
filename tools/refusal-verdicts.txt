@@ -487,3 +487,11 @@ kernel finreg_create	fresh	a new object and its table; it joins the agent's list
 kernel finreg_register	last	the answer's handle, the token's ID and a larger table come first; the record is written after them and the slot last
 kernel finreg_unregister	last	the answer's handle and the token's ID come first; a smaller table that is refused is done without
 kernel finreg_take	last	the answer's handle comes first and takes the held value before the record goes; a smaller table that is refused is done without
+kernel json_parse	resumes	the reader is in the operand from the second call on; each of its steps makes what it needs first and writes its state last, so the one refused is done again
+kernel json_raw_text	pure	reads its operand and makes one result
+kernel json_raw_create	fresh	a new object that nothing else holds yet
+kernel json_is_raw_json	pure	reads its operand and makes one result
+kernel json_kind	pure	reads its operand and makes one result
+kernel json_enter	fresh	a new link of a chain that nothing else holds yet
+kernel json_quote	pure	reads its operand and makes one result
+kernel json_plain	pure	makes the handles of two names, reads its operands and makes one result

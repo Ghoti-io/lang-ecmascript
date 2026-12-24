@@ -324,3 +324,13 @@ GLECMA_KERNEL(finreg_create, glecma_kernel_finreg_create, BOUNDED, NONE, 3, ALLO
 GLECMA_KERNEL(finreg_register, glecma_kernel_finreg_register, POLLED, ELEMENTS, 4, THROW | ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(finreg_unregister, glecma_kernel_finreg_unregister, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(finreg_take, glecma_kernel_finreg_take, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, OBJECT)
+
+/* ---- JSON (clause 25.5) ---------------------------------------------------------------------------------- */
+GLECMA_KERNEL(json_parse, glecma_kernel_json_parse, INCREMENTAL, STRING_CODE_UNITS, 3, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(json_raw_text, glecma_kernel_json_raw_text, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
+GLECMA_KERNEL(json_raw_create, glecma_kernel_json_raw_create, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
+GLECMA_KERNEL(json_is_raw_json, glecma_kernel_json_is_raw_json, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
+GLECMA_KERNEL(json_kind, glecma_kernel_json_kind, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
+GLECMA_KERNEL(json_enter, glecma_kernel_json_enter, POLLED, ELEMENTS, 2, ALLOC, NONE, NONE)
+GLECMA_KERNEL(json_quote, glecma_kernel_json_quote, POLLED, STRING_CODE_UNITS, 1, THROW | ALLOC, NONE, NONE)
+GLECMA_KERNEL(json_plain, glecma_kernel_json_plain, BOUNDED, NONE, 3, ALLOC, OBJECT | AGENT, NONE)

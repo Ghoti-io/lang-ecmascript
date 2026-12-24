@@ -512,7 +512,10 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(104), static_cast<uint32_t>(GLECMA_ERROR_CODE_SET_LIKE_NEGATIVE));
   EXPECT_EQ(glecma_error_code_of_name(105), static_cast<uint32_t>(GLECMA_ERROR_CODE_NOT_HELD_WEAKLY));
   EXPECT_EQ(glecma_error_code_of_name(106), static_cast<uint32_t>(GLECMA_ERROR_CODE_SHARED_BUFFER_SPECIES));
-  EXPECT_EQ(glecma_error_code_of_name(107), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(107), static_cast<uint32_t>(GLECMA_ERROR_CODE_JSON_RAW_TEXT));
+  EXPECT_EQ(glecma_error_code_of_name(108), static_cast<uint32_t>(GLECMA_ERROR_CODE_JSON_BIGINT));
+  EXPECT_EQ(glecma_error_code_of_name(109), static_cast<uint32_t>(GLECMA_ERROR_CODE_JSON_CYCLIC));
+  EXPECT_EQ(glecma_error_code_of_name(110), 0u);
 }
 
 // IsIdentifierRef (clause 8.4.4) of a target in parentheses is false, so it names no function (clause 13.15.2, and

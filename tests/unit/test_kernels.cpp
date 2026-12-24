@@ -362,13 +362,14 @@ const std::vector<const char *> * elements_row(const Row & row) {
       {"finreg_register", {"T", "T", "U", "T"}},
       {"finreg_unregister", {"T", "T"}},
       {"finreg_take", {"T", "U"}},
+      {"json_enter", {"T", "E"}},
   };
   const auto found = list.find(row.id);
   return found == list.end() ? nullptr : &found->second;
 }
 
 // The arguments of a text_ or measured_ row: the string repeats `unit` and ends in `last`, and each argument is that string
-// again (T), `undefined` (U), null (N), or the Number of its digits.
+// again (T), `undefined` (U), null (N), false (F), or the Number of its digits.
 struct TextRow {
   const char * kernel;
   char16_t unit, last;
@@ -393,6 +394,8 @@ const TextRow * text_row(const Row & row) {
       {"string_collate", u'a', u'a', {"T", "T", "U"}},
       {"uint8array_from_base64", u'A', u'A', {"T", "U", "0", "U", "N", "U"}},
       {"uint8array_from_hex", u'A', u'A', {"T", "U", "N", "U"}},
+      {"json_parse", u' ', u'1', {"T", "F", "U"}},
+      {"json_quote", u'\u0100', u'\n', {"T"}},
   };
   if (elements_row(row) != nullptr) {
     return nullptr;
@@ -534,6 +537,19 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
     EXPECT_EQ(glecma_islot_set(agent, registry, GLECMA_ISLOT_FINALIZATION_DATA, table, nullptr), GLECMA_OK);
     return registry;
   }
+  if (row.operand == "chain") {
+    // The chain of `units` objects around the one that is written next; each is the same, which that one is not.
+    const GLECMA_Handle object = new_object(agent), chain = hold(agent, GLECMA_UNDEFINED);
+    for (uint64_t i = 0; i < row.units; i++) {
+      Scope inner(agent);
+      GLECMA_Handle link = GLECMA_NO_HANDLE;
+      EXPECT_EQ(glecma_slots_new(agent, 2, &link, nullptr), GLECMA_OK);
+      EXPECT_EQ(glecma_slots_set(agent, link, 0, get(agent, object)), GLECMA_OK);
+      EXPECT_EQ(glecma_slots_set(agent, link, 1, get(agent, chain)), GLECMA_OK);
+      EXPECT_EQ(glecma_handle_set(agent, chain, get(agent, link)), GLECMA_OK);
+    }
+    return chain;
+  }
   if (row.operand == "joining") {
     // `units` joins under way, none of them of the object asked about, all in the frame the run starts with.
     for (uint64_t i = 0; i < row.units; i++) {
@@ -615,6 +631,7 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
     return h;
   }
   if (args != nullptr) {
+    EXPECT_EQ(glecma_realm_set_current(agent, r.realm, nullptr), GLECMA_OK); // whose objects json_parse makes
     std::u16string units(static_cast<size_t>(row.units), args->unit);
     units.back() = args->last;
     GLECMA_Handle h = GLECMA_NO_HANDLE;
@@ -690,6 +707,8 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
       s.emit(GLECMA_OP_LoadThis, {static_cast<int64_t>(i)});
     } else if (a[0] == 'U') {
       s.emit(GLECMA_OP_LoadUndefined, {static_cast<int64_t>(i)});
+    } else if (a[0] == 'F') {
+      s.emit(GLECMA_OP_LoadFalse, {static_cast<int64_t>(i)});
     } else if (a[0] == 'N') {
       s.emit(GLECMA_OP_LoadNull, {static_cast<int64_t>(i)});
     } else {
@@ -801,9 +820,9 @@ TEST_P(KernelRows, EachGivesAVerdictUnderASmallMemoryBudget) {
         row.id == "array_truncate" || row.id == "array_join_enter" || row.id == "array_copy_run" || row.id == "array_fill_run" ||
         row.id == "arraybuffer_copy" || row.id.rfind("typedarray_", 0) == 0 || row.id.rfind("sharedarraybuffer_", 0) == 0 ||
         row.operand == "collection_key" || row.operand == "weak_entries" || row.operand == "registry_entries" ||
-        row.id == "cursor_next" || row.id == "map_iterator_next" || row.id == "set_iterator_next") {
+        row.id == "json_parse" || row.id == "json_enter" || row.id == "cursor_next" || row.id == "map_iterator_next" || row.id == "set_iterator_next") {
       // A kernel whose allocation is one small fixed object (units below the budget; the link of a join; the empty string trim makes of white
-      // space; an atom table's first build; a shape whose `length` is not writable; none, for a run over places or
+      // space; the state of a reader and a string it did not come to; an atom table's first build; a shape whose `length` is not writable; none, for a run over places or
       // bytes that are there; pages of a region, which its cluster pays for) is not refused by a budget
       // sized for the large operands; its refusal is taken by the allocation-failure sweeps of the built-ins that
       // call it.
@@ -863,7 +882,8 @@ TEST(Kernels, ARunRefusedPartWayAnswersHowFarItCame) {
 TEST(Kernels, AStringKernelStopsWithinItsBoundOnTextAtTheCap) {
   for (const Row & row : rows()) {
     if (text_row(row) == nullptr || row.id == "string_from_units" || row.id == "string_trim" || row.id == "string_repeat" ||
-        row.id == "string_pad" || row.id == "string_html" || row.id.rfind("uint8array_", 0) == 0) {
+        row.id == "string_pad" || row.id == "string_html" || row.id == "json_parse" || // U+0000 is no JSON
+        row.id.rfind("uint8array_", 0) == 0) {
       continue; // a list, or a result past the cap or text of its own, which other suites have
     }
     const bool wide = row.id == "string_is_well_formed" || row.id == "string_to_well_formed" || row.id == "string_case_map" ||
@@ -934,6 +954,25 @@ TEST(Kernels, OneCallOnAStringDoesAtMostTheStatedWork) {
     GLECMA_Handle other = GLECMA_NO_HANDLE;
     ASSERT_EQ(glecma_string_substring(w.agent, t, 0, static_cast<uint32_t>(n - 2), &other, nullptr), GLECMA_OK);
     check("string_collate", t, get(w.agent, other));
+  }
+  // JSON text: a string with escapes and without, a numeral, and many small things.
+  std::string json[] = {std::string(n, 'x'), "", std::string(n, '7'), "", std::string(n, ' ')};
+  json[0] = '"' + json[0] + '"';
+  json[4] += "1";
+  for (json[1] = "\""; json[1].size() < n; json[1] += "ab\\u0100") {
+  }
+  json[1] += '"';
+  for (json[3] = "[0"; json[3].size() < n; json[3] += ",{\"a\":[]},\"b\",true") {
+  }
+  json[3] += ']';
+  GLECMA_Handle realm = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_realm_create(w.agent, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_realm_set_current(w.agent, realm, nullptr), GLECMA_OK);
+  for (const std::string & source : json) {
+    GLECMA_Handle h = GLECMA_NO_HANDLE;
+    ASSERT_EQ(glecma_string_from_latin1(w.agent, reinterpret_cast<const uint8_t *>(source.data()), source.size(), &h, nullptr), GLECMA_OK);
+    check("json_parse", h, GLECMA_FALSE);
+    check("json_parse", h, GLECMA_TRUE);
   }
   check("string_normalize", texts[2], glecma_number(0.0));
   check("string_normalize", texts[4], glecma_number(2.0));

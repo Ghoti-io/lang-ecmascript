@@ -173,7 +173,10 @@ TEST(AbiLayout, RuleAndFeatureAreAppendedAtTheEnd) {
       offsetof(GLECMA_Limits, slots) + sizeof(uint64_t));
   EXPECT_EQ(offsetof(GLECMA_Limits, function_depth),
       offsetof(GLECMA_Limits, handlers) + sizeof(uint64_t));
-  EXPECT_EQ(sizeof(GLECMA_Limits), 96u);
+  // And the nesting of a JSON text.
+  EXPECT_EQ(offsetof(GLECMA_Limits, json_nesting),
+      offsetof(GLECMA_Limits, function_depth) + sizeof(uint64_t));
+  EXPECT_EQ(sizeof(GLECMA_Limits), 104u);
   // The parse options gain the goal and its context at the end.
   EXPECT_EQ(offsetof(GLECMA_ParseOptions, goal),
       offsetof(GLECMA_ParseOptions, features) + sizeof(void *));

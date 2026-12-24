@@ -55,7 +55,7 @@ clause	owner	key	role	attrs	length	group	status
 19.3.41	Global	WeakRef	DATA	WC	-	WR	built
 19.3.42	Global	WeakSet	DATA	WC	-	WM	built
 19.4.1	Global	Atomics	DATA	WC	-	G	built
-19.4.2	Global	JSON	DATA	WC	-	G	pending
+19.4.2	Global	JSON	DATA	WC	-	G	built
 19.4.3	Global	Math	DATA	WC	-	G	built
 19.4.4	Global	Reflect	DATA	WC	-	G	built
 20.1.2.1	Object	assign	DATA	WC	2	O	built
@@ -621,10 +621,11 @@ clause	owner	key	role	attrs	length	group	status
 25.4.15	Atomics	notify	DATA	WC	3	AT	built
 25.4.16	Atomics	xor	DATA	WC	3	AT	built
 25.4.17	Atomics	@@toStringTag	DATA	C	-	AT	built
-25.5.1	JSON	isRawJSON	DATA	WC	1	J	pending
-25.5.2	JSON	parse	DATA	WC	2	J	pending
-25.5.4	JSON	stringify	DATA	WC	3	J	pending
-25.5.5	JSON	@@toStringTag	DATA	C	-	J	pending
+25.5.1	JSON	isRawJSON	DATA	WC	1	J	built
+25.5.2	JSON	parse	DATA	WC	2	J	built
+25.5.3	JSON	rawJSON	DATA	WC	1	J	built
+25.5.4	JSON	stringify	DATA	WC	3	J	built
+25.5.5	JSON	@@toStringTag	DATA	C	-	J	built
 26.1.2.1	WeakRef	prototype	DATA	NONE	-	WR	built
 26.1.3.1	WeakRef.prototype	constructor	DATA	WC	-	WR	built
 26.1.3.2	WeakRef.prototype	deref	DATA	WC	0	WR	built

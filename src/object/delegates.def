@@ -250,3 +250,8 @@ GLECMA_DELEGATE(ATOMICS_WAIT_INDEX, "atomics_wait_index", 3, "image:builtin_atom
 GLECMA_DELEGATE(ATOMICS_TIMEOUT, "atomics_timeout", 1, "image:builtin_atomics_wait")
 GLECMA_DELEGATE(ATOMICS_SETTLE, "atomics_settle", 2, "image:builtin_atomics_notify")
 GLECMA_DELEGATE(ATOMICS_VALUE, "atomics_value", 2, "image:builtin_atomics_store")
+GLECMA_DELEGATE(JSON_INTERNALIZE, "json_internalize", 5, "image:builtin_json_parse")
+GLECMA_DELEGATE(ENUMERABLE_NAMES, "enumerable_names", 1, "image:_routine_json_internalize")
+GLECMA_DELEGATE(JSON_PROPERTY, "json_property", 5, "image:builtin_json_stringify")
+GLECMA_DELEGATE(JSON_ARRAY, "json_array", 4, "image:_routine_json_property")
+GLECMA_DELEGATE(JSON_OBJECT, "json_object", 4, "image:_routine_json_property")

@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -7331,7 +7331,7 @@
+   const val = holder[name];
+   const context = {};
+   let records;
+-  if (record !== undefined && %object_is(record[0], val)) {
++  if (record !== undefined) {
+     if (record.length === 3) {
+       %CreateDataPropertyOrThrow(context, "source", %string_substring(source, record[1], record[2]));
+     } else {

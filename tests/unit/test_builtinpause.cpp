@@ -140,6 +140,11 @@ const char * const programs[] = {
     " var o = {get size() { log.push('size'); return 1; }, has: function (x) { log.push('has' + x); return x > 1; }, keys: function () { log.push('keys'); return [3, 1][Symbol.iterator](); }};"
     " var s = new Set([1, 2]); log.push([...s.union(o)].join(''), [...s.intersection(o)].join(''), s.isSupersetOf(o), new Set([5]).difference(o).size);"
     " log.push([...Map.groupBy([1, 2, 3], function (x) { return x % 2; })].join('/')); log.join();",
+    // JSON: a reviver, toJSON, a replacer and getters, each of which is called once and may change what is walked
+    "var log = [], r = JSON.parse('{\"a\":[1,2.0,{\"b\":\"c\"}],\"d\":null}', function (k, v, c) { log.push(k + c.source); if (k === '0') { this.length = 2; } return k === 'd' ? undefined : v; });"
+    " var o = {get x() { log.push('x'); return [r, {toJSON: function (k) { log.push('j' + k); return this === o ? 0 : 'J'; }}]; }, y: Object(1), z: o};"
+    " log.push(JSON.stringify(o, function (k, v) { log.push(k); return v; }, '-').split('\\n').join('/'), JSON.stringify(o, {length: 1}), JSON.stringify(o, ['y', new String('x')]));"
+    " o.z = [o]; try { JSON.stringify(o, null, {}); } catch (e) { log.push(e.name); } try { JSON.parse('[1,'); } catch (e) { log.push(e.name); } log.join();",
     // WeakMap and WeakSet
     "var log = [], a = {}, b = {}; function* g() { try { yield [a, 1]; yield [b, 2]; yield [3, 3]; } finally { log.push('closed'); } } try { new WeakMap(g()); } catch (e) { log.push(e.name); }"
     " class W extends WeakSet { add(v) { log.push(v === a); return super.add(v); } } var s = new W([a, b]), m = new WeakMap([[a, 5]]);"
@@ -468,6 +473,12 @@ const LongWalk long_walks[] = {
     {"var m = new Set(); for (var i = 0; i < 20000; i++) m.add(i); for (i = 1; i < 14000; i++) m.delete(i); var w = m.values(); w.next();", "w.next().value", "14000", 3, &kRemoved},
     {"var m = new Set(); for (var i = 0; i < 20000; i++) m.add(i);", "new Set(m).size", "20000", 4, &kCopied},
     {"var m = new Set(); for (var i = 0; i < 20000; i++) m.add(i);", "m.union(m).size", "20000", 4, &kUnited},
+    // JSON: a string with escapes and without, a long numeral, spaces, many elements; a string written.
+    {"var a = '\"' + s.slice(0, 12000) + '\"';", "JSON.parse(a).length", "12000", 2},
+    {"var a = '\"' + s.slice(0, 12000) + '\\\\n\"';", "JSON.parse(a).length", "12001", 2},
+    {"var a = '0.' + s.slice(0, 12000);", "JSON.parse(a) > 0.1 && JSON.parse(a, function (k, v, c) { return v === 1 / 9 ? c.source.length : 0; })", "12002", 4},
+    {"var a = ' '.repeat(12000) + '[' + '0,'.repeat(3000) + '[]]';", "JSON.parse(a).length", "3001", 4},
+    {"var a = s.slice(0, 12000) + '\\n';", "JSON.stringify(a).length", "12004", 2},
     // A weak table given another place, whose dead are looked for first.
     {"var m = new WeakMap(), k = []; for (var i = 0; i < 16384; i++) { k.push({}); m.set(k[i], i); }", "m.set(k, 1).get(k[16383])", "16383", 4, &kWeakGrown},
     // A registry given another place, and one whose token names many records.

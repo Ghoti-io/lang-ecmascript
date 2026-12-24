@@ -1,0 +1,13 @@
+--- a/src/json/reader.c
++++ b/src/json/reader.c
+@@ -616,6 +616,10 @@
+   GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+   if (array) {
+     r = glecma_array_append(p->agent, into, v, false, &o, p->failure);
++  } else if (glecma_value_is_object(value) && glecma_value_is_string(word_in(p, key)) &&
++      glecma_string_value_length(word_in(p, key)) == 9u && glecma_string_value_unit_at(word_in(p, key), 0) == '_') {
++    bool set = false;
++    r = glecma_object_set_prototype(p->agent, into, v, &set, p->failure);
+   } else {
+     bool added = false;
+     r = glecma_object_add_data(p->agent, into, key, GLECMA_ATTR_ALL, v, &added, p->failure);

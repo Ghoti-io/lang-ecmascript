@@ -26,7 +26,6 @@ test/language/expressions/assignmenttargettype/parenthesized-import.meta.js	*	im
 test/language/expressions/assignmenttargettype/parenthesized-importcall.js	*	import() and import.meta (M5)	M5 s3 (module loading and import())
 test/language/expressions/class/subclass-builtins/subclass-Date.js	*	outside the table: Date	M4 s12 (Date)
 test/language/expressions/class/subclass-builtins/subclass-RegExp.js	*	outside the table: RegExp	M4 s10 (RegExp)
-test/language/expressions/delete/11.4.1-4.a-10.js	*	outside the table: JSON	M4 s9 (JSON)
 test/language/expressions/delete/11.4.1-5-a-28-s.js	*	outside the table: RegExp	M4 s10 (RegExp)
 test/language/expressions/delete/S11.4.1_A5.js	*	outside the table: RegExp	M4 s10 (RegExp)
 test/language/expressions/logical-not/S9.2_A6_T2.js	*	outside the table: Date	M4 s12 (Date)

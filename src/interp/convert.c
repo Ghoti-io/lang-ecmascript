@@ -142,24 +142,17 @@ bool glecma_unit_is_space(uint16_t c) {
   }
 }
 
-/* The digits of a numeral as they are read, in a buffer of fixed size. No double and no point halfway between two
- * neighbors has more than 767 significant decimal digits, so past DIGITS_KEPT of them all that can matter is whether one
- * is not zero, which a last digit 1 stands for. A numeral of any length is so read exactly and without an allocation. */
-#define DIGITS_KEPT 800u
+void glecma_digits_begin(GLECMA_Digits * d) {
+  d->count = 0;
+  d->scale = 0;
+  d->any = d->more = false;
+}
 
-typedef struct Digits {
-  char kept[DIGITS_KEPT + 1u];
-  size_t count;
-  int64_t scale; // the value is the kept digits times the radix to this power
-  bool any;      // a digit was read, a leading zero among them
-  bool more;     // a digit that was not kept is not zero
-} Digits;
-
-static void take_digit(Digits * d, char c, bool fraction) {
+void glecma_digits_take(GLECMA_Digits * d, char c, bool fraction) {
   d->any = true;
   if (d->count == 0 && c == '0') {
     d->scale -= fraction;
-  } else if (d->count < DIGITS_KEPT) {
+  } else if (d->count < GLECMA_DIGITS_KEPT) {
     d->kept[d->count++] = c;
     d->scale -= fraction;
   } else {
@@ -168,11 +161,18 @@ static void take_digit(Digits * d, char c, bool fraction) {
   }
 }
 
-static void end_digits(Digits * d) {
+static void end_digits(GLECMA_Digits * d) {
   if (d->more) {
     d->kept[d->count++] = '1';
     d->scale--;
+    d->more = false;
   }
+}
+
+double glecma_digits_decimal(GLECMA_Digits * d, bool negative) {
+  end_digits(d);
+  double value = negative ? -0.0 : 0.0;
+  return d->count == 0 || gmath_decimal_to_double(negative, d->kept, d->count, d->scale, &value, NULL) == GMATH_OK ? value : (double)NAN;
 }
 
 /* A String read a code unit at a time, that reports the units it has read once every poll interval. A poll may move the
@@ -216,10 +216,8 @@ static bool reader_count(Reader * r) {
 /* The integer the digits of a radix from 2 to 36 write, from `i` on: up to `end`, where any other unit makes it NaN, or
  * (`prefix`) up to the first unit that is no digit, where no digit at all does. False when the poll ended the run. */
 static bool read_integer(Reader * r, uint32_t i, uint32_t end, uint32_t radix, bool prefix, double * out) {
-  Digits d;
-  d.count = 0;
-  d.scale = 0;
-  d.any = d.more = false;
+  GLECMA_Digits d;
+  glecma_digits_begin(&d);
   *out = (double)NAN;
   for (; i < end; i++) {
     const uint16_t c = reader_unit(r, i);
@@ -233,7 +231,7 @@ static bool read_integer(Reader * r, uint32_t i, uint32_t end, uint32_t radix, b
       }
       break;
     }
-    take_digit(&d, (char)c, false);
+    glecma_digits_take(&d, (char)c, false);
     if (!reader_count(r)) {
       return false;
     }
@@ -243,7 +241,7 @@ static bool read_integer(Reader * r, uint32_t i, uint32_t end, uint32_t radix, b
     bits++;
   }
   // In a radix of 2^bits a digit that was not kept scales the rest by a power of two, which is exact; in any other, the
-  // least value of more than DIGITS_KEPT digits is past every double already, and so it is there past 1,024 of them.
+  // least value of more than GLECMA_DIGITS_KEPT digits is past every double already, and so it is there past 1,024 of them.
   if (d.scale != 0 && (1u << bits != radix || d.scale >= 1024)) {
     *out = (double)INFINITY;
     return true;
@@ -277,16 +275,14 @@ static bool read_decimal(Reader * r, uint32_t i, uint32_t end, bool prefix, doub
     }
   }
   // StrUnsignedDecimalLiteral: digits with at most one point among or beside them, then an exponent.
-  Digits d;
-  d.count = 0;
-  d.scale = 0;
-  d.any = d.more = false;
+  GLECMA_Digits d;
+  glecma_digits_begin(&d);
   *out = (double)NAN;
   bool fraction = false;
   for (; i < end; i++) {
     c = reader_unit(r, i);
     if (c >= '0' && c <= '9') {
-      take_digit(&d, (char)c, fraction);
+      glecma_digits_take(&d, (char)c, fraction);
     } else if (c == '.' && !fraction) {
       fraction = true;
     } else {
@@ -328,12 +324,7 @@ static bool read_decimal(Reader * r, uint32_t i, uint32_t end, bool prefix, doub
   if (i < end && !prefix) {
     return true;
   }
-  end_digits(&d);
-  double value = negative ? -0.0 : 0.0;
-  if (d.count != 0 && gmath_decimal_to_double(negative, d.kept, d.count, d.scale, &value, NULL) != GMATH_OK) {
-    return true;
-  }
-  *out = value;
+  *out = glecma_digits_decimal(&d, negative);
   return true;
 }
 

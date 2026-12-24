@@ -90,3 +90,4 @@ test/built-ins/TypedArray/prototype/sort/comparefn-nonfunction-call-throws.js	10
 test/built-ins/TypedArray/prototype/toSorted/comparefn-not-a-function.js	10	needs regular expressions
 test/harness/deepEqual-primitives.js	10	its harness file holds a regular expression literal
 test/harness/testTypedArray-conversions.js	11	calls fill of a typed array
+test/built-ins/JSON/stringify/value-tojson-not-function.js	10	one of its values is a regular expression literal

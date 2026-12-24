@@ -68,7 +68,7 @@
 %isNaN%	IS_NA_N	table	-	M4 s2
 %Iterator%	ITERATOR	table	-	M4 s7 done
 %IteratorHelperPrototype%	ITERATOR_HELPER_PROTOTYPE	table	-	M4 s7 done
-%JSON%	JSON	table	-	M4 s9
+%JSON%	JSON	table	-	M4 s9 done
 %Map%	MAP	table	-	M4 s9 done
 %MapIteratorPrototype%	MAP_ITERATOR_PROTOTYPE	table	-	M4 s9 done
 %Math%	MATH	table	-	M4 s4 done

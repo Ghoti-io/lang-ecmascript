@@ -1,0 +1,15 @@
+--- a/src/interp/kernel_json.c
++++ b/src/interp/kernel_json.c
+@@ -353,7 +353,11 @@
+ /* The members of an array, or of an object that has elements: the first `n` indices, each an own data property nothing watches. */
+ static bool plain_element(Plain * p, GLECMA_Value v, uint32_t i, GLECMA_Value * out) {
+   const GLECMA_OwnPeek own = glecma_object_element_at(p->agent, v, i, out);
+-  return p->work++ < PLAIN_UNITS && own.found && own.kind == GLECMA_PROP_DATA && own.watch == 0;
++  if (!own.found) {
++    *out = GLECMA_UNDEFINED;
++    return p->work++ < PLAIN_UNITS;
++  }
++  return p->work++ < PLAIN_UNITS && own.kind == GLECMA_PROP_DATA && own.watch == 0;
+ }
+ 
+ static bool plain_array(Plain * p, GLECMA_Value v, uint32_t depth) {

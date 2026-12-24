@@ -34,6 +34,7 @@
 #include "agent/agent_internal.h"
 #include "heap/heap.h"
 #include "interp/convert.h"
+#include "json/quote.h"
 #include "key/key.h"
 #include "object/array.h"
 #include "object/function.h"
@@ -1094,4 +1095,72 @@ GLECMA_KernelStatus glecma_kernel_string_iterator_next(GLECMA_KernelCall * call)
   }
   call->result = object;
   return GLECMA_KSTATUS_DONE;
+}
+
+/* ---- JSON ------------------------------------------------------------------------------------------------------ */
+
+/* The escape of the unit at `i` of a string of `n` units, or 0 for one that stands for itself. */
+static char json_escape_at(const Units * u, uint32_t i, uint32_t n) {
+  const uint16_t c = unit(u, i);
+  const char e = glecma_json_escape(c);
+  return e == 0 && glecma_json_lone(i == 0 ? 0 : unit(u, i - 1u), c, i + 1u < n ? unit(u, i + 1u) : 0) ? 'u' : e;
+}
+
+/* json_quote(string): QuoteJSONString (clause 25.5.4.3). */
+GLECMA_KernelStatus glecma_kernel_json_quote(GLECMA_KernelCall * call) {
+  if (call->argc != 1 || !glecma_value_is_string(operand(call, 0))) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  const uint32_t n = glecma_string_value_length(operand(call, 0));
+  uint64_t total = (uint64_t)n + 2u;
+  bool wide = false;
+  for (uint32_t i = 0, stop; i < n; i = stop) {
+    stop = n - i > STRETCH ? i + STRETCH : n;
+    const Units u = units_of(operand(call, 0));
+    for (uint32_t k = i; k < stop; k++) {
+      const uint16_t c = unit(&u, k);
+      const char e = json_escape_at(&u, k, n);
+      if (e != 0) {
+        total += e != 'u' ? 1u : GLECMA_JSON_ESCAPE_MAX - 1u;
+      } else {
+        wide = wide || c > 0xFF;
+      }
+    }
+    if (!glecma_kernel_work(call, stop - i)) {
+      return GLECMA_KSTATUS_UNWIND;
+    }
+  }
+  Build b;
+  const GLECMA_KernelStatus status = build_begin(call, &b, total, wide);
+  if (status != GLECMA_KSTATUS_DONE) {
+    return status;
+  }
+  put_ascii(call, &b, "\"");
+  for (uint32_t i = 0; i < n;) {
+    Units u = units_of(operand(call, 0));
+    uint32_t stop = i;
+    while (stop < n && stop - i < STRETCH && json_escape_at(&u, stop, n) == 0) {
+      stop++;
+    }
+    if (stop != i && !put(call, &b, call->args[0], i, stop)) {
+      return GLECMA_KSTATUS_UNWIND;
+    }
+    i = stop;
+    u = units_of(operand(call, 0));
+    uint32_t escapes = 0;
+    for (; i < n && escapes < STRETCH / 8u; i++, escapes++) {
+      const char e = json_escape_at(&u, i, n);
+      if (e == 0) {
+        break;
+      }
+      char text[GLECMA_JSON_ESCAPE_MAX + 1u];
+      text[glecma_json_escape_write(e, unit(&u, i), text)] = '\0';
+      put_ascii(call, &b, text);
+    }
+    if (escapes != 0 && !glecma_kernel_work(call, escapes)) {
+      return GLECMA_KSTATUS_UNWIND;
+    }
+  }
+  put_ascii(call, &b, "\"");
+  return build_done(call, &b);
 }

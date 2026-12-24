@@ -257,6 +257,11 @@ const Program programs[] = {
     {"var a = {}, y = Symbol(), r = new WeakRef(a), q = new WeakRef(y); (r.deref() === a) + '' + (q.deref() === y) + (r.deref() === a);"},
     {"var out = '', t = {}, k = [], r = new FinalizationRegistry(function () {}); for (var i = 0; i < 9; i++) { k.push({}); r.register(k[i], i, i % 2 ? t : k[i]); } for (i = 0; i < 9; i++) { out += r.unregister(k[i]); } out + r.unregister(t) + r.unregister(t);"},
     {"var a = {}, b = {}, s = new WeakSet([a]), m = new WeakMap([[a, 1], [b, 2]]); s.add(b); s.delete(a) + '' + s.delete(a) + s.has(b) + m.get(a) + m.get(b);"},
+    // JSON: a text read in parts and what it means made once, and a text written.
+    {"JSON.stringify(JSON.parse('{\"a\":[1,2.5,\"x\\\\u0100y\",null],\"b\":{\"2\":[],\"1\":{}},\"a\":[true]}')) + JSON.parse('\"' + 'q'.repeat(300) + '\\\\n\"').length;"},
+    {"var n = 0, r = JSON.parse('[1,{\"a\":2,\"b\":[3]}]', function (k, v, c) { n++; return k === 'a' ? undefined : typeof v === 'number' ? v + c.source : v; }); n + JSON.stringify(r);"},
+    {"var n = 0; JSON.stringify({a: [1, {toJSON() { return ++n; }}], b: 'x\\n\\ud800', c: new Date(0), d: JSON.rawJSON('1.0')}, function (k, v) { n++; return v; }, 1) + n;"},
+    {"var a = {x: 1, y: [2], z: 3}, r = JSON.stringify(a, ['y', 'x', 0, 'y'], '--'); a.y.push(a); try { JSON.stringify(a); } catch (e) { r += e.name; } r;"},
     {"var n = 0; class K { static [(n++, 's')] = n++; static { n++; } [(n++, 'i')] = n; } K.s + '' + n + new K().i;"},
     // The environment a handler runs in.
     {"function g() { let x = 1; var h = () => x; try { let x = 2; let f = () => x; throw 3; } catch (e) { return x + e; } } g();"},

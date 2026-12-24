@@ -1,0 +1,11 @@
+--- a/src/json/reader.c
++++ b/src/json/reader.c
+@@ -351,7 +351,7 @@
+   const Units u = units_of(p);
+   uint16_t units[SHORT_UNITS];
+   uint8_t bytes[SHORT_UNITS];
+-  for (uint32_t done = 0; done < budget && j->written < j->length;) {
++  for (uint32_t done = 0; done < UINT32_MAX - budget && j->written < j->length;) {
+     const uint32_t left = j->length - j->written, part = left < SHORT_UNITS ? left : SHORT_UNITS, from = j->at;
+     write_out(&u, p->length, &j->at, units, part);
+     if (j->wide) {
