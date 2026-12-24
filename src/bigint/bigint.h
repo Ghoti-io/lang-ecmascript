@@ -50,6 +50,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "agent/agent.h"
+#include "core/work.h"
 #include "value/value.h"
 
 #include <ghoti.io/runtime-heap/type.h>
@@ -169,6 +170,16 @@ GLECMA_INTERNAL_API int glecma_bigint_value_compare(GLECMA_Value a, GLECMA_Value
 /** @brief The hash of a BigInt under the agent's seed, by value: equal
  *  BigInts hash equally. */
 GLECMA_INTERNAL_API uint32_t glecma_bigint_value_hash(const GLECMA_Agent * agent, GLECMA_Value b);
+
+/** @brief ::glecma_bigint_value_hash and ::glecma_bigint_value_equal of handles that hold BigInts, reporting their work,
+ *  a unit for each sixteen bits read.
+ *  @return ::GLECMA_OK; ::GLECMA_ERR_LIMIT with `poll->aborted` set when the poll said to stop. */
+///@{
+GLECMA_INTERNAL_API GLECMA_Result glecma_bigint_hash_polled(GLECMA_Agent * agent, GLECMA_Handle b, uint32_t * out_hash,
+    GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API GLECMA_Result glecma_bigint_equal_polled(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA_Handle b,
+    bool * out_equal, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
+///@}
 
 #ifdef __cplusplus
 }

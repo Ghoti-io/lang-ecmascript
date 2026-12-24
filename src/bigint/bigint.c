@@ -53,6 +53,10 @@ _Static_assert(sizeof(GLECMA_BigIntLimb) == 4u && GLECMA_BIGINT_LIMB_BITS == 32u
 // The largest cap is 2^32 bits, 2^27 limbs: a count fits the header.
 _Static_assert(GLECMA_BIGINT_BITS_MAX / GLECMA_BIGINT_LIMB_BITS <= UINT32_MAX, "a limb count fits the header");
 
+/* A limb is two units of work, sixteen bits each, and this many limbs are one report of it. */
+#define UNITS_PER_LIMB 2u
+#define POLLED_LIMBS (GLECMA_WORK_CHUNK / UNITS_PER_LIMB)
+
 // The payload is plain data. A heap image copies it as it is; the fixed-endian
 // form an image carries across byte orders is the heap image's own work.
 static GRHEAP_Result bigint_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
@@ -346,4 +350,68 @@ uint32_t glecma_bigint_value_hash(const GLECMA_Agent * agent, GLECMA_Value v) {
     h = glecma_hash_step(h, seed, b->limbs[i]);
   }
   return (uint32_t)(glecma_hash_finish(h) >> 32);
+}
+
+// The answer of an operation whose caller said, of a report of work, that the run is unwinding.
+static GLECMA_Result unwinding(GLECMA_Failure * failure) {
+  glecma_failure_set(failure, GLECMA_ERR_LIMIT, "The run is unwinding", NULL, NULL, 0, NULL);
+  return GLECMA_ERR_LIMIT;
+}
+
+GLECMA_Result glecma_bigint_hash_polled(GLECMA_Agent * agent, GLECMA_Handle h, uint32_t * out_hash, GLECMA_WorkPoll * poll,
+    GLECMA_Failure * failure) {
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, h, &v);
+  const uint32_t count = cell_of(v)->count;
+  if (count <= POLLED_LIMBS) {
+    const uint32_t hash = glecma_bigint_value_hash(agent, v);
+    if (!glecma_work_report(poll, (uint64_t)count * UNITS_PER_LIMB)) {
+      return unwinding(failure);
+    }
+    *out_hash = hash;
+    return GLECMA_OK;
+  }
+  // As glecma_bigint_value_hash, in parts. The cell is found again after each report, which may move it.
+  const uint64_t seed = agent->hash_seed;
+  uint64_t x = glecma_hash_finish(seed ^ ((uint64_t)count << 1 | cell_of(v)->negative));
+  for (uint32_t i = 0; i < count;) {
+    const BigIntCell * b = cell_of(v);
+    const uint32_t part = count - i < POLLED_LIMBS ? count - i : POLLED_LIMBS;
+    for (uint32_t end = i + part; i < end; i++) {
+      x = glecma_hash_step(x, seed, b->limbs[i]);
+    }
+    if (!glecma_work_report(poll, (uint64_t)part * UNITS_PER_LIMB)) {
+      return unwinding(failure);
+    }
+    (void)glecma_handle_get(agent, h, &v);
+  }
+  *out_hash = (uint32_t)(glecma_hash_finish(x) >> 32);
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_bigint_equal_polled(GLECMA_Agent * agent, GLECMA_Handle x, GLECMA_Handle y, bool * out_equal,
+    GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
+  GLECMA_Value v = GLECMA_UNDEFINED, w = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, x, &v);
+  (void)glecma_handle_get(agent, y, &w);
+  const uint32_t count = cell_of(v)->count;
+  if (v == w || count != cell_of(w)->count || cell_of(v)->negative != cell_of(w)->negative) {
+    *out_equal = v == w; // no limb is read
+    return GLECMA_OK;
+  }
+  for (uint32_t i = 0; i < count;) {
+    const uint32_t part = count - i < POLLED_LIMBS ? count - i : POLLED_LIMBS;
+    if (memcmp(cell_of(v)->limbs + i, cell_of(w)->limbs + i, (size_t)part * sizeof(GLECMA_BigIntLimb)) != 0) {
+      *out_equal = false;
+      return glecma_work_report(poll, (uint64_t)part * UNITS_PER_LIMB) ? GLECMA_OK : unwinding(failure);
+    }
+    i += part;
+    if (!glecma_work_report(poll, (uint64_t)part * UNITS_PER_LIMB)) {
+      return unwinding(failure);
+    }
+    (void)glecma_handle_get(agent, x, &v);
+    (void)glecma_handle_get(agent, y, &w);
+  }
+  *out_equal = true;
+  return GLECMA_OK;
 }

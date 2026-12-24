@@ -242,6 +242,118 @@ TEST(ValueHash, EveryKindIsSeeded) {
   }
 }
 
+namespace {
+
+// What a polled operation reported, collecting at every report, and saying to stop at report number `stop`.
+struct Reports {
+  GRHEAP_Heap * heap = nullptr;
+  uint64_t units = 0, most = 0;
+  int count = 0, stop = -1;
+  GLECMA_WorkPoll poll{};
+  explicit Reports(GRHEAP_Heap * h, int s = -1) : heap(h), stop(s) {
+    poll.context = this;
+    poll.work = [](void * c, uint64_t n) {
+      auto * self = static_cast<Reports *>(c);
+      self->units += n;
+      self->most = n > self->most ? n : self->most;
+      EXPECT_EQ(grheap_collect(self->heap), GRHEAP_OK);
+      return self->count++ != self->stop;
+    };
+  }
+};
+
+GLECMA_Handle wide_bigint(GLECMA_Agent * agent, size_t limbs, uint32_t low, uint32_t high) {
+  std::vector<GLECMA_BigIntLimb> v(limbs, 0x01234567u);
+  v.front() = low;
+  v.back() = high;
+  GLECMA_Handle h = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_bigint_from_limbs(agent, false, v.data(), v.size(), &h, nullptr), GLECMA_OK);
+  return h;
+}
+
+}  // namespace
+
+// The polled forms answer what the others do, at every length around the size of a report, and report every unit they
+// read in parts no larger than one.
+TEST(PolledValues, TheHashAndTheRelationAreTheOnesOfTheUnpolledForms) {
+  World w;
+  for (size_t n : {size_t{1}, size_t{2047}, size_t{2048}, size_t{2049}, size_t{4096}, size_t{4097}, size_t{9000}}) {
+    Scope scope(w.agent);
+    // Each: a value, an equal one in another cell, one that differs at its end, and the units a full read of it is.
+    struct Kind {
+      const char * name;
+      GLECMA_Handle a, same, last;
+      uint64_t units;
+    };
+    const std::string text(n, 'x');
+    std::string other = text;
+    other.back() = 'y';
+    const Kind kinds[] = {
+        {"string", str(w.agent, text), str(w.agent, text), str(w.agent, other), n},
+        {"BigInt", wide_bigint(w.agent, n, 1, 1), wide_bigint(w.agent, n, 1, 1), wide_bigint(w.agent, n, 1, 2), 2 * n},
+    };
+    for (const Kind & k : kinds) {
+      SCOPED_TRACE(std::string(k.name) + " of " + std::to_string(n));
+      uint32_t plain = 0, polled = 1;
+      Reports hashing(w.heap);
+      ASSERT_EQ(glecma_value_hash_polled(w.agent, k.a, &polled, &hashing.poll, nullptr), GLECMA_OK);
+      ASSERT_EQ(glecma_value_hash(w.agent, get(w.agent, k.same), &plain, nullptr), GLECMA_OK);
+      EXPECT_EQ(polled, plain);
+      EXPECT_EQ(hashing.units, k.units);
+      EXPECT_LE(hashing.most, uint64_t{GLECMA_WORK_CHUNK});
+      for (GLECMA_Handle y : {k.same, k.last}) {
+        Reports comparing(w.heap);
+        bool same = false;
+        ASSERT_EQ(glecma_same_value_zero_polled(w.agent, k.a, y, &same, &comparing.poll, nullptr), GLECMA_OK);
+        EXPECT_EQ(same, y == k.same);
+        EXPECT_EQ(comparing.units, k.units);
+        EXPECT_LE(comparing.most, uint64_t{GLECMA_WORK_CHUNK});
+      }
+    }
+  }
+}
+
+// A value of another kind, or the same cell, is told apart with no unit read.
+TEST(PolledValues, NothingIsReadWhereTheWordsDecide) {
+  World w;
+  Scope scope(w.agent);
+  const GLECMA_Handle s = str(w.agent, std::string(10000, 'x')), b = wide_bigint(w.agent, 5000, 1, 1),
+                      longer = wide_bigint(w.agent, 5001, 1, 1), zero = immediate(w.agent, glecma_number(0.0)),
+                      minus = immediate(w.agent, glecma_number(-0.0)), undefined = immediate(w.agent, GLECMA_UNDEFINED);
+  Reports r(w.heap);
+  const GLECMA_Handle pairs[][2] = {{s, s}, {b, b}, {zero, minus}, {undefined, undefined}, {s, b}, {b, longer}, {s, zero}};
+  for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+    bool same = i >= 4;
+    ASSERT_EQ(glecma_same_value_zero_polled(w.agent, pairs[i][0], pairs[i][1], &same, &r.poll, nullptr), GLECMA_OK);
+    EXPECT_EQ(same, i < 4) << "pair " << i;
+  }
+  EXPECT_EQ(r.units, 0u);
+}
+
+// A poll that says to stop is obeyed at once, and no hash is written.
+TEST(PolledValues, AReportThatSaysToStopEndsThem) {
+  World w;
+  Scope scope(w.agent);
+  const GLECMA_Handle x[] = {str(w.agent, std::string(20000, 'x')), wide_bigint(w.agent, 10000, 1, 1)};
+  const GLECMA_Handle y[] = {str(w.agent, std::string(20000, 'x')), wide_bigint(w.agent, 10000, 1, 1)};
+  for (int kind = 0; kind < 2; kind++) {
+    for (int stop = 0; stop < 4; stop++) {
+      uint32_t hash = 0xABCD;
+      Reports hashing(w.heap, stop);
+      EXPECT_EQ(glecma_value_hash_polled(w.agent, x[kind], &hash, &hashing.poll, nullptr), GLECMA_ERR_LIMIT);
+      EXPECT_TRUE(hashing.poll.aborted);
+      EXPECT_EQ(hashing.count, stop + 1);
+      EXPECT_EQ(hash, 0xABCDu);
+      bool same = false;
+      Reports comparing(w.heap, stop);
+      EXPECT_EQ(glecma_same_value_zero_polled(w.agent, x[kind], y[kind], &same, &comparing.poll, nullptr), GLECMA_ERR_LIMIT);
+      EXPECT_TRUE(comparing.poll.aborted);
+      EXPECT_EQ(comparing.count, stop + 1);
+      EXPECT_FALSE(same);
+    }
+  }
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

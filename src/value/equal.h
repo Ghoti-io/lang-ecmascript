@@ -39,6 +39,7 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "agent/agent.h"
+#include "core/work.h"
 #include "value/value.h"
 
 #include <stdbool.h>
@@ -73,6 +74,20 @@ GLECMA_INTERNAL_API bool glecma_is_strictly_equal(GLECMA_Value x, GLECMA_Value y
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_value_hash(GLECMA_Agent * agent, GLECMA_Value v, uint32_t * out_hash,
     GLECMA_Failure * failure);
+
+/**
+ * @brief ::glecma_value_hash of the value in a handle, reporting its work: a unit for each code unit of a string, which
+ *   keeps its hash, and for each sixteen bits of a BigInt. A report is a GC point.
+ * @return As ::glecma_value_hash; and ::GLECMA_ERR_LIMIT with `poll->aborted` set when the poll said to stop, no hash
+ *   written.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_value_hash_polled(GLECMA_Agent * agent, GLECMA_Handle v, uint32_t * out_hash,
+    GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
+
+/** @brief ::glecma_same_value_zero of the values in two handles, reporting its work as ::glecma_value_hash_polled does.
+ *  @return ::GLECMA_OK; ::GLECMA_ERR_LIMIT with `poll->aborted` set when the poll said to stop. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_same_value_zero_polled(GLECMA_Agent * agent, GLECMA_Handle x, GLECMA_Handle y,
+    bool * out_same, GLECMA_WorkPoll * poll, GLECMA_Failure * failure);
 
 #ifdef __cplusplus
 }

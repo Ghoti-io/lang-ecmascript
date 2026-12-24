@@ -115,3 +115,35 @@ GLECMA_Result glecma_value_hash(GLECMA_Agent * agent, GLECMA_Value v, uint32_t *
   glecma_failure_set(failure, GLECMA_OK, NULL, NULL, NULL, 0, NULL);
   return GLECMA_OK;
 }
+
+GLECMA_Result glecma_value_hash_polled(GLECMA_Agent * agent, GLECMA_Handle v, uint32_t * out_hash, GLECMA_WorkPoll * poll,
+    GLECMA_Failure * failure) {
+  GLECMA_Value word = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, v, &word);
+  if (glecma_value_is_bigint(word)) {
+    return glecma_bigint_hash_polled(agent, v, out_hash, poll, failure);
+  }
+  if (glecma_value_is_string(word)) {
+    const GLECMA_Result r = glecma_string_hash_polled(agent, v, poll, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+    (void)glecma_handle_get(agent, v, &word); // the string holds its hash now, and is where the last report left it
+  }
+  return glecma_value_hash(agent, word, out_hash, failure);
+}
+
+GLECMA_Result glecma_same_value_zero_polled(GLECMA_Agent * agent, GLECMA_Handle x, GLECMA_Handle y, bool * out_same,
+    GLECMA_WorkPoll * poll, GLECMA_Failure * failure) {
+  GLECMA_Value a = GLECMA_UNDEFINED, b = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, x, &a);
+  (void)glecma_handle_get(agent, y, &b);
+  if (a != b && glecma_value_is_string(a) && glecma_value_is_string(b)) {
+    return glecma_string_equal_polled(agent, x, y, out_same, poll, failure);
+  }
+  if (a != b && glecma_value_is_bigint(a) && glecma_value_is_bigint(b)) {
+    return glecma_bigint_equal_polled(agent, x, y, out_same, poll, failure);
+  }
+  *out_same = glecma_same_value_zero(a, b);
+  return GLECMA_OK;
+}
