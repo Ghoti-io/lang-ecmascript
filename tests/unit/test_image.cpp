@@ -713,6 +713,10 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   for (size_t i = 0; i < glecma_heap_type_count(); i++) {
     const GRHEAP_Type * t = glecma_heap_type_at(i);
     bool named = image_names(image.p, t->name);
+    if (t == glecma_shared_buffer_heap_type()) {
+      EXPECT_FALSE(named) << "no image holds one";
+      continue;
+    }
     if (!named) {
       ADD_FAILURE() << "the image of a heap holding every type does not name " << t->name;
       missing++;
@@ -1082,6 +1086,26 @@ TEST(HeapImage, AnUnfinishedSuspendedFrameRefusesTheImageAndAFinishedOneDoesNot)
   glecma_coroutine_finish(a.heap, glecma_coroutine_of(a.agent, get(a.agent, cell)));
   Image taken;
   EXPECT_EQ(take(a, &taken), GRHEAP_OK);
+}
+
+// Its memory belongs to a live cluster, whose other agents may be writing it.
+TEST(HeapImage, ASharedArrayBufferRefusesTheImage) {
+  World a(steady());
+  Scope scope(a.agent);
+  {
+    Scope inner(a.agent);
+    GLECMA_Handle buffer = GLECMA_NO_HANDLE;
+    GLECMA_BlockAnswer answer = GLECMA_BLOCK_OOM;
+    ASSERT_EQ(glecma_shared_buffer_create(a.agent, GLECMA_NO_HANDLE, 8, GLECMA_BLOCK_FIXED, &buffer, &answer, nullptr), GLECMA_OK);
+    ASSERT_EQ(answer, GLECMA_BLOCK_DONE);
+    ASSERT_EQ(glecma_agent_set_root(a.agent, GLECMA_ROOT_PERSISTENT_TABLE, get(a.agent, buffer)), GLECMA_OK);
+  }
+  Image refused;
+  EXPECT_EQ(grheap_image_take(a.heap, nullptr, &refused.p), GRHEAP_ERR_INVALID);
+  ASSERT_EQ(glecma_agent_set_root(a.agent, GLECMA_ROOT_PERSISTENT_TABLE, GLECMA_UNDEFINED), GLECMA_OK);
+  EXPECT_EQ(grheap_collect(a.heap), GRHEAP_OK);
+  Image taken;
+  EXPECT_EQ(take(a, &taken), GRHEAP_OK) << "and once it is gone, no more";
 }
 
 /* ---- The naming functions ----------------------------------------------------------------- */

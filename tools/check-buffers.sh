@@ -10,6 +10,7 @@
 #
 #   ->base  .base             a block's storage, or a witness's
 #   grcore_region_data        a shared block's storage
+#   grcore_shared_...         an operation on shared bytes, which wants an address
 #
 # A few other structures have a member of that name. The files and the exact expressions are listed below, so that a new
 # use in the same file is still an offence. And the layer must keep its mask: its address function is the only one in it
@@ -26,7 +27,7 @@ set -u
 ROOT="${1:?usage: check-buffers.sh <root>}"
 LAYER="$ROOT/src/buffer/element.h"
 BLOCK="$ROOT/src/buffer/block.c"
-PATTERN='(->|\.)base\b|\bgrcore_region_data\b'
+PATTERN='(->|\.)base\b|\bgrcore_region_data\b|\bgrcore_shared_'
 
 if [ ! -f "$LAYER" ] || [ ! -f "$BLOCK" ]; then
   printf 'check-buffers: %s or %s is missing; this gate is measuring nothing\n' "$LAYER" "$BLOCK" >&2

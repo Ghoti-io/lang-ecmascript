@@ -126,3 +126,4 @@ GLECMA_ERROR(COLLECTION_REQUIRES_NEW, "TypeError", "a collection's constructor r
 GLECMA_ERROR(SET_LIKE_SIZE, "TypeError", "the size of the set-like object is not a number")
 GLECMA_ERROR(SET_LIKE_NEGATIVE, "RangeError", "the size of the set-like object is negative")
 GLECMA_ERROR(NOT_HELD_WEAKLY, "TypeError", "the value is not an object or an unregistered symbol, which alone can be held weakly")
+GLECMA_ERROR(SHARED_BUFFER_SPECIES, "TypeError", "the species constructor's buffer is too short, or the same memory")

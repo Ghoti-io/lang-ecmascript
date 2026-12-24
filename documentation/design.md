@@ -125,7 +125,7 @@ documentation and tested as a choice.
 | Object differential | `tests/unit/test_objdiff.cpp` | Generated operation sequences run against the engine and a plain model of the same clauses, compared after every step, under eight threshold settings (two of them element thresholds) and under torture, with element truncation and the array-index boundary among the keys |
 | Element measurement | `bench/elements.c` | Index masking's cost per element read in two contexts of one group, and each element form's bytes and fill time per element (see "Indexed elements") |
 | Data blocks | `src/buffer/block.c` (internal) | The memory under a buffer: a counted block outside the heap whose bytes are charged to exactly one payer, which may outlive its context and be freed on any thread; the `buffer_bytes` option; the pressure external memory puts on the collector (see "Data blocks") |
-| Buffers and their bytes | `src/object/buffer_object.c`, `src/buffer/element.h`, `src/buffer/convert.h` (internal), `make check-buffers` | The ArrayBuffer brand with its image, detachment and its key; the one layer that turns a position in a buffer into an address, masked, tearing where the edition allows it and race-free on a shared block; every element type's bits to a value and back (see "ArrayBuffer objects and their bytes") |
+| Buffers and their bytes | `src/object/buffer_object.c`, `src/buffer/element.h`, `src/buffer/convert.h` (internal), `make check-buffers` | The ArrayBuffer and SharedArrayBuffer brands, the first with its image, detachment and its key; the one layer that turns a position in a buffer into an address, masked, tearing where the edition allows it and race-free on a shared block; every element type's bits to a value and back (see "ArrayBuffer objects and their bytes") |
 | Views of a buffer | `src/object/view_object.c` (internal) | The typed array and DataView brands, the one read that answers a view's bounds and length, and the internal methods of clause 10.4.5 (see "Views: typed arrays and DataView") |
 | Collections | `src/collection/table.c` (internal) | The ordered table of Map and Set and its cursor, which keeps its place over removal, growth and `clear`; the `collection_entries` option (see "Collections") |
 | Weak references | `src/collection/weak_table.c`, `weak_ref.c`, `registry.c` (internal) | The table of WeakMap and WeakSet, an ephemeron table with its chains in a second cell; the cell of a WeakRef and the kept objects; the table of FinalizationRegistry and the search for cleanup jobs (see "Weak references") |
@@ -5316,6 +5316,25 @@ routine forgot is an engine failure that a test sees, and never an address outsi
   The object, the block's header and the error itself are allocations like any other, whose refusal no script sees.
 - *Work* is counted when it is done: a megabyte zeroed, copied or moved costs the fuel of a megabyte, and a refused one nothing.
 
+### SharedArrayBuffer
+
+A SharedArrayBuffer is the same object with a brand of its own: a reference to a shared block, and a maximum. The two brands refuse
+each other's methods. A SharedArrayBuffer is never detached, so it always has its block. Its length only grows, so a length that was
+read once stays inside it, whatever another agent does.
+
+**The host grants it.** A runtime-core context without `GRCORE_CAPABILITY_SHARED_MEMORY` has the constructor, as the edition requires,
+and calling it with `new` is a TypeError, `SHARED_MEMORY`, before any argument is converted. A context has nothing by default, and a
+deterministic one cannot be granted this.
+
+- *`grow`* converts the length and then asks the region, which puts the growths of all agents in an order. The one that comes second
+  with a shorter length is a RangeError, and with the same length succeeds.
+- *`slice`* must refuse a species constructor that gives back the same memory. Two objects may have one block, since a buffer that went
+  to another agent and came back is another object, so the blocks are compared and not the objects. It always calls the constructor
+  it finds.
+- *Pages that cannot be had* are a RangeError at once, as for an ArrayBuffer. They count against the cluster's limit, not the
+  context's budget.
+- *An image* refuses a SharedArrayBuffer: its memory belongs to a live cluster.
+
 ## Views: typed arrays and DataView
 
 The twelve typed arrays are one brand and DataView is another (`src/object/view_object.h`). A view holds its buffer object, the byte
@@ -5341,6 +5360,19 @@ from 2^32 - 1 on. Whatever is not an element that is there takes the general pat
 
 **The keys** are the indices of one read of the length, then the object's own. A list of keys has at most 2^32 - 1 members; a view
 with more elements is a RangeError, before anything is allocated.
+
+**Over a SharedArrayBuffer** the views are the same objects, and three things differ.
+
+- *The order in which a length is read.* The edition reads the length of a growable buffer for the access of one element, and for
+  `get` and `set` of a DataView, without an order, and everywhere else with a sequentially consistent read: a getter, the validation
+  of a method and its later look, a constructor, the keys. So an agent that was told of a growth in any way at all sees it in the
+  next `length`. The caller of the witness names the order. A kernel that looks again after a poll only asks whether its range is still
+  there, which needs no order. A shared block can report each read to a test, which holds every operation to its order.
+- *Whole elements.* Another agent sees an element's old value or its new one. Copies therefore go by the widest element that both
+  places and the count are multiples of, and never by bytes; a forward copy onto its own buffer too, where the distance is a
+  multiple of the same width. An array as a whole is not atomic: a sort reads its elements, sorts them privately and writes them back.
+- *Preventing extensions.* A view of a fixed length over a shared buffer can lose no element, because the buffer never shrinks, so
+  it may become non-extensible. Over a resizable ArrayBuffer it may not.
 
 ### Typed arrays in script
 

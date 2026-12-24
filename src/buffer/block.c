@@ -498,8 +498,12 @@ size_t glecma_block_length(const GLECMA_DataBlock * block, GLECMA_LengthOrder or
   if (block->kind != GLECMA_BLOCK_SHARED) {
     return block->length;
   }
-  return order == GLECMA_LENGTH_SEQ_CST ? grcore_region_length_seq_cst(block->region)
-                                        : grcore_region_length(block->region);
+  const size_t length = order == GLECMA_LENGTH_SEQ_CST ? grcore_region_length_seq_cst(block->region)
+                                                       : grcore_region_length(block->region);
+  if (block->length_watch != NULL) {
+    block->length_watch(block->length_watch_context, order);
+  }
+  return length;
 }
 
 bool glecma_block_set_storage(GLECMA_DataBlock * block, void * base, size_t length, size_t capacity) {

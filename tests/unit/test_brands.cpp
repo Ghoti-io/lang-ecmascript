@@ -60,7 +60,7 @@ TEST(Brands, EveryRowNamesAnObjectHeapTypeOfTheEngineAndEveryObjectTypeHasARow) 
   size_t engine_rows = 0;
   for (const Row & r : rows) {
     EXPECT_GE(r.story, 1) << r.id;
-    EXPECT_LE(r.story, 11) << r.id;
+    EXPECT_LE(r.story, 13) << r.id;
     if (std::strcmp(r.type, foreign) == 0) {
       continue;  // the host's type: only the macro that makes it is ours
     }

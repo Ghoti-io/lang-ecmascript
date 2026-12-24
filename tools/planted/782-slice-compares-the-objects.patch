@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -6232,7 +6232,7 @@
+   const C = %Routine("species_constructor", thisv, %Get("%SharedArrayBuffer%"));
+   const made = %Construct(C, [newLen], C);
+   const room = %sharedarraybuffer_get_byte_length(made);
+-  if (%buffer_same(made, thisv) || room < newLen) {
++  if (made === thisv || room < newLen) {
+     %Throw("SHARED_BUFFER_SPECIES");
+   }
+   %arraybuffer_copy(made, 0, thisv, first, newLen, 0);

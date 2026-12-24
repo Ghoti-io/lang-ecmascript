@@ -6127,10 +6127,14 @@ function builtin_iterator_to_array(thisv, newTarget, callee, data, args) {
 // The kernels read, make and copy the bytes; the order of the steps, and every step that may run script, is here. After
 // each of those steps the buffer is measured again: a valueOf or a species constructor may have detached or resized it.
 
-// The constructor (clause 25.1.4.1). The lengths are compared before the prototype is read.
+// The constructors of ArrayBuffer (clause 25.1.4.1) and, with `data` 1, of SharedArrayBuffer (clause 25.2.3.1). The lengths are
+// compared before the prototype is read.
 function builtin_array_buffer(thisv, newTarget, callee, data, args, length, options) {
   if (newTarget === undefined) {
     %Throw("BUFFER_REQUIRES_NEW");
+  }
+  if (data === 1) {
+    %sharedarraybuffer_permitted();
   }
   const byteLength = %Routine("to_index", length);
   let max;
@@ -6142,6 +6146,9 @@ function builtin_array_buffer(thisv, newTarget, callee, data, args, length, opti
         %Throw("BUFFER_PAST_MAXIMUM");
       }
     }
+  }
+  if (data === 1) {
+    return %sharedarraybuffer_allocate(byteLength, max, %Routine("proto_from_ctor", newTarget, %Get("%SharedArrayBuffer.prototype%")));
   }
   return %arraybuffer_allocate(byteLength, max, %Routine("proto_from_ctor", newTarget, %Get("%ArrayBuffer.prototype%")));
 }
@@ -6218,6 +6225,34 @@ function builtin_array_buffer_transfer(thisv, newTarget, callee, data, args, new
   return %arraybuffer_transfer(thisv, length, max, %Get("%ArrayBuffer.prototype%"));
 }
 
+// ---- SharedArrayBuffer (clause 25.2) --------------------------------------------------------------------------------
+//
+// A shared buffer is never detached and never shorter, so a length once read stays inside it.
+
+// SharedArrayBuffer.prototype.grow (clause 25.2.5.3).
+function builtin_shared_array_buffer_grow(thisv, newTarget, callee, data, args, newLength) {
+  if (!%sharedarraybuffer_get_growable(thisv)) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  %sharedarraybuffer_grow(thisv, %Routine("to_index", newLength));
+}
+
+// SharedArrayBuffer.prototype.slice (clause 25.2.5.6).
+function builtin_shared_array_buffer_slice(thisv, newTarget, callee, data, args, start, end) {
+  const len = %sharedarraybuffer_get_byte_length(thisv);
+  const first = %Routine("relative_index", start, len);
+  const final = end === undefined ? len : %Routine("relative_index", end, len);
+  const newLen = final > first ? final - first : 0;
+  const C = %Routine("species_constructor", thisv, %Get("%SharedArrayBuffer%"));
+  const made = %Construct(C, [newLen], C);
+  const room = %sharedarraybuffer_get_byte_length(made);
+  if (%buffer_same(made, thisv) || room < newLen) {
+    %Throw("SHARED_BUFFER_SPECIES");
+  }
+  %arraybuffer_copy(made, 0, thisv, first, newLen, 0);
+  return made;
+}
+
 // ---- The typed arrays (clause 23.2) ---------------------------------------------------------------------------------
 //
 // `data` of a constructor is its element type, a number of src/buffer/kinds.def. As with ArrayBuffer, a kernel is given a
@@ -6260,7 +6295,7 @@ function builtin_typed_array_constructor(thisv, newTarget, callee, data, args, f
     %typedarray_convert(made, 0, first, 0, count, 0);
     return made;
   }
-  if (%arraybuffer_length(first) !== undefined) {
+  if (%buffer_length(first) !== undefined) {
     return %Routine("typed_array_of_buffer", data, first, byteOffset, length, proto);
   }
   const using = %GetMethod(first, %WellKnown("Symbol.iterator"));
@@ -6280,9 +6315,9 @@ function _routine_typed_array_of_buffer(kind, buffer, byteOffset, length, proto)
   if (offset % width !== 0) {
     %Throw("VIEW_OFFSET");
   }
-  const resizable = %arraybuffer_max_length(buffer) !== undefined;
+  const resizable = %buffer_max_length(buffer) !== undefined;
   const elements = length === undefined ? undefined : %Routine("to_index", length);
-  const bytes = %arraybuffer_length(buffer);
+  const bytes = %buffer_length(buffer);
   if (bytes < 0) {
     %Throw("BUFFER_DETACHED");
   }
@@ -6860,7 +6895,7 @@ function _routine_base64_last_chunk(options) {
 
 // A Uint8Array of this realm over a buffer no script has seen.
 function _routine_uint8_array_over(buffer) {
-  return %typedarray_create(1, buffer, 0, %arraybuffer_length(buffer), %Get("%Uint8Array.prototype%"));
+  return %typedarray_create(1, buffer, 0, %buffer_length(buffer), %Get("%Uint8Array.prototype%"));
 }
 
 // The { read, written } of the methods that write in a view.
@@ -6927,11 +6962,11 @@ function builtin_data_view(thisv, newTarget, callee, data, args, buffer, byteOff
   if (newTarget === undefined) {
     %Throw("BUFFER_REQUIRES_NEW");
   }
-  if (%arraybuffer_length(buffer) === undefined) {
+  if (%buffer_length(buffer) === undefined) {
     %Throw("INCOMPATIBLE_RECEIVER");
   }
   const offset = %Routine("to_index", byteOffset);
-  let bytes = %arraybuffer_length(buffer);
+  let bytes = %buffer_length(buffer);
   if (bytes < 0) {
     %Throw("BUFFER_DETACHED");
   }
@@ -6944,11 +6979,11 @@ function builtin_data_view(thisv, newTarget, callee, data, args, buffer, byteOff
     if (offset + length > bytes) {
       %Throw("VIEW_LENGTH");
     }
-  } else if (%arraybuffer_max_length(buffer) === undefined) {
+  } else if (%buffer_max_length(buffer) === undefined) {
     length = bytes - offset;
   }
   const proto = %Routine("proto_from_ctor", newTarget, %Get("%DataView.prototype%"));
-  bytes = %arraybuffer_length(buffer);
+  bytes = %buffer_length(buffer);
   if (bytes < 0) {
     %Throw("BUFFER_DETACHED");
   }

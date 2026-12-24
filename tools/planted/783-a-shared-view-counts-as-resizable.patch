@@ -1,0 +1,11 @@
+--- a/src/object/view_object.c
++++ b/src/object/view_object.c
+@@ -262,7 +262,7 @@
+   // buffer stay: it never shrinks.
+   const GLECMA_Value o = glecma_hv(agent, object), buffer = glecma_view_buffer(agent, o);
+   if (glecma_view_tracks(agent, o) ||
+-      (glecma_value_is_array_buffer(agent, buffer) && glecma_buffer_max_length(agent, buffer) != GLECMA_BLOCK_FIXED)) {
++      glecma_buffer_max_length(agent, buffer) != GLECMA_BLOCK_FIXED) {
+     return glecma_done_boolean(out, false, failure);
+   }
+   return glecma_ordinary_prevent_extensions(agent, object, out, failure);

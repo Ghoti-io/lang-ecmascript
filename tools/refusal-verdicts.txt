@@ -155,6 +155,15 @@ kernel arraybuffer_allocate	fresh	a new block or buffer that nothing else holds 
 kernel arraybuffer_resize	last	the answer's handle is made before the length changes; bytes refused are the RangeError
 kernel arraybuffer_transfer	last	the new buffer is made before the bytes are taken from the old one
 kernel arraybuffer_copy	fresh	a new block or buffer that nothing else holds yet; bytes refused are the RangeError
+kernel sharedarraybuffer_permitted	pure	reads what the context was granted
+kernel sharedarraybuffer_get_byte_length	pure	reads its operands and makes one result
+kernel sharedarraybuffer_get_growable	pure	reads its operands and makes one result
+kernel sharedarraybuffer_get_max_byte_length	pure	reads its operands and makes one result
+kernel sharedarraybuffer_allocate	fresh	a new region and buffer that nothing else holds yet; pages refused are the RangeError
+kernel sharedarraybuffer_grow	last	the answer's handle is made before the region grows; pages refused are the RangeError
+kernel buffer_length	pure	reads its operands and makes one result
+kernel buffer_max_length	pure	reads its operands and makes one result
+kernel buffer_same	pure	reads its operands and makes one result
 kernel typedarray_get_buffer	pure	reads its operands and makes one result
 kernel typedarray_get_byte_length	pure	reads its operands and makes one result
 kernel typedarray_get_byte_offset	pure	reads its operands and makes one result

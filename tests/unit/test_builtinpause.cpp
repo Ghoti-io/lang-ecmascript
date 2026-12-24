@@ -445,6 +445,9 @@ const LongWalk long_walks[] = {
     {"var b = new ArrayBuffer(9000, {maxByteLength: 90000});", "b.resize(18000); b.byteLength", "18000", 2},
     {"var b = new ArrayBuffer(9000, {maxByteLength: 90000});", "b.slice().byteLength + b.byteLength", "18000", 4},
     {"var b = new ArrayBuffer(9000, {maxByteLength: 90000});", "b.transfer(18000).byteLength + '/' + b.byteLength", "18000/0", 2},
+    {"var b = 0;", "new SharedArrayBuffer(9000).byteLength", "9000", 2},
+    {"var b = new SharedArrayBuffer(9000, {maxByteLength: 90000});", "b.grow(18000); b.byteLength", "18000", 2},
+    {"var b = new SharedArrayBuffer(9000, {maxByteLength: 90000});", "b.slice().byteLength + b.byteLength", "18000", 4},
     // A typed array made of another, of the same type and of a second.
     {"var a = new Int16Array(9000); a[8999] = 7;", "new Int16Array(a)[8999]", "7", 4},
     {"var a = new Int8Array(9000); a[8999] = 7;", "new Float64Array(a)[8999]", "7", 16},
@@ -487,11 +490,18 @@ const LongWalk & long_walk(size_t i) {
   return tortured() && row.tortured != nullptr ? *row.tortured : row;
 }
 
+// Some of the walks are over shared memory.
+WorldConfig long_walk_config() {
+  WorldConfig config;
+  config.capabilities = GRCORE_CAPABILITY_SHARED_MEMORY;
+  return config;
+}
+
 class LongWalkPolls : public ::testing::TestWithParam<size_t> {};
 INSTANTIATE_TEST_SUITE_P(Each, LongWalkPolls, ::testing::Range(size_t{0}, std::size(long_walks)));
 
 TEST_P(LongWalkPolls, TheWorkIsPolledAndAPauseIsKept) {
-  Copies<Machine> machines = machine_copies();
+  Copies<Machine> machines = machine_copies(long_walk_config());
   const LongWalk & row = long_walk(GetParam());
   const std::string source = kLongText + row.setup;
   const Outcome before = run(machines, source, 0, false);
@@ -505,7 +515,7 @@ TEST_P(LongWalkPolls, TheWorkIsPolledAndAPauseIsKept) {
 }
 
 TEST_P(LongWalkPolls, ATerminateRequestEndsItInside) {
-  Copies<Machine> machines = machine_copies();
+  Copies<Machine> machines = machine_copies(long_walk_config());
   const LongWalk & row = long_walk(GetParam());
   const std::string source = kLongText + row.setup;
   const uint64_t before = run(machines, source, 1u << 30, false).polls;

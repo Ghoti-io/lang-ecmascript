@@ -334,6 +334,40 @@ TEST(Buffers, AdoptedBuffersPressTheCollectorToo) {
   EXPECT_EQ(grcore_context_destroy(ctx), GRCORE_OK);
 }
 
+// A buffer over a region is of the other brand, and its end is the table's to see.
+TEST(Buffers, CollectingASharedBufferLetsGoOfItsRegion) {
+  WorldConfig c;
+  c.capabilities = GRCORE_CAPABILITY_SHARED_MEMORY;
+  World w(c);
+  {
+    Scope scope(w.agent);
+    GLECMA_Handle h = GLECMA_NO_HANDLE, again = GLECMA_NO_HANDLE;
+    GLECMA_BlockAnswer answer = GLECMA_BLOCK_IMPOSSIBLE;
+    ASSERT_EQ(glecma_shared_buffer_create(w.agent, GLECMA_NO_HANDLE, 40, 90, &h, &answer, nullptr), GLECMA_OK);
+    ASSERT_EQ(answer, GLECMA_BLOCK_DONE);
+    EXPECT_TRUE(glecma_value_is_shared_buffer(w.agent, get(w.agent, h)));
+    EXPECT_FALSE(glecma_value_is_array_buffer(w.agent, get(w.agent, h)));
+    EXPECT_TRUE(glecma_value_is_ordinary_object(w.agent, get(w.agent, h)));
+    EXPECT_EQ(glecma_buffer_max_length(w.agent, get(w.agent, h)), 90u);
+    // Another object over the region: one block, so the two are the same memory.
+    GLECMA_DataBlock * block = nullptr;
+    ASSERT_EQ(glecma_shared_block_of(w.agent, glecma_buffer_block(w.agent, get(w.agent, h))->region, &block, nullptr), GLECMA_BLOCK_DONE);
+    ASSERT_EQ(glecma_shared_buffer_of_block(w.agent, GLECMA_NO_HANDLE, block, 90, &again, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_buffer_block(w.agent, get(w.agent, again)), glecma_buffer_block(w.agent, get(w.agent, h)));
+    ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
+    glecma_shared_blocks_sweep(w.agent);
+    EXPECT_EQ(grcore_group_region_count(w.group), 1u);
+  }
+  ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
+  glecma_shared_blocks_sweep(w.agent);
+  EXPECT_EQ(grcore_group_region_count(w.group), 0u);
+  // One that dies with its context.
+  Scope scope(w.agent);
+  GLECMA_Handle last = GLECMA_NO_HANDLE;
+  GLECMA_BlockAnswer answer = GLECMA_BLOCK_IMPOSSIBLE;
+  ASSERT_EQ(glecma_shared_buffer_create(w.agent, GLECMA_NO_HANDLE, 40, GLECMA_BLOCK_FIXED, &last, &answer, nullptr), GLECMA_OK);
+}
+
 /* ---- Images ------------------------------------------------------------ */
 
 TEST(Buffers, ABlockThatBytesCannotMakeAgainRefusesTheImage) {
@@ -359,7 +393,8 @@ TEST(Buffers, ABlockThatBytesCannotMakeAgainRefusesTheImage) {
         grcore_region_release(region);
       }
       GLECMA_Handle h;
-      ASSERT_EQ(glecma_array_buffer_of_block(w.agent, GLECMA_NO_HANDLE, b, GLECMA_BLOCK_FIXED, &h, nullptr), GLECMA_OK);
+      ASSERT_EQ((which == 2 ? glecma_shared_buffer_of_block : glecma_array_buffer_of_block)(w.agent, GLECMA_NO_HANDLE, b,
+                    GLECMA_BLOCK_FIXED, &h, nullptr), GLECMA_OK);
       ASSERT_EQ(glecma_agent_set_root(w.agent, GLECMA_ROOT_PERSISTENT_TABLE, get(w.agent, h)), GLECMA_OK);
     }
     GRHEAP_Image * image = nullptr;
@@ -617,9 +652,7 @@ TEST(BufferElements, ACopyMovesOrRepeatsAsItsModeSays) {
 // accesses is a race.
 TEST(BufferElements, TwoAgentsReadAndWriteOneRegion) {
   WorldConfig c;
-  c.engine_options = [](GRCORE_Options * o) {
-    ASSERT_EQ(grcore_options_set_capabilities(o, GRCORE_CAPABILITY_SHARED_MEMORY), GRCORE_OK);
-  };
+  c.capabilities = GRCORE_CAPABILITY_SHARED_MEMORY;
   World w(c);
   GRCORE_Region * region = nullptr;
   ASSERT_EQ(grcore_region_create(w.group, 256, 256, &region), GRCORE_OK);
@@ -628,7 +661,7 @@ TEST(BufferElements, TwoAgentsReadAndWriteOneRegion) {
   GLECMA_Agent * second = nullptr;
   GRCORE_Options * options = nullptr;
   ASSERT_EQ(grcore_options_create(nullptr, &options), GRCORE_OK);
-  c.engine_options(options);
+  ASSERT_EQ(grcore_options_set_capabilities(options, c.capabilities), GRCORE_OK);
   ASSERT_EQ(grcore_context_create(w.group, options, &ctx), GRCORE_OK);
   grcore_options_destroy(options);
   ASSERT_EQ(grheap_heap_create(ctx, nullptr, &heap), GRHEAP_OK);

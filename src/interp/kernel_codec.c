@@ -144,6 +144,12 @@ static Stepped decoder_step(Decoder * d, const Text * t, GLECMA_Value s, uint8_t
   return r == GCU_BASE64_MORE ? STEP_MORE : r == GCU_BASE64_OK ? STEP_ENDED : STEP_BAD;
 }
 
+/* The order in which a call reads the length of its view: the edition's one read is the first entry's (clauses 23.3.2.1 and
+ * 23.3.3.2), and a later entry only looks whether its range is still there. */
+static GLECMA_LengthOrder entry_order(const GLECMA_Progress * p) {
+  return p == NULL ? GLECMA_LENGTH_SEQ_CST : GLECMA_LENGTH_UNORDERED;
+}
+
 /* A target now: a view, or the buffer of a result. */
 static GLECMA_Witness target_look(const GLECMA_KernelCall * call, GLECMA_Value target) {
   return glecma_value_is_typed_array(call->agent, target)
@@ -193,7 +199,7 @@ static GLECMA_KernelStatus decode_into(GLECMA_KernelCall * call, const Text * t,
   Decoder d;
   const GLECMA_Value view = operand(call, t->view);
   GLECMA_Progress * p = progress_operand(call, PROGRESS_DECODE);
-  const GLECMA_Witness w = target_look(call, view);
+  const GLECMA_Witness w = glecma_witness_of_view(call->agent, view, entry_order(p));
   if (p != NULL) {
     d = *(const Decoder *)(const void *)glecma_progress_bytes(p);
   } else if (w.out_of_bounds) {
@@ -383,8 +389,8 @@ static GLECMA_KernelStatus encode_increment(GLECMA_KernelCall * call, const Enco
   GLECMA_Agent * agent = call->agent;
   uint8_t bytes[SLICE];
   char text[SLICE * 2u];
-  const GLECMA_Witness w = glecma_witness_of_view(agent, operand(call, 0), GLECMA_LENGTH_UNORDERED);
   GLECMA_Progress * p = progress_operand(call, PROGRESS_ENCODE);
+  const GLECMA_Witness w = glecma_witness_of_view(agent, operand(call, 0), entry_order(p));
   const uint64_t at = p != NULL ? p->at : 0u;
   const uint64_t end = p != NULL ? p->end : w.length;
   if (w.out_of_bounds || w.length < end) {

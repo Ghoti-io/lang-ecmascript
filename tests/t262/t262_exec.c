@@ -109,6 +109,7 @@ static bool world_open(World * w) {
   }
   (void)grcore_options_set_fuel(o, FUEL_BUDGET);
   (void)grcore_options_set_memory_bytes(o, MEMORY_BUDGET);
+  (void)grcore_options_set_capabilities(o, GRCORE_CAPABILITY_SHARED_MEMORY);
   if (grcore_context_create(w->group, o, &w->ctx) != GRCORE_OK) {
     return false;
   }

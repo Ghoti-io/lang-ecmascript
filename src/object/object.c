@@ -137,8 +137,8 @@ const GRHEAP_Type * glecma_accessor_pair_type(void) {
 bool glecma_heap_type_is_object(const GRHEAP_Type * type) {
   return type == &object_type || type == glecma_native_function_heap_type() || type == glecma_script_function_heap_type() || type == glecma_error_heap_type() || type == glecma_arguments_heap_type() || type == glecma_namespace_heap_type() ||
          type == glecma_host_object_heap_type() || type == glecma_proxy_heap_type() ||
-         type == glecma_array_buffer_heap_type() || type == glecma_typed_array_heap_type() ||
-         type == glecma_data_view_heap_type();
+         type == glecma_array_buffer_heap_type() || type == glecma_shared_buffer_heap_type() ||
+         type == glecma_typed_array_heap_type() || type == glecma_data_view_heap_type();
 }
 
 bool glecma_value_is_ordinary_object(const GLECMA_Agent * agent, GLECMA_Value v) {

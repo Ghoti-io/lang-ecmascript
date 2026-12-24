@@ -85,7 +85,7 @@
 %RegExpStringIteratorPrototype%	REG_EXP_STRING_ITERATOR_PROTOTYPE	table	-	M4 s10
 %Set%	SET	table	-	M4 s9 done
 %SetIteratorPrototype%	SET_ITERATOR_PROTOTYPE	table	-	M4 s9 done
-%SharedArrayBuffer%	SHARED_ARRAY_BUFFER	table	-	M4 s13
+%SharedArrayBuffer%	SHARED_ARRAY_BUFFER	table	-	M4 s13 done
 %String%	STRING	table	-	M2
 %StringIteratorPrototype%	STRING_ITERATOR_PROTOTYPE	table	-	M2
 %Symbol%	SYMBOL	table	-	M2
@@ -127,7 +127,7 @@
 %ReferenceError.prototype%	REFERENCE_ERROR_PROTOTYPE	named	-	M2
 %RegExp.prototype%	REG_EXP_PROTOTYPE	named	-	M4 s10
 %Set.prototype%	SET_PROTOTYPE	named	-	M4 s9 done
-%SharedArrayBuffer.prototype%	SHARED_ARRAY_BUFFER_PROTOTYPE	named	-	M4 s13
+%SharedArrayBuffer.prototype%	SHARED_ARRAY_BUFFER_PROTOTYPE	named	-	M4 s13 done
 %String.prototype%	STRING_PROTOTYPE	named	-	M2
 %Symbol.prototype%	SYMBOL_PROTOTYPE	named	-	M2
 %SyntaxError.prototype%	SYNTAX_ERROR_PROTOTYPE	named	-	M2

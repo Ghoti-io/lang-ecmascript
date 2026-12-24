@@ -1,0 +1,11 @@
+--- a/src/buffer/element.h
++++ b/src/buffer/element.h
+@@ -190,7 +190,7 @@
+       to_position - from_position < bytes;
+   if (to->shared || from->shared) {
+     if (!repeats) {
+-      (void)grcore_shared_copy(d, s, bytes / element, element);
++      (void)grcore_shared_copy(d, s, bytes, 1);
+       return;
+     }
+     for (size_t i = 0; i < bytes; i += element) {

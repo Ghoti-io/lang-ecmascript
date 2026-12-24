@@ -106,10 +106,10 @@ TEST(ObjectTypes, EachTypeHasItsOwnRootShapeKeptByTheRecord) {
   EXPECT_EQ(again, ta) << "one identity, one ordinal";
   EXPECT_EQ(ord, GLECMA_OBJECT_TYPE_ORDINARY);
   EXPECT_NE(ta, tb);
-  // The engine's own fourteen (the native function, the error, the script function, the mapped arguments object, the
-  // native constructor, the array, the string, the module namespace, the ArrayBuffer, the typed array and the DataView
-  // object, and the three kinds of proxy) are registered when the agent attaches.
-  EXPECT_EQ(glecma_object_type_count(w.agent), 17u);
+  // The engine's own fifteen (the native function, the error, the script function, the mapped arguments object, the
+  // native constructor, the array, the string, the module namespace, the ArrayBuffer, the SharedArrayBuffer, the typed array
+  // and the DataView object, and the three kinds of proxy) are registered when the agent attaches.
+  EXPECT_EQ(glecma_object_type_count(w.agent), 18u);
   GLECMA_Handle o = new_object(w.agent);
   GLECMA_Handle x = new_object(w.agent, GLECMA_NO_HANDLE, ta);
   GLECMA_Handle y = new_object(w.agent, GLECMA_NO_HANDLE, tb);
@@ -130,7 +130,7 @@ TEST(ObjectTypes, EachTypeHasItsOwnRootShapeKeptByTheRecord) {
   EXPECT_EQ(get_value(w.agent, z, name_key(w.agent, "nothing")), GLECMA_UNDEFINED);
   // A type not registered is refused.
   GLECMA_Handle h = GLECMA_NO_HANDLE;
-  EXPECT_EQ(glecma_object_new(w.agent, 17, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_ERR_INVALID);
+  EXPECT_EQ(glecma_object_new(w.agent, 18, GLECMA_NO_HANDLE, &h, nullptr), GLECMA_ERR_INVALID);
 }
 
 /* ---- Shapes ------------------------------------------------------------------------------ */

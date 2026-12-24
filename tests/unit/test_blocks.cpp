@@ -568,9 +568,7 @@ TEST(Blocks, AtEveryStepExactlyOnePays) {
 /* ---- Shared blocks ------------------------------------------------------ */
 
 WorldConfig sharing(WorldConfig c = WorldConfig()) {
-  c.engine_options = [](GRCORE_Options * o) {
-    ASSERT_EQ(grcore_options_set_capabilities(o, GRCORE_CAPABILITY_SHARED_MEMORY), GRCORE_OK);
-  };
+  c.capabilities = GRCORE_CAPABILITY_SHARED_MEMORY;
   return c;
 }
 

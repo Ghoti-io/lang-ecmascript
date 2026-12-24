@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_buffer.c
++++ b/src/interp/kernel_buffer.c
+@@ -219,7 +219,7 @@
+ 
+ /* sharedarraybuffer_permitted(): undefined, or a TypeError when the host did not grant the context shared memory. */
+ GLECMA_KernelStatus glecma_kernel_sharedarraybuffer_permitted(GLECMA_KernelCall * call) {
+-  if ((grcore_context_capabilities(call->agent->context) & GRCORE_CAPABILITY_SHARED_MEMORY) == 0) {
++  if ((grcore_context_capabilities(call->agent->context) & GRCORE_CAPABILITY_SHARED_MEMORY) == 0 && call->argc != 0) {
+     return glecma_kernel_throw(call, GLECMA_ERROR_CODE_SHARED_MEMORY, NULL);
+   }
+   return done(call, GLECMA_UNDEFINED);

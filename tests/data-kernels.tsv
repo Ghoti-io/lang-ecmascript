@@ -148,6 +148,15 @@ arraybuffer_allocate	bytes_allocate	1000000	200
 arraybuffer_resize	bytes_resize	1000000	200
 arraybuffer_transfer	bytes_transfer	1000000	200
 arraybuffer_copy	bytes_copy	1000000	200
+sharedarraybuffer_permitted	string_pair	1000	200
+sharedarraybuffer_get_byte_length	string_pair	1000	200
+sharedarraybuffer_get_growable	string_pair	1000	200
+sharedarraybuffer_get_max_byte_length	string_pair	1000	200
+sharedarraybuffer_allocate	bytes_allocate	1000000	200
+sharedarraybuffer_grow	bytes_grow	1000000	200
+buffer_length	string_pair	1000	200
+buffer_max_length	string_pair	1000	200
+buffer_same	string_pair	1000	200
 typedarray_is_big	string_pair	1000	200
 typedarray_set	string_pair	1000	200
 typedarray_get_buffer	string_pair	1000	200

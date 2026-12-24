@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_buffer.c
++++ b/src/interp/kernel_buffer.c
+@@ -613,7 +613,7 @@
+   if (!glecma_value_is_typed_array(call->agent, v)) {
+     return done(call, GLECMA_UNDEFINED);
+   }
+-  const GLECMA_Witness w = glecma_witness_of_view(call->agent, v, GLECMA_LENGTH_SEQ_CST);
++  const GLECMA_Witness w = glecma_witness_of_view(call->agent, v, GLECMA_LENGTH_UNORDERED);
+   return done(call, w.out_of_bounds ? glecma_number_from_int32(-1) : glecma_number((double)w.length));
+ }
+ 

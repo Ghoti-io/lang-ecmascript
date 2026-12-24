@@ -35,9 +35,9 @@
 
 #include <ghoti.io/runtime-heap/image.h>
 
-/** @brief The object's own words. SharedArrayBuffer's brand begins with the same three. */
+/** @brief The object's own words, the same for both types. */
 typedef struct {
-  GLECMA_DataBlock * block; ///< One reference; NULL once detached.
+  GLECMA_DataBlock * block; ///< One reference; NULL once detached, which a SharedArrayBuffer never is.
   uint64_t max_length;      ///< ::GLECMA_BLOCK_FIXED when the length is fixed.
 } BufferTail;
 
@@ -85,6 +85,30 @@ const GRHEAP_Type * glecma_array_buffer_heap_type(void) {
   return &array_buffer_type;
 }
 
+// A region belongs to a live cluster, and other agents may be writing it: no image has one, and none is read back.
+static GRHEAP_Result shared_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
+  (void)context;
+  (void)payload;
+  (void)writer;
+  return GRHEAP_ERR_INVALID;
+}
+
+static GRHEAP_Result shared_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader, void * user) {
+  (void)context;
+  (void)reader;
+  (void)user;
+  ((BufferTail *)glecma_object_tail(payload))->block = NULL;
+  return GRHEAP_ERR_CORRUPT;
+}
+
+static const GRHEAP_Type shared_buffer_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript shared array buffer",
+    GLECMA_OBJECT_HEADER + sizeof(BufferTail), buffer_trace, buffer_destroy, NULL, shared_snapshot, shared_restore,
+    &glecma_value_codec);
+
+const GRHEAP_Type * glecma_shared_buffer_heap_type(void) {
+  return &shared_buffer_type;
+}
+
 static const GLECMA_ObjectMethods buffer_methods = {
     (uint32_t)sizeof(GLECMA_ObjectMethods),
     0u,
@@ -103,13 +127,19 @@ static const GLECMA_ObjectMethods buffer_methods = {
     NULL,
 };
 static const GLECMA_ObjectTypeIdentity buffer_identity = {0, 0, "lang-ecmascript array buffer", 1};
+static const GLECMA_ObjectTypeIdentity shared_identity = {0, 0, "lang-ecmascript shared array buffer", 1};
 
 GLECMA_Result glecma_buffer_type_register(GLECMA_Agent * agent, GLECMA_Failure * failure) {
-  if (agent->array_buffer_type != 0) {
-    return GLECMA_OK;
+  GLECMA_Result r = GLECMA_OK;
+  if (agent->array_buffer_type == 0) {
+    r = glecma_object_type_register_entry(agent, &buffer_identity, &buffer_methods, NULL, &agent->array_buffer_type,
+        failure);
   }
-  return glecma_object_type_register_entry(agent, &buffer_identity, &buffer_methods, NULL, &agent->array_buffer_type,
-      failure);
+  if (r == GLECMA_OK && agent->shared_buffer_type == 0) {
+    r = glecma_object_type_register_entry(agent, &shared_identity, &buffer_methods, NULL, &agent->shared_buffer_type,
+        failure);
+  }
+  return r;
 }
 
 /* ---- The object ------------------------------------------------------------------------------------------------------ */
@@ -118,15 +148,21 @@ bool glecma_value_is_array_buffer(const GLECMA_Agent * agent, GLECMA_Value v) {
   return glecma_value_is_object(v) && grheap_type_of(agent->heap, glecma_value_cell(v)) == &array_buffer_type;
 }
 
-static BufferTail * tail_of(const GLECMA_Agent * agent, GLECMA_Value v) {
-  return glecma_value_is_array_buffer(agent, v) ? glecma_object_tail(glecma_cell_of(v)) : NULL;
+bool glecma_value_is_shared_buffer(const GLECMA_Agent * agent, GLECMA_Value v) {
+  return glecma_value_is_object(v) && grheap_type_of(agent->heap, glecma_value_cell(v)) == &shared_buffer_type;
 }
 
-GLECMA_Result glecma_array_buffer_of_block(GLECMA_Agent * agent, GLECMA_Handle proto, GLECMA_DataBlock * block,
+static BufferTail * tail_of(const GLECMA_Agent * agent, GLECMA_Value v) {
+  return glecma_value_is_array_buffer(agent, v) || glecma_value_is_shared_buffer(agent, v)
+      ? glecma_object_tail(glecma_cell_of(v))
+      : NULL;
+}
+
+static GLECMA_Result of_block(GLECMA_Agent * agent, bool shared, GLECMA_Handle proto, GLECMA_DataBlock * block,
     uint64_t max_length, GLECMA_Handle * out, GLECMA_Failure * failure) {
   GLECMA_Handle object = GLECMA_NO_HANDLE;
-  GLECMA_Result r = glecma_object_alloc(agent, agent->array_buffer_type, &array_buffer_type, sizeof(BufferTail), proto,
-      &object, failure);
+  GLECMA_Result r = glecma_object_alloc(agent, shared ? agent->shared_buffer_type : agent->array_buffer_type,
+      shared ? &shared_buffer_type : &array_buffer_type, sizeof(BufferTail), proto, &object, failure);
   if (r == GLECMA_OK) {
     BufferTail * t = tail_of(agent, glecma_hv(agent, object));
     t->block = block;
@@ -136,16 +172,27 @@ GLECMA_Result glecma_array_buffer_of_block(GLECMA_Agent * agent, GLECMA_Handle p
   return r;
 }
 
-GLECMA_Result glecma_array_buffer_create(GLECMA_Agent * agent, GLECMA_Handle proto, uint64_t length, uint64_t max_length,
+GLECMA_Result glecma_array_buffer_of_block(GLECMA_Agent * agent, GLECMA_Handle proto, GLECMA_DataBlock * block,
+    uint64_t max_length, GLECMA_Handle * out, GLECMA_Failure * failure) {
+  return of_block(agent, false, proto, block, max_length, out, failure);
+}
+
+GLECMA_Result glecma_shared_buffer_of_block(GLECMA_Agent * agent, GLECMA_Handle proto, GLECMA_DataBlock * block,
+    uint64_t max_length, GLECMA_Handle * out, GLECMA_Failure * failure) {
+  return of_block(agent, true, proto, block, max_length, out, failure);
+}
+
+static GLECMA_Result create(GLECMA_Agent * agent, bool shared, GLECMA_Handle proto, uint64_t length, uint64_t max_length,
     GLECMA_Handle * out, GLECMA_BlockAnswer * out_answer, GLECMA_Failure * failure) {
   // The object first, as the edition has it: a block that is refused then leaves only garbage.
   *out_answer = GLECMA_BLOCK_DONE;
-  GLECMA_Result r = glecma_array_buffer_of_block(agent, proto, NULL, max_length, out, failure);
+  GLECMA_Result r = of_block(agent, shared, proto, NULL, max_length, out, failure);
   if (r != GLECMA_OK) {
     return r;
   }
   GLECMA_DataBlock * block = NULL;
-  *out_answer = glecma_block_new(agent, length, max_length, &block, failure);
+  *out_answer = shared ? glecma_shared_block_new(agent, length, max_length, &block, failure)
+                       : glecma_block_new(agent, length, max_length, &block, failure);
   if (*out_answer != GLECMA_BLOCK_DONE) {
     glecma_handle_drop_last(agent);
     *out = GLECMA_NO_HANDLE;
@@ -154,6 +201,16 @@ GLECMA_Result glecma_array_buffer_create(GLECMA_Agent * agent, GLECMA_Handle pro
   }
   glecma_buffer_put_block(agent, glecma_hv(agent, *out), block);
   return GLECMA_OK;
+}
+
+GLECMA_Result glecma_array_buffer_create(GLECMA_Agent * agent, GLECMA_Handle proto, uint64_t length, uint64_t max_length,
+    GLECMA_Handle * out, GLECMA_BlockAnswer * out_answer, GLECMA_Failure * failure) {
+  return create(agent, false, proto, length, max_length, out, out_answer, failure);
+}
+
+GLECMA_Result glecma_shared_buffer_create(GLECMA_Agent * agent, GLECMA_Handle proto, uint64_t length, uint64_t max_length,
+    GLECMA_Handle * out, GLECMA_BlockAnswer * out_answer, GLECMA_Failure * failure) {
+  return create(agent, true, proto, length, max_length, out, out_answer, failure);
 }
 
 GLECMA_DataBlock * glecma_buffer_block(const GLECMA_Agent * agent, GLECMA_Value buffer) {

@@ -21,10 +21,13 @@
 /**
  * @file
  *
- * The ArrayBuffer brand (clause 25.1): an ordinary object with a reference to a data block. Never installed.
+ * The ArrayBuffer brand (clause 25.1) and the SharedArrayBuffer brand (clause 25.2): an ordinary object with a reference to a
+ * data block. Never installed.
  *
- * A buffer object is the only thing in the heap that refers to a block, and an ordinary block has at most one. Its views
- * hold the object, and never the block, its base or its length. A detached buffer has no block; it keeps its maximum.
+ * A buffer object is the only thing in the heap that refers to a block, and an ordinary block has at most one. A shared block
+ * may have several, for a buffer that went to another agent and came back is another object. Its views hold the object, and
+ * never the block, its base or its length. A detached ArrayBuffer has no block; it keeps its maximum. A SharedArrayBuffer is
+ * never detached.
  */
 
 #ifndef GHOTI_IO_GLECMA_SRC_OBJECT_BUFFER_OBJECT_H
@@ -46,6 +49,9 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_buffer_type_register(GLECMA_Agent * age
 /** @brief The heap type of an ArrayBuffer object. */
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_array_buffer_heap_type(void);
 
+/** @brief The heap type of a SharedArrayBuffer object. No image holds one: its memory belongs to a live cluster. */
+GLECMA_INTERNAL_API const GRHEAP_Type * glecma_shared_buffer_heap_type(void);
+
 /**
  * @brief AllocateArrayBuffer (clause 25.1.3.1) after its prototype is known: the object, then its block.
  *
@@ -62,14 +68,31 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_array_buffer_create(GLECMA_Agent * agen
 GLECMA_INTERNAL_API GLECMA_Result glecma_array_buffer_of_block(GLECMA_Agent * agent, GLECMA_Handle proto,
     GLECMA_DataBlock * block, uint64_t max_length, GLECMA_Handle * out, GLECMA_Failure * failure);
 
+/**
+ * @brief AllocateSharedArrayBuffer (clause 25.2.2.1) after its prototype is known: the object, then its block. As
+ *   ::glecma_array_buffer_create. A GC point. Whether the context may have shared memory is the caller's to ask.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_shared_buffer_create(GLECMA_Agent * agent, GLECMA_Handle proto, uint64_t length,
+    uint64_t max_length, GLECMA_Handle * out, GLECMA_BlockAnswer * out_answer, GLECMA_Failure * failure);
+
+/** @brief A SharedArrayBuffer object over a shared block of the agent's (::glecma_shared_block_of), whose reference it takes
+ *  on success. `max_length` is the one the buffer was made with, which travels with the region: ::GLECMA_BLOCK_FIXED, or the
+ *  maximum of a growable buffer. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_shared_buffer_of_block(GLECMA_Agent * agent, GLECMA_Handle proto,
+    GLECMA_DataBlock * block, uint64_t max_length, GLECMA_Handle * out, GLECMA_Failure * failure);
+
+/** @brief Whether the word is a SharedArrayBuffer object. Plain C. */
+GLECMA_INTERNAL_API bool glecma_value_is_shared_buffer(const GLECMA_Agent * agent, GLECMA_Value v);
+
 /** @brief Whether the word is an ArrayBuffer object, detached or not. Plain C. */
 GLECMA_INTERNAL_API bool glecma_value_is_array_buffer(const GLECMA_Agent * agent, GLECMA_Value v);
 
-/** @brief The buffer's block: NULL once it is detached, and for a word that is no buffer. No reference is given. */
+/** @brief The block of a buffer of either type: NULL once it is detached, and for a word that is no buffer. No reference is
+ *  given. */
 GLECMA_INTERNAL_API GLECMA_DataBlock * glecma_buffer_block(const GLECMA_Agent * agent, GLECMA_Value buffer);
 
-/** @brief The buffer's maximum length: ::GLECMA_BLOCK_FIXED for a fixed one and for a word that is no buffer. A detached
- *  buffer keeps it. */
+/** @brief The maximum length of a buffer of either type: ::GLECMA_BLOCK_FIXED for a fixed one and for a word that is no
+ *  buffer. A detached buffer keeps it. */
 GLECMA_INTERNAL_API uint64_t glecma_buffer_max_length(const GLECMA_Agent * agent, GLECMA_Value buffer);
 
 /** @brief DetachArrayBuffer (clause 25.1.3.5): DONE, also for a buffer detached already; or THREW, changing nothing, when

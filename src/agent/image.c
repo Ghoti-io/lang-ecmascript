@@ -135,6 +135,7 @@ static const TypeFn type_fns[] = {
     glecma_proxy_heap_type,
     glecma_namespace_heap_type,
     glecma_array_buffer_heap_type,
+    glecma_shared_buffer_heap_type,
     glecma_typed_array_heap_type,
     glecma_data_view_heap_type,
     glecma_map_table_type,

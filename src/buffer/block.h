@@ -159,6 +159,9 @@ struct GLECMA_DataBlock {
   GRCORE_Context * context;        ///< When the payer is CONTEXT.
   GRCORE_InFlightCharge flight;    ///< When the payer is IN_FLIGHT.
   size_t charged;                  ///< What the payer carries: the capacity and this header; 0 when nobody here pays.
+  /** A test's: told of the order of each length read of a shared block, after the read; NULL otherwise. */
+  void (*length_watch)(void * context, GLECMA_LengthOrder order);
+  void * length_watch_context;
 };
 
 /* ---- Making, retaining and releasing ------------------------------------------------------------------------------ */

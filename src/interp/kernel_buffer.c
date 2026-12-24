@@ -46,6 +46,9 @@
 #include "string/str.h"
 #include "value/value.h"
 
+#include <ghoti.io/runtime-core/b/context.h>
+#include <ghoti.io/runtime-core/b/options.h>
+
 #include <string.h>
 
 static bool buffer_work(void * context, uint64_t units) {
@@ -60,6 +63,12 @@ static GLECMA_Value word_of(const GLECMA_KernelCall * call, GLECMA_Handle handle
 
 static GLECMA_Value operand(const GLECMA_KernelCall * call, uint32_t i) {
   return i < call->argc ? word_of(call, call->args[i]) : GLECMA_UNDEFINED;
+}
+
+/* Whether an operand is an ArrayBuffer or a SharedArrayBuffer. */
+static bool is_buffer(const GLECMA_KernelCall * call, uint32_t i) {
+  const GLECMA_Value v = operand(call, i);
+  return glecma_value_is_array_buffer(call->agent, v) || glecma_value_is_shared_buffer(call->agent, v);
 }
 
 static GLECMA_Value result_of(const GLECMA_KernelCall * call) {
@@ -154,9 +163,11 @@ GLECMA_KernelStatus glecma_kernel_arraybuffer_length(GLECMA_KernelCall * call) {
   return done(call, w.out_of_bounds ? glecma_number_from_int32(-1) : glecma_number((double)w.length));
 }
 
-/* arraybuffer_max_length(value): the maximum of a resizable buffer, detached or not; undefined for any other value. */
+/* arraybuffer_max_length(value): the maximum of a resizable ArrayBuffer, detached or not; undefined for any other value. */
 GLECMA_KernelStatus glecma_kernel_arraybuffer_max_length(GLECMA_KernelCall * call) {
-  const uint64_t max = glecma_buffer_max_length(call->agent, operand(call, 0));
+  const GLECMA_Value v = operand(call, 0);
+  const uint64_t max =
+      glecma_value_is_array_buffer(call->agent, v) ? glecma_buffer_max_length(call->agent, v) : GLECMA_BLOCK_FIXED;
   return done(call, max == GLECMA_BLOCK_FIXED ? GLECMA_UNDEFINED : glecma_number((double)max));
 }
 
@@ -208,6 +219,115 @@ GLECMA_KernelStatus glecma_kernel_arraybuffer_resize(GLECMA_KernelCall * call) {
   }
   const uint64_t changed = length > was.length ? length - was.length : was.length - length;
   return glecma_kernel_work(call, changed) ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_UNWIND;
+}
+
+/* ---- SharedArrayBuffer (clause 25.2) --------------------------------------------------------------------------- */
+
+/* sharedarraybuffer_permitted(): undefined, or a TypeError when the host did not grant the context shared memory. */
+GLECMA_KernelStatus glecma_kernel_sharedarraybuffer_permitted(GLECMA_KernelCall * call) {
+  if ((grcore_context_capabilities(call->agent->context) & GRCORE_CAPABILITY_SHARED_MEMORY) == 0) {
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_SHARED_MEMORY, NULL);
+  }
+  return done(call, GLECMA_UNDEFINED);
+}
+
+GLECMA_KernelStatus glecma_kernel_sharedarraybuffer_get_byte_length(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  if (!glecma_value_is_shared_buffer(call->agent, v)) {
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
+  }
+  return done(call, glecma_number((double)glecma_block_length(glecma_buffer_block(call->agent, v), GLECMA_LENGTH_SEQ_CST)));
+}
+
+GLECMA_KernelStatus glecma_kernel_sharedarraybuffer_get_growable(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  if (!glecma_value_is_shared_buffer(call->agent, v)) {
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
+  }
+  return done(call, glecma_value_from_bool(glecma_buffer_max_length(call->agent, v) != GLECMA_BLOCK_FIXED));
+}
+
+GLECMA_KernelStatus glecma_kernel_sharedarraybuffer_get_max_byte_length(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  if (!glecma_value_is_shared_buffer(call->agent, v)) {
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
+  }
+  const uint64_t max = glecma_buffer_max_length(call->agent, v);
+  return done(call,
+      glecma_number((double)(max != GLECMA_BLOCK_FIXED
+              ? max
+              : glecma_block_length(glecma_buffer_block(call->agent, v), GLECMA_LENGTH_UNORDERED))));
+}
+
+/* sharedarraybuffer_allocate(length, max, proto): AllocateSharedArrayBuffer (clause 25.2.2.1), as arraybuffer_allocate. */
+GLECMA_KernelStatus glecma_kernel_sharedarraybuffer_allocate(GLECMA_KernelCall * call) {
+  uint64_t length = 0, max = 0;
+  if (!whole(operand(call, 0), &length) || !maximum(operand(call, 1), &max) || length > max) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  GLECMA_BlockAnswer answer = GLECMA_BLOCK_DONE;
+  const GLECMA_Result r = glecma_shared_buffer_create(call->agent,
+      glecma_value_is_object(operand(call, 2)) ? call->args[2] : GLECMA_NO_HANDLE, length, max, &call->result, &answer,
+      NULL);
+  if (r != GLECMA_OK) {
+    return refused(call, r);
+  }
+  if (answer != GLECMA_BLOCK_DONE) {
+    return not_had(call, answer);
+  }
+  return glecma_kernel_work(call, length) ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_UNWIND;
+}
+
+/* sharedarraybuffer_grow(buffer, length): SharedArrayBuffer.prototype.grow (clause 25.2.5.3) from HostGrowSharedArrayBuffer
+ * on. The region puts racing grows in an order, so the length may have passed this one by the time it is asked. */
+GLECMA_KernelStatus glecma_kernel_sharedarraybuffer_grow(GLECMA_KernelCall * call) {
+  uint64_t length = 0;
+  const GLECMA_Value v = operand(call, 0);
+  const uint64_t max = glecma_buffer_max_length(call->agent, v);
+  if (!glecma_value_is_shared_buffer(call->agent, v) || max == GLECMA_BLOCK_FIXED || !whole(operand(call, 1), &length)) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  if (length > max) {
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_BUFFER_PAST_MAXIMUM, NULL);
+  }
+  const GLECMA_KernelStatus handle = done(call, GLECMA_UNDEFINED);
+  if (handle != GLECMA_KSTATUS_DONE) {
+    return handle;
+  }
+  GLECMA_DataBlock * block = glecma_buffer_block(call->agent, operand(call, 0));
+  const uint64_t was = glecma_block_length(block, GLECMA_LENGTH_SEQ_CST);
+  const GLECMA_BlockAnswer answer =
+      length < was ? GLECMA_BLOCK_REFUSED : glecma_block_grow(call->agent, block, length, NULL);
+  if (answer == GLECMA_BLOCK_REFUSED && length < glecma_block_length(block, GLECMA_LENGTH_SEQ_CST)) {
+    return glecma_kernel_throw(call, GLECMA_ERROR_CODE_SHARED_BUFFER_SHRINK, NULL);
+  }
+  if (answer != GLECMA_BLOCK_DONE) {
+    return not_had(call, answer);
+  }
+  return glecma_kernel_work(call, length - was) ? GLECMA_KSTATUS_DONE : GLECMA_KSTATUS_UNWIND;
+}
+
+/* buffer_length(value) and buffer_max_length(value): of a buffer of either type, for a view that is made over it. The length is
+ * -1 for a detached one and undefined for any other value; the maximum is undefined for a fixed length as well. */
+GLECMA_KernelStatus glecma_kernel_buffer_length(GLECMA_KernelCall * call) {
+  const GLECMA_Value v = operand(call, 0);
+  if (!is_buffer(call, 0)) {
+    return done(call, GLECMA_UNDEFINED);
+  }
+  const GLECMA_Witness w = glecma_witness_of_block(glecma_buffer_block(call->agent, v), GLECMA_LENGTH_SEQ_CST);
+  return done(call, w.out_of_bounds ? glecma_number_from_int32(-1) : glecma_number((double)w.length));
+}
+
+GLECMA_KernelStatus glecma_kernel_buffer_max_length(GLECMA_KernelCall * call) {
+  const uint64_t max = glecma_buffer_max_length(call->agent, operand(call, 0));
+  return done(call, max == GLECMA_BLOCK_FIXED ? GLECMA_UNDEFINED : glecma_number((double)max));
+}
+
+/* buffer_same(a, b): whether two buffers have the same data block. Two SharedArrayBuffer objects may: one of them came back
+ * from another agent. */
+GLECMA_KernelStatus glecma_kernel_buffer_same(GLECMA_KernelCall * call) {
+  const GLECMA_DataBlock * a = glecma_buffer_block(call->agent, operand(call, 0));
+  return done(call, glecma_value_from_bool(a != NULL && a == glecma_buffer_block(call->agent, operand(call, 1))));
 }
 
 /* A new engine block with what fits of the buffer's bytes, for a buffer over a host's storage, which stays the host's. */
@@ -316,9 +436,10 @@ static GLECMA_KernelStatus copy_bytes(GLECMA_KernelCall * call, uint64_t d, uint
     if (copied == bytes) {
       return GLECMA_KSTATUS_DONE;
     }
-    const bool same = glecma_witness_same(&to, &from);
-    const bool down = mode == GLECMA_COPY_MOVE && same && d > s; // the parts go from the last to the first
-    const size_t element = mode == GLECMA_COPY_FORWARD && same ? 1u : common_element(d, s, bytes);
+    const bool down = mode == GLECMA_COPY_MOVE && d > s && glecma_witness_same(&to, &from); // the last part first
+    // Forward within one buffer too: the distance is a multiple of the element, so whole elements in ascending order give
+    // the bytes that single ones do, and no other agent sees part of one.
+    const size_t element = common_element(d, s, bytes);
     const uint64_t rest = bytes - copied;
     const size_t part = (size_t)(rest < GLECMA_KERNEL_POLL_INTERVAL ? rest : GLECMA_KERNEL_POLL_INTERVAL);
     const uint64_t at = down ? rest - part : copied;
@@ -474,7 +595,7 @@ GLECMA_KernelStatus glecma_kernel_typedarray_tracks(GLECMA_KernelCall * call) {
 GLECMA_KernelStatus glecma_kernel_typedarray_create(GLECMA_KernelCall * call) {
   GLECMA_ElementKind kind;
   uint64_t offset = 0, length = GLECMA_VIEW_TRACKS;
-  if (!kind_operand(call, 0, &kind) || !glecma_value_is_array_buffer(call->agent, operand(call, 1)) ||
+  if (!kind_operand(call, 0, &kind) || !is_buffer(call, 1) ||
       !whole(operand(call, 2), &offset) || offset % glecma_kind_width(kind) != 0 ||
       (!glecma_value_is_undefined(operand(call, 3)) && !whole(operand(call, 3), &length)) ||
       !glecma_value_is_object(operand(call, 4))) {
@@ -675,7 +796,7 @@ GLECMA_KernelStatus glecma_kernel_dataview_length(GLECMA_KernelCall * call) {
 /* dataview_create(buffer, offset, length, prototype): `length` in bytes, or undefined to follow the buffer's. */
 GLECMA_KernelStatus glecma_kernel_dataview_create(GLECMA_KernelCall * call) {
   uint64_t offset = 0, length = GLECMA_VIEW_TRACKS;
-  if (!glecma_value_is_array_buffer(call->agent, operand(call, 0)) || !whole(operand(call, 1), &offset) ||
+  if (!is_buffer(call, 0) || !whole(operand(call, 1), &offset) ||
       (!glecma_value_is_undefined(operand(call, 2)) && !whole(operand(call, 2), &length)) ||
       !glecma_value_is_object(operand(call, 3))) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;

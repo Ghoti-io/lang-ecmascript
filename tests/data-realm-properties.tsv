@@ -36,6 +36,7 @@ P	GLOBAL	parseFloat	w-c	obj %parseFloat%
 P	GLOBAL	parseInt	w-c	obj %parseInt%
 P	GLOBAL	Math	w-c	obj %Math%
 P	GLOBAL	ArrayBuffer	w-c	obj %ArrayBuffer%
+P	GLOBAL	SharedArrayBuffer	w-c	obj %SharedArrayBuffer%
 P	GLOBAL	Int8Array	w-c	obj %Int8Array%
 P	GLOBAL	Uint8Array	w-c	obj %Uint8Array%
 P	GLOBAL	Uint8ClampedArray	w-c	obj %Uint8ClampedArray%
@@ -596,6 +597,19 @@ P	%Set.prototype.values%	name	--c	str values
 OBJ	%SetIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
 P	%SetIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
 P	%SetIteratorPrototype%	@@Symbol.toStringTag	--c	str Set Iterator
+OBJ	%SharedArrayBuffer%	proto=%Function.prototype%	callable=1	ctor=1
+P	%SharedArrayBuffer%	length	--c	num 1
+P	%SharedArrayBuffer%	name	--c	str SharedArrayBuffer
+P	%SharedArrayBuffer%	prototype	---	obj %SharedArrayBuffer.prototype%
+P	%SharedArrayBuffer%	@@Symbol.species	--c	accessor
+OBJ	%SharedArrayBuffer.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%SharedArrayBuffer.prototype%	constructor	w-c	obj %SharedArrayBuffer%
+P	%SharedArrayBuffer.prototype%	byteLength	--c	accessor
+P	%SharedArrayBuffer.prototype%	slice	w-c	fn name=slice length=2 ctor=0
+P	%SharedArrayBuffer.prototype%	maxByteLength	--c	accessor
+P	%SharedArrayBuffer.prototype%	growable	--c	accessor
+P	%SharedArrayBuffer.prototype%	grow	w-c	fn name=grow length=1 ctor=0
+P	%SharedArrayBuffer.prototype%	@@Symbol.toStringTag	--c	str SharedArrayBuffer
 OBJ	%String%	proto=%Function.prototype%	callable=1	ctor=1
 P	%String%	length	--c	num 1
 P	%String%	name	--c	str String

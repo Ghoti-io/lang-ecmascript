@@ -258,9 +258,11 @@ static GLECMA_Result set_element(GLECMA_Agent * agent, GLECMA_Handle view, uint6
 
 static GLECMA_Result typed_prevent_extensions(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_Outcome * out,
     GLECMA_Failure * failure) {
-  // Not when its elements may come and go (clause 10.4.5.1, IsTypedArrayFixedLength).
-  const GLECMA_Value o = glecma_hv(agent, object);
-  if (glecma_view_tracks(agent, o) || glecma_buffer_max_length(agent, glecma_view_buffer(agent, o)) != GLECMA_BLOCK_FIXED) {
+  // Not when its elements may come and go (clause 10.4.5.1, IsTypedArrayFixedLength). Those of a fixed length over a shared
+  // buffer stay: it never shrinks.
+  const GLECMA_Value o = glecma_hv(agent, object), buffer = glecma_view_buffer(agent, o);
+  if (glecma_view_tracks(agent, o) ||
+      (glecma_value_is_array_buffer(agent, buffer) && glecma_buffer_max_length(agent, buffer) != GLECMA_BLOCK_FIXED)) {
     return glecma_done_boolean(out, false, failure);
   }
   return glecma_ordinary_prevent_extensions(agent, object, out, failure);

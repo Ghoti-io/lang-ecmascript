@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_buffer.c
++++ b/src/interp/kernel_buffer.c
+@@ -161,7 +161,7 @@
+ GLECMA_KernelStatus glecma_kernel_arraybuffer_max_length(GLECMA_KernelCall * call) {
+   const GLECMA_Value v = operand(call, 0);
+   const uint64_t max =
+-      glecma_value_is_array_buffer(call->agent, v) ? glecma_buffer_max_length(call->agent, v) : GLECMA_BLOCK_FIXED;
++      glecma_value_is_object(v) ? glecma_buffer_max_length(call->agent, v) : GLECMA_BLOCK_FIXED;
+   return done(call, max == GLECMA_BLOCK_FIXED ? GLECMA_UNDEFINED : glecma_number((double)max));
+ }
+ 

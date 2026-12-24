@@ -35,6 +35,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -65,10 +66,11 @@ struct TestPages {
   size_t granule = 0;
   bool fail = false;
   size_t fail_at = SIZE_MAX; // refuse the map request with this index (calls counts them all)
-  size_t calls = 0;          // requests made, refused ones included
-  long live = 0;
-  long misaligned = 0;
-  long maps = 0;
+  // Atomic, because the contexts of one group may be on several threads.
+  std::atomic<size_t> calls{0};          // requests made, refused ones included
+  std::atomic<long> live{0};
+  std::atomic<long> misaligned{0};
+  std::atomic<long> maps{0};
 
   TestPages(const TestPages &) = delete;
   TestPages & operator=(const TestPages &) = delete;
@@ -115,6 +117,8 @@ struct WorldConfig {
   int weak_poison = -1; // 0 off, 1 on
   bool master_seeded = false; // supply `master_seed` as the group's
   uint64_t master_seed = 0;
+  GRCORE_Capabilities capabilities = 0; // what the context is granted
+  GRCORE_Group * group = nullptr;       // the group of another world, which outlives this one; or this makes its own
   std::function<void(GRCORE_Options *)> engine_options;
 };
 
@@ -142,10 +146,16 @@ struct World {
   GLECMA_Failure failure = GLECMA_FAILURE_INIT;
   GLECMA_Result attached = GLECMA_ERR_INTERNAL;
   bool forced_torture = false; // the config turned a torture mode on
+  bool owns_group = true;
 
   explicit World(const WorldConfig & config = WorldConfig()) : pages(test_page_granule()) {
     forced_torture = config.torture > 0 || config.mark_torture > 0;
-    EXPECT_EQ(grcore_group_create(allocator.get(), &pages.vtable, &group), GRCORE_OK);
+    owns_group = config.group == nullptr;
+    if (owns_group) {
+      EXPECT_EQ(grcore_group_create(allocator.get(), &pages.vtable, &group), GRCORE_OK);
+    } else {
+      group = config.group;
+    }
     if (config.master_seeded) {
       EXPECT_EQ(grcore_group_seed(group, config.master_seed), GRCORE_OK);
     }
@@ -153,6 +163,7 @@ struct World {
     EXPECT_EQ(grcore_options_create(nullptr, &o), GRCORE_OK);
     EXPECT_EQ(grcore_options_set_memory_bytes(o, config.memory), GRCORE_OK);
     EXPECT_EQ(grcore_options_set_memory_reserve(o, config.reserve), GRCORE_OK);
+    EXPECT_EQ(grcore_options_set_capabilities(o, config.capabilities), GRCORE_OK);
     if (config.engine_options) {
       config.engine_options(o);
     }
@@ -209,7 +220,7 @@ struct World {
     if (ctx != nullptr) {
       EXPECT_EQ(grcore_context_destroy(ctx), GRCORE_OK);
     }
-    if (group != nullptr) {
+    if (group != nullptr && owns_group) {
       EXPECT_EQ(grcore_group_destroy(group), GRCORE_OK);
     }
     EXPECT_EQ(allocator.live(), 0u) << "the context left an allocation behind";

@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_typedarray.c
++++ b/src/interp/kernel_typedarray.c
+@@ -73,7 +73,7 @@
+ }
+ 
+ static uint64_t load(const GLECMA_KernelCall * call, const GLECMA_Witness * w, uint64_t i) {
+-  return glecma_raw_load(call->agent, w, w->start + (size_t)i * w->width, w->width);
++  return w->shared && w->width == 1 ? grcore_shared_load_u8(w->base + w->start + i) : glecma_raw_load(call->agent, w, w->start + (size_t)i * w->width, w->width);
+ }
+ 
+ static void store(const GLECMA_KernelCall * call, const GLECMA_Witness * w, uint64_t i, uint64_t bits) {

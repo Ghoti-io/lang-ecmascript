@@ -91,7 +91,12 @@ struct RowMachine {
   Machine m;
   bool reachable = false;
 
-  RowMachine(const GLECMA_PropertyRow * row, const WorldConfig & config = WorldConfig()) : m(config) {
+  static WorldConfig granted(WorldConfig config) {
+    config.capabilities = GRCORE_CAPABILITIES_ALL;
+    return config;
+  }
+
+  RowMachine(const GLECMA_PropertyRow * row, const WorldConfig & config = WorldConfig()) : m(granted(config)) {
     GLECMA_Agent * a = m.w.agent;
     GLECMA_Handle holder = GLECMA_NO_HANDLE, global = GLECMA_NO_HANDLE;
     EXPECT_EQ(glecma_realm_global_object(a, m.realm, &global, nullptr), GLECMA_OK);
@@ -298,7 +303,7 @@ struct Tracked {
 
 // Whether an operand's own script writes to an object: an accessor or a conversion that changes a length.
 bool writes_by_itself(const std::string & operand) {
-  for (const char * write : {".push(", "o.length = 0", "a.length = 1", "b.resize(0)"}) {
+  for (const char * write : {".push(", "o.length = 0", "a.length = 1", "b.resize(0)", "b.grow(16)"}) {
     if (operand.find(write) != std::string::npos) {
       return true;
     }

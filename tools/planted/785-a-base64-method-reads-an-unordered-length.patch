@@ -1,0 +1,12 @@
+--- a/src/interp/kernel_codec.c
++++ b/src/interp/kernel_codec.c
+@@ -147,7 +147,8 @@
+ /* The order in which a call reads the length of its view: the edition's one read is the first entry's (clauses 23.3.2.1 and
+  * 23.3.3.2), and a later entry only looks whether its range is still there. */
+ static GLECMA_LengthOrder entry_order(const GLECMA_Progress * p) {
+-  return p == NULL ? GLECMA_LENGTH_SEQ_CST : GLECMA_LENGTH_UNORDERED;
++  (void)p;
++  return GLECMA_LENGTH_UNORDERED;
+ }
+ 
+ /* A target now: a view, or the buffer of a result. */

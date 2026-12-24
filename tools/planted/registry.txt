@@ -721,3 +721,12 @@
 639|a-shared-growth-ignores-the-cap|a shared buffer grows past the buffer_bytes option|639-a-shared-growth-ignores-the-cap.patch|test-quiet
 734|a-region-presses-its-maker-only|a region counts towards the collections of the agent that made it and of no other|734-a-region-presses-its-maker-only.patch|test-quiet
 780|a-region-has-a-second-block|an agent that meets a region again makes another block of it, so two buffers of one region look like two memories|780-a-region-has-a-second-block.patch|test-quiet
+632|the-capability-is-not-asked|a context that was not granted shared memory makes a SharedArrayBuffer|632-the-capability-is-not-asked.patch|test-quiet
+781|a-shared-buffer-passes-for-an-array-buffer|a method of ArrayBuffer takes a growable SharedArrayBuffer for one of its own|781-a-shared-buffer-passes-for-an-array-buffer.patch|test-quiet
+782|slice-compares-the-objects|slice of a SharedArrayBuffer compares the two objects, not their memory, so another object of the same memory passes|782-slice-compares-the-objects.patch|test-quiet
+621|a-kernel-reads-a-region-itself|a kernel loads an element from a region's own address, without the element layer|621-a-kernel-reads-a-region-itself.patch|check-buffers
+622|a-shared-copy-goes-by-bytes|a bulk copy of shared memory goes byte by byte, so another agent's write is seen in part|622-a-shared-copy-goes-by-bytes.patch|test-quiet
+628|a-witness-reads-the-length-twice|a witness of a view reads the length of the buffer a second time for the view's own length|628-a-witness-reads-the-length-twice.patch|test-quiet
+640|a-validation-reads-an-unordered-length|the validation of a typed array reads the length without the order the edition asks for|640-a-validation-reads-an-unordered-length.patch|test-quiet
+783|a-shared-view-counts-as-resizable|a typed array of a fixed length over a growable shared buffer refuses to become non-extensible|783-a-shared-view-counts-as-resizable.patch|test-quiet
+785|a-base64-method-reads-an-unordered-length|the first read of the length by the base64 and hexadecimal methods has not the order the edition asks for|785-a-base64-method-reads-an-unordered-length.patch|test-quiet

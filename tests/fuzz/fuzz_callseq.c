@@ -183,6 +183,8 @@ static void run(const uint8_t * data, size_t size) {
   check(grcore_group_create(NULL, NULL, &group) == GRCORE_OK);
   check(grcore_options_create(NULL, &options) == GRCORE_OK);
   check(grcore_options_set_memory_bytes(options, (data[0] & 1u) != 0 ? 4u << 20 : 32u << 20) == GRCORE_OK);
+  check(grcore_options_set_capabilities(options, GRCORE_CAPABILITIES_ALL) == GRCORE_OK);
+  check(grcore_group_set_memory_limit(group, 128u << 20) == GRCORE_OK); // the budget does not pay for shared memory
   check(grcore_context_create(group, options, &ctx) == GRCORE_OK);
   grcore_options_destroy(options);
   check(grheap_options_create(NULL, &hoptions) == GRHEAP_OK);
