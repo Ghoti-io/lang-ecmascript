@@ -182,6 +182,7 @@ P	%Atomics%	exchange	w-c	fn name=exchange length=3 ctor=0
 P	%Atomics%	compareExchange	w-c	fn name=compareExchange length=4 ctor=0
 P	%Atomics%	isLockFree	w-c	fn name=isLockFree length=1 ctor=0
 P	%Atomics%	wait	w-c	fn name=wait length=4 ctor=0
+P	%Atomics%	waitAsync	w-c	fn name=waitAsync length=4 ctor=0
 P	%Atomics%	notify	w-c	fn name=notify length=3 ctor=0
 P	%Atomics%	@@Symbol.toStringTag	--c	str Atomics
 OBJ	%BigInt%	proto=%Function.prototype%	callable=1	ctor=1

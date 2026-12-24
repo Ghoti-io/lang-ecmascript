@@ -41,6 +41,7 @@
 #include "interp/convert.h"
 #include "interp/coroutine.h"
 #include "builtins/image.h"
+#include "interp/async_waits.h"
 #include "interp/jobs.h"
 #include "interp/kernel.h"
 #include "interp/seam.h"
@@ -58,6 +59,7 @@
 #include "object/private.h"
 #include "object/view_object.h"
 #include "object/wrapper.h"
+#include "buffer/block.h"
 #include "object/object_internal.h"
 #include "object/methods.h"
 #include "realm/realm.h"
@@ -177,6 +179,20 @@ static void release_frames(GRCORE_Context * context, void * value) {
   (void)grcore_unwind_all(grcore_context_stack(context), NULL);
 }
 
+/* A notify has ended an asynchronous wait. The request is spent here, before the tokens are taken: one that comes later posts
+ * it again. */
+static void async_poll(GRCORE_Context * context, void * value, GRCORE_PollCall * call) {
+  GLECMA_Agent * agent = value;
+  agent->polled = true;
+  if (grcore_pollcall_pending(call, agent->async.kind)) {
+    (void)grcore_context_clear_request(context, agent->async.kind);
+    agent->async.due = true;
+  }
+}
+
+static const GRCORE_Key async_key = GRCORE_KEY_INIT(
+    .name = "lang-ecmascript asynchronous wait", .cardinality = GRCORE_CARDINALITY_ONE,
+    .phase = GRCORE_PHASE_DECIDE, .destroy = NULL, .poll = async_poll, .snapshot_identity = NULL);
 static const GRCORE_Key guest_key = GRCORE_KEY_INIT(
     .name = "lang-ecmascript uncaught exception", .cardinality = GRCORE_CARDINALITY_ONE,
     .phase = GRCORE_PHASE_DECIDE, .destroy = NULL, .poll = guest_poll, .snapshot_identity = NULL);
@@ -204,6 +220,9 @@ GLECMA_Result glecma_interp_setup(GLECMA_Agent * agent, GLECMA_Failure * failure
       c = grcore_context_request_kind(context, &limit_key, &interp->limit_kind);
     }
     if (c == GRCORE_OK) {
+      c = grcore_context_request_kind(context, &async_key, &agent->async.kind);
+    }
+    if (c == GRCORE_OK) {
       c = grcore_context_port(context, &interp->port);
     }
     if (c == GRCORE_OK) {
@@ -211,6 +230,9 @@ GLECMA_Result glecma_interp_setup(GLECMA_Agent * agent, GLECMA_Failure * failure
     }
     if (c == GRCORE_OK) {
       c = grcore_context_register(context, &limit_key, agent);
+    }
+    if (c == GRCORE_OK) {
+      c = grcore_context_register(context, &async_key, agent);
     }
     if (c != GRCORE_OK) {
       GLECMA_Result mapped = glecma_result_from_grcore(c);
@@ -968,7 +990,8 @@ typedef struct {
   GLECMA_Handle construct_target; ///< Set by Construct for the one call it performs: the new target of its frame.
   const GLECMA_HostOperation * host_op; ///< Set by CallHostOperation for the one call it performs.
   bool tail_call;       ///< Set by a tail call for the one call it performs: its frame may be dropped.
-  bool compile_refused; ///< A first-call compile was refused memory by the group's allocator: the step is retried.
+  bool group_refused; ///< The cluster's limit refused a compile, or a kernel, its memory: the step is retried.
+  uint64_t swept_at;  ///< The instructions executed when such a refusal last made the agent collect.
   uint32_t actions;     ///< The instrumented dispatch's actions this loop was started with (0: the normal dispatch).
 } Run;
 
@@ -1207,8 +1230,8 @@ static Flow end_guest(Run * r) {
  * so the allocation poll lets the host raise the budget and the step retries. */
 static Flow allocation_refused(Run * r, GLECMA_Result result, uint64_t refusals_before) {
   uint64_t refusals = grcore_context_memory_refusals(r->context);
-  bool group_refused = r->compile_refused; // the group's counting allocator refused a compile
-  r->compile_refused = false;
+  const bool group_refused = r->group_refused;
+  r->group_refused = false;
   if (refusals == refusals_before && !group_refused && result != GLECMA_ERR_OOM) {
     return engine_limit(r, GLECMA_REASON_INTERNAL);
   }
@@ -1216,6 +1239,18 @@ static Flow allocation_refused(Run * r, GLECMA_Result result, uint64_t refusals_
     return end_out_of_memory(r);
   }
   flush_fuel(r);
+  if (group_refused && refusals == refusals_before) {
+    // The cluster's memory may be held by garbage of this agent's, regions above all. It is asked for once more after a
+    // collection, and only then is the host told.
+    const uint64_t executed = r->in->stats.instructions + r->instr;
+    const bool again = r->swept_at != 0 && executed <= r->swept_at + 1u;
+    r->swept_at = again ? 0 : executed;
+    if (!again) {
+      (void)grheap_collect(r->agent->heap);
+      glecma_shared_blocks_sweep(r->agent);
+      return F_SWITCH;
+    }
+  }
   count_segments(r);
   r->in->stats.polls[GLECMA_POLLED_ALLOCATION]++;
   GRCORE_Location where = {NULL, 0};
@@ -1577,7 +1612,7 @@ static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
 static bool call_unit(Run * r, GLECMA_Handle callee, GLECMA_Handle * evaluation, GLECMA_Handle * record,
     GLECMA_Unit ** unit, Performed * p, GLECMA_Result * result) {
   FirstCall first;
-  r->compile_refused = false;
+  r->group_refused = false;
   GLECMA_Result s = function_unit(r->agent, callee, true, evaluation, record, &first, NULL);
   r->S = grcore_stack_slots(r->stack, r->frame);
   if (s != GLECMA_OK) {
@@ -1585,7 +1620,7 @@ static bool call_unit(Run * r, GLECMA_Handle callee, GLECMA_Handle * evaluation,
       *p = P_UNWOUND;
       return false;
     }
-    r->compile_refused = first.refused;
+    r->group_refused = first.refused;
     *result = s;
     *p = P_REFUSED;
     return false;
@@ -2379,6 +2414,9 @@ static Flow next_job(Run * r) {
   GLECMA_Agent * agent = r->agent;
   for (;;) {
     glecma_clear_kept_objects(agent); // the script, or the job before this one, has ended
+    if (glecma_async_waits_due(agent)) {
+      glecma_async_waits_settle(agent); // queues jobs
+    }
     if (glecma_job_queue_empty(agent)) {
       // The cleanup jobs come after every other (clause 9.9.4.1 leaves the time to the host).
       if (glecma_registry_scan(agent) != GLECMA_OK) {
@@ -5979,6 +6017,8 @@ static Performed kernel_perform(Run * r, const GLECMA_KernelInfo * info, GLECMA_
   GLECMA_Agent * agent = r->agent;
   GLECMA_KernelCall call = {agent, args, argc, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
   flush_fuel(r);
+  const GRCORE_Group * group = grcore_context_group(agent->context);
+  const uint64_t group_refusals = grcore_group_memory_refusals(group);
   *status = info->fn(&call);
   *value = call.result;
   Performed p = P_DONE;
@@ -6000,6 +6040,8 @@ static Performed kernel_perform(Run * r, const GLECMA_KernelInfo * info, GLECMA_
   case GLECMA_KSTATUS_RETRY_MEMORY:
     p = P_REFUSED;
     *result = call.failure;
+    // Another agent's refusal may be counted here too. Then a refusal that was the machine's is tried once more.
+    r->group_refused = grcore_group_memory_refusals(group) != group_refusals;
     break;
   case GLECMA_KSTATUS_UNWIND:
     p = P_UNWOUND;
@@ -6630,6 +6672,7 @@ GLECMA_Result glecma_pump_prepare(GLECMA_Agent * agent, GLECMA_Failure * failure
   const GLECMA_Result r = prepare_check(agent, failure);
   if (r == GLECMA_OK) {
     note_entry_realm(agent);
+    agent->polled = false;
   }
   return r;
 }
@@ -6650,18 +6693,26 @@ GRCORE_Step glecma_agent_pump(GRCORE_Context * context, void * state) {
       return end_entry(&r, f);
     }
     flush_fuel(&r);
-    if (!pump->host_waits) {
+    if (!pump->host_waits && glecma_async_waits_count(pump->agent) == 0) {
       pump->end = GLECMA_PUMP_IDLE;
       return end_entry(&r, F_END);
     }
+    if (pump->host_waits && pump->agent->polled) {
+      pump->end = GLECMA_PUMP_WOKEN; // the poll that met the request was a job's, and nothing would wake the wait
+      return end_entry(&r, F_END);
+    }
+    // Both times are asked for after the drain, since a job may have begun a wait.
+    const int64_t wait_until = glecma_async_waits_deadline(pump->agent);
+    const int64_t until = pump->until_ns < wait_until ? pump->until_ns : wait_until;
     uint64_t left = GRCORE_UNLIMITED;
-    if (pump->until_ns != INT64_MAX) {
+    bool out_of_time = false;
+    if (until != INT64_MAX) {
       const int64_t now = glecma_agent_now(pump->agent);
-      if (now >= pump->until_ns) {
-        pump->end = GLECMA_PUMP_LIMIT;
-        return end_entry(&r, F_END);
+      out_of_time = now >= pump->until_ns;
+      if (now >= until && !out_of_time) {
+        continue; // an asynchronous wait's time is up: the drain settles it
       }
-      left = (uint64_t)(pump->until_ns - now);
+      left = out_of_time ? 0 : (uint64_t)(until - now); // 0 still looks at the requests, or a host that never waits never hears of one
     }
     bool woken = false;
     if (grcore_context_wait(context, left, &woken) != GRCORE_OK) {
@@ -6677,7 +6728,14 @@ GRCORE_Step glecma_agent_pump(GRCORE_Context * context, void * state) {
       default:
         break;
       }
+      if (!pump->host_waits) {
+        continue; // it was for an asynchronous wait
+      }
       pump->end = GLECMA_PUMP_WOKEN; // whatever the request was for, the host looks: it may have come for two reasons
+      return end_entry(&r, F_END);
+    }
+    if (out_of_time) {
+      pump->end = GLECMA_PUMP_LIMIT;
       return end_entry(&r, F_END);
     }
   }

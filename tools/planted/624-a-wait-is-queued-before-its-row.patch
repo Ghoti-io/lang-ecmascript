@@ -1,0 +1,24 @@
+--- a/src/interp/kernel_atomics.c
++++ b/src/interp/kernel_atomics.c
+@@ -394,8 +394,7 @@
+     return GLECMA_KSTATUS_NOT_APPLICABLE;
+   }
+   GLECMA_Handle arguments = GLECMA_NO_HANDLE, realm = GLECMA_NO_HANDLE, job = GLECMA_NO_HANDLE;
+-  GLECMA_Result r = glecma_async_waits_reserve(agent);
+-  r = r == GLECMA_OK ? glecma_slots_new(agent, 1, &arguments, NULL) : r;
++  GLECMA_Result r = glecma_slots_new(agent, 1, &arguments, NULL);
+   r = r == GLECMA_OK ? glecma_handle_new(agent, GLECMA_UNDEFINED, &realm, NULL) : r;
+   r = r == GLECMA_OK ? glecma_job_new(agent, call->args[4], arguments, realm, &job) : r;
+   if (r != GLECMA_OK) {
+@@ -422,6 +421,11 @@
+       return GLECMA_KSTATUS_RETRY_MEMORY;
+     }
+     if (outcome == GRCORE_WAIT_OK) {
++      r = glecma_async_waits_reserve(agent);
++      if (r != GLECMA_OK) {
++        call->failure = r;
++        return GLECMA_KSTATUS_RETRY_MEMORY;
++      }
+       GLECMA_Value made = GLECMA_UNDEFINED;
+       (void)glecma_handle_get(agent, job, &made);
+       glecma_async_waits_add(agent, token, deadline, made, operand(call, 5));

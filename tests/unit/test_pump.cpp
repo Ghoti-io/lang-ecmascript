@@ -140,6 +140,18 @@ TEST_F(PumpTest, ARequestOfTheHostEndsTheWait) {
   sender.join();
 }
 
+// A host with a loop of its own pumps with no time at all, and is still told.
+TEST_F(PumpTest, ARequestIsSeenWithNoTimeLeft) {
+  EXPECT_EQ(Pump(true, 0), GRCORE_OK);
+  EXPECT_EQ(pump.end, GLECMA_PUMP_LIMIT);
+  ASSERT_EQ(grcore_port_post(host.port, host.kind), GRCORE_OK);
+  EXPECT_EQ(Pump(true, 0), GRCORE_OK);
+  EXPECT_EQ(pump.end, GLECMA_PUMP_WOKEN);
+  EXPECT_EQ(host.seen, 1);
+  EXPECT_EQ(Pump(true, 0), GRCORE_OK);
+  EXPECT_EQ(pump.end, GLECMA_PUMP_LIMIT);
+}
+
 // A request that comes while jobs are queued ends the pump too: the host has mail, and is told.
 TEST_F(PumpTest, AWakeIsToldEvenWhenJobsAreQueued) {
   Queue("job", 7);
@@ -147,6 +159,18 @@ TEST_F(PumpTest, AWakeIsToldEvenWhenJobsAreQueued) {
   EXPECT_EQ(Pump(true, 10 * kMillisecond), GRCORE_OK);
   EXPECT_EQ(Eval(m, "log;"), "7");
   EXPECT_EQ(host.seen, 1);
+}
+
+// The poll inside the job meets the request and its handler spends it. The wait would then sleep with the host's mail lying there.
+TEST_F(PumpTest, ARequestMetInsideAJobIsTold) {
+  Queue("chain", 1);
+  ASSERT_EQ(grcore_port_post(host.port, host.kind), GRCORE_OK);
+  EXPECT_EQ(Pump(true, 5000 * kMillisecond), GRCORE_OK);
+  EXPECT_EQ(pump.end, GLECMA_PUMP_WOKEN);
+  EXPECT_EQ(host.seen, 1);
+  EXPECT_EQ(Eval(m, "log;"), "12345");
+  EXPECT_EQ(Pump(true, 0), GRCORE_OK);
+  EXPECT_EQ(pump.end, GLECMA_PUMP_LIMIT) << "it is told once";
 }
 
 TEST_F(PumpTest, APauseWithAnEmptyStackIsResumed) {

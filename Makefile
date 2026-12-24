@@ -967,6 +967,7 @@ TORTURE_SHARDS_testTypedarray := 8
 TORTURE_SHARDS_testSharedbuffer := 4
 TORTURE_SHARDS_testSharedviews := 8
 TORTURE_SHARDS_testAtomics := 8
+TORTURE_SHARDS_testWaitasync := 12
 # Arms at once when the caller gave no -j: one a processor, and no more than one a gigabyte of available memory.
 TORTURE_JOBS ?= $(shell awk -v n="$$(nproc 2>/dev/null || echo 1)" '/^MemAvailable:/ { g = int($$2 / 1048576); if (g < n) n = g } END { print (n < 1) ? 1 : n }' /proc/meminfo 2>/dev/null || echo 1)
 TORTURE_PARALLEL = $(if $(filter -j% --jobserver%,$(MAKEFLAGS)),,-j$(TORTURE_JOBS))

@@ -330,7 +330,7 @@ GLECMA_INTERNAL_API GRCORE_Step glecma_agent_entry(GRCORE_Context * context, voi
 
 /** @brief Why a pump ended. */
 typedef enum {
-  GLECMA_PUMP_IDLE,  ///< No job is left, and the host waits for nothing.
+  GLECMA_PUMP_IDLE,  ///< No job and no asynchronous wait is left, and the host waits for nothing.
   GLECMA_PUMP_WOKEN, ///< A request came and its handlers let the run go on: the host looks for what it waits for.
   GLECMA_PUMP_LIMIT  ///< The host's time has come.
 } GLECMA_PumpEnd;
@@ -340,7 +340,8 @@ typedef enum {
  */
 typedef struct {
   GLECMA_Agent * agent;
-  /** The host has something to wait for (mail, a timer): then the pump waits when no job is left. */
+  /** The host has something to wait for (mail, a timer): then the pump waits when no job is left. Without it the pump waits
+   *  while an asynchronous wait of the agent's is not settled, which may be for ever: `until_ns` bounds that. */
   bool host_waits;
   /** When to come back to the host at the latest, on the clock of ::glecma_agent_now; INT64_MAX for no such time. */
   int64_t until_ns;
@@ -357,7 +358,8 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_pump_prepare(GLECMA_Agent * agent, GLEC
  *   for a request or the host's time. `state` is a ::GLECMA_Pump.
  *
  * It returns to the host for whatever is the host's: a timer or a message is run as a script or a call of its own, and then
- * the host pumps again. A host wakes the pump by posting a request kind of its own, whose handler clears it.
+ * the host pumps again. A host wakes the pump by posting a request kind of its own, whose handler clears it; that may happen inside
+ * a job, and then the pump returns when the jobs are done.
  *
  * **A pause.** The poll after a wait has no guest frame. A handler that votes to pause there pauses the run with an empty
  * stack; resuming goes on with the pump.

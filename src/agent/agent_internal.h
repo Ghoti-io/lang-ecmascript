@@ -35,6 +35,7 @@
 #include "object/object.h"
 
 #include <ghoti.io/runtime-core/allocator.h>
+#include <ghoti.io/runtime-core/b/request.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -227,6 +228,20 @@ struct GLECMA_Agent {
   /** The agent is in the queue of an Atomics.wait that a request interrupted, or blocked in one. False when no run is under
    *  way: the end of a run takes its place in the queue back. */
   bool waiting;
+  /** The asynchronous waits (interp/async_waits.h). */
+  struct {
+    struct GLECMA_AsyncWait * rows;
+    size_t count;
+    size_t capacity;
+    size_t live;           ///< Rows that are not free.
+    size_t own;            ///< Rows a notify under way has set aside.
+    size_t own_at;         ///< Where the first of them may be.
+    int64_t next_deadline; ///< Not after the earliest one's; means nothing with no row live.
+    bool due;              ///< A notify has ended one, or a notify of the agent's own was not finished.
+    GRCORE_RequestKind kind; ///< What runtime-core posts when a notify ends one.
+  } async;
+  /** A poll has met a request since the pump began, inside a job or not: the host may have mail, and the pump does not wait. */
+  bool polled;
   /** The clock a test put in place of the machine's (glecma_agent_set_clock). */
   struct {
     int64_t (*read)(void * user);

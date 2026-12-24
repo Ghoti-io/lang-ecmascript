@@ -1,0 +1,13 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -6692,6 +6692,10 @@
+     if (until != INT64_MAX) {
+       const int64_t now = glecma_agent_now(pump->agent);
+       out_of_time = now >= pump->until_ns;
++      if (out_of_time) {
++        pump->end = GLECMA_PUMP_LIMIT;
++        return end_entry(&r, F_END);
++      }
+       if (now >= until && !out_of_time) {
+         continue; // an asynchronous wait's time is up: the drain settles it
+       }

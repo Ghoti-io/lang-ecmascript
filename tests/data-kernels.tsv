@@ -161,6 +161,9 @@ atomics_modify	string_pair	1000	200
 atomics_compare_exchange	string_pair	1000	200
 atomics_wait_length	string_pair	1000	200
 atomics_wait	sleeper	1000	200
+atomics_wait_async	string_pair	1000	200
+atomics_take_own	string_pair	1000	200
+atomics_next_own	string_pair	1000	200
 atomics_notify	string_pair	1000	200
 atomics_is_lock_free	string_pair	1000	200
 buffer_length	string_pair	1000	200

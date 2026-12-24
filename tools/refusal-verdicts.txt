@@ -168,6 +168,9 @@ kernel atomics_modify	last	the answer's handle, and its BigInt, are made before 
 kernel atomics_compare_exchange	last	the answer's handle, and its BigInt, are made before the operation, which then fills them
 kernel atomics_wait_length	pure	reads its operands and makes one result
 kernel atomics_wait	last	the progress and the answer's handle are made before the agent enters the queue; a later call refused its handle leaves it queued
+kernel atomics_wait_async	last	the row, the job and the answer's handle are made before the wait is queued, which core may still refuse
+kernel atomics_take_own	last	the answer's handle is made before a token is taken
+kernel atomics_next_own	last	the answer's handle is made before a row is dropped
 kernel atomics_notify	last	the answer's handle is made before a waiter is woken
 kernel atomics_is_lock_free	pure	reads its operand and makes one result
 kernel buffer_length	pure	reads its operands and makes one result

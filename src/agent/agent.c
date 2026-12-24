@@ -33,6 +33,7 @@
 #include "realm/realm.h"
 #include "core/core_internal.h"
 #include "engine/engine.h"
+#include "interp/async_waits.h"
 #include "interp/interp.h"
 #include "interp/seam.h"
 
@@ -84,6 +85,7 @@ static const char * const root_slot_names[GLECMA_ROOT_COUNT] = {
     [GLECMA_ROOT_KEPT_ALIVE] = "kept_alive",
     [GLECMA_ROOT_SCRIPT_EXCEPTION] = "script_exception",
     [GLECMA_ROOT_JOINING] = "joining",
+    [GLECMA_ROOT_ASYNC_WAITS] = "async_waits",
 };
 
 const char * glecma_root_slot_name(GLECMA_RootSlot slot) {
@@ -390,6 +392,7 @@ static void agent_destroy(GRCORE_Context * context, void * value) {
   glecma_agent_handles_release(agent);
   glecma_agent_types_release(agent);
   glecma_shared_blocks_release(agent);
+  glecma_async_waits_release(agent);
   gcu_allocator_free(agent->allocator, agent->collation);
   gcu_allocator_free(agent->allocator, agent->natives);
   gcu_allocator_free(agent->allocator, agent);

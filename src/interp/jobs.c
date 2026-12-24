@@ -87,11 +87,8 @@ void glecma_job_queue_put_back(GLECMA_Agent * agent, GLECMA_Value job) {
   }
 }
 
-/* The two host operations that take a job. */
-typedef void (*EnqueueHook)(void * user, GLECMA_Agent * agent, GLECMA_Value job, GLECMA_Value realm);
-
-static GLECMA_Result enqueue(GLECMA_Agent * agent, GLECMA_Handle callback, GLECMA_Handle arguments, GLECMA_Handle realm,
-    EnqueueHook hook, void * user) {
+GLECMA_Result glecma_job_new(GLECMA_Agent * agent, GLECMA_Handle callback, GLECMA_Handle arguments, GLECMA_Handle realm,
+    GLECMA_Handle * out_job) {
   GLECMA_Result r = GLECMA_OK;
   if (glecma_value_is_undefined(agent->roots[GLECMA_ROOT_JOB_QUEUE])) {
     GLECMA_Handle queue = GLECMA_NO_HANDLE;
@@ -113,9 +110,21 @@ static GLECMA_Result enqueue(GLECMA_Agent * agent, GLECMA_Handle callback, GLECM
     (void)glecma_handle_get(agent, parts[i], &v);
     r = glecma_slots_set(agent, job, slots[i], v);
   }
+  *out_job = job;
+  return r;
+}
+
+/* The two host operations that take a job. */
+typedef void (*EnqueueHook)(void * user, GLECMA_Agent * agent, GLECMA_Value job, GLECMA_Value realm);
+
+static GLECMA_Result enqueue(GLECMA_Agent * agent, GLECMA_Handle callback, GLECMA_Handle arguments, GLECMA_Handle realm,
+    EnqueueHook hook, void * user) {
+  GLECMA_Handle job = GLECMA_NO_HANDLE;
+  const GLECMA_Result r = glecma_job_new(agent, callback, arguments, realm, &job);
   if (r != GLECMA_OK) {
     return r;
   }
+  GLECMA_Value v = GLECMA_UNDEFINED;
   (void)glecma_handle_get(agent, job, &v);
   if (hook != NULL) {
     hook(user, agent, v, at(v, GLECMA_JOB_REALM));

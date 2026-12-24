@@ -6308,21 +6308,65 @@ function _routine_atomics_wait_index(ta, index, shared) {
   return i;
 }
 
+// The timeout of a wait, the fourth argument, in milliseconds: at least 0, and infinite for none.
+function _routine_atomics_timeout(args) {
+  const q = +(%Ordinary("ListLength", args) > 3 ? %Ordinary("ListGet", args, 3) : undefined);
+  return q !== q ? 1 / 0 : q > 0 ? q : 0;
+}
+
 // Atomics.wait (clause 25.4.14): DoWait with ~sync~.
 function builtin_atomics_wait(thisv, newTarget, callee, data, args, ta, index, value) {
-  const timeout = %Ordinary("ListLength", args) > 3 ? %Ordinary("ListGet", args, 3) : undefined;
   const i = %Routine("atomics_wait_index", ta, index, true);
   const v = %Routine("atomics_value", ta, value);
-  const q = +timeout;
-  const end = %atomics_wait(ta, i, v, q !== q ? 1 / 0 : q > 0 ? q : 0, undefined);
+  const end = %atomics_wait(ta, i, v, %Routine("atomics_timeout", args), undefined);
   return end === 0 ? "ok" : end === 1 ? "not-equal" : "timed-out";
+}
+
+// Atomics.waitAsync (clause 25.4.16): DoWait with ~async~. All it answers with is made before the wait is queued.
+function builtin_atomics_wait_async(thisv, newTarget, callee, data, args, ta, index, value) {
+  const i = %Routine("atomics_wait_index", ta, index, true);
+  const v = %Routine("atomics_value", ta, value);
+  const t = %Routine("atomics_timeout", args);
+  const promise = %Routine("promise_create", %Get("%Promise.prototype%"));
+  const result = {};
+  %CreateDataPropertyOrThrow(result, "async", true);
+  %CreateDataPropertyOrThrow(result, "value", promise);
+  const settle = %hidden_function("builtin_atomics_settle_job", promise, undefined, undefined, undefined);
+  const end = %atomics_wait_async(ta, i, v, t, settle, promise);
+  if (end !== 0) {
+    %CreateDataPropertyOrThrow(result, "async", false);
+    %CreateDataPropertyOrThrow(result, "value", end === 1 ? "not-equal" : "timed-out");
+  }
+  return result;
+}
+
+// The job of a wait that another agent's notify ended, or the clock.
+function builtin_atomics_settle_job(thisv, newTarget, callee, data, args, timedOut) {
+  %Routine("atomics_settle", %GetSlot(callee, 7, 33), timedOut ? "timed-out" : "ok");
+}
+
+// Resolves the promise of a wait, unless a notify that was cut short had done it.
+function _routine_atomics_settle(promise, how) {
+  if (%GetSlot(promise, 7, 5) === 0) {
+    %Routine("promise_resolve", promise, how);
+  }
 }
 
 // Atomics.notify (clause 25.4.15).
 function builtin_atomics_notify(thisv, newTarget, callee, data, args, ta, index, count) {
   const i = %Routine("atomics_wait_index", ta, index, false);
   const c = count === undefined ? 1 / 0 : %math_trunc(+count) || 0;
-  return %atomics_notify(ta, i, c > 0 ? c : 0);
+  const n = %atomics_notify(ta, i, c > 0 ? c : 0);
+  if (n > 0) {
+    // NotifyWaiter (clause 25.4.3.11): an asynchronous wait of this agent is resolved here and now, the oldest first.
+    %atomics_take_own();
+    let promise = %atomics_next_own(false);
+    while (promise !== undefined) {
+      %Routine("atomics_settle", promise, "ok");
+      promise = %atomics_next_own(true);
+    }
+  }
+  return n;
 }
 
 // Atomics.isLockFree (clause 25.4.8).

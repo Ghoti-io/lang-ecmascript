@@ -1,0 +1,11 @@
+--- a/src/interp/async_waits.c
++++ b/src/interp/async_waits.c
+@@ -172,7 +172,7 @@
+     if (row == SIZE_MAX) {
+       continue;
+     }
+-    if (own && set_own_aside) {
++    if (set_own_aside) {
+       agent->async.rows[row].state = OWN;
+       agent->async.own++;
+     } else {

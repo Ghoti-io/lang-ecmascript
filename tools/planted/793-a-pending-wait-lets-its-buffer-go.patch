@@ -1,0 +1,11 @@
+--- a/src/interp/async_waits.c
++++ b/src/interp/async_waits.c
+@@ -124,7 +124,7 @@
+   agent->async.rows[row] = (GLECMA_AsyncWait){token, deadline, QUEUED};
+   put_at(agent, row, JOB, job);
+   put_at(agent, row, PROMISE, promise);
+-  put_at(agent, row, BUFFER, buffer);
++  (void)buffer;
+   if (agent->async.live++ == 0 || deadline < agent->async.next_deadline) {
+     agent->async.next_deadline = deadline;
+   }

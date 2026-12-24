@@ -97,6 +97,7 @@ typedef enum {
   GLECMA_ROOT_SCRIPT_EXCEPTION,      ///< The uncaught exception of a run's script while the run drains the jobs.
   GLECMA_ROOT_JOINING,               ///< The objects Array.prototype.join is in the middle of, innermost first
                                      ///< (array_join_enter): undefined outside every join.
+  GLECMA_ROOT_ASYNC_WAITS,           ///< The jobs and the promises of the asynchronous waits (interp/async_waits.h).
   GLECMA_ROOT_COUNT
 } GLECMA_RootSlot;
 

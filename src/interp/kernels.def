@@ -242,6 +242,9 @@ GLECMA_KERNEL(atomics_modify, glecma_kernel_atomics_modify, BOUNDED, NONE, 4, TH
 GLECMA_KERNEL(atomics_compare_exchange, glecma_kernel_atomics_compare_exchange, BOUNDED, NONE, 4, THROW | ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(atomics_wait_length, glecma_kernel_atomics_wait_length, BOUNDED, NONE, 2, THROW | ALLOC, OBJECT, NONE)
 GLECMA_KERNEL(atomics_wait, glecma_kernel_atomics_wait, INCREMENTAL, ELEMENTS, 5, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(atomics_wait_async, glecma_kernel_atomics_wait_async, BOUNDED, NONE, 6, THROW | ALLOC, OBJECT, AGENT)
+GLECMA_KERNEL(atomics_take_own, glecma_kernel_atomics_take_own, BOUNDED, NONE, 0, ALLOC, NONE, AGENT)
+GLECMA_KERNEL(atomics_next_own, glecma_kernel_atomics_next_own, BOUNDED, NONE, 1, ALLOC, AGENT, AGENT)
 GLECMA_KERNEL(atomics_notify, glecma_kernel_atomics_notify, BOUNDED, NONE, 3, THROW | ALLOC, OBJECT, NONE)
 GLECMA_KERNEL(atomics_is_lock_free, glecma_kernel_atomics_is_lock_free, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
 

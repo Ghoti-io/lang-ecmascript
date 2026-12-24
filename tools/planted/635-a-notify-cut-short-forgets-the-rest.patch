@@ -1,0 +1,11 @@
+--- a/src/interp/async_waits.c
++++ b/src/interp/async_waits.c
+@@ -212,7 +212,7 @@
+   // What a notify had set aside, when its run was ended before it had resolved them all.
+   for (size_t i = 0; agent->async.own != 0 && i < agent->async.count; i++) {
+     if (agent->async.rows[i].state == OWN) {
+-      queue_job(agent, i, false);
++      free_row(agent, i);
+       agent->async.own--;
+     }
+   }

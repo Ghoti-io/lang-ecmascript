@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -6680,7 +6680,7 @@
+       pump->end = GLECMA_PUMP_IDLE;
+       return end_entry(&r, F_END);
+     }
+-    if (pump->host_waits && pump->agent->polled) {
++    if (pump->host_waits && pump->agent->polled && pump->until_ns == 0) {
+       pump->end = GLECMA_PUMP_WOKEN; // the poll that met the request was a job's, and nothing would wake the wait
+       return end_entry(&r, F_END);
+     }

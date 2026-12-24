@@ -741,3 +741,13 @@
 786|a-woken-agent-queues-again|an agent that a request wakes from Atomics.wait leaves the queue and enters it again, behind the others and deaf in between|786-a-woken-agent-queues-again.patch|test-quiet
 787|an-ended-run-waits-for-ever|a run that is ended in Atomics.wait leaves the agent marked as waiting, so it can never wait again|787-an-ended-run-waits-for-ever.patch|test-quiet
 792|a-request-in-a-wait-clears-the-kept-objects|a request that wakes an agent in Atomics.wait lets go of the targets the job has looked at|792-a-request-in-a-wait-clears-the-kept-objects.patch|test-quiet
+623|a-request-is-spent-after-the-settling|the request of a notify is spent when the agent has settled, so one that comes in between is lost|623-a-request-is-spent-after-the-settling.patch|test-quiet
+624|a-wait-is-queued-before-its-row|Atomics.waitAsync makes room for a wait after it has queued it, so a refusal leaves a waiter nobody knows|624-a-wait-is-queued-before-its-row.patch|test-quiet
+625|a-notified-wait-times-out|a wait whose time is up is answered timed-out though a notify was first|625-a-notified-wait-times-out.patch|test-quiet
+630|an-own-notify-settles-by-a-job|Atomics.notify resolves the promises of its own agent by jobs, after reactions made later in the script|630-an-own-notify-settles-by-a-job.patch|test-quiet
+634|a-clusters-refusal-ends-the-run|a kernel that the cluster's memory limit refuses is reported as out of memory, and nobody is asked|634-a-clusters-refusal-ends-the-run.patch|test-quiet
+635|a-notify-cut-short-forgets-the-rest|a run that is ended while Atomics.notify resolves promises leaves the others pending|635-a-notify-cut-short-forgets-the-rest.patch|test-quiet
+638|every-token-is-the-agents-own|a wait that another agent's notify ended is resolved inside a later notify of its own agent|638-every-token-is-the-agents-own.patch|test-quiet
+788|a-pump-with-no-time-looks-at-nothing|a pump whose time is up returns without looking at the requests, so a host that never waits is never told|788-a-pump-with-no-time-looks-at-nothing.patch|test-quiet
+789|a-request-met-in-a-job-is-slept-on|the pump waits though a poll inside a job has spent the host's request|789-a-request-met-in-a-job-is-slept-on.patch|test-quiet
+793|a-pending-wait-lets-its-buffer-go|a pending asynchronous wait does not hold its buffer, so a heap with one can be taken as an image that loses it|793-a-pending-wait-lets-its-buffer-go.patch|test-quiet

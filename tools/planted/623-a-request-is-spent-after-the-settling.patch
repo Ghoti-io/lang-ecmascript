@@ -1,0 +1,10 @@
+--- a/src/interp/async_waits.c
++++ b/src/interp/async_waits.c
+@@ -209,6 +209,7 @@
+   do {
+     take(agent, false);
+   } while (glecma_async_waits_due(agent) && !time_out(agent));
++  (void)grcore_context_clear_request(agent->context, agent->async.kind);
+   // What a notify had set aside, when its run was ended before it had resolved them all.
+   for (size_t i = 0; agent->async.own != 0 && i < agent->async.count; i++) {
+     if (agent->async.rows[i].state == OWN) {

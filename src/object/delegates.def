@@ -247,4 +247,6 @@ GLECMA_DELEGATE(SET_RECORD, "set_record", 2, "image:builtin_set_method")
 /* What the methods of Atomics share (clause 25.4). */
 GLECMA_DELEGATE(ATOMICS_INDEX, "atomics_index", 2, "image:builtin_atomics_load")
 GLECMA_DELEGATE(ATOMICS_WAIT_INDEX, "atomics_wait_index", 3, "image:builtin_atomics_wait")
+GLECMA_DELEGATE(ATOMICS_TIMEOUT, "atomics_timeout", 1, "image:builtin_atomics_wait")
+GLECMA_DELEGATE(ATOMICS_SETTLE, "atomics_settle", 2, "image:builtin_atomics_notify")
 GLECMA_DELEGATE(ATOMICS_VALUE, "atomics_value", 2, "image:builtin_atomics_store")

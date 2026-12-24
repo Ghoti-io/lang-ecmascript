@@ -59,6 +59,11 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_job_enqueue(GLECMA_Agent * agent, GLECM
 GLECMA_INTERNAL_API GLECMA_Result glecma_cleanup_job_enqueue(GLECMA_Agent * agent, GLECMA_Handle callback,
     GLECMA_Handle arguments, GLECMA_Handle realm);
 
+/** @brief Makes a job, as ::glecma_job_enqueue does, and hands it to nobody: ::glecma_job_queue_push queues it later, which
+ *   cannot be refused. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_job_new(GLECMA_Agent * agent, GLECMA_Handle callback, GLECMA_Handle arguments,
+    GLECMA_Handle realm, GLECMA_Handle * out_job);
+
 /** @brief Adds a job at the end of the engine's queue: the default of HostEnqueuePromiseJob, and how a host that held a
  *   job back gives it to the engine. Allocates nothing, runs no script, is no GC point. The job is one that a hook was
  *   given and that no queue holds. */

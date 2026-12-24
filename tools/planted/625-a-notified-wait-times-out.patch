@@ -1,0 +1,11 @@
+--- a/src/interp/async_waits.c
++++ b/src/interp/async_waits.c
+@@ -194,7 +194,7 @@
+     bool notified = false;
+     if (w->deadline > now) {
+       next = w->deadline < next ? w->deadline : next;
+-    } else if (grcore_wait_async_cancel(agent->context, w->token, &notified) != GRCORE_OK || !notified) {
++    } else if (grcore_wait_async_cancel(agent->context, w->token, &notified) != GRCORE_OK || !notified || w->deadline <= now) {
+       queue_job(agent, i, true);
+     } else {
+       settled = false;

@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -6343,7 +6343,7 @@
+   const i = %Routine("atomics_wait_index", ta, index, false);
+   const c = count === undefined ? 1 / 0 : %math_trunc(+count) || 0;
+   const n = %atomics_notify(ta, i, c > 0 ? c : 0);
+-  if (n > 0) {
++  if (n < 0) {
+     // NotifyWaiter (clause 25.4.3.11): an asynchronous wait of this agent is resolved here and now, the oldest first.
+     %atomics_take_own();
+     let promise = %atomics_next_own(false);

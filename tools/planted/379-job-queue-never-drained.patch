@@ -1,9 +1,9 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -2379,6 +2379,9 @@
-   GLECMA_Agent * agent = r->agent;
-   for (;;) {
-     glecma_clear_kept_objects(agent); // the script, or the job before this one, has ended
+@@ -2417,6 +2417,9 @@
+     if (glecma_async_waits_due(agent)) {
+       glecma_async_waits_settle(agent); // queues jobs
+     }
 +    if (agent != NULL) {
 +      return end_drain(r);
 +    }

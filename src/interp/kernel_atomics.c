@@ -30,6 +30,9 @@
 #include "buffer/block.h"
 #include "buffer/convert.h"
 #include "buffer/element.h"
+#include "heap/heap.h"
+#include "interp/async_waits.h"
+#include "interp/jobs.h"
 #include "interp/kernel.h"
 #include "object/buffer_object.h"
 #include "object/view_object.h"
@@ -377,6 +380,77 @@ static GLECMA_KernelStatus wait_step(GLECMA_KernelCall * call) {
  * milliseconds, not below 0, and may be infinite. Answers 0 for "ok", 1 for "not-equal" and 2 for "timed-out". */
 GLECMA_KernelStatus glecma_kernel_atomics_wait(GLECMA_KernelCall * call) {
   return incremental(call, wait_step);
+}
+
+/* atomics_wait_async(view, index, value, timeout, callback, promise): DoWait from step 14, not blocking. Answers as atomics_wait
+ * does, 0 being that the wait is queued; `callback` is then called by a job that settles `promise`, unless the agent's own
+ * notify settles it. A wait of no time is never queued, so no notify counts it. */
+GLECMA_KernelStatus glecma_kernel_atomics_wait_async(GLECMA_KernelCall * call) {
+  GLECMA_Agent * agent = call->agent;
+  GLECMA_ElementKind kind;
+  uint64_t index = 0;
+  const GLECMA_Value timeout = operand(call, 3);
+  if (!target(call, &kind, &index) || !waitable(kind) || !converted(kind, operand(call, 2)) || !glecma_value_is_number(timeout)) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  GLECMA_Handle arguments = GLECMA_NO_HANDLE, realm = GLECMA_NO_HANDLE, job = GLECMA_NO_HANDLE;
+  GLECMA_Result r = glecma_async_waits_reserve(agent);
+  r = r == GLECMA_OK ? glecma_slots_new(agent, 1, &arguments, NULL) : r;
+  r = r == GLECMA_OK ? glecma_handle_new(agent, GLECMA_UNDEFINED, &realm, NULL) : r;
+  r = r == GLECMA_OK ? glecma_job_new(agent, call->args[4], arguments, realm, &job) : r;
+  if (r != GLECMA_OK) {
+    call->failure = r;
+    return GLECMA_KSTATUS_RETRY_MEMORY;
+  }
+  GLECMA_KernelStatus status = done(call, GLECMA_UNDEFINED);
+  GLECMA_Witness w;
+  size_t position = 0;
+  status = status == GLECMA_KSTATUS_DONE ? place(call, index, &w, &position) : status;
+  if (status != GLECMA_KSTATUS_DONE) {
+    return status;
+  }
+  const uint64_t expected = glecma_value_to_raw(kind, operand(call, 2));
+  GRCORE_WaitOutcome outcome = GRCORE_WAIT_OK;
+  if (glecma_number_value(timeout) == 0) {
+    outcome = glecma_raw_atomic_load(agent, &w, position, w.width) == expected ? GRCORE_WAIT_TIMED_OUT : GRCORE_WAIT_NOT_EQUAL;
+  } else {
+    const int64_t deadline = deadline_after(agent, glecma_number_value(timeout));
+    uint64_t token = 0;
+    const GRCORE_Result c = grcore_wait_async(agent->context, region_of(call), position, w.width, expected, agent->async.kind, &outcome, &token);
+    if (c != GRCORE_OK) {
+      call->failure = c == GRCORE_ERR_OOM ? GLECMA_ERR_OOM : GLECMA_ERR_INTERNAL;
+      return GLECMA_KSTATUS_RETRY_MEMORY;
+    }
+    if (outcome == GRCORE_WAIT_OK) {
+      GLECMA_Value made = GLECMA_UNDEFINED;
+      (void)glecma_handle_get(agent, job, &made);
+      glecma_async_waits_add(agent, token, deadline, made, operand(call, 5), glecma_view_buffer(agent, operand(call, 0)));
+    }
+  }
+  (void)glecma_handle_set(agent, call->result, glecma_number((double)outcome));
+  return GLECMA_KSTATUS_DONE;
+}
+
+/* atomics_take_own(): straight after a notify, sets aside the waits of the agent's own that it ended. */
+GLECMA_KernelStatus glecma_kernel_atomics_take_own(GLECMA_KernelCall * call) {
+  const GLECMA_KernelStatus status = done(call, GLECMA_UNDEFINED);
+  if (status == GLECMA_KSTATUS_DONE) {
+    glecma_async_waits_take_own(call->agent);
+  }
+  return status;
+}
+
+/* atomics_next_own(resolved): the promise of the oldest wait set aside, or undefined; when `resolved`, of the one after it, for
+ * the oldest has been resolved. */
+GLECMA_KernelStatus glecma_kernel_atomics_next_own(GLECMA_KernelCall * call) {
+  const GLECMA_KernelStatus status = done(call, GLECMA_UNDEFINED);
+  if (status == GLECMA_KSTATUS_DONE) {
+    if (operand(call, 0) == GLECMA_TRUE) {
+      glecma_async_waits_drop_own(call->agent);
+    }
+    (void)glecma_handle_set(call->agent, call->result, glecma_async_waits_own(call->agent));
+  }
+  return status;
 }
 
 /* atomics_notify(view, index, count): clause 25.4.15 from step 4; how many were woken. */

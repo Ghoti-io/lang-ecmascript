@@ -2204,10 +2204,11 @@ the part of the engine that fills it exists:
 | `kept_alive` | the objects the current job must keep (clause 9.10) |
 | `script_exception` | the uncaught exception of the run's script, while the run drains the jobs it left |
 | `joining` | the objects whose `Array.prototype.join` is under way, innermost first ("Joining"); undefined outside every join |
+| `async_waits` | the jobs, the promises and the buffers of the asynchronous waits that are not settled ("Waiting") |
 
 Every table that grows with the program or with host objects is a heap object
 reached from one of these, never a list of root slots, so the set reported
-does not grow with what the heap holds: a test finds the same ten with one
+does not grow with what the heap holds: a test finds the same eleven with one
 object and with a thousand. Nothing registers a second source and nothing
 adds a slot.
 
@@ -4143,7 +4144,8 @@ twice, and none that had not begun is lost while the agent lives.
 **The pump** (`glecma_agent_pump`) is a second entry function, for an agent whose script has ended and whose host still waits for
 something. It runs the jobs that are queued, waits for a request or for the host's time, and returns to the host, which runs its
 timer or its message as a call of its own and pumps again. The jobs come before the wait, each time: a queued job
-posts no request, so a wait would sleep on it. The poll after the wait has no guest frame; a pause there leaves an empty
+posts no request, so a wait would sleep on it. A request that a job's own poll has met is spent, so the pump then returns to the host
+in place of waiting. The poll after the wait has no guest frame; a pause there leaves an empty
 stack, and resuming goes on with the pump. The drain is the run's own, so it empties the kept objects after each job and looks for the
 cleanup jobs of the registries when no other job is left. An agent collects on its own thread alone, so a target can die in
 the wait only by what a request's handler does, and the drain after that wake finds it.
@@ -5412,6 +5414,25 @@ of the place, and sleeps in runtime-core (`grcore_wait`), where the comparison a
   block is the edition's [[CanBlock]].
 
 `Atomics.notify` wakes the oldest first, at a cost that depends on how many it wakes.
+
+**Waiting without blocking.** `Atomics.waitAsync` queues a place under a token (`grcore_wait_async`), and `interp/async_waits.h` keeps, for each
+token, the promise and the deadline. Its rules:
+
+- *All is made first.* The promise, the row and the job that would resolve it exist before the wait is queued, so nothing that follows can be
+  refused. A token that has been taken from runtime-core is known to nobody else, and losing it would leave the promise pending for ever.
+- *Settling* happens before the queue of jobs is looked at, each time. It takes the tokens that a notify has ended and ends the waits whose time
+  is up; when both happened to one wait, whichever was first in runtime-core counts. A notify posts a request to the agent. Its handler spends the request and
+  marks the agent, before the tokens are taken: a notify that comes in between posts it again.
+- *Whose notify it was.* The edition resolves a waiter of the notifying agent inside `Atomics.notify`, and any other by a job.
+  runtime-core says of each token which it was. (Engines differ here; this one follows the edition.)
+- *A timeout of 0* is answered at once and is never queued, so no notify counts it.
+- *No image.* The memory and the place in the queue belong to a live cluster. A pending wait therefore holds its buffer, which refuses an image.
+- *The pump* waits while such a wait is not settled, and no longer than until the next deadline. One with no time left still looks at the
+  requests, so a host that only ever pumps without waiting is told of a notify too.
+
+**A refusal of the cluster's.** The memory limit of a cluster covers all its agents. When it refuses a compile or a kernel, the agent collects,
+sweeps the regions it no longer refers to, and tries once more before its host is asked. Only the agent that was refused collects, so garbage
+that another agent holds can still refuse it: a host that limits a cluster should leave room for that.
 
 ### Typed arrays in script
 

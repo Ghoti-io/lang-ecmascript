@@ -40,6 +40,7 @@
 #include "collection/registry.h"
 #include "collection/weak_ref.h"
 #include "collection/weak_table.h"
+#include "interp/async_waits.h"
 #include "interp/jobs.h"
 #include "object/islots.h"
 #include "object/namespace.h"
@@ -1106,6 +1107,35 @@ TEST(HeapImage, ASharedArrayBufferRefusesTheImage) {
   EXPECT_EQ(grheap_collect(a.heap), GRHEAP_OK);
   Image taken;
   EXPECT_EQ(take(a, &taken), GRHEAP_OK) << "and once it is gone, no more";
+}
+
+// A pending asynchronous wait is in a queue of the cluster's, and its promise would never be settled by an agent that was restored.
+TEST(HeapImage, APendingAsynchronousWaitRefusesTheImage) {
+  WorldConfig config = steady();
+  config.capabilities = GRCORE_CAPABILITY_SHARED_MEMORY;
+  World a(config);
+  Scope scope(a.agent);
+  {
+    Scope inner(a.agent);
+    GLECMA_Handle buffer = GLECMA_NO_HANDLE, arguments = GLECMA_NO_HANDLE, job = GLECMA_NO_HANDLE;
+    const GLECMA_Handle none = hold(a.agent, GLECMA_UNDEFINED);
+    GLECMA_BlockAnswer answer = GLECMA_BLOCK_OOM;
+    ASSERT_EQ(glecma_shared_buffer_create(a.agent, GLECMA_NO_HANDLE, 8, GLECMA_BLOCK_FIXED, &buffer, &answer, nullptr), GLECMA_OK);
+    ASSERT_EQ(answer, GLECMA_BLOCK_DONE);
+    ASSERT_EQ(glecma_slots_new(a.agent, 1, &arguments, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_async_waits_reserve(a.agent), GLECMA_OK);
+    ASSERT_EQ(glecma_job_new(a.agent, none, arguments, none, &job), GLECMA_OK);
+    // Its time is up already, and no program holds the buffer.
+    glecma_async_waits_add(a.agent, 1, 0, get(a.agent, job), GLECMA_UNDEFINED, get(a.agent, buffer));
+  }
+  EXPECT_EQ(grheap_collect(a.heap), GRHEAP_OK);
+  Image refused;
+  EXPECT_EQ(grheap_image_take(a.heap, nullptr, &refused.p), GRHEAP_ERR_INVALID);
+  glecma_async_waits_settle(a.agent);
+  EXPECT_FALSE(glecma_job_queue_empty(a.agent));
+  EXPECT_EQ(grheap_collect(a.heap), GRHEAP_OK);
+  Image taken;
+  EXPECT_EQ(take(a, &taken), GRHEAP_OK) << "what is left is a job like any other";
 }
 
 /* ---- The naming functions ----------------------------------------------------------------- */
