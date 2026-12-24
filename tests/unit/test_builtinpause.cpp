@@ -406,11 +406,15 @@ struct LongWalk {
   uint64_t intervals; ///< The poll intervals the walk is at least.
   const LongWalk * tortured = nullptr;
 };
-const LongWalk kRemoved = {"var m = new Set(); for (var i = 0; i < 9000; i++) m.add(i); for (i = 1; i < 6300; i++) m.delete(i); var w = m.values(); w.next();", "w.next().value", "6300", 1};
+const LongWalk kRemoved = {"var m = new Set(); for (var i = 0; i < 6100; i++) m.add(i); for (i = 1; i < 4200; i++) m.delete(i); var w = m.values(); w.next();", "w.next().value", "4200", 1};
 const LongWalk kCopied = {"var m = new Set(); for (var i = 0; i < 9000; i++) m.add(i);", "new Set(m).size", "9000", 2};
-const LongWalk kUnited = {"var m = new Set(); for (var i = 0; i < 9000; i++) m.add(i);", "m.union(m).size", "9000", 2};
-const LongWalk kWeakGrown = {"var m = new WeakMap(), k = []; for (var i = 0; i < 8192; i++) { k.push({}); m.set(k[i], i); }", "m.set(k, 1).get(k[8191])", "8191", 2};
-const LongWalk kRegistryGrown = {"var k = {}, r = new FinalizationRegistry(k.valueOf); for (var i = 0; i < 8192; i++) r.register(k, i);", "r.register(k, 1, k); r.unregister(k)", "true", 2};
+const LongWalk kUnited = {"var m = new Set(); for (var i = 0; i < 4200; i++) m.add(i);", "m.union(m).size", "4200", 2};
+const LongWalk kWeakGrown = {"var m = new WeakMap(), k = []; for (var i = 0; i < 4096; i++) { k.push({}); m.set(k[i], i); }", "m.set(k, 1).get(k[4095])", "4095", 1};
+const LongWalk kRegistryGrown = {"var k = {}, r = new FinalizationRegistry(k.valueOf); for (var i = 0; i < 4096; i++) r.register(k, i);", "r.register(k, 1, k); r.unregister(k)", "true", 1};
+// 4,200 keys are past the interval of 4,096 as 5,000 are, and each is a string of its own that the operation makes.
+const LongWalk kKeysOfElements = {"var a = s.slice(0, 4200).split('');", "Reflect.ownKeys(a).length", "4201", 2};
+const LongWalk kKeysOfText = {"var a = new String(s.slice(0, 4200)); a.z = 1;", "var k = Reflect.ownKeys(a); k.length + k[4199] + k[4200] + k[4201]",
+    "42024199lengthz", 1};
 const LongWalk long_walks[] = {
     {"var a = s.slice(0, 9000).split('');", "a.length = 0; a.length + '/' + (0 in a)", "0/false", 2},
     {"var a = s.slice(0, 9000).split('');", "a.length = 5; a.join('') + a[5]", "11111undefined", 2},
@@ -425,7 +429,7 @@ const LongWalk long_walks[] = {
         "[Reflect.defineProperty(a, 'length', {value: 7, writable: false}), a.length,"
         " Object.getOwnPropertyDescriptor(a, 'length').writable].join()", "true,7,false", 2},
     {"var a = s.slice(0, 9000).split(''), n = 0;", "a.length = {valueOf() { n++; return 2; }}; a.length + '/' + n", "2/2", 2},
-    {"var a = s.slice(0, 5000).split('');", "Reflect.ownKeys(a).length", "5001", 2},
+    {"var a = s.slice(0, 5000).split('');", "Reflect.ownKeys(a).length", "5001", 2, &kKeysOfElements},
     // Indices added out of order, which are sorted.
     {"var a = {}; for (var i = 4200; i > 0; i--) { a[i * 700000] = i; } a.z = 1; a[Symbol.iterator] = 1; a[4294967295] = 1;",
         "var k = Reflect.ownKeys(a); for (var i = 0; i < 4200 && k[i] === String((i + 1) * 700000); i++) {}"
@@ -482,7 +486,7 @@ const LongWalk long_walks[] = {
     {"var a = [], n = 0; for (var i = 4500; i > 0; i--) { a[i * 400000] = i; } delete a[400000];", "a.indexOf(4500)", "1800000000", 1},
     {"var a = [], n = 0; for (var i = 4500; i > 0; i--) { a[i * 400000] = i; } delete a[400000];", "a.lastIndexOf(2)", "800000", 1},
     {"var a = new String(s.slice(0, 5000)); a.z = 1;", "var k = Reflect.ownKeys(a); k.length + k[4999] + k[5000] + k[5001]",
-        "50024999lengthz", 1},
+        "50024999lengthz", 1, &kKeysOfText},
 };
 
 const LongWalk & long_walk(size_t i) {
@@ -500,37 +504,48 @@ WorldConfig long_walk_config() {
 class LongWalkPolls : public ::testing::TestWithParam<size_t> {};
 INSTANTIATE_TEST_SUITE_P(Each, LongWalkPolls, ::testing::Range(size_t{0}, std::size(long_walks)));
 
+// A machine in which the setup of a row has run, for its operation to be run in copies of: once, since where every allocation collects the setup
+// is most of the time.
+Copies<Machine> set_up(const LongWalk & row) {
+  return Copies<Machine>([&row] {
+    auto m = std::make_unique<Machine>(long_walk_config());
+    const Ran r = m->Run(kLongText + row.setup);
+    EXPECT_EQ(r.result, GRCORE_OK) << row.setup;
+    return m;
+  });
+}
+
 TEST_P(LongWalkPolls, TheWorkIsPolledAndAPauseIsKept) {
-  Copies<Machine> machines = machine_copies(long_walk_config());
   const LongWalk & row = long_walk(GetParam());
-  const std::string source = kLongText + row.setup;
-  const Outcome before = run(machines, source, 0, false);
-  const Outcome base = run(machines, source + row.operation, 0, false);
+  Copies<Machine> machines = set_up(row);
+  const Outcome before = run(machines, "0;", 0, false);
+  const Outcome base = run(machines, row.operation, 0, false);
   EXPECT_EQ(base.text, std::string("value ") + row.answer) << row.operation;
   EXPECT_GE(base.runtime_polls, before.runtime_polls + row.intervals) << row.operation << " walks without a poll";
-  const Outcome paused = run(machines, source + row.operation, 1, false);
+  const Outcome paused = run(machines, row.operation, 1, false);
   EXPECT_EQ(paused.text, base.text) << row.operation;
-  EXPECT_GE(paused.deferred_pauses, before.runtime_polls + row.intervals) << row.operation;
+  EXPECT_GE(paused.deferred_pauses, before.deferred_pauses + row.intervals) << row.operation;
   EXPECT_EQ(paused.fuel, base.fuel) << row.operation;
 }
 
 TEST_P(LongWalkPolls, ATerminateRequestEndsItInside) {
-  Copies<Machine> machines = machine_copies(long_walk_config());
   const LongWalk & row = long_walk(GetParam());
-  const std::string source = kLongText + row.setup;
-  const uint64_t before = run(machines, source, 1u << 30, false).polls;
-  expect_ended_inside(machines, source + row.operation, before + (row.intervals + 1) / 2);
+  Copies<Machine> machines = set_up(row);
+  const uint64_t before = run(machines, "0;", 1u << 30, false).polls;
+  expect_ended_inside(machines, row.operation, before + (row.intervals + 1) / 2);
 }
 
 // A long loop over a built-in is charged by its work, and pausing and resuming it at every poll neither adds to nor
 // drops from the charge: the same program is charged the same fuel, paused or not.
 TEST_P(BuiltinPauseEvery, ALongBuiltInLoopIsChargedAndResumesToTheSameResult) {
   Copies<Machine> machines = machine_copies();
+  // Fewer turns where each allocation collects; the loop is still charged for more than it is asked about.
+  const std::string pushes = tortured() ? "600" : "3000", parts = tortured() ? "80" : "400";
   const std::string source =
-      "var a = []; for (var i = 0; i < 3000; i++) { a.push(i); } var n = 0; var o = {toString() { n++; return 'x'; }};"
-      " var parts = []; for (var j = 0; j < 400; j++) { parts.push(o); } parts.join('').length + '/' + n + '/' + a.length;";
+      "var a = []; for (var i = 0; i < " + pushes + "; i++) { a.push(i); } var n = 0; var o = {toString() { n++; return 'x'; }};"
+      " var parts = []; for (var j = 0; j < " + parts + "; j++) { parts.push(o); } parts.join('').length + '/' + n + '/' + a.length;";
   const Outcome base = run(machines, source, 0, false);
-  EXPECT_EQ(base.text, "value 400/400/3000");
+  EXPECT_EQ(base.text, "value " + parts + "/" + parts + "/" + pushes);
   EXPECT_GT(base.fuel, 100u) << "a long loop is charged";
   const Outcome paused = run(machines, source, GetParam(), false);
   EXPECT_EQ(paused.text, base.text);

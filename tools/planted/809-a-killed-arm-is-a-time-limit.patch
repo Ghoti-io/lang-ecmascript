@@ -1,0 +1,11 @@
+--- a/tools/run-gtest-full.sh
++++ b/tools/run-gtest-full.sh
+@@ -150,7 +150,7 @@
+ statuses=("${PIPESTATUS[@]}")
+ ran=$(( SECONDS - started ))
+ # 137 is the limit's own kill of a binary that would not stop, or, before the limit, somebody else's: most often the system's, for memory.
+-if (( statuses[0] == 137 && (limit == 0 || ran < limit) )); then
++if (( statuses[0] == 137 && limit == 0 )); then
+     printf 'run-gtest-full: KILLED: %s was killed by signal 9 after %s s, which is not its time limit; memory is the usual cause\n' "$1" "$ran" >&2
+     exit 137
+ fi

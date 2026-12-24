@@ -319,6 +319,9 @@ VALGRIND_TIMEOUT ?= 14400
 # A torture arm collects at every point. The long suites are cut into shards (TORTURE_SHARDS_<suite>) so that no arm comes
 # near this limit; an arm that reaches it hangs, or its suite has grown and wants more shards.
 TORTURE_TIMEOUT ?= 1800
+# Suites with a single test, which no shard divides, that comes near it. The limit ends a hang; it does not choose what is tested.
+TORTURE_TIMEOUT_testBuiltinpause := 7200
+TORTURE_TIMEOUT_testRealm := 7200
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
 ECMALIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
@@ -951,7 +954,8 @@ TORTURE_ENV_CLEAN := env -u GRHEAP_TORTURE -u GRHEAP_VERIFY -u GRHEAP_RELOCATE -
 # TORTURE_SHARDS_<suite> cuts a long suite into that many arms, each running its share of the tests; together they run
 # every test once, and the collection points they report are checked together.
 TORTURE_SHARDS_testRun := 24
-TORTURE_SHARDS_testBuiltinpause := 32
+TORTURE_SHARDS_testBuiltinpause := 96
+TORTURE_SHARDS_testKernels := 8
 TORTURE_SHARDS_testProxy := 8
 TORTURE_SHARDS_testAdversarial := 16
 TORTURE_SHARDS_testIterator := 4
@@ -990,7 +994,7 @@ ARM_LIBPATH_mark = $(TEST_LD_PATH)
 define GRANULE_ARM
 .PHONY: arm-$(1)-$(2)-$(3)-$(4)
 arm-$(1)-$(2)-$(3)-$(4): $(APP_DIR)/$(3)$(EXE_EXTENSION)
-	@$$(TORTURE_ENV_CLEAN) $$(call granule-env,$(2)) $$(ARM_ENV_$(1)) GTEST_FULL_TIMEOUT=$$$${GTEST_FULL_TIMEOUT:-$$(TORTURE_TIMEOUT)} GLECMA_TEST_GC_REPORT=$$(ARM_DIR)/$(1)-$(2)-$(3)-$(4).report \
+	@$$(TORTURE_ENV_CLEAN) $$(call granule-env,$(2)) $$(ARM_ENV_$(1)) GTEST_FULL_TIMEOUT=$$$${GTEST_FULL_TIMEOUT:-$$(or $$(TORTURE_TIMEOUT_$(3)),$$(TORTURE_TIMEOUT))} GLECMA_TEST_GC_REPORT=$$(ARM_DIR)/$(1)-$(2)-$(3)-$(4).report \
 		LD_LIBRARY_PATH="$$(ARM_LIBPATH_$(1))" tools/run-arm.sh $$(ARM_DIR)/$(1)-$(2)-$(3)-$(4).log $(call arm-shard-word,$(3),$(4)) $$<
 
 endef

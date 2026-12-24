@@ -752,3 +752,5 @@
 789|a-request-met-in-a-job-is-slept-on|the pump waits though a poll inside a job has spent the host's request|789-a-request-met-in-a-job-is-slept-on.patch|test-quiet
 793|a-pending-wait-lets-its-buffer-go|a pending asynchronous wait does not hold its buffer, so a heap with one can be taken as an image that loses it|793-a-pending-wait-lets-its-buffer-go.patch|test-quiet
 790|work-is-taken-for-waiting|the test host ends a script that has worked for as long as a pair may wait|790-work-is-taken-for-waiting.patch|check-test262-host
+808|cleanup-waits-for-the-next-run|The drain looks for cleanup jobs only where no job has run, so targets that die in a run with jobs wait for the next|808-cleanup-waits-for-the-next-run.patch|test-quiet
+809|a-killed-arm-is-a-time-limit|An arm the system killed for memory is reported as one that ran past its time limit|809-a-killed-arm-is-a-time-limit.patch|check-gtest-full

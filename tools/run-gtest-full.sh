@@ -8,6 +8,8 @@
 # means no limit). A binary that runs past it is stopped and reported as
 # "run-gtest-full: TIMEOUT", exit status 124, so a hang fails its gate loudly
 # instead of blocking it, and a planted defect that hangs counts as caught.
+# A binary killed before the limit (the system does so when memory runs out) is
+# reported as "run-gtest-full: KILLED", exit status 137.
 #
 # GTEST_FULL_SHARD="i/n" runs shard i (from 0) of n: the caller then runs every
 # shard of 0 to n-1, which is the whole suite once. It is the only way to run
@@ -92,7 +94,12 @@ if [[ ${1:-} == --selftest ]]; then
         printf 'run-gtest-full: planted hang was not stopped and reported\n' >&2
         exit 1
     fi
-    printf 'run-gtest-full: selection, shard, zero-case, all-skipped, named-skip and hang controls passed\n'
+    killed=$("$0" bash -c 'kill -9 $$' 2>&1)
+    if [[ $? -ne 137 || "$killed" != *"run-gtest-full: KILLED"* || "$killed" == *TIMEOUT* ]]; then
+        printf 'run-gtest-full: a binary killed before its time limit was not reported as killed\n' >&2
+        exit 1
+    fi
+    printf 'run-gtest-full: selection, shard, zero-case, all-skipped, named-skip, hang and kill controls passed\n'
     exit 0
 fi
 
@@ -132,6 +139,7 @@ if [[ ${GTEST_FULL_TEST_LD_PRELOAD+x} ]]; then
     child_preload=(LD_PRELOAD="$GTEST_FULL_TEST_LD_PRELOAD")
 fi
 
+started=$SECONDS
 "${watch[@]}" env -u GTEST_FULL_TEST_LD_PRELOAD -u GTEST_FULL_TIMEOUT \
     -u GTEST_FILTER -u GTEST_TOTAL_SHARDS -u GTEST_SHARD_INDEX \
     -u GTEST_SHARD_STATUS_FILE \
@@ -140,6 +148,12 @@ fi
     "${child_preload[@]}" \
     "$@" --gtest_brief=0 --gtest_color=no --gtest_filter='*' 2>&1 | tee "$output"
 statuses=("${PIPESTATUS[@]}")
+ran=$(( SECONDS - started ))
+# 137 is the limit's own kill of a binary that would not stop, or, before the limit, somebody else's: most often the system's, for memory.
+if (( statuses[0] == 137 && (limit == 0 || ran < limit) )); then
+    printf 'run-gtest-full: KILLED: %s was killed by signal 9 after %s s, which is not its time limit; memory is the usual cause\n' "$1" "$ran" >&2
+    exit 137
+fi
 if (( limit > 0 && (statuses[0] == 124 || statuses[0] == 137) )); then
     printf 'run-gtest-full: TIMEOUT: %s ran past its limit of %s s (GTEST_FULL_TIMEOUT) and was stopped\n' "$1" "$limit" >&2
     exit 124

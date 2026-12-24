@@ -383,15 +383,19 @@ TEST(PromiseHost, ACleanupJobIsTheHostsToEnqueue) {
   const std::string forget = "(function () { var a = 1, b = 2, c = 3, d = 4, e = 5, f = 6; return a + b + c + d + e + f; })();";
   EXPECT_EQ(h.Heard("var LOG = [], R = new FinalizationRegistry(function (v) { 'use strict'; LOG.push(v, this === undefined, arguments.length); }),"
                     " S = new OTHER.FinalizationRegistry(function (v) { LOG.push(v); });"
-                    " (function () { R.register({}, 1); R.register({}, 2); S.register({}, 3); })();", {"make", "cleanup"}), "make make");
-  h.Heard(forget, {});
-  collect(h.m.w);
+                    " var held = [{}, {}, {}]; R.register(held[0], 1); R.register(held[1], 2); S.register(held[2], 3); 0;", {"make", "cleanup"}), "make make");
+  // The targets live until they are let go of here, and are then found by whichever run comes after the collection that cleared them: the
+  // second, or the first when every allocation collects.
+  const auto let_go = [&](std::initializer_list<const char *> kinds) {
+    const std::string first = h.Heard("held = undefined; " + forget, kinds);
+    collect(h.m.w);
+    const std::string second = h.Heard(forget, kinds);
+    return first.empty() || second.empty() ? first + second : first + " | " + second;
+  };
   h.keep_jobs = true;
-  EXPECT_EQ(h.Heard(forget, {"cleanup", "enter", "leave"}), "cleanup:first cleanup:second");
-  EXPECT_EQ(h.Heard("(function () { R.register({}, 4); })();", {"cleanup"}), "");
-  h.Heard(forget, {});
-  collect(h.m.w);
-  EXPECT_EQ(h.Heard(forget, {"cleanup"}), "") << "each has a job already";
+  EXPECT_EQ(let_go({"cleanup", "enter", "leave"}), "cleanup:first cleanup:second");
+  EXPECT_EQ(h.Heard("held = {}; R.register(held, 4); 0;", {"cleanup"}), "");
+  EXPECT_EQ(let_go({"cleanup"}), "") << "each has a job already";
   GLECMA_Agent * a = h.m.w.agent;
   h.keep_jobs = false;
   for (uint32_t i = 0; i < h.job_count; i++) {
@@ -401,6 +405,24 @@ TEST(PromiseHost, ACleanupJobIsTheHostsToEnqueue) {
   }
   EXPECT_EQ(h.Heard("0;", {"cleanup", "enter", "leave"}), "enter1 leave1 enter1 leave1 enter1 leave1 enter2 leave2");
   EXPECT_EQ(Eval(h.m, "LOG.join();"), "1,true,1,2,true,1,4,true,1,3");
+}
+
+// Targets that die in the very run that registered them: its queue is emptied first, then the cleanup jobs are enqueued, a registry's one, in the
+// order the registries were made, and each callback runs once, in the order of registration. A collection when the promise job is entered
+// makes them die there; where every allocation collects they are dead before.
+TEST(PromiseHost, TargetsThatDieInTheFirstRunAreCleanedUpAtItsEnd) {
+  Host h;
+  h.on_enter = [&] { collect(h.m.w); };
+  EXPECT_EQ(h.Heard("var LOG = [], R = new FinalizationRegistry(function (v) { LOG.push(v); }),"
+                    " S = new OTHER.FinalizationRegistry(function (v) { LOG.push(v); });"
+                    " (function () { S.register({}, 1); R.register({}, 2); R.register({}, 3); S.register({}, 4); })();"
+                    " (function () { var a = 1, b = 2, c = 3, d = 4, e = 5, f = 6; return a + b + c + d + e + f; })();"
+                    " Promise.resolve().then(function () { LOG.push('job'); }); 0;", {"cleanup", "enter", "leave"}),
+      "enter3 leave3 cleanup:first cleanup:second enter1 leave1 enter1 leave1 enter2 leave2 enter2 leave2");
+  EXPECT_EQ(Eval(h.m, "LOG.join();"), "job,2,3,1,4");
+  h.on_enter = nullptr;
+  collect(h.m.w);
+  EXPECT_EQ(h.Heard("0;", {"cleanup", "enter", "leave"}), "") << "nothing is cleaned up twice";
 }
 
 // ClearKeptObjects runs when the script has ended and when each job has, so nothing one of them kept is kept in the next.

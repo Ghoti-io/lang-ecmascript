@@ -270,6 +270,11 @@ struct Row {
   uint64_t units = 0, fuel_budget = 0;
 };
 
+// The entries of a weak collection's row where each allocation collects: the setup makes an object for each, so its time grows with the square
+// of them. Enough to pass the poll interval once, as the row does five times.
+constexpr uint64_t kTorturedWeakEntries = 5000;
+static_assert(kTorturedWeakEntries > GLECMA_KERNEL_POLL_INTERVAL);
+
 std::vector<Row> rows() {
   std::vector<Row> out;
   std::ifstream file("tests/data-kernels.tsv");
@@ -287,6 +292,9 @@ std::vector<Row> rows() {
     std::getline(f, b, '\t');
     r.units = std::stoull(a);
     r.fuel_budget = std::stoull(b);
+    if (r.operand == "weak_entries" && tortured()) {
+      r.units = std::min(r.units, kTorturedWeakEntries);
+    }
     out.push_back(r);
   }
   return out;
@@ -717,6 +725,22 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
   s.emit(GLECMA_OP_Return, {7});
 }
 
+// The rows in parts, each a test of its own, so that the arms of a long run can share them. Neighbors, which are often as long as each other, are in
+// different parts; every row is in one.
+constexpr size_t kRowParts = 16;
+std::vector<Row> part_of_rows(size_t part) {
+  const std::vector<Row> all = rows();
+  std::vector<Row> out;
+  for (size_t i = part; i < all.size(); i += kRowParts) {
+    out.push_back(all[i]);
+  }
+  EXPECT_FALSE(out.empty());
+  return out;
+}
+
+class KernelRows : public ::testing::TestWithParam<size_t> {};
+INSTANTIATE_TEST_SUITE_P(Part, KernelRows, ::testing::Range(size_t{0}, kRowParts));
+
 }  // namespace
 
 // Every kernel has a row and every row a kernel (the check-kernels script also gates this on the source tree).
@@ -737,8 +761,8 @@ TEST(Kernels, EveryKernelHasARowAndEveryRowAKernel) {
 
 // Each row, under a tiny fuel scope: a verdict, and the fuel charged past the scope's budget at most one
 // interval's worth, however many units the operand has.
-TEST(Kernels, EveryRowGivesAVerdictUnderATinyFuelScope) {
-  for (const Row & row : rows()) {
+TEST_P(KernelRows, EachGivesAVerdictUnderATinyFuelScope) {
+  for (const Row & row : part_of_rows(GetParam())) {
     uint32_t number = glecma_kernel_find(row.id.c_str());
     ASSERT_NE(number, UINT32_MAX) << row.id;
     const GLECMA_KernelInfo * info = glecma_kernel_info(number);
@@ -765,8 +789,8 @@ TEST(Kernels, EveryRowGivesAVerdictUnderATinyFuelScope) {
 
 // Each row under a memory budget below what is held: a verdict, and nothing allocated (the kernel is refused,
 // changes nothing, and the allocation poll decides).
-TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
-  for (const Row & row : rows()) {
+TEST_P(KernelRows, EachGivesAVerdictUnderASmallMemoryBudget) {
+  for (const Row & row : part_of_rows(GetParam())) {
     uint32_t number = glecma_kernel_find(row.id.c_str());
     ASSERT_NE(number, UINT32_MAX) << row.id;
     const GLECMA_KernelInfo * info = glecma_kernel_info(number);
@@ -853,8 +877,9 @@ TEST(Kernels, AStringKernelStopsWithinItsBoundOnTextAtTheCap) {
     Asm s(8);
     row_unit(s, number, row);
     GLECMA_Handle record = r.install(s), big = GLECMA_NO_HANDLE;
-    const uint64_t cap = glecma_agent_option(r.w.agent, GLECMA_OPTION_STRING_UNITS);
-    ASSERT_EQ(cap, (UINT64_C(1) << 30) - 1u);
+    // Where a collection moves everything it would write gigabytes at each, which says nothing of the kernel: 4,096 intervals do there.
+    const uint64_t cap = tortured() ? UINT64_C(1) << 24 : glecma_agent_option(r.w.agent, GLECMA_OPTION_STRING_UNITS);
+    ASSERT_EQ(glecma_agent_option(r.w.agent, GLECMA_OPTION_STRING_UNITS), (UINT64_C(1) << 30) - 1u);
     ASSERT_EQ(glecma_string_new_space(r.w.agent, static_cast<size_t>(cap), wide, &big, nullptr), GLECMA_OK) << row.id;
     uint64_t scope = 0;
     ASSERT_EQ(grcore_context_fuel_scope_open(r.w.ctx, row.fuel_budget, GRCORE_SCOPE_POLICY_UNWIND, &scope), GRCORE_OK);

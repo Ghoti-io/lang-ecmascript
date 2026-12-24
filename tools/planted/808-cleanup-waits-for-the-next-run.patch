@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -2381,7 +2381,7 @@
+     glecma_clear_kept_objects(agent); // the script, or the job before this one, has ended
+     if (glecma_job_queue_empty(agent)) {
+       // The cleanup jobs come after every other (clause 9.9.4.1 leaves the time to the host).
+-      if (glecma_registry_scan(agent) != GLECMA_OK) {
++      if (!r->in->draining && glecma_registry_scan(agent) != GLECMA_OK) {
+         return end_out_of_memory(r);
+       }
+       if (glecma_job_queue_empty(agent)) {
