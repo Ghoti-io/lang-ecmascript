@@ -736,3 +736,8 @@
 784|a-shared-compare-exchange-is-two-steps|a compare-exchange of shared memory is a load and then a store, so an update of another agent between them is lost|784-a-shared-compare-exchange-is-two-steps.patch|test-quiet
 733|the-pump-waits-before-its-first-drain|the pump looks at the clock and waits before it has run the jobs that are queued|733-the-pump-waits-before-its-first-drain.patch|test-quiet
 791|the-pump-looks-at-the-queue-alone|a pump with no job queued goes to sleep without looking for the cleanup jobs of the registries|791-the-pump-looks-at-the-queue-alone.patch|test-quiet
+626|a-request-is-taken-for-the-timeout|an agent that a request wakes from Atomics.wait answers that its time is up, and never sleeps again|626-a-request-is-taken-for-the-timeout.patch|test-quiet
+627|a-wake-starts-the-timeout-again|Atomics.wait counts its whole timeout anew after a pause or a wake|627-a-wake-starts-the-timeout-again.patch|test-quiet
+786|a-woken-agent-queues-again|an agent that a request wakes from Atomics.wait leaves the queue and enters it again, behind the others and deaf in between|786-a-woken-agent-queues-again.patch|test-quiet
+787|an-ended-run-waits-for-ever|a run that is ended in Atomics.wait leaves the agent marked as waiting, so it can never wait again|787-an-ended-run-waits-for-ever.patch|test-quiet
+792|a-request-in-a-wait-clears-the-kept-objects|a request that wakes an agent in Atomics.wait lets go of the targets the job has looked at|792-a-request-in-a-wait-clears-the-kept-objects.patch|test-quiet

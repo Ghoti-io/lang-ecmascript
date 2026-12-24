@@ -1014,6 +1014,10 @@ GLECMA_FUNCTION(ATOMICS_COMPARE_EXCHANGE, AT, DATA, UNIT, ATOMICS, "compareExcha
     NONE, 0, NONE, NO, NULL, NULL)
 GLECMA_FUNCTION(ATOMICS_IS_LOCK_FREE, AT, DATA, UNIT, ATOMICS, "isLockFree", "isLockFree", 1, WC, builtin_atomics_is_lock_free,
     NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_WAIT, AT, DATA, UNIT, ATOMICS, "wait", "wait", 4, WC, builtin_atomics_wait,
+    NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_NOTIFY, AT, DATA, UNIT, ATOMICS, "notify", "notify", 3, WC, builtin_atomics_notify,
+    NONE, 0, NONE, NO, NULL, NULL)
 GLECMA_VALUE(AT, ATOMICS, "@@toStringTag", C, STRING("Atomics"), NULL, NULL)
 
 /* ---- The typed arrays (clause 23.2) ----------------------------------------------------------------------------- */

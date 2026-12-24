@@ -6298,6 +6298,33 @@ function builtin_atomics_compare_exchange(thisv, newTarget, callee, data, args, 
   return %atomics_compare_exchange(ta, i, before, %Routine("atomics_value", ta, replacement));
 }
 
+// The same for what an agent waits on: an Int32Array or BigInt64Array, and over a SharedArrayBuffer when `shared`.
+function _routine_atomics_wait_index(ta, index, shared) {
+  const length = %atomics_wait_length(ta, shared);
+  const i = %Routine("to_index", index);
+  if (i >= length) {
+    %Throw("INDEX_OUT_OF_RANGE");
+  }
+  return i;
+}
+
+// Atomics.wait (clause 25.4.14): DoWait with ~sync~.
+function builtin_atomics_wait(thisv, newTarget, callee, data, args, ta, index, value) {
+  const timeout = %Ordinary("ListLength", args) > 3 ? %Ordinary("ListGet", args, 3) : undefined;
+  const i = %Routine("atomics_wait_index", ta, index, true);
+  const v = %Routine("atomics_value", ta, value);
+  const q = +timeout;
+  const end = %atomics_wait(ta, i, v, q !== q ? 1 / 0 : q > 0 ? q : 0, undefined);
+  return end === 0 ? "ok" : end === 1 ? "not-equal" : "timed-out";
+}
+
+// Atomics.notify (clause 25.4.15).
+function builtin_atomics_notify(thisv, newTarget, callee, data, args, ta, index, count) {
+  const i = %Routine("atomics_wait_index", ta, index, false);
+  const c = count === undefined ? 1 / 0 : %math_trunc(+count) || 0;
+  return %atomics_notify(ta, i, c > 0 ? c : 0);
+}
+
 // Atomics.isLockFree (clause 25.4.8).
 function builtin_atomics_is_lock_free(thisv, newTarget, callee, data, args, size) {
   return %atomics_is_lock_free(%math_trunc(+size) || 0);

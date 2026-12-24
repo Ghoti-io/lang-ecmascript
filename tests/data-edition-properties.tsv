@@ -616,9 +616,9 @@ clause	owner	key	role	attrs	length	group	status
 25.4.10	Atomics	or	DATA	WC	3	AT	built
 25.4.11	Atomics	store	DATA	WC	3	AT	built
 25.4.12	Atomics	sub	DATA	WC	3	AT	built
-25.4.13	Atomics	wait	DATA	WC	4	AT	pending
+25.4.13	Atomics	wait	DATA	WC	4	AT	built
 25.4.14	Atomics	waitAsync	DATA	WC	4	AT	pending
-25.4.15	Atomics	notify	DATA	WC	3	AT	pending
+25.4.15	Atomics	notify	DATA	WC	3	AT	built
 25.4.16	Atomics	xor	DATA	WC	3	AT	built
 25.4.17	Atomics	@@toStringTag	DATA	C	-	AT	built
 25.5.1	JSON	isRawJSON	DATA	WC	1	J	pending

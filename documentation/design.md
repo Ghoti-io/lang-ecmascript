@@ -5398,6 +5398,21 @@ its buffer, and does one operation.
 - *A lock.* `Atomics.isLockFree(8)` is false where eight bytes take a lock (32-bit PowerPC). The narrower operations do not take
   it; the memory model promises nothing about a race between operations of different widths.
 
+**Waiting.** `Atomics.wait` is an incremental kernel that sleeps instead of working. Its first call makes all it needs, enters the queue
+of the place, and sleeps in runtime-core (`grcore_wait`), where the comparison and the queueing are one step under the region's mutex.
+
+- *A request ends the sleep and not the wait.* The kernel answers that there is more to do, the loop that drives it polls, and the kernel
+  sleeps again. All that time the agent keeps its place in the queue, so a notify that comes while the run is paused is
+  found when it is resumed, and an agent that is woken for any other reason is still ahead of those that came later.
+- *The deadline* is fixed at the first call. A pause is part of the timeout, and a wait never ends before it.
+- *The end of a run* takes the agent out of the queue.
+- *A collection in the wait* is one in the middle of a job: the kept objects stay, and a cleanup job for what has died comes after the script.
+- *Nesting.* Code that runs while the agent is in the queue (a debugger's evaluation in a pause) cannot wait: a TypeError.
+- *An agent that may not block* gets a TypeError after every conversion, whatever the element holds. The context's right to
+  block is the edition's [[CanBlock]].
+
+`Atomics.notify` wakes the oldest first, at a cost that depends on how many it wakes.
+
 ### Typed arrays in script
 
 The twelve constructors are one unit, `builtin_typed_array_constructor`, whose `data` is the element type. `src/buffer/kinds.def` is the

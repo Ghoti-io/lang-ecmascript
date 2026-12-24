@@ -48,7 +48,7 @@ INFRA = {'glecma_kernel_work', 'glecma_charge_and_poll', 'charge_and_poll', 'str
 # reports its work through it.
 SHARED = {'kernel_array.c': {'array_work', 'seek', 'run_of', 'put'},
           'str.c': {'copy_polled', 'concat_shared'}, 'table.c': {'settle', 'glecma_map_table_find'}, 'kernel_global.c': {'transform', 'transform_work'}, 'kernel_bigint.c': {'incremental'},
-          'kernel_object.c': {'element_work'}, 'kernel_buffer.c': {'buffer_work', 'copy_bytes', 'conversion_run'}, 'kernel_typedarray.c': {'sort_put_back', 'sort_bytes', 'sort_passes'}, 'kernel_number.c': {'report_units'}, 'kernel_unicode.c': {'incremental'}, 'kernel_codec.c': {'incremental'},
+          'kernel_object.c': {'element_work'}, 'kernel_buffer.c': {'buffer_work', 'copy_bytes', 'conversion_run'}, 'kernel_typedarray.c': {'sort_put_back', 'sort_bytes', 'sort_passes'}, 'kernel_number.c': {'report_units'}, 'kernel_unicode.c': {'incremental'}, 'kernel_codec.c': {'incremental'}, 'kernel_atomics.c': {'incremental'},
           'kernel_collection.c': {'collection_work', 'keyed', 'weak_keyed', 'iterator_next'}, 'kernel_weak.c': {'weak_work', 'on_registry'},
           'kernel_string.c': {'string_work', 'put', 'put_repeated', 'find_lone', 'search_work', 'search_next', 'split_append'}}
 UNITS = {'ELEMENTS', 'STRING_CODE_UNITS', 'BYTES', 'BITS', 'SOURCE_CODE_UNITS', 'NONE'}

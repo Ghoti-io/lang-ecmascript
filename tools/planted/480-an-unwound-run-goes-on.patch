@@ -5,6 +5,6 @@
      // dropped by whatever comes next, the next prepare or a run made without one. They are not dropped here, because
      // dropping them inside the run ends a fuel scope's unwind, and core then finds no unwind to report.
 -    r->in->dead_frames = grcore_stack_frame_count(r->stack) != 0;
+     agent->waiting = false; // core took the place in the queue back
      drop_script_exception(agent); // a limit ended the drain (its own end has taken the exception)
      if (grcore_context_unwind_result(r->context) != GRCORE_ERR_GUEST) {
-       // The exception a throw was carrying when the limit came is not the run's result, and would block the next run.

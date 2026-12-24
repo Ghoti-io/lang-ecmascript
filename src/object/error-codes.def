@@ -192,3 +192,7 @@ GLECMA_ECODE(SHARED_MEMORY, 0x50D, TYPE, "the host has not allowed shared memory
 GLECMA_ECODE(SHARED_BUFFER_SHRINK, 0x50E, RANGE, "a shared buffer cannot be made shorter")
 GLECMA_ECODE(SHARED_BUFFER_SPECIES, 0x50F, TYPE, "the species constructor's buffer is too short, or the same memory")
 GLECMA_ECODE(ATOMICS_ARRAY, 0x510, TYPE, "a typed array of integers is required")
+GLECMA_ECODE(ATOMICS_WAIT_ARRAY, 0x511, TYPE, "an Int32Array or a BigInt64Array is required")
+GLECMA_ECODE(ATOMICS_NOT_SHARED, 0x512, TYPE, "an array over a SharedArrayBuffer is required")
+GLECMA_ECODE(ATOMICS_MAY_NOT_BLOCK, 0x513, TYPE, "this agent may not block")
+GLECMA_ECODE(ATOMICS_WAIT_NESTED, 0x514, TYPE, "this agent is waiting already")

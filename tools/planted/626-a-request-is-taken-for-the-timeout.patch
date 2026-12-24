@@ -1,0 +1,12 @@
+--- a/src/interp/kernel_atomics.c
++++ b/src/interp/kernel_atomics.c
+@@ -361,8 +361,7 @@
+     r = grcore_wait_continue(agent->context, time_left(agent, deadline), &outcome);
+   }
+   if (r == GRCORE_OK && outcome == GRCORE_WAIT_REQUEST) {
+-    call->result = progress;
+-    return GLECMA_KSTATUS_MORE;
++    outcome = GRCORE_WAIT_TIMED_OUT;
+   }
+   agent->waiting = false;
+   if (r != GRCORE_OK) {

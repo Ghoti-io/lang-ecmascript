@@ -224,6 +224,9 @@ struct GLECMA_Agent {
     int handles_kind;
     bool hit_block; ///< The fault that fired refused a data block's bytes, which is an answer script can catch.
   } fault;
+  /** The agent is in the queue of an Atomics.wait that a request interrupted, or blocked in one. False when no run is under
+   *  way: the end of a run takes its place in the queue back. */
+  bool waiting;
   /** The clock a test put in place of the machine's (glecma_agent_set_clock). */
   struct {
     int64_t (*read)(void * user);

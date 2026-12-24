@@ -166,6 +166,9 @@ kernel atomics_load	pure	the answer's room is had, and then the element is read
 kernel atomics_store	last	the answer's handle is made before the element is written
 kernel atomics_modify	last	the answer's handle, and its BigInt, are made before the operation, which then fills them
 kernel atomics_compare_exchange	last	the answer's handle, and its BigInt, are made before the operation, which then fills them
+kernel atomics_wait_length	pure	reads its operands and makes one result
+kernel atomics_wait	last	the progress and the answer's handle are made before the agent enters the queue; a later call refused its handle leaves it queued
+kernel atomics_notify	last	the answer's handle is made before a waiter is woken
 kernel atomics_is_lock_free	pure	reads its operand and makes one result
 kernel buffer_length	pure	reads its operands and makes one result
 kernel buffer_max_length	pure	reads its operands and makes one result

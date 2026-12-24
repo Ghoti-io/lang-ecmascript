@@ -752,7 +752,9 @@ TEST(Kernels, EveryRowGivesAVerdictUnderATinyFuelScope) {
     GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
     GRCORE_Result res = r.run(record, &outcome, big);
     uint64_t used = grcore_context_fuel_used(r.w.ctx);
-    if (info->kind != GLECMA_KCLASS_BOUNDED) {
+    if (row.operand == "sleeper") {
+      EXPECT_EQ(res, GRCORE_OK) << row.id << ": it did work";
+    } else if (info->kind != GLECMA_KCLASS_BOUNDED) {
       EXPECT_EQ(res, GRCORE_ERR_LIMIT) << row.id << ": not stopped by the scope";
       EXPECT_LE(used, row.fuel_budget + GLECMA_KERNEL_FUEL_PER_POLL + 16u) << row.id;
     }

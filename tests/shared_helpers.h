@@ -15,12 +15,47 @@
 
 #include <ghoti.io/runtime-core/b/region.h>
 
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 namespace glecma_test {
+
+// Ends the program with a message when a test of waiting never ends, so that a lost wakeup is a failure that names its test.
+class Watchdog {
+ public:
+  explicit Watchdog(int seconds = 600) {
+    thread = std::thread([this, seconds] {
+      std::unique_lock<std::mutex> lock(mutex);
+      if (!over.wait_for(lock, std::chrono::seconds(seconds), [this] { return done; })) {
+        const ::testing::TestInfo * test = ::testing::UnitTest::GetInstance()->current_test_info();
+        std::printf("[  FAILED  ] %s.%s hangs: not over in %d seconds\n", test->test_suite_name(), test->name(), seconds);
+        std::fflush(stdout);
+        std::_Exit(1);
+      }
+    });
+  }
+  ~Watchdog() {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      done = true;
+    }
+    over.notify_one();
+    thread.join();
+  }
+
+ private:
+  std::mutex mutex;
+  std::condition_variable over;
+  bool done = false;
+  std::thread thread;
+};
 
 inline WorldConfig sharing_config(GRCORE_Capabilities granted = GRCORE_CAPABILITIES_ALL) {
   WorldConfig c;
