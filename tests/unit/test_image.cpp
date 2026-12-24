@@ -36,6 +36,7 @@
 //     refused, by the function and by a restore.
 
 #include "bigint/progress.h"
+#include "collection/table.h"
 #include "object/namespace.h"
 #include "object/proxy.h"
 #include "../objdiff.h"
@@ -328,8 +329,51 @@ enum Anchor : uint32_t {
   A_LATIN1, A_UTF16, A_SYMBOL, A_REGISTERED, A_BIGINT, A_ATOM, A_PRIVATE_NAME, A_ENV_DECL, A_ENV_FUNCTION,
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
   A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_PROGRESS, A_VIEW, A_PART,
-  A_BUFFER, A_BUFFER_EMPTY, A_BUFFER_RESIZABLE, A_BUFFER_DETACHED, A_BUFFER_LARGE, A_VIEW_FIXED, A_VIEW_TRACKING, A_DATA_VIEW, A_COUNT
+  A_BUFFER, A_BUFFER_EMPTY, A_BUFFER_RESIZABLE, A_BUFFER_DETACHED, A_BUFFER_LARGE, A_VIEW_FIXED, A_VIEW_TRACKING, A_DATA_VIEW,
+  A_MAP_TABLE, A_COUNT
 };
+
+// A Map's table with a key of every kind that is hashed in its own way, the second of them removed; each value is the
+// key's number.
+std::vector<GLECMA_Handle> map_keys(GLECMA_Agent * a, GLECMA_Handle object) {
+  GLECMA_Handle bigint;
+  EXPECT_EQ(glecma_bigint_from_int64(a, 99, &bigint, nullptr), GLECMA_OK);
+  return {hold(a, glecma_number_from_int32(0)), hold(a, glecma_number(1.5)), name_key(a, "in a map"), bigint, object,
+      hold(a, GLECMA_NULL)};
+}
+
+void new_map_table(GLECMA_Agent * a, GLECMA_Handle object, GLECMA_Handle * out) {
+  ASSERT_EQ(glecma_map_table_new(a, 2, out, nullptr), GLECMA_OK);
+  int i = 0;
+  GLECMA_MapPlace place{};
+  const std::vector<GLECMA_Handle> keys = map_keys(a, object);
+  for (GLECMA_Handle key : keys) {
+    ASSERT_EQ(glecma_map_table_find(a, *out, key, &place, nullptr, nullptr), GLECMA_OK);
+    ASSERT_EQ(place.index, GLECMA_MAP_TABLE_NONE);
+    ASSERT_EQ(glecma_map_table_reserve(a, *out, nullptr, nullptr), GLECMA_OK);
+    glecma_map_table_append(a, *out, key, hold(a, glecma_number_from_int32(i++)), place.hash);
+  }
+  ASSERT_EQ(glecma_map_table_find(a, *out, keys[1], &place, nullptr, nullptr), GLECMA_OK);
+  ASSERT_EQ(place.index, 1u);
+  ASSERT_EQ(glecma_map_table_remove(a, *out, place, nullptr, nullptr), GLECMA_OK);
+}
+
+// The table finds what it held, in its order, whatever the image said its chains were.
+void check_map_table(GLECMA_Agent * a, GLECMA_Handle table, GLECMA_Handle object) {
+  EXPECT_NE(glecma_map_table_of(a, get(a, table))->flags & GLECMA_MAP_TABLE_STALE, 0u);
+  uint32_t i = 0;
+  for (GLECMA_Handle key : map_keys(a, object)) {
+    GLECMA_MapPlace place{};
+    ASSERT_EQ(glecma_map_table_find(a, table, key, &place, nullptr, nullptr), GLECMA_OK);
+    ASSERT_EQ(place.index, i == 1 ? GLECMA_MAP_TABLE_NONE : i) << "key " << i;
+    if (i != 1) {
+      EXPECT_EQ(glecma_map_table_entry(glecma_map_table_of(a, get(a, table)), i)[1], glecma_number(i));
+    }
+    i++;
+  }
+  EXPECT_EQ(glecma_map_table_of(a, get(a, table))->flags & GLECMA_MAP_TABLE_STALE, 0u);
+  EXPECT_EQ(glecma_map_table_of(a, get(a, table))->live, 5u);
+}
 
 GLECMA_Handle slot_at(GLECMA_Agent * a, GLECMA_Handle table, uint32_t i) {
   GLECMA_Value v = GLECMA_UNDEFINED;
@@ -529,6 +573,8 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   put_at(A_VIEW_TRACKING, h);
   ASSERT_EQ(glecma_data_view_create(a, none, slot_at(a, table, A_BUFFER), 1, 12, &h, nullptr), GLECMA_OK);
   put_at(A_DATA_VIEW, h);
+  new_map_table(a, slot_at(a, table, A_OBJECT), &h);
+  put_at(A_MAP_TABLE, h);
   GLECMA_Outcome detached = GLECMA_OUTCOME_INIT;
   ASSERT_EQ(glecma_buffer_detach(a, slot_at(a, table, A_BUFFER_DETACHED), nullptr, &detached, nullptr), GLECMA_OK);
   *out_anchor = table;
@@ -706,11 +752,71 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   EXPECT_EQ(glecma_witness_of_view(a, get(a, at(A_DATA_VIEW)), GLECMA_LENGTH_SEQ_CST).length, 12u);
   EXPECT_EQ(glecma_buffer_resize(a, at(A_BUFFER_RESIZABLE), 5000, nullptr, nullptr), GLECMA_BLOCK_DONE);
   EXPECT_EQ(glecma_witness_of_view(a, get(a, at(A_VIEW_TRACKING)), GLECMA_LENGTH_SEQ_CST).length, 4997u);
+  check_map_table(a, at(A_MAP_TABLE), at(A_OBJECT));
   // The restored heap goes on: it allocates, collects and keeps what it holds.
   GLECMA_Handle more = new_object(a, at(A_CHILD));
   EXPECT_TRUE(put(a, more, name_key(a, "z"), 9));
   collect(b);
   EXPECT_EQ(get_value(a, at(A_CHILD), index_key(a, 3)), glecma_number_from_int32(103));
+}
+
+// A table's hashes and chains are never read out of an image: a chain that loops or leaves the table, and a new seed, make no
+// difference. A header that puts the arrays elsewhere than where the cell has room for them refuses the image.
+TEST(HeapImage, ACollectionTableIsNotTrusted) {
+  struct Case {
+    const char * name;
+    void (*spoil)(GLECMA_MapTable * t, uint32_t * arrays);
+    bool taken;
+  };
+  const Case cases[] = {
+      {"nothing", [](GLECMA_MapTable *, uint32_t *) {}, true},
+      {"chains that loop", [](GLECMA_MapTable * t, uint32_t * x) {
+         for (uint32_t i = 0; i < 2 * t->capacity; i++) {
+           x[t->capacity + i] = 1;
+         }
+       }, true},
+      {"links past the end", [](GLECMA_MapTable * t, uint32_t * x) {
+         for (uint32_t i = 0; i < 3 * t->capacity; i++) {
+           x[i] = 0xFFFFFFF0u;
+         }
+       }, true},
+      {"a capacity of twice", [](GLECMA_MapTable * t, uint32_t *) { t->capacity *= 2; }, false},
+      {"a capacity of none", [](GLECMA_MapTable * t, uint32_t *) { t->capacity = 0; }, false},
+      {"one word an entry", [](GLECMA_MapTable * t, uint32_t *) { t->stride = 1; }, false},
+      {"numbers there is no room for", [](GLECMA_MapTable * t, uint32_t *) { t->flags |= GLECMA_MAP_TABLE_SEQUENCES; }, false},
+      {"more live than there are", [](GLECMA_MapTable * t, uint32_t *) { t->live = t->used + 1; }, false},
+      {"a first entry past the last", [](GLECMA_MapTable * t, uint32_t *) { t->first = t->used + 1; }, false},
+      {"a number no cursor can hold", [](GLECMA_MapTable * t, uint32_t *) { t->next_sequence = UINT64_MAX; }, false},
+  };
+  for (const Case & c : cases) {
+    SCOPED_TRACE(c.name);
+    Image image;
+    {
+      World a(steady());
+      {
+        Scope scope(a.agent);
+        GLECMA_Handle object = new_object(a.agent, hold(a.agent, GLECMA_NULL)), t, both;
+        new_map_table(a.agent, object, &t);
+        ASSERT_EQ(glecma_slots_new(a.agent, 2, &both, nullptr), GLECMA_OK);
+        ASSERT_EQ(glecma_slots_set(a.agent, both, 0, get(a.agent, t)), GLECMA_OK);
+        ASSERT_EQ(glecma_slots_set(a.agent, both, 1, get(a.agent, object)), GLECMA_OK);
+        ASSERT_EQ(glecma_agent_set_root(a.agent, GLECMA_ROOT_PERSISTENT_TABLE, get(a.agent, both)), GLECMA_OK);
+        GLECMA_MapTable * table = glecma_map_table_of(a.agent, get(a.agent, t));
+        c.spoil(table, reinterpret_cast<uint32_t *>(glecma_map_table_entry(table, 8)));
+      }
+      ASSERT_EQ(take(a, &image), GRHEAP_OK);
+    }
+    for (GLECMA_RestoreSeed seed : {GLECMA_SEED_KEEP, GLECMA_SEED_REDRAW}) {
+      Restored r;
+      restore_into(&r, image.p, seed);
+      EXPECT_EQ(r.restore_result, c.taken ? GRHEAP_OK : GRHEAP_ERR_INVALID) << r.why;
+      if (r.restore_result == GRHEAP_OK) {
+        Scope scope(r.w->agent);
+        const GLECMA_Handle both = hold(r.w->agent, glecma_agent_root(r.w->agent, GLECMA_ROOT_PERSISTENT_TABLE));
+        check_map_table(r.w->agent, slot_at(r.w->agent, both, 0), slot_at(r.w->agent, both, 1));
+      }
+    }
+  }
 }
 
 TEST(HeapImage, AnUnfinishedSuspendedFrameRefusesTheImageAndAFinishedOneDoesNot) {

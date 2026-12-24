@@ -1,0 +1,11 @@
+--- a/src/collection/table.c
++++ b/src/collection/table.c
+@@ -206,7 +206,7 @@
+   GLECMA_MapTable * from = at(agent, table);
+   const uint32_t live = from->live - (skip != GLECMA_MAP_TABLE_NONE ? 1u : 0u);
+   const bool consecutive = (from->flags & GLECMA_MAP_TABLE_SEQUENCES) == 0 && live == from->used;
+-  const bool numbered = !apart && !consecutive && from->open_cursors != 0;
++  const bool numbered = false && !apart && !consecutive && from->open_cursors != 0;
+   GLECMA_Handle made;
+   const GLECMA_Result r = make(agent, capacity_for(live), from->stride, numbered ? GLECMA_MAP_TABLE_SEQUENCES : 0u, &made, failure);
+   if (r != GLECMA_OK) {

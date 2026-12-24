@@ -1,0 +1,14 @@
+--- a/src/collection/table.c
++++ b/src/collection/table.c
+@@ -223,6 +223,11 @@
+     to->next_sequence = live;
+   }
+   const uint32_t used = from->used, stride = from->stride;
++  GLECMA_Handle early = made;
++  if (!apart && glecma_handle_new(agent, glecma_value_from_cell(GLECMA_TAG_OBJECT, from), &early, NULL) == GLECMA_OK) {
++    (void)glecma_handle_set(agent, table, glecma_value_from_cell(GLECMA_TAG_OBJECT, to));
++    table = early;
++  }
+   for (uint32_t i = from->first; i < used;) {
+     const uint32_t part = used - i < GLECMA_WORK_CHUNK ? used - i : GLECMA_WORK_CHUNK;
+     for (uint32_t end = i + part; i < end; i++) {

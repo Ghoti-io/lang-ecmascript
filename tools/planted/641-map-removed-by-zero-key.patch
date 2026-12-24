@@ -1,0 +1,10 @@
+--- a/src/collection/table.c
++++ b/src/collection/table.c
+@@ -462,7 +462,6 @@
+   }
+   GLECMA_Value * entry = glecma_map_table_entry(t, place.index);
+   (void)grheap_clear_range(agent->heap, t, entry, t->stride * sizeof(GLECMA_Value));
+-  glecma_store(agent, t, &entry[0], GLECMA_HOLE);
+   t->live--;
+   if (place.index == t->first) {
+     t->first++; // the next cursor finds the first that is left, and says so

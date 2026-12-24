@@ -1,0 +1,12 @@
+--- a/src/collection/table.c
++++ b/src/collection/table.c
+@@ -544,9 +544,6 @@
+     return unwinding(failure);
+   }
+   t = at(agent, table);
+-  if (start == t->first) {
+-    t->first = i;
+-  }
+   if (i == t->used) {
+     if (t->open_cursors != 0 && t->open_cursors != UINT32_MAX) {
+       t->open_cursors--;

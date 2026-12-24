@@ -1,0 +1,14 @@
+--- a/src/collection/table.c
++++ b/src/collection/table.c
+@@ -218,7 +218,10 @@
+     to->open_cursors = from->open_cursors;
+     to->generation = from->generation + 1u;
+     to->first_sequence = consecutive ? from->first_sequence : from->next_sequence;
+-    to->next_sequence = numbered ? from->next_sequence : to->first_sequence + live;
++    to->next_sequence = to->first_sequence + live;
++    for (uint32_t i = 0; numbered && i < from->used; i++) {
++      to->next_sequence = glecma_map_table_entry(from, i)[0] != GLECMA_HOLE ? sequence_at(from, i) + 1u : to->next_sequence;
++    }
+   } else {
+     to->next_sequence = live;
+   }

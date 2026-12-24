@@ -127,6 +127,7 @@ documentation and tested as a choice.
 | Data blocks | `src/buffer/block.c` (internal) | The memory under a buffer: a counted block outside the heap whose bytes are charged to exactly one payer, which may outlive its context and be freed on any thread; the `buffer_bytes` option; the pressure external memory puts on the collector (see "Data blocks") |
 | Buffers and their bytes | `src/object/buffer_object.c`, `src/buffer/element.h`, `src/buffer/convert.h` (internal), `make check-buffers` | The ArrayBuffer brand with its image, detachment and its key; the one layer that turns a position in a buffer into an address, masked, tearing where the edition allows it and race-free on a shared block; every element type's bits to a value and back (see "ArrayBuffer objects and their bytes") |
 | Views of a buffer | `src/object/view_object.c` (internal) | The typed array and DataView brands, the one read that answers a view's bounds and length, and the internal methods of clause 10.4.5 (see "Views: typed arrays and DataView") |
+| Collections | `src/collection/table.c` (internal) | The ordered table of Map and Set and its cursor, which keeps its place over removal, growth and `clear`; the `collection_entries` option (see "Collections") |
 | Internal methods | `src/object/methods.c`, `src/call/`, `src/object/invariants.c` (internal), `make check-calls` | The per-type method table, the three-way result and the routine ids, the call seam with its one-field native entry, minimal errors, and the invariant checker (see "Internal methods and the call seam") |
 | Host types and foreign references | `src/object/host.c` (internal) | The host-object heap type over runtime-heap's host instances, the one fill of a descriptor's method table, and the foreign reference over another engine's codec (see "Host object types", "Foreign references") |
 | Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
@@ -2267,6 +2268,7 @@ the failure record's limit name (the names are registered, append-only, in
 | `call_depth` | Frames on the guest stack at once, the script's own included | 10,000 | 2^24; see "Call depth and guest stack bytes" |
 | `guest_stack_bytes` | Bytes the guest stack holds at once, frame headers included | 2^24 | 2^40; see "Call depth and guest stack bytes" |
 | `buffer_bytes` | Bytes in one buffer, a resizable one's maximum included | 2^53 - 1 | 2^53 - 1 (the bound of the edition's ToIndex); see "Data blocks" |
+| `collection_entries` | Entries in one Map or Set | 2^26 | 2^30 (an index and the capacity above it fit 32 bits); see "Collections" |
 
 Beside the caps, the options carry one value that is not a cap: the hash
 seed (`glecma_options_set_hash_seed`, `glecma_options_get_hash_seed`), which
@@ -5118,6 +5120,32 @@ with it. If the edition comes to say something else, that is what this will do.
 **Cells.** `array_prototype_initial` is valid while every property of `Array.prototype`, its `length` among them, and its prototype, are what
 the realm was made with; `array_species` while `Array.prototype.constructor` and `Array[Symbol.species]` are; `array_iterator_initial` while
 `Array.prototype[Symbol.iterator]`, `keys`, `values`, `entries` and `%ArrayIteratorPrototype%.next` are. Nothing reads them yet.
+
+## Collections
+
+**The ordered table** (`src/collection/table.c`) holds the entries of a Map or a Set in one cell: the entries in the order they were
+added, one word each in a Set and two in a Map, and behind them the hash of each, the chains, and sometimes their numbers. An entry is found by
+its hash and SameValueZero. Lookups, insertions and removals are of constant work, whatever the size.
+
+- *A removed entry keeps its place*, as an element of the edition's list does (clause 24.1), and holds a sentinel no program value is. A
+  zero word would not do: it is the Number 0, which is a key.
+- *Growth is the only time entries move.* An insertion that finds no room copies those that are left to a table with room for twice as
+  many, which grows, compacts or shrinks. The hashes are copied, so no key is read again; the old table is the collection's until the
+  last entry is in the new one, so a run that ends half way, or a refusal, changes nothing. A removal that leaves a sixteenth of a large
+  table in use makes a smaller one, or goes on without it if there is no memory.
+- *The work is reported* while a key is hashed or compared, a chain is walked, removed entries are passed over and a table is
+  copied. A key may be a string of 2^30 units, so no operation is bounded by a constant.
+- The cap is the option `collection_entries`, on the entries that are left.
+
+**The cursor** keeps its place while a program adds and removes: each entry has a number, one more than the entry added before it, and a cursor
+remembers the number it is at. While nothing was removed the numbers are consecutive and are not stored. A table made anew stores them only when a
+cursor is open and entries were removed; else it counts anew. The table counts the cursors that are open. One that is dropped half way is still
+counted, which costs eight bytes an entry at the next copy and never a wrong answer. `clear` gives a new table that goes on counting, so a cursor
+sees what is added after it. *Not done:* a link from each table to the one that took its place, which would keep every table alive as long as
+the oldest iterator; and a list of the iterators, which would be walked at each copy.
+
+**Images.** A table out of an image has its chains made again before they are read, since the hash seed may be another and the image's word is not to be
+trusted. A header that does not fit the cell refuses the image.
 
 ## Data blocks
 

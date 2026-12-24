@@ -55,3 +55,6 @@ GLECMA_OPTION(STACK_BYTES, "guest_stack_bytes", UINT64_C(0x1000000), UINT64_C(0x
 /* Bytes in one ArrayBuffer or SharedArrayBuffer, a resizable one's maximum included. 2^53 - 1 by default and at most,
  * which is the edition's bound (ToIndex); past it is a catchable RangeError (stable code BUFFER_BYTES). */
 GLECMA_OPTION(BUFFER_BYTES, "buffer_bytes", UINT64_C(0x1FFFFFFFFFFFFF), UINT64_C(0x1FFFFFFFFFFFFF))
+/* Entries in one Map or Set. 2^26 by default; at most 2^30, so that an entry's index and the capacity above it fit 32
+ * bits. Past it is a catchable RangeError (stable code COLLECTION_SIZE). */
+GLECMA_OPTION(COLLECTION_ENTRIES, "collection_entries", UINT64_C(0x4000000), UINT64_C(0x40000000))

@@ -35,7 +35,14 @@ check() { # tree
       *) case $patches in *" $file "*) ;; *) say "row $id: the patch $file is not named $id-*.patch" ;; esac ;;
     esac
     patches="$patches$file "
-    grep -q "^$gate:" "$tree/Makefile" || say "row $id: the Makefile has no target $gate"
+    # A gate is a target of the Makefile, or one torture arm, whose target the Makefile makes from the suite's name.
+    if printf '%s\n' "$gate" | grep -Eq '^arm-((torture|mark)-(0|16384|65536)|weak)-test[A-Z][a-z0-9]*-[0-9]+$'; then
+      suite=${gate%-*}
+      suite=$(printf '%s' "${suite##*-test}" | tr 'A-Z' 'a-z')
+      [ -f "$tree/tests/unit/test_$suite.cpp" ] || say "row $id: $gate is an arm of no suite"
+    else
+      grep -q "^$gate:" "$tree/Makefile" || say "row $id: the Makefile has no target $gate"
+    fi
     if [ ! -f "$tree/tools/planted/$file" ]; then
       say "row $id: the patch $file is missing"
     elif ! out=$(cd "$tree" && patch -p1 -f -N --dry-run -i "tools/planted/$file" 2>&1 </dev/null); then
@@ -101,6 +108,13 @@ selftest() {
   fresh nogate
   printf '001|a|a defect|001-a.patch|no-such-gate\n' >"$t/tools/planted/registry.txt"
   refused nogate 'has no target' || return 1
+  fresh arm
+  mkdir -p "$t/tests/unit" && : >"$t/tests/unit/test_one.cpp"
+  printf '001|a|a defect|001-a.patch|arm-torture-0-testOne-0\n' >"$t/tools/planted/registry.txt"
+  check "$scratch/arm" >/dev/null || { printf 'check-planted-patches: selftest: an arm of a suite was refused\n' >&2; return 1; }
+  fresh noarm
+  printf '001|a|a defect|001-a.patch|arm-torture-0-testNone-0\n' >"$t/tools/planted/registry.txt"
+  refused noarm 'arm of no suite' || return 1
   fresh short
   printf '001|a|001-a.patch|gate\n' >"$t/tools/planted/registry.txt"
   refused short 'five fields' || return 1

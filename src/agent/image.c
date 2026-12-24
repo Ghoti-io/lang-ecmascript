@@ -32,6 +32,7 @@
 #include "agent/agent_internal.h"
 #include "bigint/bigint.h"
 #include "bigint/progress.h"
+#include "collection/table.h"
 #include "env/env.h"
 #include "heap/heap.h"
 #include "interp/coroutine.h"
@@ -133,6 +134,7 @@ static const TypeFn type_fns[] = {
     glecma_array_buffer_heap_type,
     glecma_typed_array_heap_type,
     glecma_data_view_heap_type,
+    glecma_map_table_type,
 };
 
 size_t glecma_heap_type_count(void) {

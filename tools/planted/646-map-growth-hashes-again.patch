@@ -1,0 +1,19 @@
+--- a/src/collection/table.c
++++ b/src/collection/table.c
+@@ -237,7 +237,15 @@
+       if (numbered) {
+         sequences(to)[to->used] = sequence_at(from, i);
+       }
+-      link(to, to->used, hashes(from)[i]);
++      GLECMA_Handle key;
++      uint32_t hash = hashes(from)[i];
++      if (glecma_handle_new(agent, entry[0], &key, NULL) == GLECMA_OK) {
++        (void)glecma_value_hash_polled(agent, key, &hash, poll, NULL);
++        glecma_handle_drop_last(agent);
++        from = at(agent, table);
++        to = at(agent, made);
++      }
++      link(to, to->used, hash);
+       to->used++;
+       to->live++;
+     }

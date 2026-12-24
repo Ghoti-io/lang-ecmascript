@@ -685,3 +685,11 @@
 755|a-nearer-length-is-not-seen|a length given to the prototype of one typed-array type leaves the cell that answers for the getter|755-a-nearer-length-is-not-seen.patch|test-quiet
 759|a-blocks-generator-has-a-var|a generator or an async function declared in a block of sloppy code also gets a var of its name|759-a-blocks-generator-has-a-var.patch|test-quiet
 758|a-super-reference-reads-its-base-again|a write through super takes the home object's prototype after the right-hand side has run|758-a-super-reference-reads-its-base-again.patch|test-quiet
+643|map-compaction-drops-sequences|A Map's table made anew under an open cursor does not write down the entries' numbers|643-map-compaction-drops-sequences.patch|test-quiet
+644|map-clear-restarts-sequences|Map clear numbers what is added after it from the beginning, so a cursor passes it over|644-map-clear-restarts-sequences.patch|test-quiet
+646|map-growth-hashes-again|A Map's table that grows hashes every key again|646-map-growth-hashes-again.patch|test-quiet
+647|map-growth-switches-early|A Map's table that grows takes its place before the entries are in it|647-map-growth-switches-early.patch|test-quiet
+800|map-next-sequence-derived|The number of the next entry of a Map is taken from the last entry that is left|800-map-next-sequence-derived.patch|test-quiet
+641|map-removed-by-zero-key|A removed entry of a Map is recognized by a zero key, which is the Number +0|641-map-removed-by-zero-key.patch|test-quiet
+645|map-first-not-raised|A Map's table does not remember that its first entries are gone, so a queue scans them again|645-map-first-not-raised.patch|test-quiet
+642|map-growth-keeps-address|A Map's table that grows goes on, after it reported its work, writing at the address the new table had before|642-map-growth-keeps-address.patch|arm-torture-0-testCollections-0

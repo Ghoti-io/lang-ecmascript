@@ -341,6 +341,10 @@ TEST(EngineOptions, TheNamesAndDefaultsArePinned) {
   EXPECT_STREQ(glecma_option_name(GLECMA_OPTION_BUFFER_BYTES), "buffer_bytes");
   EXPECT_EQ(glecma_option_default(GLECMA_OPTION_BUFFER_BYTES), (UINT64_C(1) << 53) - 1);
   EXPECT_EQ(glecma_option_max(GLECMA_OPTION_BUFFER_BYTES), (UINT64_C(1) << 53) - 1);
+  // Collections.TheCapIsExact drives it.
+  EXPECT_STREQ(glecma_option_name(GLECMA_OPTION_COLLECTION_ENTRIES), "collection_entries");
+  EXPECT_EQ(glecma_option_default(GLECMA_OPTION_COLLECTION_ENTRIES), UINT64_C(1) << 26);
+  EXPECT_EQ(glecma_option_max(GLECMA_OPTION_COLLECTION_ENTRIES), UINT64_C(1) << 30);
 }
 
 TEST(EngineOptions, TheyAreReadAtAttachAndAnAgentKeepsWhatItRead) {

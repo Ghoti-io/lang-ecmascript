@@ -1,0 +1,11 @@
+--- a/src/collection/table.c
++++ b/src/collection/table.c
+@@ -483,7 +483,7 @@
+   GLECMA_MapTable * to = at(agent, made);
+   to->open_cursors = from->open_cursors;
+   to->generation = from->generation + 1u;
+-  to->first_sequence = to->next_sequence = from->next_sequence;
++  to->first_sequence = to->next_sequence = 0;
+   replace(agent, table, made);
+   return GLECMA_OK;
+ }
