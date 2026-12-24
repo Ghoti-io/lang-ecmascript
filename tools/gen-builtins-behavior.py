@@ -57,6 +57,9 @@ OPERANDS = (
 )
 
 # How a result is written into the trace. It uses only what the tables hold.
+PRUNED_END = "// The end of the pruning: a program's id is of what follows, so that a property more or less leaves it alone."
+
+
 def prune(root, built):
     """The program's first lines: delete every configurable own property of the objects the programs touch that the tables do not hold, so that both engines offer
     the same surface and a conversion that falls back on a method takes the same path in each."""
@@ -82,7 +85,7 @@ def prune(root, built):
               "      if (!__kept) delete __o[__key];",
               "    }",
               "  }",
-              "}"]
+              "}", PRUNED_END]
     return "\n".join(lines) + "\n"
 
 
@@ -205,10 +208,22 @@ LIED_TO = (
 )
 
 
+# What the pinned Node lacks of what this library has: no program calls it, and it is deleted like the rest that only one has.
+NODE_LACKS = {
+    "Iterator": ("concat",), "Math": ("sumPrecise",),
+    "Map.prototype": ("getOrInsert", "getOrInsertComputed"), "WeakMap.prototype": ("getOrInsert", "getOrInsertComputed"),
+    "Uint8Array": ("fromBase64", "fromHex"), "Uint8Array.prototype": ("toBase64", "setFromBase64", "toHex", "setFromHex"),
+}
+
+
 def read_built(root):
     """(callables, data): the built functions as (source expression, key) and the built properties as (holder, key)."""
     holders = {"Global": "globalThis", "%StringIteratorPrototype%": "Object.getPrototypeOf(String.prototype[Symbol.iterator].call(''))",
                "%ArrayIteratorPrototype%": "Object.getPrototypeOf([][Symbol.iterator]())",
+               "%MapIteratorPrototype%": "Object.getPrototypeOf(new Map().keys())",
+               "%SetIteratorPrototype%": "Object.getPrototypeOf(new Set().keys())",
+               "%TypedArray%": "Object.getPrototypeOf(Int8Array)",
+               "%TypedArray%.prototype": "Object.getPrototypeOf(Int8Array).prototype",
                "%IteratorHelperPrototype%": "Object.getPrototypeOf([][Symbol.iterator]().take(1))",
                "%WrapForValidIteratorPrototype%": "Object.getPrototypeOf(Iterator.from({next: 1}))",
                "GeneratorFunction": "Object.getPrototypeOf(function* () {}).constructor",
@@ -222,21 +237,31 @@ def read_built(root):
                "%AsyncIteratorPrototype%": "Object.getPrototypeOf(Object.getPrototypeOf(async function* () {}).prototype)"}
     skip_owner = ("%AsyncFromSyncIteratorPrototype%",)  # no program can reach it
     functions, data = [], []
+    with open(os.path.join(root, "documentation", "builtins-catalog.tsv"), encoding="utf-8") as handle:
+        done = {row[0]: row[1] for row in (line.rstrip("\n").split("\t") for line in handle) if len(row) > 4 and row[4] == "done"}
     with open(os.path.join(root, "tests", "data-edition-properties.tsv"), encoding="utf-8") as handle:
-        next(handle)
-        for line in handle:
-            clause, owner, key, role, attrs, length, group, status = line.rstrip("\n").split("\t")
-            if status != "built" or owner in skip_owner or (owner, key) in (("Iterator", "concat"), ("Math", "sumPrecise")):
-                continue  # two functions of the 17th edition that the pinned Node lacks
-            holder = holders.get(owner, owner)
-            prop = "Symbol." + key[2:] if key.startswith("@@") else '"%s"' % key
-            data.append((holder, prop))
-            # An async generator's methods answer a rejected promise for a bad receiver, and Array.fromAsync for a bad
-            # argument, which nobody would handle: the iterator programs and the promise programs call them.
-            if role == "DATA" and length != "-" and owner != "%AsyncGeneratorPrototype%" and key != "fromAsync" and \
-                    not (owner == "Global" and key in ("eval", "Function")) and (owner, key) != ("Math", "random") and \
-                    not (owner == "String.prototype" and key in ("match", "matchAll", "search")):  # these make a RegExp of a pattern, not built yet
-                functions.append(("%s[%s]" % (holder, prop), owner, key))
+        rows = [line.rstrip("\n").split("\t") for line in handle][1:]
+    # Every holder of a group the catalog says is done has an expression: one of the table above, or the name of a global with
+    # what follows it. A group without a property at all is the namespace's, whose objects are made by modules.
+    global_names = {row[2] for row in rows if row[1] == "Global"}
+    lost = sorted({row[1] for row in rows if row[6] in done and row[1] not in holders and row[1] not in skip_owner
+                   and row[1].split(".")[0] not in global_names})
+    lost += sorted("the group " + group for group in done if group != "NS" and not any(row[6] == group and row[7] == "built" for row in rows))
+    if lost:
+        raise SystemExit("gen-builtins-behavior: built, and no program can name it: %s" % ", ".join(lost))
+    regexp_built = any(row[6] == "RX" and row[7] == "built" for row in rows)
+    for clause, owner, key, role, attrs, length, group, status in rows:
+        if status != "built" or owner in skip_owner or key in NODE_LACKS.get(owner, ()):
+            continue
+        holder = holders.get(owner, owner)
+        prop = "Symbol." + key[2:] if key.startswith("@@") else '"%s"' % key
+        data.append((holder, prop))
+        # An async generator's methods answer a rejected promise for a bad receiver, and Array.fromAsync for a bad
+        # argument, which nobody would handle: the iterator programs and the promise programs call them.
+        if role == "DATA" and length != "-" and owner != "%AsyncGeneratorPrototype%" and key != "fromAsync" and \
+                not (owner == "Global" and key in ("eval", "Function")) and (owner, key) != ("Math", "random") and \
+                (regexp_built or not (owner == "String.prototype" and key in ("match", "matchAll", "search"))):  # they make a RegExp of a pattern
+            functions.append(("%s[%s]" % (holder, prop), owner, key))
     return functions, data
 
 
@@ -264,9 +289,9 @@ def result_of(owner, key, call):
     return "__near(%s)" % call if owner == "Math" and key in APPROXIMATE else call
 
 
-# How many arguments a function is given at most, where the rest are reserved for ECMA-402 (clauses 22.1.3.12, 22.1.3.26 and
-# 22.1.3.27): Node reads them as locales and options, and this library leaves them alone.
-MOST_ARGUMENTS = {"localeCompare": 1, "toLocaleLowerCase": 0, "toLocaleUpperCase": 0}
+# How many arguments a function is given at most, where the rest are reserved for ECMA-402 (clauses 21.1.3.4, 22.1.3.12, 22.1.3.26
+# and 22.1.3.27, and every other toLocaleString): Node reads them as locales and options, and this library leaves them alone.
+MOST_ARGUMENTS = {"localeCompare": 1, "toLocaleLowerCase": 0, "toLocaleString": 0, "toLocaleUpperCase": 0}
 
 
 def program(rng, functions, data, pruned):
@@ -307,12 +332,14 @@ def program(rng, functions, data, pruned):
             "__jobs.then(function () { return __t; }, function (e) { return __t + \"REJECTED\"; });\n")
 
 
-# The fixed programs, run whatever the seed: every intrinsic's own keys in their order with their attributes, and the
-# order Object.keys and Object.entries give. `__o` is the object asked about. The global object is asked name by name
+# The fixed programs, run whatever the seed: every intrinsic's own keys with their attributes, sorted, since the edition
+# gives the built-in properties no order and the engines differ in it; and the order Object.keys and Object.entries give. `__o` is the object asked about. The global object is asked name by name
 # (`__wanted`): a host adds to it, and the edition gives its properties no order.
 OWN_KEYS = r'''__run(function () {
   var names = __wanted === null ? Object.getOwnPropertyNames(__o) : __wanted;
+  if (__wanted === null) names.sort();
   var symbols = Object.getOwnPropertySymbols(__o);
+  symbols.sort(function (a, b) { return a.description < b.description ? -1 : 1; });
   for (var i = 0; i < names.length; i++) {
     var wanted = true;
     for (var s = 0; s < __skip.length; s++) wanted = wanted && __skip[s] !== names[i];

@@ -1,0 +1,11 @@
+--- a/tools/check-node-strings.py
++++ b/tools/check-node-strings.py
+@@ -157,7 +157,7 @@
+         count = rng.choice(("0", "1", "3", "2.9", "-0.9", "-1", "Infinity", "NaN", "'2'", "undefined"))
+         case("building", "%s.repeat(%s)" % (s, count))
+         fill = rng.choice(("undefined", literal(word(rng, 4)), "''", "1"))
+-        case("building", "[%s.padStart(%d, %s), %s.padEnd(%d, %s)]" % (s, rng.randrange(20), fill, s, rng.randrange(20), fill))
++        case("building", "[%s.padStart(%d, %s), %s.padStart(%d, %s)]" % (s, rng.randrange(20), fill, s, rng.randrange(20), fill))
+         case("building", "%s.concat(%s, %s)" % (s, literal(word(rng, 4)), position(rng)))
+         case("building", "[String.fromCharCode(%s, %s), String.fromCodePoint(%d, %d)]" % (position(rng), rng.randrange(1 << 18), rng.randrange(0x110000), rng.randrange(0x110000)))
+         case("building", "String.fromCodePoint(%s)" % position(rng))

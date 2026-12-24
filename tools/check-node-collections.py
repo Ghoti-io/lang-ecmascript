@@ -243,7 +243,7 @@ def cases(rng, rounds):
         case("parse, damaged", "__n(JSON.parse(%s))" % quote(damaged(rng, json_text(rng, 1))))
         case("reviver", "(() => { var log = [], r; r = __t(() => __n(JSON.parse(%s, __r(log, %s)))); return r + log.join(); })()" % (quote(text), turns(6)))
         raw = quote(json_text(rng, 0) if rng.random() < 0.6 else damaged(rng, json_text(rng, 0)))
-        case("rawJSON", "JSON.stringify([JSON.rawJSON(%s)])" % raw)
+        case("rawJSON", "(r => JSON.stringify([r, JSON.isRawJSON(r), JSON.isRawJSON({rawJSON: '1'})]))(JSON.rawJSON(%s))" % raw)
         replacer = rng.choice(("undefined", "null", "['a', 1, 'b', Object('0'), 'a']", "[]", "__p(log, %s)" % turns(5), "__p(log, %s)" % turns(5)))
         space = rng.choice(("undefined", "''", "1", "'\\t'", "11", "2.9", "'abcdefghijkl'", "Object(3)", "Object('-')", "true", "-1", "NaN"))
         case("stringify", "(() => { var log = [], r; r = __t(() => __n(JSON.stringify(%s, %s, %s))); return r + log.join(); })()" % (value(rng, 3), replacer, space))
@@ -271,6 +271,11 @@ def cases(rng, rounds):
     return out
 
 
+LEFT_OUT = dict.fromkeys(("Map.prototype.getOrInsert", "Map.prototype.getOrInsertComputed", "WeakMap.prototype.getOrInsert",
+                          "WeakMap.prototype.getOrInsertComputed"), "the pinned Node lacks it")
+LEFT_OUT.update(dict.fromkeys(("%MapIteratorPrototype%.next", "%SetIteratorPrototype%.next"), "the walks call it, in the prelude"))
+
+
 def selftest():
     a, b = cases(random.Random(1), 4), cases(random.Random(1), 4)
     if a != b or len(a) < 40:
@@ -284,6 +289,7 @@ def selftest():
     for name in ("__f", "__w", "__bad", "__k", "__i", "__g"):  # the variables of the program that check-node-numbers.py writes around the cases
         if "function %s(" % name in PROGRAM or "var %s " % name in PROGRAM:
             fail("selftest: the prelude and the program around the cases both declare %s" % name)
+    numbers.check_coverage("check-node-collections", ("J", "MP", "ST", "WM"), [c[2] for c in many], LEFT_OUT)
     print("check-node-collections: selftest ok")
 
 

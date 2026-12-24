@@ -760,3 +760,6 @@
 668|json-source-of-a-changed-value|The reviver's context has the source of a value that is not there any more|668-json-source-of-a-changed-value.patch|test-quiet
 669|plain-json-misses-a-tojson-on-the-chain|JSON.stringify writes at once an object whose chain has a toJSON|669-plain-json-misses-a-tojson-on-the-chain.patch|test-quiet
 802|plain-json-writes-a-hole|JSON.stringify writes null for a hole at once, whatever the array's chain has at its index|802-plain-json-writes-a-hole.patch|test-quiet
+805|holder-without-an-expression|The generator of the built-ins differential has no expression for the prototype of a Set's iterator, which is built|805-holder-without-an-expression.patch|check-node-selftest
+806|function-no-case-calls|No case of the strings differential calls padEnd, and nothing says why|806-function-no-case-calls.patch|check-node-selftest
+807|difference-row-of-a-chance-program|A program's id in the built-ins differential is of its whole text, so a property built elsewhere leaves the table's rows naming nothing|807-difference-row-of-a-chance-program.patch|check-node-selftest

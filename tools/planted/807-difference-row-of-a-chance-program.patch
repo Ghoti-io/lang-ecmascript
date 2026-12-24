@@ -1,0 +1,11 @@
+--- a/tools/check-node-builtins.py
++++ b/tools/check-node-builtins.py
+@@ -69,7 +69,7 @@
+ def program_id(text, seen):
+     """The id a row of the table names a program by: a digest of its text after the pruning, so that a program added before it, which moves
+     its place among the generated files, does not leave the row to another one. A repeated program gets a suffix."""
+-    ident = "builtins:" + hashlib.sha256(text.split(PRUNED_END, 1)[-1].encode("utf-8")).hexdigest()[:16]
++    ident = "builtins:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+     seen[ident] = seen.get(ident, 0) + 1
+     return ident if seen[ident] == 1 else "%s-%d" % (ident, seen[ident])
+ 

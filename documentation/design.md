@@ -1671,8 +1671,18 @@ pinned Node has not got and what only a collection of memory would show.
 element type, of a fixed length or following a resizable buffer, whose steps call the methods of `%TypedArray%`, `DataView` and `ArrayBuffer`, read and
 write elements by canonical and other keys, and resize or detach the buffer, also from conversions, callbacks, comparators and species
 constructors. The answer is what each step gave, the log, the extent of each view and the bytes at the end. What V8 does otherwise is a table of
-programs with both answers and the reason, and a row that the oracle no longer answers so fails. The pinned Node lacks `Float16Array` and the base64
-and hexadecimal methods, for which `tests/data/builtins/` has a model.
+programs with both answers and the reason, and a row that the oracle no longer answers so fails. The pinned Node lacks the base64 and hexadecimal
+methods, for which `tests/data/builtins/` has a model.
+
+### What a differential must call
+
+A function built later must not stay outside the comparisons unseen, so the self-tests, which `make test` runs (`check-node-selftest`), read the
+inventory of the edition's properties. The generator of `check-node-builtins` refuses to write a program when a group that the catalog says is done
+has a holder it cannot name, or no property; it calls every function there is but the ones the pinned Node lacks, which are a list.
+The differentials of numbers, strings, arrays, buffers and collections each name in a table, with the reason, the functions of their groups that no
+case calls; a function that is neither called nor in the table fails, and so does a row for one that is called. A row of the table of
+`check-node-builtins` must name a program that does not depend on what else is built. The objects differential
+compares the operations of the object model, not functions of the inventory.
 
 ### The adversarial harness
 

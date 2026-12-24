@@ -166,6 +166,15 @@ def cases(rng, rounds):
     return out
 
 
+LEFT_OUT = {
+    "String.prototype.match": "it makes a regular expression", "String.prototype.matchAll": "it makes a regular expression",
+    "String.prototype.search": "it makes a regular expression", "String.raw": "check-node-builtins calls it",
+    "String.prototype.toString": "check-node-builtins calls it", "String.prototype.valueOf": "check-node-builtins calls it",
+    "String.prototype.trimLeft": "the same function as trimStart", "String.prototype.trimRight": "the same function as trimEnd",
+    "%StringIteratorPrototype%.next": "a spread calls it",
+}
+
+
 def selftest():
     a, b = cases(random.Random(1), 4), cases(random.Random(1), 4)
     if a != b or len(a) < 80:
@@ -176,6 +185,7 @@ def selftest():
             fail("selftest: no case has %s" % wanted)
     if literal([0x27, 0x5C, 0x61, 0xD800, 0x1F600]) != "'\\u0027\\u005ca\\ud800\\u{1f600}'":
         fail("selftest: a literal is written wrongly")
+    numbers.check_coverage("check-node-strings", ("T",), [c[2] for c in many], LEFT_OUT)
     print("check-node-strings: selftest ok")
 
 

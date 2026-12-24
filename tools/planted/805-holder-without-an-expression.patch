@@ -1,0 +1,10 @@
+--- a/tools/gen-builtins-behavior.py
++++ b/tools/gen-builtins-behavior.py
+@@ -221,7 +221,6 @@
+     holders = {"Global": "globalThis", "%StringIteratorPrototype%": "Object.getPrototypeOf(String.prototype[Symbol.iterator].call(''))",
+                "%ArrayIteratorPrototype%": "Object.getPrototypeOf([][Symbol.iterator]())",
+                "%MapIteratorPrototype%": "Object.getPrototypeOf(new Map().keys())",
+-               "%SetIteratorPrototype%": "Object.getPrototypeOf(new Set().keys())",
+                "%TypedArray%": "Object.getPrototypeOf(Int8Array)",
+                "%TypedArray%.prototype": "Object.getPrototypeOf(Int8Array).prototype",
+                "%IteratorHelperPrototype%": "Object.getPrototypeOf([][Symbol.iterator]().take(1))",

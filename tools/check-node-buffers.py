@@ -28,7 +28,7 @@ each step gave or threw, what each conversion saw in what order, the extent of e
 What the pinned V8 does otherwise than the edition is the table KNOWN: each row's program is run in both, and must be answered as the
 row says by each, so a row that a newer pin settles fails. The generator makes none of those.
 
-Not compared: Float16Array and the base64 and hexadecimal methods, which the pinned Node lacks (tests/data/builtins has a model
+Not compared: the base64 and hexadecimal methods, which the pinned Node lacks (tests/data/builtins has a model
 of each); the payload of a NaN, which the edition leaves to the engine, so no case can make bytes that are one.
 
 Usage: check-node-buffers.py --driver T262_EXEC [--engine podman|docker] [--count N] [--seed S] [--keep DIR]
@@ -103,10 +103,10 @@ function __num(x, y) { return x < y ? -1 : x > y ? 1 : 0; }
 """
 
 INTEGERS = ("Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array")
-FLOATS = ("Float32Array", "Float64Array")
+FLOATS = ("Float16Array", "Float32Array", "Float64Array")
 BIGS = ("BigInt64Array", "BigUint64Array")
 WIDTH = {"Int8Array": 1, "Uint8Array": 1, "Uint8ClampedArray": 1, "Int16Array": 2, "Uint16Array": 2, "Int32Array": 4, "Uint32Array": 4,
-         "Float32Array": 4, "Float64Array": 8, "BigInt64Array": 8, "BigUint64Array": 8}
+         "Float16Array": 2, "Float32Array": 4, "Float64Array": 8, "BigInt64Array": 8, "BigUint64Array": 8}
 
 # Values for programs with a floating-point view leave no byte that could be the top of a NaN but the canonical one's.
 PLAIN = ("0", "1", "2", "3", "7", "64", "65", "1.5", "0.25", "80", "1000", "'9'", "true", "null")
@@ -339,6 +339,13 @@ def cases(rng, rounds):
     return out
 
 
+LACKED = "the pinned Node lacks it"
+LEFT_OUT = dict.fromkeys((
+    "Uint8Array.fromBase64", "Uint8Array.fromHex", "Uint8Array.prototype.setFromBase64", "Uint8Array.prototype.setFromHex",
+    "Uint8Array.prototype.toBase64", "Uint8Array.prototype.toHex"), LACKED)
+LEFT_OUT["ArrayBuffer.isView"] = "check-node-builtins calls it"
+
+
 def selftest():
     if cases(random.Random(1), 50) != cases(random.Random(1), 50):
         fail("selftest: the same seed gave different cases")
@@ -346,13 +353,7 @@ def selftest():
     for wanted in ("__size(", "__gone()", "__species(", "new DataView(", "undefined, function (b)", "BigUint64Array", "Float64Array", "{length: ", "], true)", "b_.grow("):
         if not any(wanted in c[2] for c in many):
             fail("selftest: no case has %s" % wanted)
-    called = " ".join(c[2] for c in many)
-    with open(os.path.join(os.path.dirname(HERE), "tests", "data-edition-properties.tsv"), encoding="utf-8") as handle:
-        rows = [line.rstrip("\n").split("\t") for line in handle]
-    for row in rows:
-        if row[1] in ("TypedArray.prototype", "%TypedArray%.prototype", "ArrayBuffer.prototype", "SharedArrayBuffer.prototype", "DataView.prototype", "Atomics") and row[5] != "-" and not row[2].startswith("@@") \
-                and row[2] != "constructor" and "Float16" not in row[2] and row[3] == "DATA" and "." + row[2] + "(" not in called:
-            fail("selftest: no case calls %s.%s" % (row[1], row[2]))
+    numbers.check_coverage("check-node-buffers", ("TA", "AB", "DV", "SB", "AT"), [c[2] for c in many], LEFT_OUT)
     print("check-node-buffers: selftest ok")
 
 
@@ -407,7 +408,7 @@ def main():
     print("check-node-buffers: %s: %d programs, and %d the oracle answers otherwise than the edition" % (banner, len(everything) + len(ALWAYS), len(KNOWN)))
     for category in sorted(tally):
         print("check-node-buffers:   %-18s %6d, %d different answers" % (category, tally[category][0], len(tally[category][1])))
-    print("check-node-buffers: not compared: Float16Array, base64 and hexadecimal")
+    print("check-node-buffers: not compared: base64 and hexadecimal")
     if problems:
         for p in problems[:20]:
             print("check-node-buffers: " + p, file=sys.stderr)

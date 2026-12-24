@@ -1,5 +1,7 @@
 # Disagreements of tools/check-node-builtins.py that are not defects of this library: program id (a digest of its text, as the tool prints it), class (edition or v8-defect), reason.
+# The id is of the text after the pruning, which lists what is built. Only a fixed program has a row, never one made by chance from the functions there
+# are: the self-test, which `make test` runs, fails for a row that names no program of the inventory or of half of it.
 # A defect is fixed with a test, never listed; a row that classifies nothing fails.
-builtins:b1985f8913c50bfd	v8-defect	AsyncGeneratorUnwrapYieldResumption: a return of a promise that rejects resumes `yield*` with a throw; V8 13.6 calls the inner next instead (SpiderMonkey 158 and JavaScriptCore 2.54 answer as this library does)
-builtins:a9d339a8afcaa90c	v8-defect	IteratorNext (7.4.4) marks an iterator done when its next throws, and `for await` over a sync iterator then has nothing to close; V8 13.6 calls the iterator's return (V8 12.4 in Node 22 did not)
-builtins:6e22fa22dd450498	v8-defect	Array.fromAsync (23.1.2.2) returns the failure of a step, from next or from the value it answered, without closing the iterator; V8 13.6 closes it, twice after a rejected value, and settles later
+builtins:20609c875343438d	v8-defect	AsyncGeneratorUnwrapYieldResumption: a return of a promise that rejects resumes `yield*` with a throw; V8 13.6 calls the inner next instead (SpiderMonkey 158 and JavaScriptCore 2.54 answer as this library does)
+builtins:ee2bae3c83e0ec5b	v8-defect	IteratorNext (7.4.4) marks an iterator done when its next throws, and `for await` over a sync iterator then has nothing to close; V8 13.6 calls the iterator's return (V8 12.4 in Node 22 did not)
+builtins:7961717413275f9a	v8-defect	Array.fromAsync (23.1.2.2) returns the failure of a step, from next or from the value it answered, without closing the iterator; V8 13.6 closes it, twice after a rejected value, and settles later

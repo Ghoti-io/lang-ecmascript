@@ -37,6 +37,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -61,10 +62,14 @@ def fail(message):
     raise SystemExit(1)
 
 
+# How the generator's PRUNED_END begins: what stands before it lists every property built, and changes with each.
+PRUNED_END = "// The end of the pruning"
+
+
 def program_id(text, seen):
-    """The id a row of the table names a program by: a digest of its text, so that a program added before it, which moves
+    """The id a row of the table names a program by: a digest of its text after the pruning, so that a program added before it, which moves
     its place among the generated files, does not leave the row to another one. A repeated program gets a suffix."""
-    ident = "builtins:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    ident = "builtins:" + hashlib.sha256(text.split(PRUNED_END, 1)[-1].encode("utf-8")).hexdigest()[:16]
     seen[ident] = seen.get(ident, 0) + 1
     return ident if seen[ident] == 1 else "%s-%d" % (ident, seen[ident])
 
@@ -121,6 +126,8 @@ def selftest():
     program_id("var y;\n", after)
     if program_id("var x;\n", alone) != program_id("var x;\n", after):
         fail("selftest: a program's id depends on the programs before it")
+    if program_id("one" + PRUNED_END + "x", {}) != program_id("two" + PRUNED_END + "x", {}):
+        fail("selftest: a program's id depends on the properties that are pruned")
     if program_id("var x;\n", alone) == program_id("var x;\n", {}):
         fail("selftest: a repeated program shares its id")
     with tempfile.TemporaryDirectory() as d:
@@ -131,10 +138,33 @@ def selftest():
         if len(names) <= 5 or names[0] != "000000.js":
             fail("selftest: the generator wrote %d programs" % len(names))
         first = open(os.path.join(d, names[0]), encoding="utf-8").read()
+        if PRUNED_END not in first:
+            fail("selftest: the generator does not mark the end of the pruning")
         subprocess.run([sys.executable, os.path.join(HERE, "gen-builtins-behavior.py"), "--out", d, "--count", "5"],
                        check=True)
         if open(os.path.join(d, names[0]), encoding="utf-8").read() != first:
             fail("selftest: the same seed gave different programs")
+        # A row of the table names a program that every inventory gives: this one's, and one with half of the functions. So a row
+        # does not name a program made by chance from the functions there are, which the next one built would change.
+        half = os.path.join(d, "half")
+        for part in ("tests", "documentation"):
+            os.makedirs(os.path.join(half, part))
+        for part in ("tests/data-edition-properties.tsv", "documentation/builtins-catalog.tsv"):
+            with open(os.path.join(LIB, part), encoding="utf-8") as handle:
+                lines = handle.readlines()
+            kept = [line for i, line in enumerate(lines) if "\tPR\t" in line or i % 2 == 0 or "Global\t" in line] if "properties" in part else lines
+            with open(os.path.join(half, part), "w", encoding="utf-8") as handle:
+                handle.writelines(kept)
+        for root in (LIB, half):
+            out = os.path.join(d, "all")
+            shutil.rmtree(out, ignore_errors=True)
+            subprocess.run([sys.executable, os.path.join(HERE, "gen-builtins-behavior.py"), "--out", out, "--root", root], check=True)
+            seen = {}
+            ids = {program_id(open(os.path.join(out, name), encoding="utf-8").read(), seen) for name in sorted(os.listdir(out))}
+            for row in nb.load_table(os.path.join(LIB, "tests", "data-node-builtins-differences.tsv")):
+                if row["ident"] not in ids:
+                    fail("selftest: line %d of the table (%s) names no program%s"
+                         % (row["line"], row["ident"], "" if root == LIB else " once other functions are built"))
     print("check-node-builtins: selftest ok")
 
 

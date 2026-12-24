@@ -42,6 +42,7 @@ import json
 import math
 import os
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -446,6 +447,40 @@ def may_differ(category, theirs, answer):
     return category.startswith(("parseInt", "toString radix read back"))
 
 
+def check_coverage(tool, groups, expressions, left_out):
+    """Fail unless the cases call every function that is built of the catalog's groups, apart from the ones `left_out` names, each
+    with its reason; one that is named there and called after all fails too. So a function built later is a failure here until it
+    has cases or a reason. A getter and a method of a well-known symbol have no call to look for: check-node-builtins has both."""
+    text = "\n".join(expressions)
+    with open(os.path.join(os.path.dirname(HERE), "tests", "data-edition-properties.tsv"), encoding="utf-8") as handle:
+        rows = [line.rstrip("\n").split("\t") for line in handle][1:]
+    missing, seen = set(), 0
+
+    def refuse(message):
+        print("%s: selftest: %s" % (tool, message), file=sys.stderr)
+        raise SystemExit(1)
+    for _clause, owner, key, role, _attrs, length, group, status in rows:
+        if group in groups and status == "built" and role == "DATA" and length != "-" and not key.startswith("@@") and key != "constructor":
+            seen += 1
+            before = r"\b" if owner == "Global" else r"\."
+            if not re.search(before + re.escape(key) + r"(\.call)?\(", text):
+                missing.add("%s.%s" % (owner, key))
+    if seen < 5:
+        refuse("the inventory has %d functions of %s" % (seen, " ".join(groups)))
+    if missing != set(left_out):
+        refuse("built, and neither called by a case nor left out with a reason: %s; left out, and called or not built: %s"
+               % (", ".join(sorted(missing - set(left_out))) or "none", ", ".join(sorted(set(left_out) - missing)) or "none"))
+
+
+# check-node-builtins calls these with its operands; there is no computed value here to compare.
+SIMPLE = "a test or a choice among its operands, which check-node-builtins calls"
+LEFT_OUT = {
+    "Number.isFinite": SIMPLE, "Number.isInteger": SIMPLE, "Number.isNaN": SIMPLE, "Number.isSafeInteger": SIMPLE,
+    "Number.prototype.valueOf": SIMPLE, "BigInt.prototype.valueOf": SIMPLE, "Math.max": SIMPLE, "Math.min": SIMPLE, "Math.imul": SIMPLE,
+    "Number.parseFloat": "the global function itself", "Number.parseInt": "the global function itself", "Math.random": "it has no expected value",
+}
+
+
 def selftest():
     one_up, three_up = "1.0000000000000002", "1.0000000000000007"
     if not may_differ("Math.sin", one_up, "1") or may_differ("Math.sin", three_up, "1") or may_differ("BigInt text", "11", "10") \
@@ -474,6 +509,7 @@ def selftest():
         fail("selftest: the same seed gave different cases, or too few (%d)" % len(a))
     if ulps_apart("1", number_text(math.nextafter(1.0, 2))) != 1 or ulps_apart("-5e-324", "5e-324") != 2:
         fail("selftest: the distance of two doubles is counted wrongly")
+    check_coverage("check-node-numbers", ("N", "I", "M"), [c[2] for c in cases(random.Random(2), 200)], LEFT_OUT)
     print("check-node-numbers: selftest ok")
 
 

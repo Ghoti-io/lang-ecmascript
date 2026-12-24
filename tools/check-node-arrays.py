@@ -263,6 +263,12 @@ def cases(rng, rounds):
     return out
 
 
+LEFT_OUT = {
+    "Array.fromAsync": "its answer is a promise: the programs of check-node-builtins have it", "Array.isArray": "check-node-builtins calls it",
+    "%ArrayIteratorPrototype%.next": "a spread calls it",
+}
+
+
 def selftest():
     a, b = cases(random.Random(1), 4), cases(random.Random(1), 4)
     if a != b or len(a) < 150:
@@ -279,12 +285,7 @@ def selftest():
             made, call = near_the_end(rng)
             if "lastIndexOf" in call and not finds_one(made):
                 fail("selftest: a walk back over 2^53 indices that finds nothing: %s" % made)
-    called = {c[1] for c in many}
-    with open(os.path.join(os.path.dirname(HERE), "tests", "data-edition-properties.tsv"), encoding="utf-8") as handle:
-        rows = [line.rstrip("\n").split("\t") for line in handle]
-    for row in rows:
-        if row[1] == "Array.prototype" and row[5] != "-" and not row[2].startswith("@@") and row[2] not in called | {"toLocaleString", "sort", "toSorted"}:
-            fail("selftest: no case calls Array.prototype.%s" % row[2])
+    numbers.check_coverage("check-node-arrays", ("A",), [c[2] for c in many], LEFT_OUT)
     print("check-node-arrays: selftest ok")
 
 def main():
