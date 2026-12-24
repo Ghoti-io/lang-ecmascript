@@ -353,3 +353,15 @@ GLECMA_Result glecma_private_set(GLECMA_Agent * agent, GLECMA_Handle object, GLE
   (void)glecma_handle_set(agent, out->value, e.set);
   return glecma_delegate_call(agent, out, out->value, object, 1, &value, failure);
 }
+
+bool glecma_private_field_replace(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value name, GLECMA_Value value) {
+  GLECMA_PrivateElement e;
+  if (!glecma_private_element_find(agent, object, name, &e) || e.kind != GLECMA_PRIVATE_FIELD) {
+    return false;
+  }
+  const GLECMA_Value list = list_of(object);
+  uint32_t n = 0;
+  GLECMA_Value * words = glecma_slots_value_words(list, &n);
+  glecma_store(agent, glecma_value_cell(list), &words[(uint32_t)find_row(list, name, NULL) * ROW + 2u], value);
+  return true;
+}

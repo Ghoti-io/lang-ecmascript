@@ -242,3 +242,4 @@ GLECMA_DELEGATE(BASE64_URL, "base64_url", 1, "image:builtin_uint8_array_to_base6
 GLECMA_DELEGATE(BASE64_LAST_CHUNK, "base64_last_chunk", 1, "image:builtin_uint8_array_from_base64")
 GLECMA_DELEGATE(UINT8_ARRAY_OVER, "uint8_array_over", 1, "image:builtin_uint8_array_from_base64")
 GLECMA_DELEGATE(CODEC_COUNTS, "codec_counts", 1, "image:builtin_uint8_array_set_from_base64")
+GLECMA_DELEGATE(SET_RECORD, "set_record", 2, "image:builtin_set_method")

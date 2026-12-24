@@ -231,3 +231,23 @@ GLECMA_CELL_STORE(TYPEDARRAY_ITERATOR_INITIAL, PROPERTY_DELETED, "property_delet
     "ViewCells.DeletingANamedPropertyInvalidatesTheCells")
 GLECMA_CELL_STORE(TYPEDARRAY_ITERATOR_INITIAL, PROPERTY_SET, "property_set",
     "ViewCells.WritingANamedPropertyInvalidatesTheCells")
+
+/* Iterating a Map: what the constructor reads of one it is given, besides the object's own properties and its prototype. */
+GLECMA_CELL(MAP_ITERATOR_INITIAL, "map_iterator_initial",
+    "Map.prototype's [Symbol.iterator] and %MapIteratorPrototype%.next are the ones realm creation gave them")
+GLECMA_CELL_STORE(MAP_ITERATOR_INITIAL, PROPERTY_DEFINED, "property_defined",
+    "CollectionCells.DefiningANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(MAP_ITERATOR_INITIAL, PROPERTY_DELETED, "property_deleted",
+    "CollectionCells.DeletingANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(MAP_ITERATOR_INITIAL, PROPERTY_SET, "property_set",
+    "CollectionCells.WritingANamedPropertyInvalidatesTheCells")
+
+/* Iterating a Set: what the constructor reads of one it is given, besides the object's own properties and its prototype. */
+GLECMA_CELL(SET_ITERATOR_INITIAL, "set_iterator_initial",
+    "Set.prototype's [Symbol.iterator] and %SetIteratorPrototype%.next are the ones realm creation gave them")
+GLECMA_CELL_STORE(SET_ITERATOR_INITIAL, PROPERTY_DEFINED, "property_defined",
+    "CollectionCells.DefiningANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(SET_ITERATOR_INITIAL, PROPERTY_DELETED, "property_deleted",
+    "CollectionCells.DeletingANamedPropertyInvalidatesTheCells")
+GLECMA_CELL_STORE(SET_ITERATOR_INITIAL, PROPERTY_SET, "property_set",
+    "CollectionCells.WritingANamedPropertyInvalidatesTheCells")

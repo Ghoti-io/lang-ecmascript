@@ -52,6 +52,9 @@ static const char * const glecma_adversarial_operands[] = {
   "(function () { var a = new BigInt64Array(new ArrayBuffer(16, {maxByteLength: 16}));"
   " a.valueOf = function () { a.buffer.resize(8); return 1; }; return a; })()",
   "new DataView(new ArrayBuffer(8), 1)",
+  // a Map and a Set, one that a conversion of its own empties, and an iterator past which its Set was emptied
+  "new Map([[1, 2], ['a', NaN]])", "(function () { var s = new Set([1, 2, 3]); s.valueOf = function () { s.clear(); return 1; }; return s; })()",
+  "(function () { var s = new Set([1, 2]), i = s.values(); i.next(); s.clear(); s.add(3); return i; })()",
   // callback exits: conversions and callbacks that throw
   "({valueOf: function () { throw new Error('v'); }, toString: function () { throw new Error('s'); }})",
   "({get length() { throw new Error('l'); }})",

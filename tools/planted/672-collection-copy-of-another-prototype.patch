@@ -1,0 +1,12 @@
+--- a/src/interp/kernel_collection.c
++++ b/src/interp/kernel_collection.c
+@@ -319,8 +319,7 @@
+   if (r != GLECMA_OK) {
+     return refused(call, r);
+   }
+-  return done(call, glecma_value_from_bool(glecma_cell_value_valid(agent, word_of(call, cell)) &&
+-                        glecma_object_prototype_word(operand(call, 0)) == word_of(call, proto)));
++  return done(call, glecma_value_from_bool(glecma_cell_value_valid(agent, word_of(call, cell))));
+ }
+ 
+ /* collection_copy(target, source, which): gives a new, empty collection the entries of another. False, and nothing done, for one that

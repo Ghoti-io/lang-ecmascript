@@ -61,3 +61,7 @@ GLECMA_ISLOT(ITERATED, 32, "[[Iterated]] of a wrapper Iterator.from makes: [iter
 GLECMA_ISLOT(CAPTURE_0, 33, "the first value a function the engine makes by name was made with (the kernel hidden_function)")
 GLECMA_ISLOT(CAPTURE_1, 34, "the second such value")
 GLECMA_ISLOT(CAPTURE_2, 35, "the third such value")
+GLECMA_ISLOT(MAP_DATA, 36, "[[MapData]]: the ordered table (collection/table.h)")
+GLECMA_ISLOT(SET_DATA, 37, "[[SetData]]: the ordered table")
+GLECMA_ISLOT(MAP_ITERATOR, 38, "the cursor of a map iterator (the kernel cursor_open)")
+GLECMA_ISLOT(SET_ITERATOR, 39, "the cursor of a set iterator")

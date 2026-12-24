@@ -56,6 +56,10 @@ GLECMA_INTERNAL_API bool glecma_islot_get(const GLECMA_Agent * agent, GLECMA_Val
 GLECMA_INTERNAL_API GLECMA_Result glecma_islot_set(GLECMA_Agent * agent, GLECMA_Handle object, uint32_t slot,
     GLECMA_Handle value, GLECMA_Failure * failure);
 
+/** @brief Writes a slot the object has already. Cannot be refused, and is no GC point: what a kernel ends with once its effect is
+ *  decided. */
+GLECMA_INTERNAL_API void glecma_islot_replace(GLECMA_Agent * agent, GLECMA_Value object, uint32_t slot, GLECMA_Value value);
+
 #ifdef __cplusplus
 }
 #endif

@@ -207,7 +207,7 @@ GLECMA_FUNCTION(OBJECT_FROM_ENTRIES, O, DATA, UNIT, OBJECT, "fromEntries", "from
 GLECMA_FUNCTION(OBJECT_VALUES, O, DATA, UNIT, OBJECT, "values", "values", 1, WC,
     builtin_object_enumerate, NONE, 1, NONE, YES, NULL, NULL)
 GLECMA_FUNCTION(OBJECT_GROUP_BY, O, DATA, UNIT, OBJECT, "groupBy", "groupBy", 2, WC,
-    builtin_object_group_by, NONE, 0, NONE, YES, NULL, NULL)
+    builtin_group_by, NONE, 0, NONE, YES, NULL, NULL)
 
 GLECMA_VALUE(O, OBJECT_PROTOTYPE, "constructor", WC, INTRINSIC(OBJECT), NULL, NULL)
 GLECMA_FUNCTION(OBJECT_PROTOTYPE_DEFINE_GETTER, O, DATA, UNIT, OBJECT_PROTOTYPE, "__defineGetter__", "__defineGetter__", 2, WC,
@@ -1234,3 +1234,96 @@ GLECMA_FUNCTION(DATA_VIEW_PROTOTYPE_GET_BIGUINT64, DV, DATA, UNIT, DATA_VIEW_PRO
 GLECMA_FUNCTION(DATA_VIEW_PROTOTYPE_SET_BIGUINT64, DV, DATA, UNIT, DATA_VIEW_PROTOTYPE, "setBigUint64", "setBigUint64", 2, WC,
     builtin_data_view_set_big, NONE, 8, fast_data_view_set_BIGUINT64, NO, NULL, NULL)
 GLECMA_VALUE(DV, DATA_VIEW_PROTOTYPE, "@@toStringTag", C, STRING("DataView"), NULL, NULL)
+
+/* ---- Map (clause 24.1) ---------------------------------------------------------------------------------------- */
+/* The keys of Map and Set are in the order V8 makes them, which the edition leaves open; getOrInsert and getOrInsertComputed
+ * come last of the methods, as in the versions of V8 that have them. */
+GLECMA_OBJECT(MP, MAP, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(MP, MAP_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
+GLECMA_OBJECT(MP, MAP_PROTOTYPE_ENTRIES, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(MP, MAP_ITERATOR_PROTOTYPE, ORDINARY, ITERATOR_PROTOTYPE)
+GLECMA_FUNCTION(MAP, MP, DATA, CTOR, GLOBAL, "Map", "Map", 0, WC,
+    builtin_collection, MAP, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(MP, MAP, "prototype", NONE, INTRINSIC(MAP_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(MAP_GROUP_BY, MP, DATA, UNIT, MAP, "groupBy", "groupBy", 2, WC,
+    builtin_group_by, NONE, 1, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(MAP_GET_SPECIES, MP, GETTER, UNIT, MAP, "@@species", "get [Symbol.species]", 0, C,
+    builtin_array_get_species, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(MP, MAP_PROTOTYPE, "constructor", WC, INTRINSIC(MAP), NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_GET, MP, DATA, DIRECT, MAP_PROTOTYPE, "get", "get", 1, WC,
+    builtin_kernel_map_get, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_SET, MP, DATA, DIRECT, MAP_PROTOTYPE, "set", "set", 2, WC,
+    builtin_kernel_map_set, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_HAS, MP, DATA, DIRECT, MAP_PROTOTYPE, "has", "has", 1, WC,
+    builtin_kernel_map_has, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_DELETE, MP, DATA, DIRECT, MAP_PROTOTYPE, "delete", "delete", 1, WC,
+    builtin_kernel_map_delete, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_CLEAR, MP, DATA, DIRECT, MAP_PROTOTYPE, "clear", "clear", 0, WC,
+    builtin_kernel_map_clear, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_ENTRIES, MP, DATA, UNIT, MAP_PROTOTYPE, "entries", "entries", 0, WC,
+    builtin_collection_iterator, MAP_PROTOTYPE_ENTRIES, 2, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_FOR_EACH, MP, DATA, UNIT, MAP_PROTOTYPE, "forEach", "forEach", 1, WC,
+    builtin_collection_for_each, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_KEYS, MP, DATA, UNIT, MAP_PROTOTYPE, "keys", "keys", 0, WC,
+    builtin_collection_iterator, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_SIZE, MP, GETTER, DIRECT, MAP_PROTOTYPE, "size", "get size", 0, C,
+    builtin_kernel_map_get_size, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_VALUES, MP, DATA, UNIT, MAP_PROTOTYPE, "values", "values", 0, WC,
+    builtin_collection_iterator, NONE, 1, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_GET_OR_INSERT, MP, DATA, DIRECT, MAP_PROTOTYPE, "getOrInsert", "getOrInsert", 2, WC,
+    builtin_kernel_map_get_or_insert, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(MAP_PROTOTYPE_GET_OR_INSERT_COMPUTED, MP, DATA, UNIT, MAP_PROTOTYPE, "getOrInsertComputed", "getOrInsertComputed", 2, WC,
+    builtin_map_get_or_insert_computed, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(MP, MAP_PROTOTYPE, "@@toStringTag", C, STRING("Map"), NULL, NULL)
+GLECMA_VALUE(MP, MAP_PROTOTYPE, "@@iterator", WC, INTRINSIC(MAP_PROTOTYPE_ENTRIES), NULL, NULL)
+GLECMA_FUNCTION(MAP_ITERATOR_PROTOTYPE_NEXT, MP, DATA, DIRECT, MAP_ITERATOR_PROTOTYPE, "next", "next", 0, WC,
+    builtin_kernel_map_iterator_next, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(MP, MAP_ITERATOR_PROTOTYPE, "@@toStringTag", C, STRING("Map Iterator"), NULL, NULL)
+
+/* ---- Set (clause 24.2) ---------------------------------------------------------------------------------------- */
+GLECMA_OBJECT(ST, SET, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(ST, SET_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
+GLECMA_OBJECT(ST, SET_PROTOTYPE_VALUES, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(ST, SET_ITERATOR_PROTOTYPE, ORDINARY, ITERATOR_PROTOTYPE)
+GLECMA_FUNCTION(SET, ST, DATA, CTOR, GLOBAL, "Set", "Set", 0, WC,
+    builtin_collection, SET, 1, NONE, NO, NULL, NULL)
+GLECMA_VALUE(ST, SET, "prototype", NONE, INTRINSIC(SET_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(SET_GET_SPECIES, ST, GETTER, UNIT, SET, "@@species", "get [Symbol.species]", 0, C,
+    builtin_array_get_species, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(ST, SET_PROTOTYPE, "constructor", WC, INTRINSIC(SET), NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_HAS, ST, DATA, DIRECT, SET_PROTOTYPE, "has", "has", 1, WC,
+    builtin_kernel_set_has, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_ADD, ST, DATA, DIRECT, SET_PROTOTYPE, "add", "add", 1, WC,
+    builtin_kernel_set_add, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_DELETE, ST, DATA, DIRECT, SET_PROTOTYPE, "delete", "delete", 1, WC,
+    builtin_kernel_set_delete, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_CLEAR, ST, DATA, DIRECT, SET_PROTOTYPE, "clear", "clear", 0, WC,
+    builtin_kernel_set_clear, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_ENTRIES, ST, DATA, UNIT, SET_PROTOTYPE, "entries", "entries", 0, WC,
+    builtin_collection_iterator, NONE, 6, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_FOR_EACH, ST, DATA, UNIT, SET_PROTOTYPE, "forEach", "forEach", 1, WC,
+    builtin_collection_for_each, NONE, 1, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_SIZE, ST, GETTER, DIRECT, SET_PROTOTYPE, "size", "get size", 0, C,
+    builtin_kernel_set_get_size, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_VALUES, ST, DATA, UNIT, SET_PROTOTYPE, "values", "values", 0, WC,
+    builtin_collection_iterator, SET_PROTOTYPE_VALUES, 5, NONE, YES, NULL, NULL)
+GLECMA_VALUE(ST, SET_PROTOTYPE, "keys", WC, INTRINSIC(SET_PROTOTYPE_VALUES), NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_UNION, ST, DATA, UNIT, SET_PROTOTYPE, "union", "union", 1, WC,
+    builtin_set_method, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_INTERSECTION, ST, DATA, UNIT, SET_PROTOTYPE, "intersection", "intersection", 1, WC,
+    builtin_set_method, NONE, 1, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_DIFFERENCE, ST, DATA, UNIT, SET_PROTOTYPE, "difference", "difference", 1, WC,
+    builtin_set_method, NONE, 2, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_SYMMETRIC_DIFFERENCE, ST, DATA, UNIT, SET_PROTOTYPE, "symmetricDifference", "symmetricDifference", 1, WC,
+    builtin_set_method, NONE, 3, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_IS_SUBSET_OF, ST, DATA, UNIT, SET_PROTOTYPE, "isSubsetOf", "isSubsetOf", 1, WC,
+    builtin_set_method, NONE, 4, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_IS_SUPERSET_OF, ST, DATA, UNIT, SET_PROTOTYPE, "isSupersetOf", "isSupersetOf", 1, WC,
+    builtin_set_method, NONE, 5, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(SET_PROTOTYPE_IS_DISJOINT_FROM, ST, DATA, UNIT, SET_PROTOTYPE, "isDisjointFrom", "isDisjointFrom", 1, WC,
+    builtin_set_method, NONE, 6, NONE, YES, NULL, NULL)
+GLECMA_VALUE(ST, SET_PROTOTYPE, "@@toStringTag", C, STRING("Set"), NULL, NULL)
+GLECMA_VALUE(ST, SET_PROTOTYPE, "@@iterator", WC, INTRINSIC(SET_PROTOTYPE_VALUES), NULL, NULL)
+GLECMA_FUNCTION(SET_ITERATOR_PROTOTYPE_NEXT, ST, DATA, DIRECT, SET_ITERATOR_PROTOTYPE, "next", "next", 0, WC,
+    builtin_kernel_set_iterator_next, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(ST, SET_ITERATOR_PROTOTYPE, "@@toStringTag", C, STRING("Set Iterator"), NULL, NULL)

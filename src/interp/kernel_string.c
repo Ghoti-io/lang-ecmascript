@@ -1054,31 +1054,6 @@ GLECMA_KernelStatus glecma_kernel_string_units_cap(GLECMA_KernelCall * call) {
 
 /* ---- The string iterator (clause 22.1.5.1.1) ------------------------------------------------------------------------ */
 
-/* CreateIteratorResultObject (clause 7.4.14), in the running realm. */
-static GLECMA_Result iterator_result(GLECMA_Agent * agent, GLECMA_Handle value, bool ended, GLECMA_Handle * out) {
-  GLECMA_Handle proto, flag;
-  GLECMA_Result r = current_intrinsic(agent, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, &proto);
-  if (r == GLECMA_OK) {
-    r = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, proto, out, NULL);
-  }
-  if (r == GLECMA_OK) {
-    r = glecma_handle_new(agent, glecma_value_from_bool(ended), &flag, NULL);
-  }
-  static const char * const names[2] = {"value", "done"};
-  for (uint32_t i = 0; r == GLECMA_OK && i < 2; i++) {
-    GLECMA_Handle key;
-    r = glecma_key_from_latin1(agent, (const uint8_t *)names[i], strlen(names[i]), &key, NULL);
-    if (r == GLECMA_OK) {
-      const GLECMA_PropertyDescriptor d = {GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_ENUMERABLE |
-                                               GLECMA_DESC_CONFIGURABLE,
-          true, true, true, i == 0 ? value : flag, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
-      bool ok = false;
-      r = glecma_object_define_own_property(agent, *out, key, &d, &ok, NULL);
-    }
-  }
-  return r;
-}
-
 /* string_iterator_next(this): %StringIteratorPrototype%.next: the string of the next code point, in an iterator result
  * object of the running realm. */
 GLECMA_KernelStatus glecma_kernel_string_iterator_next(GLECMA_KernelCall * call) {
@@ -1106,7 +1081,7 @@ GLECMA_KernelStatus glecma_kernel_string_iterator_next(GLECMA_KernelCall * call)
                  : glecma_handle_new(agent, GLECMA_UNDEFINED, &value, NULL);
   }
   if (r == GLECMA_OK) {
-    r = iterator_result(agent, value, end == at, &object);
+    r = glecma_kernel_iterator_result(agent, value, end == at, &object);
   }
   if (r == GLECMA_OK) {
     r = glecma_handle_new(agent, glecma_number_from_int32((int32_t)end), &after, NULL);

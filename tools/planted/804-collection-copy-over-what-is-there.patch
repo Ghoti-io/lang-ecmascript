@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_collection.c
++++ b/src/interp/kernel_collection.c
+@@ -335,7 +335,7 @@
+   if (glecma_value_is_undefined(word) || target == NULL) {
+     return GLECMA_KSTATUS_NOT_APPLICABLE;
+   }
+-  if (target->used != 0 || target->open_cursors != 0 || target->generation != 0) {
++  if (target->open_cursors != 0) {
+     return done(call, GLECMA_FALSE);
+   }
+   GLECMA_Failure f = GLECMA_FAILURE_INIT;

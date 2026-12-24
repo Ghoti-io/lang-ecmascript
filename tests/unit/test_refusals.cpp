@@ -245,6 +245,13 @@ const Program programs[] = {
     {"new Function('a', 'return a * 2')(4) + eval('1 + 1') + (0, eval)('3');"},
     {"Symbol.for('q') === Symbol.for('q') && Symbol('d').description + Symbol.keyFor(Symbol.for('q'));"},
     {"var e = new Error('m', {cause: 1}); e.message + e.cause + typeof e.stack + Object.keys(e).length;"},
+    // Map and Set: each insertion, removal and step of an iterator is made once.
+    {"var m = new Map(), out = ''; for (var i = 0; i < 12; i++) { var o = {}; m.set('k' + i, i).set(o, 0).set(o, i); } for (i = 0; i < 9; i++) { out += m.delete('k' + i); } m.size + out + [...m.values()].join();"},
+    {"var s = new Set([1, 'a', 2n ** 70n, 1.5]), i = s.entries(), r = i.next().value.join(); s.delete('a'); s.add('b'); r + i.next().value[0] + i.next().value + i.next().value + i.next().done;"},
+    {"var m = new Map([[1, 2], [3, 4]]), c = new Map(m), g = Map.groupBy([1, 2, 3], (x) => x % 2); m.clear(); m.size + '' + c.size + c.getOrInsert(5, 6) + c.getOrInsertComputed(7, (k) => k + 1) + c.size + g.get(1).join();"},
+    {"var a = new Set([1, 2, 3]), b = new Set([2, 3, 4]), r = []; for (var k of ['union', 'intersection', 'difference', 'symmetricDifference']) { r.push([...a[k](b)].join('')); } r.join() + a.isSubsetOf(b) + a.isDisjointFrom(b);"},
+    {"var m = new Map(); m.set(1, 2); m.delete(1) + '' + m.getOrInsert(6, 7) + m.size;"},
+    {"var n = 0, s = new Set(); s.add(1); s.forEach((v) => { n++; if (v < 4) { s.delete(v); s.add(v + 1); } }); n + '' + [...s];"},
     {"var n = 0; class K { static [(n++, 's')] = n++; static { n++; } [(n++, 'i')] = n; } K.s + '' + n + new K().i;"},
     // The environment a handler runs in.
     {"function g() { let x = 1; var h = () => x; try { let x = 2; let f = () => x; throw 3; } catch (e) { return x + e; } } g();"},
@@ -474,6 +481,7 @@ const Program large[] = {
     {"'a,b'.repeat(50000).split(',').join(';').length;", "", false, true},
     {"String.fromCharCode.apply(null, Array(60000).fill(233)).length;", "", true},
     {"'x' + '<'.repeat(300000).anchor('n').length;"},
+    {"var s = new Set(); for (var i = 0; i < 20000; i++) s.add(i); s.size + '/' + new Set(s).size;", "", false, true},
 };
 
 class LargeOperand : public ::testing::TestWithParam<size_t> {};

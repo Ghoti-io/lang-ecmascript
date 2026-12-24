@@ -31,6 +31,7 @@
 #include "agent/agent_internal.h"
 #include "bigint/bigint.h"
 #include "builtins/builtins.h"
+#include "collection/table.h"
 #include "compile/compile.h"
 #include "interp/interp.h"
 #include "interp/kernel.h"
@@ -38,6 +39,7 @@
 #include "object/buffer_object.h"
 #include "object/view_object.h"
 #include "object/elements.h"
+#include "object/islots.h"
 #include "object/methods.h"
 #include "heap/heap.h"
 #include "realm/realm.h"
@@ -305,7 +307,8 @@ int64_t ordinary_operation(const std::string & name) {
 }
 
 // The arguments of a row whose operand is an array or an ArrayBuffer: that object (T), a Number, false (F), undefined (U), a
-// walk's list (W), a string (S).
+// walk's list (W), a string (S), a string as long and with the same text as the one key of the collection that is T (K),
+// a new, empty Map (E).
 const std::vector<const char *> * elements_row(const Row & row) {
   static const std::map<std::string, std::vector<const char *>> list = {
       {"array_next_index", {"T", "1", "4294967294", "W"}},
@@ -324,6 +327,18 @@ const std::vector<const char *> * elements_row(const Row & row) {
       {"typedarray_sort", {"T"}},
       {"uint8array_to_base64", {"T", "F", "F", "U"}},
       {"uint8array_to_hex", {"T", "U"}},
+      {"map_get", {"T", "K"}},
+      {"map_has", {"T", "K"}},
+      {"map_set", {"T", "K", "1"}},
+      {"map_get_or_insert", {"T", "K", "1"}},
+      {"map_delete", {"T", "K"}},
+      {"map_iterator_next", {"T"}},
+      {"set_has", {"T", "K"}},
+      {"set_add", {"T", "K"}},
+      {"set_delete", {"T", "K"}},
+      {"set_iterator_next", {"T"}},
+      {"collection_copy", {"E", "T", "0"}},
+      {"cursor_next", {"T"}},
   };
   const auto found = list.find(row.id);
   return found == list.end() ? nullptr : &found->second;
@@ -371,6 +386,60 @@ const TextRow * text_row(const Row & row) {
   return nullptr;
 }
 
+// A kernel called from C, with no work long enough to be stopped.
+GLECMA_Handle called(GLECMA_Agent * agent, const char * id, std::vector<GLECMA_Handle> args) {
+  GLECMA_KernelCall call = {agent, args.data(), static_cast<uint32_t>(args.size()), GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
+  EXPECT_EQ(glecma_kernel_info(glecma_kernel_find(id))->fn(&call), GLECMA_KSTATUS_DONE) << id;
+  return call.result;
+}
+
+// A Map or a Set: with one key, a string of `units` units (collection_key); or of two and a half times `units` Numbers, of which all from
+// the second on, `units` of them, were removed (collection_entries), and then the iterator, or the cursor, that has to pass over those next.
+GLECMA_Handle collection_of(KRig & r, const Row & row) {
+  GLECMA_Agent * agent = r.w.agent;
+  const bool set = row.id.rfind("set_", 0) == 0;
+  EXPECT_EQ(glecma_realm_set_current(agent, r.realm, nullptr), GLECMA_OK);
+  const auto number = [agent](double v) { return hold(agent, glecma_number(v)); };
+  const GLECMA_Handle collection = called(agent, "collection_create", {new_object(agent), number(set ? 1 : 0)});
+  GLECMA_Value word = GLECMA_UNDEFINED;
+  EXPECT_TRUE(glecma_islot_get(agent, get(agent, collection), set ? GLECMA_ISLOT_SET_DATA : GLECMA_ISLOT_MAP_DATA, &word));
+  const GLECMA_Handle table = hold(agent, word), value = set ? GLECMA_NO_HANDLE : number(1);
+  GLECMA_MapPlace place{};
+  if (row.operand == "collection_key") {
+    const GLECMA_Handle key = string_of_a(r, static_cast<size_t>(row.units));
+    EXPECT_EQ(glecma_map_table_find(agent, table, key, &place, nullptr, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_map_table_reserve(agent, table, nullptr, nullptr), GLECMA_OK);
+    glecma_map_table_append(agent, table, key, value, place.hash);
+    return collection;
+  }
+  for (uint64_t i = 0; i < row.units * 5u / 2u; i++) {
+    Scope inner(agent);
+    const GLECMA_Handle key = number(static_cast<double>(i));
+    EXPECT_EQ(glecma_map_table_find(agent, table, key, &place, nullptr, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_map_table_reserve(agent, table, nullptr, nullptr), GLECMA_OK);
+    glecma_map_table_append(agent, table, key, value, place.hash);
+  }
+  for (uint64_t i = 1; i <= row.units; i++) {
+    Scope inner(agent);
+    EXPECT_EQ(glecma_map_table_find(agent, table, number(static_cast<double>(i)), &place, nullptr, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_map_table_remove(agent, table, place, nullptr, nullptr), GLECMA_OK);
+  }
+  EXPECT_EQ(glecma_islot_set(agent, collection, set ? GLECMA_ISLOT_SET_DATA : GLECMA_ISLOT_MAP_DATA, table, nullptr), GLECMA_OK);
+  if (row.id == "collection_copy") {
+    return collection;
+  }
+  const bool walk = row.id == "cursor_next";
+  const GLECMA_Handle cursor = called(agent, "cursor_open", {collection, number(set ? 1 : 0), number(walk ? 3 : 0)});
+  if (walk) {
+    (void)called(agent, "cursor_next", {cursor});
+    return cursor;
+  }
+  const GLECMA_Handle iterator = new_object(agent);
+  EXPECT_EQ(glecma_islot_set(agent, iterator, set ? GLECMA_ISLOT_SET_ITERATOR : GLECMA_ISLOT_MAP_ITERATOR, cursor, nullptr), GLECMA_OK);
+  (void)called(agent, set ? "set_iterator_next" : "map_iterator_next", {iterator});
+  return iterator;
+}
+
 // The operand a row names: a string of `units` code units (string_pair); a BigInt of `units` bits (bigint); or a
 // script function whose source is `units` code units long (script_function), made by running a script that evaluates
 // to it.
@@ -403,6 +472,9 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
       EXPECT_EQ(glecma_scope_close(agent), GLECMA_OK);
     }
     return f;
+  }
+  if (row.operand.rfind("collection_", 0) == 0) {
+    return collection_of(r, row);
   }
   if (row.operand == "joining") {
     // `units` joins under way, none of them of the object asked about, all in the frame the run starts with.
@@ -538,6 +610,12 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
       s.emit(GLECMA_OP_LoadUndefined, {slot});
     } else if (a[0] == 'S') {
       s.emit(GLECMA_OP_LoadConst, {slot, static_cast<int64_t>(s.string("ab"))});
+    } else if (a[0] == 'E') {
+      s.emit(GLECMA_OP_NewObject, {slot, static_cast<int64_t>(s.site(GLECMA_SITE_LITERAL))});
+      s.emit(GLECMA_OP_LoadInt, {slot + 1, 0}, 4);
+      s.emit(GLECMA_OP_KernelCall, {6, slot, static_cast<int64_t>(glecma_kernel_find("collection_create")), slot, 2});
+    } else if (a[0] == 'K') {
+      s.emit(GLECMA_OP_LoadConst, {slot, static_cast<int64_t>(s.string(std::string(static_cast<size_t>(row.units), 'a').c_str()))});
     } else if (a[0] == 'W') {
       s.emit(GLECMA_OP_LoadInt, {slot, 3}, 4);
       s.emit(GLECMA_OP_IntrinsicOrdinary, {slot, ordinary_operation("KeyList"), slot, 1});
@@ -644,7 +722,8 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     }
     if (row.units < 4096 || row.operand == "string_key" || row.id == "string_trim" || row.id == "string_to_key" ||
         row.id == "array_truncate" || row.id == "array_join_enter" || row.id == "array_copy_run" || row.id == "array_fill_run" ||
-        row.id == "arraybuffer_copy" || row.id.rfind("typedarray_", 0) == 0) {
+        row.id == "arraybuffer_copy" || row.id.rfind("typedarray_", 0) == 0 || row.operand == "collection_key" ||
+        row.id == "cursor_next" || row.id == "map_iterator_next" || row.id == "set_iterator_next") {
       // A kernel whose allocation is one small fixed object (units below the budget; the link of a join; the empty string trim makes of white
       // space; an atom table's first build; a shape whose `length` is not writable; none, for a run over places or
       // bytes that are there) is not refused by a budget

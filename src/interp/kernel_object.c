@@ -30,11 +30,15 @@
 #include "interp/kernel.h"
 
 #include "agent/agent_internal.h"
+#include "key/key.h"
 #include "object/array.h"
 #include "object/function.h"
 #include "object/methods.h"
 #include "object/object.h"
+#include "realm/realm.h"
 #include "value/value.h"
+
+#include <string.h>
 
 static bool element_work(void * context, uint64_t units) {
   return glecma_kernel_work(context, units);
@@ -94,4 +98,33 @@ GLECMA_KernelStatus glecma_kernel_own_property_keys(GLECMA_KernelCall * call) {
     }
   }
   return ended(call, r, &poll);
+}
+
+/* ---- Iterator results (clause 7.4.14) ---------------------------------------------------------------------------- */
+
+GLECMA_Result glecma_kernel_iterator_result(GLECMA_Agent * agent, GLECMA_Handle value, bool ended, GLECMA_Handle * out) {
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE, flag;
+  GLECMA_Result r = glecma_realm_current(agent, &realm, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, &proto, NULL, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, proto, out, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, glecma_value_from_bool(ended), &flag, NULL);
+  }
+  static const char * const names[2] = {"value", "done"};
+  for (uint32_t i = 0; r == GLECMA_OK && i < 2; i++) {
+    GLECMA_Handle key;
+    r = glecma_key_from_latin1(agent, (const uint8_t *)names[i], strlen(names[i]), &key, NULL);
+    if (r == GLECMA_OK) {
+      const GLECMA_PropertyDescriptor d = {GLECMA_DESC_VALUE | GLECMA_DESC_WRITABLE | GLECMA_DESC_ENUMERABLE |
+                                               GLECMA_DESC_CONFIGURABLE,
+          true, true, true, i == 0 ? value : flag, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+      bool ok = false;
+      r = glecma_object_define_own_property(agent, *out, key, &d, &ok, NULL);
+    }
+  }
+  return r;
 }

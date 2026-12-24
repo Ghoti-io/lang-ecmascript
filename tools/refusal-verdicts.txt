@@ -431,3 +431,23 @@ hook MAKE_JOB_CALLBACK	last	the host is asked after the answer's handle is made
 hook JOB_CALLBACK_ENTER	last	the host is asked after the answer's handle is made
 hook JOB_CALLBACK_LEAVE	last	the host is asked after the answer's handle is made
 hook PROMISE_REJECTION_TRACKER	last	the host is asked after the answer's handle is made
+kernel map_get	pure	reads its operands and makes one result
+kernel map_has	pure	reads its operands and makes one result
+kernel map_set	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
+kernel map_get_or_insert	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
+kernel map_delete	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
+kernel map_clear	last	the empty table and the answer's handle are made before it is put in place
+kernel map_get_size	pure	reads its operands and makes one result
+kernel map_iterator_next	last	the iterator moves after the answer is made; one at its end stays there and answers the same
+kernel set_has	pure	reads its operands and makes one result
+kernel set_add	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
+kernel set_delete	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
+kernel set_clear	last	the empty table and the answer's handle are made before it is put in place
+kernel set_get_size	pure	reads its operands and makes one result
+kernel set_iterator_next	last	the iterator moves after the answer is made; one at its end stays there and answers the same
+kernel collection_create	fresh	a new collection that nothing else holds yet
+kernel collection_adder	pure	reads its operands and makes one result
+kernel collection_intact	pure	reads its operands and makes one result
+kernel collection_copy	last	the copy is whole before the target holds it
+kernel cursor_open	last	the table counts the cursor after its cell is made
+kernel cursor_next	last	the answer's handle is made before the cursor moves

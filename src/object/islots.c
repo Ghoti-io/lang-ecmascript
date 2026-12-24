@@ -127,3 +127,8 @@ GLECMA_Result glecma_islot_set(GLECMA_Agent * agent, GLECMA_Handle object, uint3
   (void)glecma_scope_close(agent);
   return r;
 }
+
+void glecma_islot_replace(GLECMA_Agent * agent, GLECMA_Value object, uint32_t slot, GLECMA_Value value) {
+  uint32_t n = 0;
+  (void)glecma_private_field_replace(agent, object, glecma_slots_value_words(glecma_realm_slot_names(agent), &n)[slot], value);
+}

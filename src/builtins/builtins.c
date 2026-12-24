@@ -508,7 +508,18 @@ bool glecma_builtin_only_enters(const GLECMA_Agent * agent, GLECMA_Value v) {
     return false;
   }
   const uint32_t kind = fn_rows[entry - entries].kind;
-  return (kind == GLECMA_FKIND_UNIT || kind == GLECMA_FKIND_CTOR) && fn_rows[entry - entries].fast == NULL;
+  // A kernel that is refused has changed nothing (documentation/design.md, "What a refused step may have done").
+  return kind == GLECMA_FKIND_DIRECT ||
+      ((kind == GLECMA_FKIND_UNIT || kind == GLECMA_FKIND_CTOR) && fn_rows[entry - entries].fast == NULL);
+}
+
+bool glecma_builtin_is_adder(const GLECMA_Agent * agent, GLECMA_Value v, uint32_t which) {
+  if (!glecma_value_is_native_function(agent, v)) {
+    return false;
+  }
+  const GLECMA_Native * entry = glecma_native_entry(agent, v);
+  return entry >= entries && entry < entries + ROW_COUNT &&
+      entry->fn == (which == 0 ? builtin_kernel_map_set : builtin_kernel_set_add);
 }
 
 bool glecma_builtin_qualified_name(const GLECMA_Agent * agent, GLECMA_Value v, char * out, size_t size) {
@@ -619,20 +630,24 @@ GLECMA_Result glecma_bound_function_create(GLECMA_Agent * agent, GLECMA_Handle t
 }
 
 // A kernel bound directly as a built-in (documentation/builtins-catalog.tsv): its operand is the `this` value, or the
-// first argument or two, or it has none. A polled one can be unwound, which the call that returns from the native
+// first argument or two, or both, or it has none. A polled one can be unwound, which the call that returns from the native
 // notices whatever the native answered.
-typedef enum DirectOperand { DIRECT_THIS, DIRECT_ARGUMENT, DIRECT_PAIR, DIRECT_NONE } DirectOperand;
+typedef enum DirectOperand {
+  DIRECT_THIS, DIRECT_ARGUMENT, DIRECT_PAIR, DIRECT_NONE, DIRECT_THIS_ARGUMENT, DIRECT_THIS_PAIR
+} DirectOperand;
 
 static GLECMA_Result direct_kernel(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, GLECMA_Failure * failure, GLECMA_KernelFn kernel, DirectOperand from) {
-  GLECMA_Handle operands[2] = {this_value, GLECMA_NO_HANDLE};
-  const uint32_t count = from == DIRECT_NONE ? 0u : from == DIRECT_PAIR ? 2u : 1u;
-  if (from == DIRECT_ARGUMENT || from == DIRECT_PAIR) {
-    for (uint32_t i = 0; i < count; i++) {
-      GLECMA_Result r = glecma_handle_new(agent, argument_word(agent, arguments, i), &operands[i], failure);
-      if (r != GLECMA_OK) {
-        return r;
-      }
+  static const struct { uint32_t receiver, arguments; } takes[] = {
+    [DIRECT_THIS] = {1, 0}, [DIRECT_ARGUMENT] = {0, 1}, [DIRECT_PAIR] = {0, 2}, [DIRECT_NONE] = {0, 0},
+    [DIRECT_THIS_ARGUMENT] = {1, 1}, [DIRECT_THIS_PAIR] = {1, 2},
+  };
+  GLECMA_Handle operands[3] = {this_value, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  const uint32_t first = takes[from].receiver, count = first + takes[from].arguments;
+  for (uint32_t i = first; i < count; i++) {
+    const GLECMA_Result r = glecma_handle_new(agent, argument_word(agent, arguments, i - first), &operands[i], failure);
+    if (r != GLECMA_OK) {
+      return r;
     }
   }
   GLECMA_KernelCall call = {agent, operands, count, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
@@ -693,6 +708,20 @@ DIRECT_BUILTIN(typedarray_get_to_string_tag, DIRECT_THIS)
 DIRECT_BUILTIN(dataview_get_buffer, DIRECT_THIS)
 DIRECT_BUILTIN(dataview_get_byte_length, DIRECT_THIS)
 DIRECT_BUILTIN(dataview_get_byte_offset, DIRECT_THIS)
+DIRECT_BUILTIN(map_get, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(map_set, DIRECT_THIS_PAIR)
+DIRECT_BUILTIN(map_has, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(map_delete, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(map_clear, DIRECT_THIS)
+DIRECT_BUILTIN(map_get_size, DIRECT_THIS)
+DIRECT_BUILTIN(map_get_or_insert, DIRECT_THIS_PAIR)
+DIRECT_BUILTIN(map_iterator_next, DIRECT_THIS)
+DIRECT_BUILTIN(set_has, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(set_add, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(set_delete, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(set_clear, DIRECT_THIS)
+DIRECT_BUILTIN(set_get_size, DIRECT_THIS)
+DIRECT_BUILTIN(set_iterator_next, DIRECT_THIS)
 
 DIRECT_BUILTIN(proxy_revocable, DIRECT_PAIR)
 

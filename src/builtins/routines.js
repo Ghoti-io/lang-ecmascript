@@ -5425,17 +5425,20 @@ function builtin_object_from_entries(thisv, newTarget, callee, data, args, itera
   }
 }
 
-// Object.groupBy (clause 20.1.2.13) over GroupBy (clause 7.3.34): the object's own properties are the groups, in the
-// order their keys first appear, which is the order [[OwnPropertyKeys]] gives a null-prototype object anyway.
-function builtin_object_group_by(thisv, newTarget, callee, data, args, items, callback) {
+// Object.groupBy (clause 20.1.2.13) and Map.groupBy (clause 24.1.2.1) over GroupBy (clause 7.3.35): `data` is 1 for a Map,
+// whose keys are not converted. A program does not see the groups before they are all made, so each is an array, and its key a
+// property or an entry, from the start: the order of both is that of the keys' first appearance.
+function builtin_group_by(thisv, newTarget, callee, data, args, items, callback) {
   if (items === undefined || items === null) {
     %ToObject(items);
   }
   if (typeof callback !== "function") {
     %Throw("NOT_CALLABLE");
   }
-  const groups = {};
-  %InternalMethod("SetPrototypeOf", groups, null);
+  const groups = data === 1 ? %collection_create(%Get("%Map.prototype%"), 0) : {};
+  if (data === 0) {
+    %InternalMethod("SetPrototypeOf", groups, null);
+  }
   const record = %Routine("get_iterator", items);
   const iterator = %Ordinary("ListGet", record, 0);
   const next = %Ordinary("ListGet", record, 1);
@@ -5455,17 +5458,28 @@ function builtin_object_group_by(thisv, newTarget, callee, data, args, items, ca
     const value = result.value;
     let key;
     try {
-      key = %ToPropertyKey(%Call(callback, undefined, value, k));
+      key = %Call(callback, undefined, value, k);
+      if (data === 0) {
+        key = %ToPropertyKey(key);
+      }
     } catch (error) {
       %Routine("iterator_close", iterator, true);
       throw error;
     }
-    let group = %InternalMethod("GetOwnProperty", groups, key);
-    if (group === undefined) {
-      %CreateDataPropertyOrThrow(groups, key, []);
+    let group;
+    if (data === 1) {
+      group = %map_get(groups, key);
+      if (group === undefined) {
+        group = [];
+        %map_set(groups, key, group);
+      }
+    } else {
+      if (%InternalMethod("GetOwnProperty", groups, key) === undefined) {
+        %CreateDataPropertyOrThrow(groups, key, []);
+      }
+      group = groups[key];
     }
-    const elements = groups[key];
-    %CreateDataPropertyOrThrow(elements, elements.length, value);
+    %CreateDataPropertyOrThrow(group, group.length, value);
     k = k + 1;
   }
 }
@@ -6989,4 +7003,221 @@ function builtin_data_view_set_big(thisv, newTarget, callee, data, args, byteOff
   const number = %Routine("to_bigint", value);
   %Routine("data_view_check", thisv, index, data);
   %dataview_set(thisv, index, number, !!littleEndian, data);
+}
+
+// ---- Map and Set (clauses 24.1 and 24.2) ------------------------------------------------------------------------
+//
+// The kernels name the two by a number: 0 a Map, 1 a Set.
+
+// The constructors (clauses 24.1.1.1 and 24.2.2.1), with AddEntriesFromIterable (clause 24.1.1.2); `data` is the number. An
+// adder that is the built-in one is not called: its kernel runs, which no program can tell. With such an adder a collection
+// of the same kind that nothing has changed the iteration of is copied whole.
+function builtin_collection(thisv, newTarget, callee, data, args, iterable) {
+  if (newTarget === undefined) {
+    %Throw("COLLECTION_REQUIRES_NEW");
+  }
+  const fallback = data === 0 ? %Get("%Map.prototype%") : %Get("%Set.prototype%");
+  const made = %collection_create(%Routine("proto_from_ctor", newTarget, fallback), data);
+  if (iterable === undefined || iterable === null) {
+    return made;
+  }
+  const adder = data === 0 ? made.set : made.add;
+  if (typeof adder !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const plain = %collection_adder(adder, data);
+  if (plain && %collection_intact(iterable, data) && %collection_copy(made, iterable, data)) {
+    return made;
+  }
+  const record = %Routine("get_iterator", iterable);
+  const iterator = %Ordinary("ListGet", record, 0);
+  const next = %Ordinary("ListGet", record, 1);
+  for (;;) {
+    const result = %Call(next, iterator);
+    if ((typeof result !== "object" || result === null) && typeof result !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (result.done) {
+      return made;
+    }
+    const item = result.value;
+    try {
+      if (data === 1) {
+        if (plain) {
+          %set_add(made, item);
+        } else {
+          %Call(adder, made, item);
+        }
+      } else {
+        if (item === null || (typeof item !== "object" && typeof item !== "function")) {
+          %Throw("NOT_AN_OBJECT");
+        }
+        const key = item[0];
+        const value = item[1];
+        if (plain) {
+          %map_set(made, key, value);
+        } else {
+          %Call(adder, made, key, value);
+        }
+      }
+    } catch (error) {
+      %Routine("iterator_close", iterator, true);
+      throw error;
+    }
+  }
+}
+
+// keys, values and entries (CreateMapIterator, clause 24.1.5.1, and CreateSetIterator, clause 24.2.6.1): `data` is what is given
+// of an entry (0 its key, 1 its value, 2 both), and 4 more for a Set. next is a kernel.
+function builtin_collection_iterator(thisv, newTarget, callee, data) {
+  const which = data < 4 ? 0 : 1;
+  const cursor = %cursor_open(thisv, which, data < 4 ? data : data - 4);
+  const iterator = {};
+  %InternalMethod("SetPrototypeOf", iterator, which === 0 ? %Get("%MapIteratorPrototype%") : %Get("%SetIteratorPrototype%"));
+  if (which === 0) {
+    %SetSlot(iterator, 7, 38, cursor);
+  } else {
+    %SetSlot(iterator, 7, 39, cursor);
+  }
+  return iterator;
+}
+
+// forEach (clauses 24.1.3.5 and 24.2.4.7): a walk's cursor holds the key in its word 6 and the value in its word 7.
+function builtin_collection_for_each(thisv, newTarget, callee, data, args, callback, thisArg) {
+  if (data === 0) {
+    %map_get_size(thisv); // RequireInternalSlot
+  } else {
+    %set_get_size(thisv);
+  }
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const cursor = %cursor_open(thisv, data, 3);
+  while (%cursor_next(cursor)) {
+    %Call(callback, thisArg, %Ordinary("ListGet", cursor, 7), %Ordinary("ListGet", cursor, 6), thisv);
+  }
+  return undefined;
+}
+
+// Map.prototype.getOrInsertComputed (clause 24.1.3.8). The callback is given the key as the Map would hold it. What it did to the
+// Map stands, but for the key's own value.
+function builtin_map_get_or_insert_computed(thisv, newTarget, callee, data, args, key, callback) {
+  const found = %map_has(thisv, key); // RequireInternalSlot
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  if (found) {
+    return %map_get(thisv, key);
+  }
+  const value = %Call(callback, undefined, key === 0 ? 0 : key);
+  %map_set(thisv, key, value);
+  return value;
+}
+
+// GetSetRecord (clause 24.2.1.2) of the other operand of a set method, after the receiver is seen to be a Set: the object, its
+// size, its has and its keys.
+function _routine_set_record(thisv, other) {
+  %set_get_size(thisv); // RequireInternalSlot
+  if (other === null || (typeof other !== "object" && typeof other !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const size = +other.size;
+  if (size !== size) {
+    %Throw("SET_LIKE_SIZE");
+  }
+  if (size <= -1) {
+    %Throw("SET_LIKE_NEGATIVE");
+  }
+  const has = other.has;
+  if (typeof has !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const keys = other.keys;
+  if (typeof keys !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  return [other, size === 1 / 0 ? size : size - (size % 1), has, keys];
+}
+
+// The set methods (clauses 24.2.4.5, 24.2.4.9 to 24.2.4.12, 24.2.4.15 and 24.2.4.16); `data`: 0 union, 1 intersection,
+// 2 difference, 3 symmetricDifference, 4 isSubsetOf, 5 isSupersetOf, 6 isDisjointFrom. Each asks the other's `has` about every
+// element of one set, or walks the other's `keys`. That set is the receiver itself, which a `has` may change under the
+// walk, and for difference a copy. A result is a Set of the running realm: no species is read.
+function builtin_set_method(thisv, newTarget, callee, data, args, value) {
+  const record = %Routine("set_record", thisv, value);
+  const other = record[0];
+  const size = %set_get_size(thisv);
+  if (data === 4 ? size > record[1] : data === 5 && size < record[1]) {
+    return false;
+  }
+  let result;
+  if (data === 1 || data === 2) {
+    result = %collection_create(%Get("%Set.prototype%"), 1);
+    if (data === 2) {
+      %collection_copy(result, thisv, 1);
+    }
+  }
+  if (data === 4 || ((data === 1 || data === 2 || data === 6) && size <= record[1])) {
+    const has = record[2];
+    const cursor = %cursor_open(data === 2 ? result : thisv, 1, 3);
+    while (%cursor_next(cursor)) {
+      const element = %Ordinary("ListGet", cursor, 6);
+      const inOther = %Call(has, other, element);
+      if (data === 4) {
+        if (!inOther) {
+          return false;
+        }
+      } else if (inOther) {
+        if (data === 6) {
+          return false;
+        }
+        if (data === 1) {
+          %set_add(result, element);
+        } else {
+          %set_delete(result, element);
+        }
+      }
+    }
+    return data < 4 ? result : true;
+  }
+  const iterator = %Call(record[3], other);
+  if ((typeof iterator !== "object" || iterator === null) && typeof iterator !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const next = iterator.next;
+  if (data === 0 || data === 3) {
+    result = %collection_create(%Get("%Set.prototype%"), 1);
+    %collection_copy(result, thisv, 1);
+  }
+  for (;;) {
+    const step = %Call(next, iterator);
+    if ((typeof step !== "object" || step === null) && typeof step !== "function") {
+      %Throw("ITERATOR_RESULT_NOT_OBJECT");
+    }
+    if (step.done) {
+      return data < 4 ? result : true;
+    }
+    const element = step.value;
+    if (data === 0) {
+      %set_add(result, element);
+    } else if (data === 2) {
+      %set_delete(result, element);
+    } else {
+      const here = %set_has(thisv, element);
+      if (data >= 5) {
+        if (here === (data === 6)) {
+          %Routine("iterator_close", iterator, 0);
+          return false;
+        }
+      } else if (data === 1) {
+        if (here) {
+          %set_add(result, element);
+        }
+      } else if (here) {
+        %set_delete(result, element);
+      } else {
+        %set_add(result, element);
+      }
+    }
+  }
 }

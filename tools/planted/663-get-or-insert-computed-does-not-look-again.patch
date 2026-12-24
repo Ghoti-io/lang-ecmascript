@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -7110,7 +7110,7 @@
+     return %map_get(thisv, key);
+   }
+   const value = %Call(callback, undefined, key === 0 ? 0 : key);
+-  %map_set(thisv, key, value);
++  %map_get_or_insert(thisv, key, value);
+   return value;
+ }
+ 

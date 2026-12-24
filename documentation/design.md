@@ -5144,6 +5144,17 @@ counted, which costs eight bytes an entry at the next copy and never a wrong ans
 sees what is added after it. *Not done:* a link from each table to the one that took its place, which would keep every table alive as long as
 the oldest iterator; and a list of the iterators, which would be walked at each copy.
 
+**Map and Set** (`src/interp/kernel_collection.c`, clauses 24.1 and 24.2) keep the table in an internal slot. Every operation on a key is one kernel
+that finds, makes room and stores; it makes its answer and whatever the change needs before the change, so a refusal is tried again from
+the start and an ended run leaves the collection as it was. Whatever calls a program (the constructors, `forEach`, `groupBy`,
+`getOrInsertComputed`, the seven set methods) is in the internal dialect, and walks a live collection with a cursor.
+
+- `new Map(map)` and `new Set(set)` copy the table at once when no program could tell: the cell of the iterator (`map_iterator_initial`,
+  `set_iterator_initial`) stands, the argument's prototype is the realm's own, it has no `@@iterator` of its own, and the `set` or `add` that was
+  read is the realm's. The copy is refused when the new collection is not as it was made.
+- The set methods read `size`, `has` and `keys` in the edition's order. `intersection`, `isDisjointFrom` and `isSubsetOf` walk the receiver as it
+  is at each step; `difference`, `union` and `symmetricDifference` work on a copy.
+
 **Images.** A table out of an image has its chains made again before they are read, since the hash seed may be another and the image's word is not to be
 trusted. A header that does not fit the cell refuses the image.
 

@@ -69,8 +69,8 @@
 %Iterator%	ITERATOR	table	-	M4 s7 done
 %IteratorHelperPrototype%	ITERATOR_HELPER_PROTOTYPE	table	-	M4 s7 done
 %JSON%	JSON	table	-	M4 s9
-%Map%	MAP	table	-	M4 s9
-%MapIteratorPrototype%	MAP_ITERATOR_PROTOTYPE	table	-	M4 s9
+%Map%	MAP	table	-	M4 s9 done
+%MapIteratorPrototype%	MAP_ITERATOR_PROTOTYPE	table	-	M4 s9 done
 %Math%	MATH	table	-	M4 s4 done
 %Number%	NUMBER	table	-	M2
 %Object%	OBJECT	table	-	M2
@@ -83,8 +83,8 @@
 %Reflect%	REFLECT	table	-	M4 s3 done
 %RegExp%	REG_EXP	table	-	M4 s10
 %RegExpStringIteratorPrototype%	REG_EXP_STRING_ITERATOR_PROTOTYPE	table	-	M4 s10
-%Set%	SET	table	-	M4 s9
-%SetIteratorPrototype%	SET_ITERATOR_PROTOTYPE	table	-	M4 s9
+%Set%	SET	table	-	M4 s9 done
+%SetIteratorPrototype%	SET_ITERATOR_PROTOTYPE	table	-	M4 s9 done
 %SharedArrayBuffer%	SHARED_ARRAY_BUFFER	table	-	M4 s13
 %String%	STRING	table	-	M2
 %StringIteratorPrototype%	STRING_ITERATOR_PROTOTYPE	table	-	M2
@@ -119,14 +119,14 @@
 %Function.prototype%	FUNCTION_PROTOTYPE	named	-	M2
 %GeneratorFunction.prototype%	GENERATOR_FUNCTION_PROTOTYPE	named	-	M3
 %Iterator.prototype%	ITERATOR_PROTOTYPE	named	-	M2
-%Map.prototype%	MAP_PROTOTYPE	named	-	M4 s9
+%Map.prototype%	MAP_PROTOTYPE	named	-	M4 s9 done
 %Number.prototype%	NUMBER_PROTOTYPE	named	-	M2
 %Object.prototype%	OBJECT_PROTOTYPE	named	-	M2
 %Promise.prototype%	PROMISE_PROTOTYPE	named	-	M2
 %RangeError.prototype%	RANGE_ERROR_PROTOTYPE	named	-	M2
 %ReferenceError.prototype%	REFERENCE_ERROR_PROTOTYPE	named	-	M2
 %RegExp.prototype%	REG_EXP_PROTOTYPE	named	-	M4 s10
-%Set.prototype%	SET_PROTOTYPE	named	-	M4 s9
+%Set.prototype%	SET_PROTOTYPE	named	-	M4 s9 done
 %SharedArrayBuffer.prototype%	SHARED_ARRAY_BUFFER_PROTOTYPE	named	-	M4 s13
 %String.prototype%	STRING_PROTOTYPE	named	-	M2
 %Symbol.prototype%	SYMBOL_PROTOTYPE	named	-	M2
@@ -156,3 +156,5 @@
 %Float16Array.prototype%	FLOAT_16_ARRAY_PROTOTYPE	family	-	M4 s11 done
 %Float32Array.prototype%	FLOAT_32_ARRAY_PROTOTYPE	family	-	M4 s11 done
 %Float64Array.prototype%	FLOAT_64_ARRAY_PROTOTYPE	family	-	M4 s11 done
+%Map.prototype.entries%	MAP_PROTOTYPE_ENTRIES	named	-	M4 s9 done
+%Set.prototype.values%	SET_PROTOTYPE_VALUES	named	-	M4 s9 done

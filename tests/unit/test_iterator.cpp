@@ -265,6 +265,11 @@ TEST(IteratorBrands, EachObjectCarriesItsRowOfBrandsDef) {
       {"Iterator.from({next() {}})", "WRAP_FOR_VALID_ITERATOR"},
       {"Promise.reject(1)", "PROMISE"},
       {"Object.create(Promise.prototype)", ""},
+      {"new Map([[1, 2]])", "MAP"},
+      {"new Set([1])", "SET"},
+      {"new Map().keys()", "MAP_ITERATOR"},
+      {"new Set().entries()", "SET_ITERATOR"},
+      {"Object.create(Map.prototype)", ""},
       {"Object.setPrototypeOf((function* () {})(), Object.getPrototypeOf(Iterator.concat()))", "GENERATOR"},
       {"Object.create(Object.getPrototypeOf(Iterator.concat()))", ""},
   };

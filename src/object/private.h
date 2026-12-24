@@ -134,6 +134,11 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_private_get(GLECMA_Agent * agent, GLECM
 GLECMA_INTERNAL_API GLECMA_Result glecma_private_set(GLECMA_Agent * agent, GLECMA_Handle object,
     GLECMA_Handle name, GLECMA_Handle value, GLECMA_Outcome * out, GLECMA_Failure * failure);
 
+/** @brief Writes the value of a private field the object has: ::glecma_private_set with nothing that can be refused, for the
+ *  engine's own slots. No GC point. False, nothing written, for an object without the field. */
+GLECMA_INTERNAL_API bool glecma_private_field_replace(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value name,
+    GLECMA_Value value);
+
 /** @brief The heap type of private names. */
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_private_name_heap_type(void);
 

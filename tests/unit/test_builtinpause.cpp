@@ -134,6 +134,12 @@ const char * const programs[] = {
     " return: function () { log.push('r'); return {}; }}); } try { it(3).map(function (x) { if (x == 1) throw 'T'; return x; }).toArray(); }"
     " catch (e) { log.push(e); } log.push(it(4).reduce(function (a, b) { return a + b; }), it(4).find(function (x) { return x == 2; }),"
     " Iterator.concat([1, 2], it(2)).toArray().join('')); log.join();",
+    // Map and Set: a constructor over a generator, callbacks that change what they walk, a set method over a program's object
+    "var log = []; function* g() { try { yield [1, 'a']; yield [2, 'b']; yield 5; } finally { log.push('closed'); } } try { new Map(g()); } catch (e) { log.push(e.name); }"
+    " var m = new Map([[1, 'a'], [2, 'b']]); m.forEach(function (v, k) { log.push(k + v); if (k < 4) { m.delete(k); m.set(k + 2, v); } }); log.push(m.getOrInsertComputed(9, function (k) { return k * 2; }));"
+    " var o = {get size() { log.push('size'); return 1; }, has: function (x) { log.push('has' + x); return x > 1; }, keys: function () { log.push('keys'); return [3, 1][Symbol.iterator](); }};"
+    " var s = new Set([1, 2]); log.push([...s.union(o)].join(''), [...s.intersection(o)].join(''), s.isSupersetOf(o), new Set([5]).difference(o).size);"
+    " log.push([...Map.groupBy([1, 2, 3], function (x) { return x % 2; })].join('/')); log.join();",
     // an async generator with requests queued while it runs, closed by a return
     "var AFTER = [], log = AFTER; async function* g() { try { yield 1; yield 2; } finally { await null; log.push('fin'); } } var i = g();"
     " function see(p) { p.then(function (r) { log.push(r.value + ':' + r.done); }); } see(i.next()); see(i.next()); see(i.return(9)); see(i.next());"
@@ -387,13 +393,18 @@ TEST_P(LongTextPolls, ATerminateRequestEndsItInside) {
 
 // The operations of an object that walk all of its elements or keys in one step of a program: each reports the work, keeps
 // a pause for the next guest poll and ends inside when it is asked to.
-// The sizes are two or three intervals and no more: the torture arms collect at every allocation of the setup.
+// The sizes are two or three intervals and no more: the torture arms collect at every allocation of the setup. Where a longer walk
+// says more and its setup is a loop, `tortured` is the smaller row those arms run in its place.
 struct LongWalk {
   const char * setup;
   const char * operation;
   const char * answer;
   uint64_t intervals; ///< The poll intervals the walk is at least.
+  const LongWalk * tortured = nullptr;
 };
+const LongWalk kRemoved = {"var m = new Set(); for (var i = 0; i < 9000; i++) m.add(i); for (i = 1; i < 6300; i++) m.delete(i); var w = m.values(); w.next();", "w.next().value", "6300", 1};
+const LongWalk kCopied = {"var m = new Set(); for (var i = 0; i < 9000; i++) m.add(i);", "new Set(m).size", "9000", 2};
+const LongWalk kUnited = {"var m = new Set(); for (var i = 0; i < 9000; i++) m.add(i);", "m.union(m).size", "9000", 2};
 const LongWalk long_walks[] = {
     {"var a = s.slice(0, 9000).split('');", "a.length = 0; a.length + '/' + (0 in a)", "0/false", 2},
     {"var a = s.slice(0, 9000).split('');", "a.length = 5; a.join('') + a[5]", "11111undefined", 2},
@@ -438,6 +449,12 @@ const LongWalk long_walks[] = {
     {"var a = new Uint8Array(9000); a[0] = 7;", "a.sort()[8999]", "7", 4},
     {"var a = new Int16Array(9000); a[0] = 7;", "a.sort()[8999]", "7", 8},
     {"var a = new Int16Array(9000); a[8] = 7;", "a.copyWithin(1, 0)[9]", "7", 2},
+    // Map and Set: a long key hashed, a removed run passed over, a table grown and copied, a long key found equal to another.
+    {"var m = new Map(), a = s.slice(0, 80000).toLowerCase() + '!';", "m.set(a, 1).size", "1", 1},
+    {"var m = new Map([[s.slice(0, 80000) + '!', 5]]), a = s.slice(0, 80000) + '!';", "m.get(a)", "5", 1},
+    {"var m = new Set(); for (var i = 0; i < 20000; i++) m.add(i); for (i = 1; i < 14000; i++) m.delete(i); var w = m.values(); w.next();", "w.next().value", "14000", 3, &kRemoved},
+    {"var m = new Set(); for (var i = 0; i < 20000; i++) m.add(i);", "new Set(m).size", "20000", 4, &kCopied},
+    {"var m = new Set(); for (var i = 0; i < 20000; i++) m.add(i);", "m.union(m).size", "20000", 4, &kUnited},
     // The texts of a Uint8Array, a step of a kernel at a time.
     {"var a = new Uint8Array(12000); a[11999] = 7;", "var r = a.toBase64(); r.length + r.slice(-4)", "16000AAAH", 2},
     {"var a = new Uint8Array(12000); a[11999] = 7;", "var r = a.toHex(); r.length + r.slice(-4)", "240000007", 2},
@@ -454,12 +471,17 @@ const LongWalk long_walks[] = {
         "50024999lengthz", 1},
 };
 
+const LongWalk & long_walk(size_t i) {
+  const LongWalk & row = long_walks[i];
+  return tortured() && row.tortured != nullptr ? *row.tortured : row;
+}
+
 class LongWalkPolls : public ::testing::TestWithParam<size_t> {};
 INSTANTIATE_TEST_SUITE_P(Each, LongWalkPolls, ::testing::Range(size_t{0}, std::size(long_walks)));
 
 TEST_P(LongWalkPolls, TheWorkIsPolledAndAPauseIsKept) {
   Copies<Machine> machines = machine_copies();
-  const LongWalk & row = long_walks[GetParam()];
+  const LongWalk & row = long_walk(GetParam());
   const std::string source = kLongText + row.setup;
   const Outcome before = run(machines, source, 0, false);
   const Outcome base = run(machines, source + row.operation, 0, false);
@@ -473,7 +495,7 @@ TEST_P(LongWalkPolls, TheWorkIsPolledAndAPauseIsKept) {
 
 TEST_P(LongWalkPolls, ATerminateRequestEndsItInside) {
   Copies<Machine> machines = machine_copies();
-  const LongWalk & row = long_walks[GetParam()];
+  const LongWalk & row = long_walk(GetParam());
   const std::string source = kLongText + row.setup;
   const uint64_t before = run(machines, source, 1u << 30, false).polls;
   expect_ended_inside(machines, source + row.operation, before + (row.intervals + 1) / 2);

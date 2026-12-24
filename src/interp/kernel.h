@@ -160,6 +160,10 @@ GLECMA_INTERNAL_API uint64_t glecma_kernel_fuel_for(uint64_t units);
 #include "interp/kernels.def"
 #undef GLECMA_KERNEL
 
+/** @brief CreateIteratorResultObject (clause 7.4.14), in the running realm. Refused, it leaves nothing. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_kernel_iterator_result(GLECMA_Agent * agent, GLECMA_Handle value, bool ended,
+    GLECMA_Handle * out);
+
 /** @brief Whether a failure is a cap of the engine's own, which a kernel answers with its RangeError. A refused budget is
  *  ::GLECMA_ERR_LIMIT too, naming `memory`: that is a refusal, retried or the end of the run, and never catchable. */
 static inline bool glecma_kernel_cap(GLECMA_Result r, const GLECMA_Failure * f) {

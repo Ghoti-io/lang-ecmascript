@@ -129,9 +129,13 @@ typedef struct {
 /** @brief The [[InitialName]] of a built-in function of the tables, or NULL for any other value. */
 GLECMA_INTERNAL_API const char * glecma_builtin_initial_name(const GLECMA_Agent * agent, GLECMA_Value v);
 
-/** @brief Whether the value is a built-in whose C code does no more than answer the delegate of its routine, so that a
- *  refusal in it leaves nothing done and the call may be made again. */
+/** @brief Whether the value is a built-in that a refusal leaves with nothing done, so that the call may be made again: its C code
+ *  does no more than answer the delegate of its routine, or is a kernel. */
 GLECMA_INTERNAL_API bool glecma_builtin_only_enters(const GLECMA_Agent * agent, GLECMA_Value v);
+
+/** @brief Whether the value is the built-in function, of any realm, that a collection's constructor adds with: `which` is 0 for
+ *  Map.prototype.set and 1 for Set.prototype.add. */
+GLECMA_INTERNAL_API bool glecma_builtin_is_adder(const GLECMA_Agent * agent, GLECMA_Value v, uint32_t which);
 
 /** @brief The name a stack trace gives a built-in function: the object it is a method of, without `.prototype`, a dot and
  *  the name it was made with (`Array.map`); the name alone for a global function. False for anything else. */

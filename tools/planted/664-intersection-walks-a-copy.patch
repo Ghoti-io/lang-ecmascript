@@ -1,0 +1,16 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -7159,7 +7159,12 @@
+   }
+   if (data === 4 || ((data === 1 || data === 2 || data === 6) && size <= record[1])) {
+     const has = record[2];
+-    const cursor = %cursor_open(data === 2 ? result : thisv, 1, 3);
++    let walked = data === 2 ? result : thisv;
++    if (data === 1) {
++      walked = %collection_create(%Get("%Set.prototype%"), 1);
++      %collection_copy(walked, thisv, 1);
++    }
++    const cursor = %cursor_open(walked, 1, 3);
+     while (%cursor_next(cursor)) {
+       const element = %Ordinary("ListGet", cursor, 6);
+       const inOther = %Call(has, other, element);

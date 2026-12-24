@@ -693,3 +693,11 @@
 641|map-removed-by-zero-key|A removed entry of a Map is recognized by a zero key, which is the Number +0|641-map-removed-by-zero-key.patch|test-quiet
 645|map-first-not-raised|A Map's table does not remember that its first entries are gone, so a queue scans them again|645-map-first-not-raised.patch|test-quiet
 642|map-growth-keeps-address|A Map's table that grows goes on, after it reported its work, writing at the address the new table had before|642-map-growth-keeps-address.patch|arm-torture-0-testCollections-0
+648|map-operation-makes-its-answer-last|Map delete makes the handle of its answer after the entry is gone, so a refusal runs it again and it answers false|648-map-operation-makes-its-answer-last.patch|test-quiet
+649|refused-identity-hash-is-zero|An object key whose identity hash was refused for memory is taken to have the hash of identity 0|649-refused-identity-hash-is-zero.patch|test-quiet
+663|get-or-insert-computed-does-not-look-again|getOrInsertComputed adds its value only where the callback did not add the key itself|663-get-or-insert-computed-does-not-look-again.patch|test-quiet
+664|intersection-walks-a-copy|Set intersection asks has about the elements the receiver had before the first call of it|664-intersection-walks-a-copy.patch|test-quiet
+670|map-cell-does-not-name-next|A Map is copied whole after %MapIteratorPrototype%.next was replaced|670-map-cell-does-not-name-next.patch|test-quiet
+671|set-cell-does-not-name-iterator|A Set is copied whole after Set.prototype[Symbol.iterator] was replaced|671-set-cell-does-not-name-iterator.patch|test-quiet
+672|collection-copy-of-another-prototype|A Set with another prototype, whose @@iterator a program wrote, is copied whole|672-collection-copy-of-another-prototype.patch|test-quiet
+804|collection-copy-over-what-is-there|A new collection that the getter of its adder put an entry in loses it to the copy|804-collection-copy-over-what-is-there.patch|test-quiet

@@ -75,6 +75,8 @@ OWNER_OVERRIDES = {
 # Properties whose value is a function the text names under another property: "the initial value of the @@iterator
 # property is %Array.prototype.values%", so the function's own name is that of the other property.
 ALIASES = {"@@iterator", "toGMTString", "trimLeft", "trimRight"}
+# The same for a key that is an alias of one owner only.
+ALIASES_OF = {("Set.prototype", "keys")}
 
 
 def fail(message):
@@ -420,7 +422,7 @@ def compare(inventory, props, seen, groups, extensions):
                             (label, tp["length"], row["length"]))
         if row["role"] == "DATA" and row["length"] != "" and tp["name"]:
             want = "[Symbol.%s]" % row["key"][2:] if row["key"].startswith("@@") else row["key"]
-            if tp["name"] != want and row["key"] not in ALIASES:
+            if tp["name"] != want and row["key"] not in ALIASES and (row["owner"], row["key"]) not in ALIASES_OF:
                 problems.append("mis-attributed: %s has the name %r in the tables, %r in the text" % (label, tp["name"], want))
         if tp["group"] != row["group"]:
             problems.append("mis-attributed: %s is in group %s in the tables, group %s by its clause" %

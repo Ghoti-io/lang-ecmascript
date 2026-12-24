@@ -377,7 +377,7 @@ TEST(ArrayBuiltins, ADenseOperationPastTheBudgetResumesToItsAnswer) {
     const std::string source = make + program + ";";
     const std::string expected = machines.step([&](Machine & m, StepResult & out) { out.text = m.Run(source).text; }).text;
     ASSERT_FALSE(expected.empty()) << program;
-    for (uint64_t room = 4096; !HasFailure(); room += room / (tortured() ? 1 : 2)) {
+    for (uint64_t room = 4096; !HasFailure(); room += room / (tortured() ? 1 : 3)) {
       ASSERT_LT(room, 256u << 20) << program;
       const StepResult out = machines.step([&](Machine & m, StepResult & result) {
         m.room = room;

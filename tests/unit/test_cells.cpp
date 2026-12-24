@@ -1840,6 +1840,118 @@ TEST(ViewCells, WhatTheCellsDoNotNameLeavesThemValid) {
   EXPECT_TRUE(f.valid(Views::ITERATOR));
 }
 
+/* ---- Iterating a Map or a Set ------------------------------------------------------------------------------------------ */
+
+namespace {
+
+// What the two cells name, by the table's rows: the prototypes' @@iterator and the iterators' next.
+struct Collections {
+  enum Which { MAP = 0, SET = 1, COUNT = 2 };
+  struct Named {
+    GLECMA_Intrinsic object;
+    std::string key;
+    Which cell;
+  };
+  static std::vector<Named> named() {
+    std::vector<Named> out;
+    for (size_t i = 0; i < glecma_builtin_row_count; i++) {
+      const GLECMA_PropertyRow & row = glecma_builtin_rows[i];
+      if (row.type == GLECMA_ROW_OBJECT) {
+        continue;
+      }
+      const auto owner = static_cast<GLECMA_Intrinsic>(row.owner);
+      const std::string key = row.key;
+      if ((owner == GLECMA_INTRINSIC_MAP_PROTOTYPE && key == "@@iterator") ||
+          (owner == GLECMA_INTRINSIC_MAP_ITERATOR_PROTOTYPE && key == "next")) {
+        out.push_back({owner, key, MAP});
+      }
+      if ((owner == GLECMA_INTRINSIC_SET_PROTOTYPE && key == "@@iterator") ||
+          (owner == GLECMA_INTRINSIC_SET_ITERATOR_PROTOTYPE && key == "next")) {
+        out.push_back({owner, key, SET});
+      }
+    }
+    EXPECT_EQ(out.size(), 4u);
+    return out;
+  }
+  World w;
+  Scope scope;
+  GLECMA_Agent * a;
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, held[COUNT] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  Collections() : scope(w.agent), a(w.agent) {
+    EXPECT_EQ(glecma_realm_create(a, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_map_iterator_cell(a, realm, &held[MAP], nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_set_iterator_cell(a, realm, &held[SET], nullptr), GLECMA_OK);
+    EXPECT_TRUE(valid(MAP) && valid(SET));
+  }
+  bool valid(int which) { return glecma_cell_value_valid(a, get(a, held[which])); }
+  GLECMA_Handle object(GLECMA_Intrinsic which) {
+    GLECMA_Handle o = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_realm_intrinsic(a, realm, which, &o, nullptr, nullptr), GLECMA_OK);
+    return o;
+  }
+  GLECMA_Handle key(const std::string & name) {
+    GLECMA_Handle k = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_builtin_key(a, name.c_str(), &k, nullptr), GLECMA_OK);
+    return k;
+  }
+  template <class Change>
+  void spends(const Named & n, const GLECMA_CellStore (&stores)[COUNT], const char * what, Change change) {
+    const uint64_t before[COUNT] = {glecma_cell_store_count(stores[0]), glecma_cell_store_count(stores[1])};
+    change();
+    for (int i = 0; i < COUNT; i++) {
+      EXPECT_EQ(valid(i), n.cell != i) << n.object << " " << n.key << " " << what << " cell " << i;
+      EXPECT_EQ(glecma_cell_store_count(stores[i]) - before[i], n.cell == i ? 1u : 0u) << n.object << " " << n.key << " " << what << " cell " << i;
+    }
+  }
+};
+
+#define COLLECTION_STORES(store) {GLECMA_CELL_STORE_MAP_ITERATOR_INITIAL_##store, GLECMA_CELL_STORE_SET_ITERATOR_INITIAL_##store}
+
+}  // namespace
+
+TEST(CollectionCells, DefiningANamedPropertyInvalidatesTheCells) {
+  const GLECMA_CellStore stores[] = COLLECTION_STORES(PROPERTY_DEFINED);
+  for (const auto & n : Collections::named()) {
+    Collections f;
+    f.spends(n, stores, "defined", [&] { ASSERT_TRUE(put(f.a, f.object(n.object), f.key(n.key), 1)); });
+  }
+}
+TEST(CollectionCells, DeletingANamedPropertyInvalidatesTheCells) {
+  const GLECMA_CellStore stores[] = COLLECTION_STORES(PROPERTY_DELETED);
+  for (const auto & n : Collections::named()) {
+    Collections f;
+    f.spends(n, stores, "deleted", [&] {
+      bool deleted = false;
+      ASSERT_EQ(glecma_object_delete(f.a, f.object(n.object), f.key(n.key), &deleted, nullptr), GLECMA_OK);
+      ASSERT_TRUE(deleted);
+    });
+  }
+}
+TEST(CollectionCells, WritingANamedPropertyInvalidatesTheCells) {
+  const GLECMA_CellStore stores[] = COLLECTION_STORES(PROPERTY_SET);
+  for (const auto & n : Collections::named()) {
+    for (bool general : {false, true}) {
+      Collections f;
+      f.spends(n, stores, general ? "set, general" : "set, fast", [&] {
+        glecma_agent_set_slow_paths_only(f.a, general);
+        ASSERT_TRUE(set_value(f.a, f.object(n.object), f.key(n.key), num(f.a, 2)));
+        glecma_agent_set_slow_paths_only(f.a, false);
+      });
+    }
+  }
+}
+TEST(CollectionCells, WhatTheCellsDoNotNameLeavesThemValid) {
+  Collections f;
+  for (GLECMA_Intrinsic which : {GLECMA_INTRINSIC_MAP_PROTOTYPE, GLECMA_INTRINSIC_SET_PROTOTYPE, GLECMA_INTRINSIC_MAP_ITERATOR_PROTOTYPE,
+           GLECMA_INTRINSIC_SET_ITERATOR_PROTOTYPE, GLECMA_INTRINSIC_MAP, GLECMA_INTRINSIC_SET}) {
+    ASSERT_TRUE(put(f.a, f.object(which), f.key("another"), 1));
+  }
+  ASSERT_TRUE(put(f.a, f.object(GLECMA_INTRINSIC_MAP_PROTOTYPE), f.key("set"), 1));
+  ASSERT_TRUE(put(f.a, f.object(GLECMA_INTRINSIC_SET_PROTOTYPE), f.key("add"), 1));
+  collect(f.w);
+  EXPECT_TRUE(f.valid(Collections::MAP) && f.valid(Collections::SET));
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   ::testing::AddGlobalTestEnvironment(new CellsDefEnvironment);

@@ -49,6 +49,8 @@ P	GLOBAL	Float16Array	w-c	obj %Float16Array%
 P	GLOBAL	Float32Array	w-c	obj %Float32Array%
 P	GLOBAL	Float64Array	w-c	obj %Float64Array%
 P	GLOBAL	DataView	w-c	obj %DataView%
+P	GLOBAL	Map	w-c	obj %Map%
+P	GLOBAL	Set	w-c	obj %Set%
 OBJ	%AggregateError%	proto=%Error%	callable=1	ctor=1
 P	%AggregateError%	length	--c	num 2
 P	%AggregateError%	name	--c	str AggregateError
@@ -352,6 +354,34 @@ OBJ	%IteratorHelperPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
 P	%IteratorHelperPrototype%	next	w-c	fn name=next length=0 ctor=0
 P	%IteratorHelperPrototype%	return	w-c	fn name=return length=0 ctor=0
 P	%IteratorHelperPrototype%	@@Symbol.toStringTag	--c	str Iterator Helper
+OBJ	%Map%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Map%	length	--c	num 0
+P	%Map%	name	--c	str Map
+P	%Map%	prototype	---	obj %Map.prototype%
+P	%Map%	groupBy	w-c	fn name=groupBy length=2 ctor=0
+P	%Map%	@@Symbol.species	--c	accessor
+OBJ	%Map.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Map.prototype%	constructor	w-c	obj %Map%
+P	%Map.prototype%	get	w-c	fn name=get length=1 ctor=0
+P	%Map.prototype%	set	w-c	fn name=set length=2 ctor=0
+P	%Map.prototype%	has	w-c	fn name=has length=1 ctor=0
+P	%Map.prototype%	delete	w-c	fn name=delete length=1 ctor=0
+P	%Map.prototype%	clear	w-c	fn name=clear length=0 ctor=0
+P	%Map.prototype%	entries	w-c	obj %Map.prototype.entries%
+P	%Map.prototype%	forEach	w-c	fn name=forEach length=1 ctor=0
+P	%Map.prototype%	keys	w-c	fn name=keys length=0 ctor=0
+P	%Map.prototype%	size	--c	accessor
+P	%Map.prototype%	values	w-c	fn name=values length=0 ctor=0
+P	%Map.prototype%	getOrInsert	w-c	fn name=getOrInsert length=2 ctor=0
+P	%Map.prototype%	getOrInsertComputed	w-c	fn name=getOrInsertComputed length=2 ctor=0
+P	%Map.prototype%	@@Symbol.toStringTag	--c	str Map
+P	%Map.prototype%	@@Symbol.iterator	w-c	obj %Map.prototype.entries%
+OBJ	%Map.prototype.entries%	proto=%Function.prototype%	callable=1	ctor=0
+P	%Map.prototype.entries%	length	--c	num 0
+P	%Map.prototype.entries%	name	--c	str entries
+OBJ	%MapIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
+P	%MapIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
+P	%MapIteratorPrototype%	@@Symbol.toStringTag	--c	str Map Iterator
 OBJ	%Math%	proto=%Object.prototype%	callable=0	ctor=0
 P	%Math%	abs	w-c	fn name=abs length=1 ctor=0
 P	%Math%	acos	w-c	fn name=acos length=1 ctor=0
@@ -522,6 +552,37 @@ P	%Reflect%	preventExtensions	w-c	fn name=preventExtensions length=1 ctor=0
 P	%Reflect%	set	w-c	fn name=set length=3 ctor=0
 P	%Reflect%	setPrototypeOf	w-c	fn name=setPrototypeOf length=2 ctor=0
 P	%Reflect%	@@Symbol.toStringTag	--c	str Reflect
+OBJ	%Set%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Set%	length	--c	num 0
+P	%Set%	name	--c	str Set
+P	%Set%	prototype	---	obj %Set.prototype%
+P	%Set%	@@Symbol.species	--c	accessor
+OBJ	%Set.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Set.prototype%	constructor	w-c	obj %Set%
+P	%Set.prototype%	has	w-c	fn name=has length=1 ctor=0
+P	%Set.prototype%	add	w-c	fn name=add length=1 ctor=0
+P	%Set.prototype%	delete	w-c	fn name=delete length=1 ctor=0
+P	%Set.prototype%	clear	w-c	fn name=clear length=0 ctor=0
+P	%Set.prototype%	entries	w-c	fn name=entries length=0 ctor=0
+P	%Set.prototype%	forEach	w-c	fn name=forEach length=1 ctor=0
+P	%Set.prototype%	size	--c	accessor
+P	%Set.prototype%	values	w-c	obj %Set.prototype.values%
+P	%Set.prototype%	keys	w-c	obj %Set.prototype.values%
+P	%Set.prototype%	union	w-c	fn name=union length=1 ctor=0
+P	%Set.prototype%	intersection	w-c	fn name=intersection length=1 ctor=0
+P	%Set.prototype%	difference	w-c	fn name=difference length=1 ctor=0
+P	%Set.prototype%	symmetricDifference	w-c	fn name=symmetricDifference length=1 ctor=0
+P	%Set.prototype%	isSubsetOf	w-c	fn name=isSubsetOf length=1 ctor=0
+P	%Set.prototype%	isSupersetOf	w-c	fn name=isSupersetOf length=1 ctor=0
+P	%Set.prototype%	isDisjointFrom	w-c	fn name=isDisjointFrom length=1 ctor=0
+P	%Set.prototype%	@@Symbol.toStringTag	--c	str Set
+P	%Set.prototype%	@@Symbol.iterator	w-c	obj %Set.prototype.values%
+OBJ	%Set.prototype.values%	proto=%Function.prototype%	callable=1	ctor=0
+P	%Set.prototype.values%	length	--c	num 0
+P	%Set.prototype.values%	name	--c	str values
+OBJ	%SetIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
+P	%SetIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
+P	%SetIteratorPrototype%	@@Symbol.toStringTag	--c	str Set Iterator
 OBJ	%String%	proto=%Function.prototype%	callable=1	ctor=1
 P	%String%	length	--c	num 1
 P	%String%	name	--c	str String

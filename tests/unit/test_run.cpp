@@ -506,7 +506,11 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(98), static_cast<uint32_t>(GLECMA_ERROR_CODE_CODEC_OPTION));
   EXPECT_EQ(glecma_error_code_of_name(99), static_cast<uint32_t>(GLECMA_ERROR_CODE_BASE64_SYNTAX));
   EXPECT_EQ(glecma_error_code_of_name(100), static_cast<uint32_t>(GLECMA_ERROR_CODE_HEX_SYNTAX));
-  EXPECT_EQ(glecma_error_code_of_name(101), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(101), static_cast<uint32_t>(GLECMA_ERROR_CODE_COLLECTION_SIZE));
+  EXPECT_EQ(glecma_error_code_of_name(102), static_cast<uint32_t>(GLECMA_ERROR_CODE_COLLECTION_REQUIRES_NEW));
+  EXPECT_EQ(glecma_error_code_of_name(103), static_cast<uint32_t>(GLECMA_ERROR_CODE_SET_LIKE_SIZE));
+  EXPECT_EQ(glecma_error_code_of_name(104), static_cast<uint32_t>(GLECMA_ERROR_CODE_SET_LIKE_NEGATIVE));
+  EXPECT_EQ(glecma_error_code_of_name(105), 0u);
 }
 
 // IsIdentifierRef (clause 8.4.4) of a target in parentheses is false, so it names no function (clause 13.15.2, and
