@@ -249,6 +249,11 @@ typedef struct {
    *  first handler (`handled` true), and the realm the promise was made in. */
   void (*promise_rejection)(void * user, GLECMA_Agent * agent, GLECMA_Value promise, bool handled, GLECMA_Value realm);
   void * promise_rejection_user;
+  /** HostEnqueueFinalizationRegistryCleanupJob (clause 9.9.4.1): given the cleanup job of a registry some of whose targets have died, once
+   *  until that job has begun, with the realm of the registry. As `enqueue_promise_job` in all else. NULL is the engine's queue, which
+   *  is looked at for these when it holds no other job. */
+  void (*enqueue_cleanup_job)(void * user, GLECMA_Agent * agent, GLECMA_Value job, GLECMA_Value realm);
+  void * enqueue_cleanup_job_user;
 } GLECMA_InternalHooks;
 
 /** @brief Replaces the agent's internal hooks (copied). ::GLECMA_ERR_INVALID

@@ -1,0 +1,10 @@
+--- a/src/collection/registry.c
++++ b/src/collection/registry.c
+@@ -368,6 +368,7 @@
+   if (r == GLECMA_OK) {
+     t = at(agent, table);
+     t->hash_epoch = agent->hash_epoch;
++    t->dead = 0;
+     t->flags = 0;
+   }
+   return r;

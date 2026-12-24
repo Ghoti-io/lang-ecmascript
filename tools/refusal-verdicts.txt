@@ -460,3 +460,9 @@ kernel weakset_has	pure	reads its operands and makes one result
 kernel weakset_add	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
 kernel weakset_delete	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
 kernel can_be_held_weakly	pure	reads its operand and makes one result
+kernel weakref_create	fresh	a new object that nothing else holds yet; its target is among the kept objects last, which only keeps it alive
+kernel weakref_deref	last	the answer holds the target before the kept objects do, and joining those is the last step
+kernel finreg_create	fresh	a new object and its table; it joins the agent's list last, and the list holds it weakly
+kernel finreg_register	last	the answer's handle, the token's ID and a larger table come first; the record is written after them and the slot last
+kernel finreg_unregister	last	the answer's handle and the token's ID come first; a smaller table that is refused is done without
+kernel finreg_take	last	the answer's handle comes first and takes the held value before the record goes; a smaller table that is refused is done without

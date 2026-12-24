@@ -59,3 +59,6 @@ lang-ecmascript data view	Views.AViewKeepsItsBufferAliveAndIsCollectedWithIt
 lang-ecmascript map table	Collections.AgreesWithTheListOfTheEdition
 lang-ecmascript weak table	WeakTables.AgreesWithAModelWhileKeysDie
 lang-ecmascript weak index	WeakTables.AgreesWithAModelWhileKeysDie
+lang-ecmascript weak ref	WeakReferences.ATargetIsKeptForAJobAndNoLonger
+lang-ecmascript finalization registry	Registries.AgreesWithAModelWhileTargetsDie
+lang-ecmascript registry list	Registries.TheCallbacksComeInOrder

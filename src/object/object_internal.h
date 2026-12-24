@@ -34,6 +34,7 @@
 #include "agent/agent_internal.h"
 #include "core/core_internal.h"
 #include "core/work.h"
+#include "heap/weak_list.h"
 #include "object/object.h"
 
 #include <ghoti.io/runtime-core/b/budget.h>
@@ -138,23 +139,6 @@ struct GLECMA_PropertyTable {
 #endif
 
 #define GLECMA_PTABLE_HASHED 9u
-
-/** @brief A weak list: the transition table and a prototype's cell
- *  dependents. A weak array of the heap from `slots` to the end of the
- *  payload; filled in order, not reused until it is built again. `live`
- *  counts the slots that hold a referent: an append raises it, and the
- *  heap's cleared report lowers it. */
-typedef struct GLECMA_WeakList GLECMA_WeakList;
-#ifndef __cplusplus
-struct GLECMA_WeakList {
-  uint32_t capacity;
-  uint32_t used;
-  uint32_t live;
-  uint32_t reserved;
-  uint64_t slots[];
-};
-#endif
-#define GLECMA_WEAK_LIST_SLOTS 16u
 
 /* ---- Objects -------------------------------------------------------------------------- */
 
@@ -268,21 +252,6 @@ static inline uint32_t * glecma_dict_bucket(GLECMA_Dictionary * d) {
 /** @brief Ok and invalid, with the record written. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_object_ok(GLECMA_Failure * failure);
 GLECMA_INTERNAL_API GLECMA_Result glecma_object_invalid(GLECMA_Failure * failure, const char * message);
-
-/** @brief Allocates a weak list (transition table or dependents) of
- *  `capacity` slots and holds it in a new handle. A GC point. */
-GLECMA_INTERNAL_API GLECMA_Result glecma_weak_list_new(GLECMA_Agent * agent, const GRHEAP_Type * type,
-    uint32_t capacity, GLECMA_Handle * out, GLECMA_Failure * failure);
-/** @brief The live entries of a weak list: its count, which the heap's
- *  cleared report keeps exact after every collection. */
-GLECMA_INTERNAL_API uint32_t glecma_weak_list_live(const GLECMA_Agent * agent, GLECMA_Value list);
-/** @brief Copies a weak list's live entries, in order, into an empty one
- *  that has room (weak read, then the store entry). Not a GC point. */
-GLECMA_INTERNAL_API void glecma_weak_list_copy(GLECMA_Agent * agent, GLECMA_Value from, GLECMA_Value to);
-/** @brief Appends to a weak list with room. Not a GC point. */
-GLECMA_INTERNAL_API void glecma_weak_list_append(GLECMA_Agent * agent, GLECMA_Value list, GLECMA_Value v);
-/** @brief Entry i of a weak list, through the weak-read entry; 0 when cleared. */
-GLECMA_INTERNAL_API GLECMA_Value glecma_weak_list_read(const GLECMA_Agent * agent, GLECMA_Value list, uint32_t i);
 
 /* shape.c */
 /** @brief The root shape of a type, made on first use. A GC point. */

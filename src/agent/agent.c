@@ -320,6 +320,7 @@ static GLECMA_Result attach(GRCORE_Context * context, GLECMA_Failure * failure, 
     agent->hash_seed = grcore_context_seed_draw(context, 0);
   }
   agent->hash_epoch = 1;
+  agent->kept_turn = 1;
   agent->symbol_serial = 1;
   agent->thresholds.dictionary_properties = GLECMA_SHAPE_DICTIONARY_PROPERTIES;
   agent->thresholds.transition_fanout = GLECMA_SHAPE_TRANSITION_FANOUT;

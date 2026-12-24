@@ -53,7 +53,7 @@
 %Error%	ERROR	table	-	M2
 %eval%	EVAL	table	-	M2
 %EvalError%	EVAL_ERROR	table	-	M2
-%FinalizationRegistry%	FINALIZATION_REGISTRY	table	-	M4 s9
+%FinalizationRegistry%	FINALIZATION_REGISTRY	table	-	M4 s9 done
 %Float16Array%	FLOAT_16_ARRAY	table	-	M4 s11 done
 %Float32Array%	FLOAT_32_ARRAY	table	-	M4 s11 done
 %Float64Array%	FLOAT_64_ARRAY	table	-	M4 s11 done
@@ -99,7 +99,7 @@
 %Uint32Array%	UINT_32_ARRAY	table	-	M4 s11 done
 %URIError%	URI_ERROR	table	-	M2
 %WeakMap%	WEAK_MAP	table	-	M4 s9 done
-%WeakRef%	WEAK_REF	table	-	M4 s9
+%WeakRef%	WEAK_REF	table	-	M4 s9 done
 %WeakSet%	WEAK_SET	table	-	M4 s9 done
 %WrapForValidIteratorPrototype%	WRAP_FOR_VALID_ITERATOR_PROTOTYPE	table	-	M4 s7 done
 %escape%	ESCAPE	table	-	M4 s2
@@ -115,7 +115,7 @@
 %Date.prototype%	DATE_PROTOTYPE	named	-	M4 s12
 %Error.prototype%	ERROR_PROTOTYPE	named	-	M2
 %EvalError.prototype%	EVAL_ERROR_PROTOTYPE	named	-	M2
-%FinalizationRegistry.prototype%	FINALIZATION_REGISTRY_PROTOTYPE	named	-	M4 s9
+%FinalizationRegistry.prototype%	FINALIZATION_REGISTRY_PROTOTYPE	named	-	M4 s9 done
 %Function.prototype%	FUNCTION_PROTOTYPE	named	-	M2
 %GeneratorFunction.prototype%	GENERATOR_FUNCTION_PROTOTYPE	named	-	M3
 %Iterator.prototype%	ITERATOR_PROTOTYPE	named	-	M2
@@ -135,7 +135,7 @@
 %TypedArray.prototype%	TYPED_ARRAY_PROTOTYPE	named	-	M4 s11 done
 %URIError.prototype%	URI_ERROR_PROTOTYPE	named	-	M2
 %WeakMap.prototype%	WEAK_MAP_PROTOTYPE	named	-	M4 s9 done
-%WeakRef.prototype%	WEAK_REF_PROTOTYPE	named	-	M4 s9
+%WeakRef.prototype%	WEAK_REF_PROTOTYPE	named	-	M4 s9 done
 %WeakSet.prototype%	WEAK_SET_PROTOTYPE	named	-	M4 s9 done
 %Uint8Array.prototype%	UINT_8_ARRAY_PROTOTYPE	named	-	M4 s11 done
 %IntrinsicsTestOnly%	INTRINSICS_TEST_ONLY	test	intrinsics-test-only	M2

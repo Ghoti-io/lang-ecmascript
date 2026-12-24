@@ -13,14 +13,14 @@
 # module namespace) is reached by the same call and the engine's other code
 # never reads storage it did not make. The storage is the object module's:
 # shapes, property tables, dictionaries, named stores, the accessor pair, the
-# prototype info, the weak lists and the entry-info words (src/object/). A
+# prototype info and the entry-info words (src/object/). A
 # file outside src/object/ that names one of them reads or writes storage by a
 # route the table does not see, and passes every test of the table, because
 # the table is not on the path. So no file outside src/object/ may name:
 #
 #   GLECMA_Shape  GLECMA_Object  GLECMA_NamedStore  GLECMA_Dictionary
 #   GLECMA_PropertyTable  GLECMA_AccessorPair  GLECMA_ProtoInfo
-#   glecma_shape_*  glecma_dict_*  glecma_ptable_*  glecma_weak_list_*
+#   glecma_shape_*  glecma_dict_*  glecma_ptable_*
 #   glecma_proto_info_ensure  glecma_object_tail  glecma_object_alloc
 #   glecma_object_trace_common  GLECMA_INFO_*  glecma_info_*
 #
@@ -36,7 +36,7 @@ set -u
 
 ROOT="${1:?usage: check-storage.sh <root>}"
 MODULE="$ROOT/src/object"
-PATTERN='\bGLECMA_(Shape|Object|NamedStore|Dictionary|PropertyTable|AccessorPair|ProtoInfo)\b|\bglecma_(shape_(root|find|key_at|info_at|transition|new_dictionary|initial|of_object)|dict_[a-z]+|ptable_[a-z]+|weak_list_[a-z]+|proto_info_ensure|object_tail|object_alloc|object_trace_common|info_[a-z]+)\b|\bGLECMA_INFO_[A-Z_]+\b'
+PATTERN='\bGLECMA_(Shape|Object|NamedStore|Dictionary|PropertyTable|AccessorPair|ProtoInfo)\b|\bglecma_(shape_(root|find|key_at|info_at|transition|new_dictionary|initial|of_object)|dict_[a-z]+|ptable_[a-z]+|proto_info_ensure|object_tail|object_alloc|object_trace_common|info_[a-z]+)\b|\bGLECMA_INFO_[A-Z_]+\b'
 
 if [ ! -f "$MODULE/object_internal.h" ] || ! grep -qE -- "$PATTERN" "$MODULE/object_internal.h"; then
   printf 'check-storage: %s/object_internal.h is missing or names none of the storage tokens; the pattern has drifted from the code\n' "$MODULE" >&2

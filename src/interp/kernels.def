@@ -289,3 +289,13 @@ GLECMA_KERNEL(weakset_has, glecma_kernel_weakset_has, POLLED, ELEMENTS, 2, THROW
 GLECMA_KERNEL(weakset_add, glecma_kernel_weakset_add, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(weakset_delete, glecma_kernel_weakset_delete, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(can_be_held_weakly, glecma_kernel_can_be_held_weakly, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
+
+/* ---- WeakRef (clause 26.1) ------------------------------------------------------------------------------- */
+GLECMA_KERNEL(weakref_create, glecma_kernel_weakref_create, BOUNDED, NONE, 2, ALLOC, NONE, AGENT)
+GLECMA_KERNEL(weakref_deref, glecma_kernel_weakref_deref, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, AGENT)
+
+/* ---- FinalizationRegistry (clause 26.2) ------------------------------------------------------------------ */
+GLECMA_KERNEL(finreg_create, glecma_kernel_finreg_create, BOUNDED, NONE, 3, ALLOC, NONE, AGENT)
+GLECMA_KERNEL(finreg_register, glecma_kernel_finreg_register, POLLED, ELEMENTS, 4, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(finreg_unregister, glecma_kernel_finreg_unregister, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(finreg_take, glecma_kernel_finreg_take, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, OBJECT)

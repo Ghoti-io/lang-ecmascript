@@ -107,7 +107,6 @@ static void shape_trace(GRHEAP_Tracer * tracer, void * payload) {
 _Static_assert(offsetof(GLECMA_Shape, table) == (GLECMA_SHAPE_WORDS - 1u) * sizeof(GLECMA_Value),
     "a shape's traced words are its first GLECMA_SHAPE_WORDS");
 _Static_assert(offsetof(GLECMA_PropertyTable, keys) == GLECMA_PTABLE_KEYS, "the keys' offset as published");
-_Static_assert(offsetof(GLECMA_WeakList, slots) == GLECMA_WEAK_LIST_SLOTS, "the slots' offset as published");
 
 static void ptable_trace(GRHEAP_Tracer * tracer, void * payload) {
   GLECMA_PropertyTable * t = payload;
@@ -126,26 +125,12 @@ static const GRHEAP_Type shape_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript sh
 static const GRHEAP_Type ptable_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript property table",
     sizeof(GLECMA_PropertyTable), ptable_trace, NULL, NULL, no_snapshot, no_restore, &glecma_value_codec);
 
-// The heap's report of the slots a collection cleared: each held a referent
-// the count held. Plain C, with the heap busy: it reads the report and writes
-// the list's plain header, nothing else.
-static void weak_list_cleared(GRHEAP_Heap * heap, void * payload) {
-  GLECMA_WeakList * list = payload;
-  size_t cursor = 0, index = 0;
-  while (grheap_weak_cleared_next(heap, payload, &cursor, &index)) {
-    list->live--;
-  }
-}
-
-static const GRHEAP_WeakSpec weak_list_spec = {
-    GRHEAP_WEAK_ARRAY, offsetof(GLECMA_WeakList, slots), 0, 0, true, weak_list_cleared};
-
 // No trace function: the header is plain data and the slots are the heap's.
 static const GRHEAP_Type transition_table_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript transition table",
-    sizeof(GLECMA_WeakList), NULL, NULL, &weak_list_spec, no_snapshot, no_restore, &glecma_value_codec);
+    sizeof(GLECMA_WeakList), NULL, NULL, &glecma_weak_list_spec, no_snapshot, no_restore, &glecma_value_codec);
 
 static const GRHEAP_Type dependents_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript cell dependents",
-    sizeof(GLECMA_WeakList), NULL, NULL, &weak_list_spec, no_snapshot, no_restore, &glecma_value_codec);
+    sizeof(GLECMA_WeakList), NULL, NULL, &glecma_weak_list_spec, no_snapshot, no_restore, &glecma_value_codec);
 
 const GRHEAP_Type * glecma_shape_type(void) {
   return &shape_type;
@@ -173,65 +158,6 @@ GLECMA_Result glecma_object_ok(GLECMA_Failure * failure) {
 GLECMA_Result glecma_object_invalid(GLECMA_Failure * failure, const char * message) {
   glecma_failure_set(failure, GLECMA_ERR_INVALID, message, NULL, NULL, 0, NULL);
   return GLECMA_ERR_INVALID;
-}
-
-/* ---- Weak lists ------------------------------------------------------------------ */
-
-GLECMA_Result glecma_weak_list_new(GLECMA_Agent * agent, const GRHEAP_Type * type, uint32_t capacity,
-    GLECMA_Handle * out, GLECMA_Failure * failure) {
-  GLECMA_Handle h;
-  GLECMA_Result r = glecma_handle_new(agent, GLECMA_UNDEFINED, &h, failure);
-  if (r != GLECMA_OK) {
-    return r;
-  }
-  void * cell = NULL;
-  r = glecma_alloc_with(agent, type, offsetof(GLECMA_WeakList, slots) + (size_t)capacity * sizeof(uint64_t),
-      GRHEAP_LIFETIME_LONG, &cell, failure);
-  if (r != GLECMA_OK) {
-    glecma_handle_drop_last(agent);
-    return r;
-  }
-  GLECMA_WeakList * list = cell;
-  list->capacity = capacity;
-  list->used = 0;
-  list->live = 0;
-  list->reserved = 0;
-  (void)glecma_handle_set(agent, h, glecma_value_from_cell(GLECMA_TAG_OBJECT, list));
-  *out = h;
-  return GLECMA_OK;
-}
-
-GLECMA_Value glecma_weak_list_read(const GLECMA_Agent * agent, GLECMA_Value list, uint32_t i) {
-  const GLECMA_WeakList * l = glecma_cell_of(list);
-  return grheap_weak_read_word(agent->heap, l, &l->slots[i]);
-}
-
-uint32_t glecma_weak_list_live(const GLECMA_Agent * agent, GLECMA_Value list) {
-  (void)agent;
-  if (!glecma_value_is_object(list)) {
-    return 0;
-  }
-  return ((const GLECMA_WeakList *)glecma_cell_of(list))->live;
-}
-
-void glecma_weak_list_append(GLECMA_Agent * agent, GLECMA_Value list, GLECMA_Value v) {
-  GLECMA_WeakList * l = glecma_cell_of(list);
-  (void)grheap_store_word(agent->heap, l, &l->slots[l->used], v);
-  l->used++;
-  l->live++;
-}
-
-void glecma_weak_list_copy(GLECMA_Agent * agent, GLECMA_Value from, GLECMA_Value to) {
-  if (!glecma_value_is_object(from)) {
-    return;
-  }
-  const GLECMA_WeakList * f = glecma_cell_of(from);
-  for (uint32_t i = 0; i < f->used; i++) {
-    GLECMA_Value v = glecma_weak_list_read(agent, from, i);
-    if (v != 0) {
-      glecma_weak_list_append(agent, to, v);
-    }
-  }
 }
 
 /* ---- Object types ----------------------------------------------------------------- */

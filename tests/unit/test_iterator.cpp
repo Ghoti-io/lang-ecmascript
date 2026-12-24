@@ -271,6 +271,8 @@ TEST(IteratorBrands, EachObjectCarriesItsRowOfBrandsDef) {
       {"new Set().entries()", "SET_ITERATOR"},
       {"new WeakMap()", "WEAK_MAP"},
       {"new WeakSet()", "WEAK_SET"},
+      {"new WeakRef({})", "WEAK_REF"},
+      {"new FinalizationRegistry(function () {})", "FINALIZATION_REGISTRY"},
       {"Object.create(Map.prototype)", ""},
       {"Object.setPrototypeOf((function* () {})(), Object.getPrototypeOf(Iterator.concat()))", "GENERATOR"},
       {"Object.create(Object.getPrototypeOf(Iterator.concat()))", ""},

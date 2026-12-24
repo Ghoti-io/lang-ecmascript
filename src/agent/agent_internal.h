@@ -164,6 +164,12 @@ struct GLECMA_Agent {
   /** Set by ::glecma_agent_set_slow_paths_only: the fast paths of the object
    *  model decline everything, so a test runs the same operations both ways. */
   bool slow_paths_only;
+  /** The turn of the kept objects (clause 9.10): 1 at first, and one more each time they are cleared. */
+  uint64_t kept_turn;
+  /** What the scan for cleanup jobs goes by (glecma_registry_scan): the heap's count of cleared slots when it last looked, and whether it is
+   *  to look whatever the count is. */
+  uint64_t cleared_seen;
+  bool cleanup_due;
   /** How many built-in calls a layer-1 fast path (the `fast` column of src/builtins/builtins.def) completed: what a test
    *  reads to prove the fast path engaged or, with ::glecma_agent_set_slow_paths_only, did not. */
   uint64_t builtin_fast_taken;

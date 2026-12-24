@@ -4,7 +4,7 @@
 # operand: bigint = a BigInt of `units` bits; bigint_op, bigint_add = the same, with the operator number 2 or 0 as the first operand; bigint_width = the same, with its width as the first; digits = a string of `units` decimal digits; number = the least subnormal Number, whose text is the longest, with `units` as the second operand; accumulator = no accumulator yet, and that Number; script_function = a script function whose source is `units` code units long; array = an array of `units` elements; array_and_zero = the same, with zero as the second operand; argument_list = the list of `units` arguments a call keeps.
 # operand: elements_<kernel> = the arguments under which that kernel of Array reads all of an array of `units` elements, or of a sparse one, listed in tests/unit/test_kernels.cpp; measured_array_<kernel> = the same, for a kernel that reads the array to learn how much to allocate.
 # operand: bytes_<kernel> = the arguments under which that kernel of ArrayBuffer or of typed arrays makes, moves or copies about `units` bytes or more, given a resizable buffer of `units` bytes or a Uint8 view of it, listed in tests/unit/test_kernels.cpp.
-# operand: collection_key = a Map or a Set whose one key is a string of `units` units, and another with the same text; collection_entries = one that lost `units` entries in a row, more left after them, or its iterator, or a walk's cursor, that comes to those next; weak_entries = a WeakMap or a WeakSet that was given `units` objects, whose chains are to be made again.
+# operand: collection_key = a Map or a Set whose one key is a string of `units` units, and another with the same text; collection_entries = one that lost `units` entries in a row, more left after them, or its iterator, or a walk's cursor, that comes to those next; weak_entries = a WeakMap or a WeakSet that was given `units` objects, whose chains are to be made again; registry_entries = a FinalizationRegistry with `units` records, whose chains are.
 id	operand	units	fuel_budget
 string_concat	string_pair	1000000	200
 string_compare	string_pair	1000000	200
@@ -208,3 +208,9 @@ weakset_has	weak_entries	20000	200
 weakset_add	weak_entries	20000	200
 weakset_delete	weak_entries	20000	200
 can_be_held_weakly	string_pair	1000	200
+weakref_create	string_pair	1000	200
+weakref_deref	string_pair	1000	200
+finreg_create	string_pair	1000	200
+finreg_register	registry_entries	20000	200
+finreg_unregister	registry_entries	20000	200
+finreg_take	registry_entries	20000	200

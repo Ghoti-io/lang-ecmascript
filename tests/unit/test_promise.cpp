@@ -224,6 +224,15 @@ struct Host {
         glecma_job_queue_push(agent, job);
       }
     };
+    h.enqueue_cleanup_job = [](void * user, GLECMA_Agent * agent, GLECMA_Value job, GLECMA_Value realm) {
+      Host * host = Of(user);
+      host->heard.push_back("cleanup:" + host->Realm(realm));
+      if (host->keep_jobs) {
+        EXPECT_EQ(glecma_slots_set(agent, host->jobs, host->job_count++, job), GLECMA_OK);
+      } else {
+        glecma_job_queue_push(agent, job);
+      }
+    };
     h.make_job_callback = [](void * user, GLECMA_Agent *, GLECMA_Value callback) -> GLECMA_Value {
       Host * host = Of(user);
       host->heard.push_back(glecma_value_is_object(callback) ? "make" : "make?");
@@ -246,7 +255,7 @@ struct Host {
       EXPECT_EQ(Machine::Describe(state), "2") << "the host hears of a promise that is rejected by now";
       Of(user)->heard.push_back(std::string(handled ? "handle:" : "reject:") + Of(user)->Realm(realm));
     };
-    h.enqueue_promise_job_user = h.make_job_callback_user = h.job_callback_enter_user = h.job_callback_leave_user =
+    h.enqueue_promise_job_user = h.enqueue_cleanup_job_user = h.make_job_callback_user = h.job_callback_enter_user = h.job_callback_leave_user =
         h.promise_rejection_user = this;
     EXPECT_EQ(glecma_agent_set_internal_hooks(m.w.agent, &h), GLECMA_OK);
   }
@@ -364,6 +373,34 @@ TEST(PromiseHost, ASelfResolutionThrowsInTheRealmOfThePromise) {
   Eval(h.m, "LOG = []; var f, o = new Promise(r => { f = r; }); o.constructor = OTHER.Promise;"
       " var w = OTHER.Promise.prototype.then.call(o, () => w); w.catch(e => { LOG.push(e instanceof OTHER.TypeError); }); f();");
   EXPECT_EQ(Eval(h.m, "LOG.join();"), "true");
+}
+
+// The cleanup callback of a registry is made a job callback when the registry is made, and called between the two notifications; the job is
+// enqueued for the realm of the registry, whose own is the callback's or another; and once until it has begun, however often the drain
+// ends meanwhile.
+TEST(PromiseHost, ACleanupJobIsTheHostsToEnqueue) {
+  Host h;
+  const std::string forget = "(function () { var a = 1, b = 2, c = 3, d = 4, e = 5, f = 6; return a + b + c + d + e + f; })();";
+  EXPECT_EQ(h.Heard("var LOG = [], R = new FinalizationRegistry(function (v) { 'use strict'; LOG.push(v, this === undefined, arguments.length); }),"
+                    " S = new OTHER.FinalizationRegistry(function (v) { LOG.push(v); });"
+                    " (function () { R.register({}, 1); R.register({}, 2); S.register({}, 3); })();", {"make", "cleanup"}), "make make");
+  h.Heard(forget, {});
+  collect(h.m.w);
+  h.keep_jobs = true;
+  EXPECT_EQ(h.Heard(forget, {"cleanup", "enter", "leave"}), "cleanup:first cleanup:second");
+  EXPECT_EQ(h.Heard("(function () { R.register({}, 4); })();", {"cleanup"}), "");
+  h.Heard(forget, {});
+  collect(h.m.w);
+  EXPECT_EQ(h.Heard(forget, {"cleanup"}), "") << "each has a job already";
+  GLECMA_Agent * a = h.m.w.agent;
+  h.keep_jobs = false;
+  for (uint32_t i = 0; i < h.job_count; i++) {
+    GLECMA_Value job = GLECMA_UNDEFINED;
+    ASSERT_EQ(glecma_slots_get(a, h.jobs, i, &job), GLECMA_OK);
+    glecma_job_queue_push(a, job);
+  }
+  EXPECT_EQ(h.Heard("0;", {"cleanup", "enter", "leave"}), "enter1 leave1 enter1 leave1 enter1 leave1 enter2 leave2");
+  EXPECT_EQ(Eval(h.m, "LOG.join();"), "1,true,1,2,true,1,4,true,1,3");
 }
 
 // ClearKeptObjects runs when the script has ended and when each job has, so nothing one of them kept is kept in the next.

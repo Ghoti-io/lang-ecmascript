@@ -1,10 +1,10 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -2403,7 +2403,6 @@
+@@ -2416,7 +2416,6 @@
      if (p == P_REFUSED && (result == GLECMA_ERR_OOM || grcore_context_memory_refusals(r->context) != refusals)) {
        GLECMA_Value job = GLECMA_UNDEFINED;
        (void)glecma_handle_get(agent, hjob, &job);
 -      glecma_job_queue_put_back(agent, job); // it has not begun: the agent's next run starts it
-     }
-     (void)glecma_scope_close(agent);
-     switch (p) {
+     } else {
+       (void)glecma_handle_get(agent, hcb, &cb);
+       (void)glecma_handle_get(agent, hargs, &args);

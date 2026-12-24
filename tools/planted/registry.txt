@@ -705,3 +705,14 @@
 652|weak-dead-pair-counts-as-live|Making room in a weak table counts the pairs whose key has died, so a table given keys that die grows for ever|652-weak-dead-pair-counts-as-live.patch|test-quiet
 653|weak-dead-pair-is-copied|A weak table made anew takes the pairs whose key has died along|653-weak-dead-pair-is-copied.patch|test-quiet
 662|weak-table-of-an-image-is-trusted|The chains of a weak table out of an image are read as the image has them|662-weak-table-of-an-image-is-trusted.patch|test-quiet
+651|deref-by-a-plain-load|WeakRef.prototype.deref loads the weak slot itself, not by the heap's weak read|651-deref-by-a-plain-load.patch|arm-weak-testWeak-0
+654|deref-allocates-before-it-holds|deref makes the cell of the kept objects while nothing holds the target it read|654-deref-allocates-before-it-holds.patch|test-quiet
+655|every-deref-is-kept|Every call of deref adds a cell to the kept objects|655-every-deref-is-kept.patch|test-quiet
+656|kept-turn-survives-an-image|A WeakRef out of an image is taken for one whose target this agent's job keeps|656-kept-turn-survives-an-image.patch|test-quiet
+658|newest-registry-first|The cleanup jobs are enqueued from the newest registry to the oldest|658-newest-registry-first.patch|test-quiet
+659|refused-scan-is-forgotten|A search for cleanup jobs that memory was refused to is not made again|659-refused-scan-is-forgotten.patch|test-quiet
+660|throw-loses-the-records-behind-it|The records a cleanup callback's exception left are not looked for|660-throw-loses-the-records-behind-it.patch|test-quiet
+661|dead-target-of-an-image-lives|A registry out of an image keeps a record whose target the image had not as one that lives|661-dead-target-of-an-image-lives.patch|test-quiet
+801|dead-token-is-unlinked-by-the-report|The heap's report of a dead token takes the record out of its chain, whose links may be out of an image|801-dead-token-is-unlinked-by-the-report.patch|test-quiet
+803|settled-registry-forgets-its-dead|A registry whose chains are made again sets its count of the dead to none after the walk|803-settled-registry-forgets-its-dead.patch|test-quiet
+657|kept-objects-are-cleared-at-a-poll|The kept objects are cleared at a poll inside a job, so a target that was looked at can die before the job ends|657-kept-objects-are-cleared-at-a-poll.patch|test-quiet

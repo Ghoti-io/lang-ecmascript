@@ -1,0 +1,20 @@
+--- a/src/collection/registry.c
++++ b/src/collection/registry.c
+@@ -126,6 +126,17 @@
+       states[i] = (states[i] & GLECMA_RECORD_LINKED) | GLECMA_RECORD_DEAD;
+       t->dead++;
+       t->scan = i < t->scan ? i : t->scan;
++    } else if (index % 2u == 1 && (states[i] & GLECMA_RECORD_LINKED) != 0) {
++      const uint32_t next = array_of(t, NEXTS)[i], before = array_of(t, BEFORES)[i];
++      if (before != 0) {
++        array_of(t, NEXTS)[before - 1u] = next;
++      } else {
++        array_of(t, BUCKETS)[array_of(t, HASHES)[i] & (t->capacity - 1u)] = next;
++      }
++      if (next != 0) {
++        array_of(t, BEFORES)[next - 1u] = before;
++      }
++      states[i] &= ~(uint32_t)GLECMA_RECORD_LINKED;
+     }
+   }
+ }

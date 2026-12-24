@@ -1,6 +1,6 @@
 --- a/src/object/shape.c
 +++ b/src/object/shape.c
-@@ -518,7 +518,7 @@
+@@ -569,7 +569,7 @@
    }
    const GLECMA_WeakList * l = glecma_cell_of(from->transitions);
    for (uint32_t i = 0; i < l->used; i++) {

@@ -1,0 +1,11 @@
+--- a/src/collection/weak_ref.c
++++ b/src/collection/weak_ref.c
+@@ -89,7 +89,7 @@
+ 
+ GLECMA_Result glecma_weak_ref_read(GLECMA_Agent * agent, GLECMA_Handle ref, GLECMA_Handle out, GLECMA_Failure * failure) {
+   const GLECMA_WeakRef * cell = glecma_value_cell(word_in(agent, ref));
+-  const GLECMA_Value target = grheap_weak_read_word(agent->heap, cell, &cell->target);
++  const GLECMA_Value target = cell->target;
+   (void)glecma_handle_set(agent, out, target == 0 ? GLECMA_UNDEFINED : target); // held from here on: what follows may collect
+   if (target == 0 || cell->kept_turn == agent->kept_turn) {
+     return GLECMA_OK;

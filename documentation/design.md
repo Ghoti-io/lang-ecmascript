@@ -128,7 +128,7 @@ documentation and tested as a choice.
 | Buffers and their bytes | `src/object/buffer_object.c`, `src/buffer/element.h`, `src/buffer/convert.h` (internal), `make check-buffers` | The ArrayBuffer brand with its image, detachment and its key; the one layer that turns a position in a buffer into an address, masked, tearing where the edition allows it and race-free on a shared block; every element type's bits to a value and back (see "ArrayBuffer objects and their bytes") |
 | Views of a buffer | `src/object/view_object.c` (internal) | The typed array and DataView brands, the one read that answers a view's bounds and length, and the internal methods of clause 10.4.5 (see "Views: typed arrays and DataView") |
 | Collections | `src/collection/table.c` (internal) | The ordered table of Map and Set and its cursor, which keeps its place over removal, growth and `clear`; the `collection_entries` option (see "Collections") |
-| Weak references | `src/collection/weak_table.c` (internal) | The table of WeakMap and WeakSet, an ephemeron table with its chains in a second cell (see "Weak references") |
+| Weak references | `src/collection/weak_table.c`, `weak_ref.c`, `registry.c` (internal) | The table of WeakMap and WeakSet, an ephemeron table with its chains in a second cell; the cell of a WeakRef and the kept objects; the table of FinalizationRegistry and the search for cleanup jobs (see "Weak references") |
 | Internal methods | `src/object/methods.c`, `src/call/`, `src/object/invariants.c` (internal), `make check-calls` | The per-type method table, the three-way result and the routine ids, the call seam with its one-field native entry, minimal errors, and the invariant checker (see "Internal methods and the call seam") |
 | Host types and foreign references | `src/object/host.c` (internal) | The host-object heap type over runtime-heap's host instances, the one fill of a descriptor's method table, and the foreign reference over another engine's codec (see "Host object types", "Foreign references") |
 | Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
@@ -5176,6 +5176,28 @@ index: hashes, chains and the free pairs, plain data that no collection reads or
 
 What can be held weakly (clause 9.13) is an object or a symbol that `Symbol.for` did not make. `new WeakMap(iterable)` always walks its argument; the
 short way of copying a Map or a Set is for those alone, since a weak collection cannot be walked.
+
+**WeakRef** (`src/collection/weak_ref.c`, clause 26.1) keeps its target in a weak cell. The object a WeakRef is made for, and one that `deref`
+answers, joins the kept objects (clause 9.11): a chain in an agent root, which the drain empties when the script or a job has ended. The agent
+counts how often it did, and a cell remembers the count at which it last joined, so it joins once a job however often it is asked. That
+number means nothing in another agent, so a restore clears it.
+
+**FinalizationRegistry** (`src/collection/registry.c`, clause 26.2) keeps its records in one cell, in the order they were registered: the held
+values, which are strong; a state each; the chains of the unregister tokens; and at the end the targets and the tokens, which are weak.
+
+- *A collection tells the table* which targets died, in plain C with the heap busy. It marks those records and counts them. It allocates nothing,
+  follows no chain and calls nobody.
+- *The search for cleanup jobs* comes when the drain finds no other job: if anything died since the last time, each registry with a dead record is
+  given one job, the oldest registry first. So the callbacks come after the promise jobs, as they do in the browsers, in an order no address
+  decides. The agent holds its registries weakly: one that no program reaches goes, and its callbacks never come (clause 9.9 allows it).
+- *The job* (clause 9.13) takes the oldest dead record, calls the callback, and goes on until none is left. A callback that throws ends the
+  job, and the rest of the records get another. A run that ends for good inside a job loses the one record whose callback was being called.
+  A job that has begun, however it ends, makes the next search look at every registry again.
+- *A growth* copies the records that are left. A target may have died before the copy or may die during it, and a collection reports a
+  slot once: a record whose target reads as dead is marked in the new table, and the new table hears of the later ones itself.
+- *An image* has no target that nothing else in it reaches, and no report says so. So the first use of a restored table looks at every record,
+  makes the chains again and trusts neither them nor the counts; and a restored agent's first search looks at every registry.
+- *The host* may take the jobs instead (`enqueue_cleanup_job`, HostEnqueueFinalizationRegistryCleanupJob). A registry has one job at most until that has begun.
 
 ## Data blocks
 

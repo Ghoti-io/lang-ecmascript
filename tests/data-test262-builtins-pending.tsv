@@ -11,11 +11,9 @@
 # A selector ending in / names every file under that directory; the mode is * or one mode.
 # selector	mode	cause	cleared by
 test/built-ins/Date/	*	M4 s12 (Date)	M4 s12
-test/built-ins/FinalizationRegistry/	*	M4 s9 (WeakRef)	M4 s9
 test/built-ins/JSON/	*	M4 s9 (JSON)	M4 s9
 test/built-ins/RegExpStringIteratorPrototype/	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/SharedArrayBuffer/	*	M4 s13 (SharedArrayBuffer)	M4 s13
-test/built-ins/WeakRef/	*	M4 s9 (WeakRef)	M4 s9
 test/annexB/built-ins/Date/	*	M4 s12 (Date)	M4 s12
 test/annexB/built-ins/RegExp/	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/Atomics/isLockFree/	*	M4 s13 (Atomics)	M4 s13
@@ -570,7 +568,6 @@ test/built-ins/Function/prototype/toString/symbol-named-builtins.js	*	M4 s10 (Re
 test/built-ins/Iterator/from/get-return-method-when-call-return.js	*	M4 s10 (%IteratorPrototype%)	M4 s10
 test/built-ins/Iterator/from/return-method-calls-base-return-method.js	*	M4 s10 (%IteratorPrototype%)	M4 s10
 test/built-ins/Iterator/from/return-method-throws-for-invalid-this.js	*	M4 s10 (%IteratorPrototype%)	M4 s10
-test/built-ins/Map/valid-keys.js	*	M4 s9 (WeakRef)	M4 s9
 test/built-ins/Number/prototype/toString/S15.7.4.2_A4_T03.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Number/prototype/valueOf/S15.7.4.4_A2_T03.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Object/S15.2.2.1_A2_T5.js	*	M4 s12 (Date)	M4 s12
@@ -807,10 +804,8 @@ test/built-ins/Object/seal/object-seal-o-is-a-reg-exp-object.js	*	M4 s10 (RegExp
 test/built-ins/Object/seal/object-seal-p-is-own-property-of-a-date-object-that-uses-object-s-get-own-property.js	*	M4 s12 (Date)	M4 s12
 test/built-ins/Object/seal/object-seal-p-is-own-property-of-a-reg-exp-object-that-uses-object-s-get-own-property.js	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/Object/seal/seal-date.js	*	M4 s12 (Date)	M4 s12
-test/built-ins/Object/seal/seal-finalizationregistry.js	*	M4 s9 (WeakRef)	M4 s9
 test/built-ins/Object/seal/seal-regexp.js	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/Object/seal/seal-sharedarraybuffer.js	*	M4 s13 (SharedArrayBuffer)	M4 s13
-test/built-ins/Object/seal/seal-weakref.js	*	M4 s9 (WeakRef)	M4 s9
 test/built-ins/Proxy/defineProperty/trap-is-null-target-is-proxy.js	*	M4 s10 (Proxy)	M4 s10
 test/built-ins/Proxy/deleteProperty/trap-is-null-target-is-proxy.js	*	M4 s10 (Proxy)	M4 s10
 test/built-ins/Proxy/get/trap-is-missing-target-is-proxy.js	*	M4 s10 (Proxy)	M4 s10
@@ -1777,7 +1772,6 @@ test/built-ins/RegExp/unicode_restricted_octal_escape.js	*	M4 s10 (RegExp)	M4 s1
 test/built-ins/RegExp/unicode_restricted_quantifiable_assertion.js	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/RegExp/unicode_restricted_quantifier_without_atom.js	*	M4 s10 (RegExp)	M4 s10
 test/built-ins/RegExp/valid-flags-y.js	*	M4 s10 (RegExp)	M4 s10
-test/built-ins/Set/valid-values.js	*	M4 s9 (WeakRef)	M4 s9
 test/built-ins/String/prototype/endsWith/return-abrupt-from-searchstring-regexp-test.js	*	M4 s10 (String)	M4 s10
 test/built-ins/String/prototype/endsWith/searchstring-is-regexp-throws.js	*	M4 s10 (String)	M4 s10
 test/built-ins/String/prototype/includes/return-abrupt-from-searchstring-regexp-test.js	*	M4 s10 (String)	M4 s10

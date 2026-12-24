@@ -32,6 +32,7 @@
 #include "bigint/bigint.h"
 #include "builtins/builtins.h"
 #include "collection/table.h"
+#include "collection/registry.h"
 #include "collection/weak_table.h"
 #include "compile/compile.h"
 #include "interp/interp.h"
@@ -348,6 +349,9 @@ const std::vector<const char *> * elements_row(const Row & row) {
       {"weakset_has", {"T", "T"}},
       {"weakset_add", {"T", "T"}},
       {"weakset_delete", {"T", "T"}},
+      {"finreg_register", {"T", "T", "U", "T"}},
+      {"finreg_unregister", {"T", "T"}},
+      {"finreg_take", {"T", "U"}},
   };
   const auto found = list.find(row.id);
   return found == list.end() ? nullptr : &found->second;
@@ -506,6 +510,19 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
     glecma_weak_table_of(agent, get(agent, table))->flags = GLECMA_WEAK_TABLE_STALE;
     EXPECT_EQ(glecma_islot_set(agent, collection, set ? GLECMA_ISLOT_WEAK_SET_DATA : GLECMA_ISLOT_WEAK_MAP_DATA, table, nullptr), GLECMA_OK);
     return collection;
+  }
+  if (row.operand == "registry_entries") {
+    // A registry with `units` records whose chains are to be made again, as after an image.
+    const GLECMA_Handle registry = called(agent, "finreg_create", {new_object(agent), new_object(agent), r.realm});
+    GLECMA_Value word = GLECMA_UNDEFINED;
+    EXPECT_TRUE(glecma_islot_get(agent, get(agent, registry), GLECMA_ISLOT_FINALIZATION_DATA, &word));
+    const GLECMA_Handle table = hold(agent, word), none = hold(agent, GLECMA_UNDEFINED);
+    for (uint64_t i = 0; i < row.units; i++) {
+      EXPECT_EQ(glecma_registry_add(agent, table, registry, none, registry, nullptr, nullptr), GLECMA_OK);
+    }
+    glecma_registry_of(agent, get(agent, table))->flags = GLECMA_REGISTRY_STALE;
+    EXPECT_EQ(glecma_islot_set(agent, registry, GLECMA_ISLOT_FINALIZATION_DATA, table, nullptr), GLECMA_OK);
+    return registry;
   }
   if (row.operand == "joining") {
     // `units` joins under way, none of them of the object asked about, all in the frame the run starts with.
@@ -754,7 +771,7 @@ TEST(Kernels, EveryRowGivesAVerdictUnderASmallMemoryBudget) {
     if (row.units < 4096 || row.operand == "string_key" || row.id == "string_trim" || row.id == "string_to_key" ||
         row.id == "array_truncate" || row.id == "array_join_enter" || row.id == "array_copy_run" || row.id == "array_fill_run" ||
         row.id == "arraybuffer_copy" || row.id.rfind("typedarray_", 0) == 0 || row.operand == "collection_key" ||
-        row.operand == "weak_entries" ||
+        row.operand == "weak_entries" || row.operand == "registry_entries" ||
         row.id == "cursor_next" || row.id == "map_iterator_next" || row.id == "set_iterator_next") {
       // A kernel whose allocation is one small fixed object (units below the budget; the link of a join; the empty string trim makes of white
       // space; an atom table's first build; a shape whose `length` is not writable; none, for a run over places or

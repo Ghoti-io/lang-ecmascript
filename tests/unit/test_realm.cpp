@@ -80,14 +80,14 @@ TEST(Intrinsics, TheEnumIsTheListAndEveryRowIsNamed) {
     }
   }
   EXPECT_EQ(names.size(), static_cast<size_t>(GLECMA_INTRINSIC_COUNT));
-  EXPECT_EQ(populated, 106) << "what realm creation populates";
+  EXPECT_EQ(populated, 110) << "what realm creation populates";
   EXPECT_EQ(glecma_intrinsic_name(GLECMA_INTRINSIC_COUNT), nullptr);
   EXPECT_STREQ(glecma_intrinsic_name(GLECMA_INTRINSIC_OBJECT_PROTOTYPE), "%Object.prototype%");
   EXPECT_STREQ(glecma_intrinsic_feature(GLECMA_INTRINSIC_INTRINSICS_TEST_ONLY), "intrinsics-test-only");
   EXPECT_EQ(glecma_intrinsic_feature(GLECMA_INTRINSIC_OBJECT_PROTOTYPE), nullptr);
   EXPECT_EQ(glecma_intrinsic_filled_by(GLECMA_INTRINSIC_ASYNC_FUNCTION_PROTOTYPE), nullptr);
   EXPECT_EQ(glecma_intrinsic_filled_by(GLECMA_INTRINSIC_ASYNC_FUNCTION), nullptr);
-  EXPECT_NE(glecma_intrinsic_filled_by(GLECMA_INTRINSIC_WEAK_REF), nullptr) << "the constructor is of a later story";
+  EXPECT_NE(glecma_intrinsic_filled_by(GLECMA_INTRINSIC_REG_EXP), nullptr) << "the constructor is of a later story";
 }
 
 /* ---- Creation ---------------------------------------------------------------------------------- */

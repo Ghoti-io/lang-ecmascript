@@ -1,0 +1,11 @@
+--- a/src/collection/registry.c
++++ b/src/collection/registry.c
+@@ -345,7 +345,7 @@
+         *state = GLECMA_RECORD_FREE;
+         continue;
+       }
+-      const bool live = (*state & GLECMA_RECORD_STATE) == GLECMA_RECORD_LIVE && target_at(agent, t, i) != 0;
++      const bool live = (*state & GLECMA_RECORD_STATE) == GLECMA_RECORD_LIVE;
+       *state = live ? GLECMA_RECORD_LIVE : GLECMA_RECORD_DEAD;
+       t->count++;
+       t->dead += live ? 0u : 1u;

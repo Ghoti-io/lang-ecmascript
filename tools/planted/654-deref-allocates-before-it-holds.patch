@@ -1,0 +1,20 @@
+--- a/src/collection/weak_ref.c
++++ b/src/collection/weak_ref.c
+@@ -90,8 +90,8 @@
+ GLECMA_Result glecma_weak_ref_read(GLECMA_Agent * agent, GLECMA_Handle ref, GLECMA_Handle out, GLECMA_Failure * failure) {
+   const GLECMA_WeakRef * cell = glecma_value_cell(word_in(agent, ref));
+   const GLECMA_Value target = grheap_weak_read_word(agent->heap, cell, &cell->target);
+-  (void)glecma_handle_set(agent, out, target == 0 ? GLECMA_UNDEFINED : target); // held from here on: what follows may collect
+   if (target == 0 || cell->kept_turn == agent->kept_turn) {
++    (void)glecma_handle_set(agent, out, target == 0 ? GLECMA_UNDEFINED : target);
+     return GLECMA_OK;
+   }
+   GLECMA_Handle kept;
+@@ -99,6 +99,7 @@
+   if (r != GLECMA_OK) {
+     return r;
+   }
++  (void)glecma_handle_set(agent, out, target);
+   (void)glecma_slots_set(agent, kept, KEPT_TARGET, word_in(agent, out));
+   (void)glecma_slots_set(agent, kept, KEPT_BEFORE, agent->roots[GLECMA_ROOT_KEPT_ALIVE]);
+   (void)glecma_agent_set_root(agent, GLECMA_ROOT_KEPT_ALIVE, word_in(agent, kept));

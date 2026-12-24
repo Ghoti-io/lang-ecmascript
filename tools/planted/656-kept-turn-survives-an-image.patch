@@ -1,0 +1,11 @@
+--- a/src/collection/weak_ref.c
++++ b/src/collection/weak_ref.c
+@@ -53,7 +53,7 @@
+   (void)context;
+   (void)reader;
+   (void)user;
+-  ((GLECMA_WeakRef *)payload)->kept_turn = 0;
++  (void)payload;
+   return GRHEAP_OK;
+ }
+ 

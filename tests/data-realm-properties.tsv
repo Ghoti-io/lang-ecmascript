@@ -53,6 +53,8 @@ P	GLOBAL	Map	w-c	obj %Map%
 P	GLOBAL	Set	w-c	obj %Set%
 P	GLOBAL	WeakMap	w-c	obj %WeakMap%
 P	GLOBAL	WeakSet	w-c	obj %WeakSet%
+P	GLOBAL	WeakRef	w-c	obj %WeakRef%
+P	GLOBAL	FinalizationRegistry	w-c	obj %FinalizationRegistry%
 OBJ	%AggregateError%	proto=%Error%	callable=1	ctor=1
 P	%AggregateError%	length	--c	num 2
 P	%AggregateError%	name	--c	str AggregateError
@@ -254,6 +256,15 @@ OBJ	%EvalError.prototype%	proto=%Error.prototype%	callable=0	ctor=0
 P	%EvalError.prototype%	constructor	w-c	obj %EvalError%
 P	%EvalError.prototype%	name	w-c	str EvalError
 P	%EvalError.prototype%	message	w-c	str 
+OBJ	%FinalizationRegistry%	proto=%Function.prototype%	callable=1	ctor=1
+P	%FinalizationRegistry%	length	--c	num 1
+P	%FinalizationRegistry%	name	--c	str FinalizationRegistry
+P	%FinalizationRegistry%	prototype	---	obj %FinalizationRegistry.prototype%
+OBJ	%FinalizationRegistry.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%FinalizationRegistry.prototype%	constructor	w-c	obj %FinalizationRegistry%
+P	%FinalizationRegistry.prototype%	register	w-c	fn name=register length=2 ctor=0
+P	%FinalizationRegistry.prototype%	unregister	w-c	fn name=unregister length=1 ctor=0
+P	%FinalizationRegistry.prototype%	@@Symbol.toStringTag	--c	str FinalizationRegistry
 OBJ	%Float16Array%	proto=%TypedArray%	callable=1	ctor=1
 P	%Float16Array%	length	--c	num 3
 P	%Float16Array%	name	--c	str Float16Array
@@ -808,6 +819,14 @@ P	%WeakMap.prototype%	has	w-c	fn name=has length=1 ctor=0
 P	%WeakMap.prototype%	getOrInsert	w-c	fn name=getOrInsert length=2 ctor=0
 P	%WeakMap.prototype%	getOrInsertComputed	w-c	fn name=getOrInsertComputed length=2 ctor=0
 P	%WeakMap.prototype%	@@Symbol.toStringTag	--c	str WeakMap
+OBJ	%WeakRef%	proto=%Function.prototype%	callable=1	ctor=1
+P	%WeakRef%	length	--c	num 1
+P	%WeakRef%	name	--c	str WeakRef
+P	%WeakRef%	prototype	---	obj %WeakRef.prototype%
+OBJ	%WeakRef.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%WeakRef.prototype%	constructor	w-c	obj %WeakRef%
+P	%WeakRef.prototype%	deref	w-c	fn name=deref length=0 ctor=0
+P	%WeakRef.prototype%	@@Symbol.toStringTag	--c	str WeakRef
 OBJ	%WeakSet%	proto=%Function.prototype%	callable=1	ctor=1
 P	%WeakSet%	length	--c	num 0
 P	%WeakSet%	name	--c	str WeakSet

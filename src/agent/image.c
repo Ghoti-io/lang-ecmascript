@@ -33,6 +33,8 @@
 #include "bigint/bigint.h"
 #include "bigint/progress.h"
 #include "collection/table.h"
+#include "collection/registry.h"
+#include "collection/weak_ref.h"
 #include "collection/weak_table.h"
 #include "env/env.h"
 #include "heap/heap.h"
@@ -138,6 +140,9 @@ static const TypeFn type_fns[] = {
     glecma_map_table_type,
     glecma_weak_table_type,
     glecma_weak_index_type,
+    glecma_weak_ref_type,
+    glecma_registry_type,
+    glecma_registry_list_type,
 };
 
 size_t glecma_heap_type_count(void) {
@@ -197,6 +202,7 @@ GLECMA_Result glecma_agent_settle_restored(GLECMA_Agent * agent, GLECMA_RestoreS
   agent->hash_seed = c.hash_seed;
   agent->hash_epoch = c.hash_epoch;
   agent->record_ready = record_complete(agent);
+  agent->cleanup_due = true; // a target the image left out is one nothing reported
   glecma_realm_recount(agent);
   if (seed == GLECMA_SEED_REDRAW) {
     GLECMA_Result r = glecma_agent_rehash(agent, own_seed, failure);

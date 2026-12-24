@@ -67,3 +67,5 @@ GLECMA_ISLOT(MAP_ITERATOR, 38, "the cursor of a map iterator (the kernel cursor_
 GLECMA_ISLOT(SET_ITERATOR, 39, "the cursor of a set iterator")
 GLECMA_ISLOT(WEAK_MAP_DATA, 40, "[[WeakMapData]]: the weak table (collection/weak_table.h)")
 GLECMA_ISLOT(WEAK_SET_DATA, 41, "[[WeakSetData]]: the weak table, every value true")
+GLECMA_ISLOT(WEAK_REF_DATA, 42, "[[WeakRefTarget]]: the weak cell (collection/weak_ref.h)")
+GLECMA_ISLOT(FINALIZATION_DATA, 43, "[[Cells]] of a FinalizationRegistry: its table (collection/registry.h)")

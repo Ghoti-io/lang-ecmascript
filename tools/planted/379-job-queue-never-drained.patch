@@ -1,11 +1,12 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -2331,7 +2331,7 @@
+@@ -2379,6 +2379,9 @@
    GLECMA_Agent * agent = r->agent;
    for (;;) {
      glecma_clear_kept_objects(agent); // the script, or the job before this one, has ended
--    if (glecma_job_queue_empty(agent)) {
 +    if (agent != NULL) {
-       return end_drain(r);
-     }
-     GLECMA_Result s = glecma_scope_open(agent, NULL);
++      return end_drain(r);
++    }
+     if (glecma_job_queue_empty(agent)) {
+       // The cleanup jobs come after every other (clause 9.9.4.1 leaves the time to the host).
+       if (glecma_registry_scan(agent) != GLECMA_OK) {

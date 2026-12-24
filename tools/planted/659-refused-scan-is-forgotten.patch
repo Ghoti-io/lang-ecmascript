@@ -1,0 +1,11 @@
+--- a/src/collection/registry.c
++++ b/src/collection/registry.c
+@@ -589,8 +589,5 @@
+       (void)glecma_scope_close(agent);
+     }
+   }
+-  if (r != GLECMA_OK) {
+-    agent->cleanup_due = true;
+-  }
+   return r;
+ }

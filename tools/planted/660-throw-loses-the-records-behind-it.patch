@@ -1,0 +1,10 @@
+--- a/src/collection/registry.c
++++ b/src/collection/registry.c
+@@ -555,7 +555,6 @@
+   GLECMA_Registry * t = words == NULL || count != 1 ? NULL : glecma_registry_of(agent, table_of(agent, words[0]));
+   if (t != NULL && t->job == callback) {
+     t->queued = 0;
+-    agent->cleanup_due = true;
+   }
+ }
+ 

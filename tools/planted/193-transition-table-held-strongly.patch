@@ -1,8 +1,8 @@
 --- a/src/object/shape.c
 +++ b/src/object/shape.c
-@@ -116,9 +116,14 @@
- static const GRHEAP_WeakSpec weak_list_spec = {
-     GRHEAP_WEAK_ARRAY, offsetof(GLECMA_WeakList, slots), 0, 0, true, NULL};
+@@ -125,9 +125,14 @@
+ static const GRHEAP_Type ptable_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript property table",
+     sizeof(GLECMA_PropertyTable), ptable_trace, NULL, NULL, no_snapshot, no_restore, &glecma_value_codec);
  
 -// No trace function: the header is plain data and the slots are the heap's.
 +static void strong_trace(GRHEAP_Tracer * tracer, void * payload) {
@@ -12,16 +12,19 @@
 +  }
 +}
  static const GRHEAP_Type transition_table_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript transition table",
--    sizeof(GLECMA_WeakList), NULL, NULL, &weak_list_spec, no_snapshot, no_restore, &glecma_value_codec);
+-    sizeof(GLECMA_WeakList), NULL, NULL, &glecma_weak_list_spec, no_snapshot, no_restore, &glecma_value_codec);
 +    sizeof(GLECMA_WeakList), strong_trace, NULL, NULL, no_snapshot, no_restore, &glecma_value_codec);
  
  static const GRHEAP_Type dependents_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript cell dependents",
-     sizeof(GLECMA_WeakList), NULL, NULL, &weak_list_spec, no_snapshot, no_restore, &glecma_value_codec);
-@@ -177,6 +182,9 @@
+     sizeof(GLECMA_WeakList), NULL, NULL, &glecma_weak_list_spec, no_snapshot, no_restore, &glecma_value_codec);
+--- a/src/heap/weak_list.c
++++ b/src/heap/weak_list.c
+@@ -77,6 +77,10 @@
  
  GLECMA_Value glecma_weak_list_read(const GLECMA_Agent * agent, GLECMA_Value list, uint32_t i) {
-   const GLECMA_WeakList * l = glecma_cell_of(list);
-+  if (grheap_type_of(agent->heap, l) == &transition_table_type) {
+   const GLECMA_WeakList * l = glecma_value_cell(list);
++  extern const GRHEAP_Type * glecma_transition_table_type(void);
++  if (grheap_type_of(agent->heap, l) == glecma_transition_table_type()) {
 +    return l->slots[i];
 +  }
    return grheap_weak_read_word(agent->heap, l, &l->slots[i]);

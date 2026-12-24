@@ -254,6 +254,8 @@ const Program programs[] = {
     {"var n = 0, s = new Set(); s.add(1); s.forEach((v) => { n++; if (v < 4) { s.delete(v); s.add(v + 1); } }); n + '' + [...s];"},
     // WeakMap and WeakSet, whose keys are alive all the while.
     {"var m = new WeakMap(), k = [], out = ''; for (var i = 0; i < 12; i++) { k.push(i % 3 ? {} : Symbol()); m.set(k[i], i).set(k[i], i + 1); } for (i = 0; i < 9; i++) { out += m.delete(k[i]) + '' + m.has(k[i]); } out + m.get(k[11]) + m.getOrInsert(k[0], 'n') + m.getOrInsertComputed(k[1], () => 'c') + m.get(k[1]);"},
+    {"var a = {}, y = Symbol(), r = new WeakRef(a), q = new WeakRef(y); (r.deref() === a) + '' + (q.deref() === y) + (r.deref() === a);"},
+    {"var out = '', t = {}, k = [], r = new FinalizationRegistry(function () {}); for (var i = 0; i < 9; i++) { k.push({}); r.register(k[i], i, i % 2 ? t : k[i]); } for (i = 0; i < 9; i++) { out += r.unregister(k[i]); } out + r.unregister(t) + r.unregister(t);"},
     {"var a = {}, b = {}, s = new WeakSet([a]), m = new WeakMap([[a, 1], [b, 2]]); s.add(b); s.delete(a) + '' + s.delete(a) + s.has(b) + m.get(a) + m.get(b);"},
     {"var n = 0; class K { static [(n++, 's')] = n++; static { n++; } [(n++, 'i')] = n; } K.s + '' + n + new K().i;"},
     // The environment a handler runs in.

@@ -34,6 +34,7 @@
 #include "bigint/bigint.h"
 #include "builtins/builtins.h"
 #include "call/call.h"
+#include "collection/registry.h"
 #include "core/core_internal.h"
 #include "engine/engine.h"
 #include "env/env.h"
@@ -1401,7 +1402,13 @@ static Flow throw_current(Run * r) {
       }
       if (glecma_job_queue_empty(r->agent)) {
         glecma_clear_kept_objects(r->agent);
-        return end_guest(r);
+        if (glecma_registry_scan(r->agent) != GLECMA_OK) {
+          // The exception is the run's result all the same; the agent's next run looks for the cleanup jobs again.
+          return end_guest(r);
+        }
+        if (glecma_job_queue_empty(r->agent)) {
+          return end_guest(r);
+        }
       }
       hold_script_exception(r);
       flush_fuel(r);
@@ -2373,7 +2380,13 @@ static Flow next_job(Run * r) {
   for (;;) {
     glecma_clear_kept_objects(agent); // the script, or the job before this one, has ended
     if (glecma_job_queue_empty(agent)) {
-      return end_drain(r);
+      // The cleanup jobs come after every other (clause 9.9.4.1 leaves the time to the host).
+      if (glecma_registry_scan(agent) != GLECMA_OK) {
+        return end_out_of_memory(r);
+      }
+      if (glecma_job_queue_empty(agent)) {
+        return end_drain(r);
+      }
     }
     GLECMA_Result s = glecma_scope_open(agent, NULL);
     if (s != GLECMA_OK) {
@@ -2404,6 +2417,10 @@ static Flow next_job(Run * r) {
       GLECMA_Value job = GLECMA_UNDEFINED;
       (void)glecma_handle_get(agent, hjob, &job);
       glecma_job_queue_put_back(agent, job); // it has not begun: the agent's next run starts it
+    } else {
+      (void)glecma_handle_get(agent, hcb, &cb);
+      (void)glecma_handle_get(agent, hargs, &args);
+      glecma_registry_job_begun(agent, cb, args);
     }
     (void)glecma_scope_close(agent);
     switch (p) {

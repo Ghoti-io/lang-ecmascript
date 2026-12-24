@@ -1,0 +1,11 @@
+--- a/src/collection/registry.c
++++ b/src/collection/registry.c
+@@ -578,7 +578,7 @@
+     if (i >= ((const GLECMA_WeakList *)glecma_value_cell(list))->used) {
+       break;
+     }
+-    const GLECMA_Value registry = glecma_weak_list_read(agent, list, i);
++    const GLECMA_Value registry = glecma_weak_list_read(agent, list, ((const GLECMA_WeakList *)glecma_value_cell(list))->used - 1u - i);
+     const GLECMA_Registry * t = registry == 0 ? NULL : glecma_registry_of(agent, table_of(agent, registry));
+     if (t == NULL || t->dead == 0 || t->queued != 0) {
+       continue;

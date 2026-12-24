@@ -634,16 +634,16 @@ GLECMA_Result glecma_bound_function_create(GLECMA_Agent * agent, GLECMA_Handle t
 // first argument or two, or both, or it has none. A polled one can be unwound, which the call that returns from the native
 // notices whatever the native answered.
 typedef enum DirectOperand {
-  DIRECT_THIS, DIRECT_ARGUMENT, DIRECT_PAIR, DIRECT_NONE, DIRECT_THIS_ARGUMENT, DIRECT_THIS_PAIR
+  DIRECT_THIS, DIRECT_ARGUMENT, DIRECT_PAIR, DIRECT_NONE, DIRECT_THIS_ARGUMENT, DIRECT_THIS_PAIR, DIRECT_THIS_TRIPLE
 } DirectOperand;
 
 static GLECMA_Result direct_kernel(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, GLECMA_Failure * failure, GLECMA_KernelFn kernel, DirectOperand from) {
   static const struct { uint32_t receiver, arguments; } takes[] = {
     [DIRECT_THIS] = {1, 0}, [DIRECT_ARGUMENT] = {0, 1}, [DIRECT_PAIR] = {0, 2}, [DIRECT_NONE] = {0, 0},
-    [DIRECT_THIS_ARGUMENT] = {1, 1}, [DIRECT_THIS_PAIR] = {1, 2},
+    [DIRECT_THIS_ARGUMENT] = {1, 1}, [DIRECT_THIS_PAIR] = {1, 2}, [DIRECT_THIS_TRIPLE] = {1, 3},
   };
-  GLECMA_Handle operands[3] = {this_value, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  GLECMA_Handle operands[4] = {this_value, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
   const uint32_t first = takes[from].receiver, count = first + takes[from].arguments;
   for (uint32_t i = first; i < count; i++) {
     const GLECMA_Result r = glecma_handle_new(agent, argument_word(agent, arguments, i - first), &operands[i], failure);
@@ -731,6 +731,9 @@ DIRECT_BUILTIN(weakmap_get_or_insert, DIRECT_THIS_PAIR)
 DIRECT_BUILTIN(weakset_has, DIRECT_THIS_ARGUMENT)
 DIRECT_BUILTIN(weakset_add, DIRECT_THIS_ARGUMENT)
 DIRECT_BUILTIN(weakset_delete, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(weakref_deref, DIRECT_THIS)
+DIRECT_BUILTIN(finreg_register, DIRECT_THIS_TRIPLE)
+DIRECT_BUILTIN(finreg_unregister, DIRECT_THIS_ARGUMENT)
 
 DIRECT_BUILTIN(proxy_revocable, DIRECT_PAIR)
 

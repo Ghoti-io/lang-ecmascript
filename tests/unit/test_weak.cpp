@@ -6,12 +6,19 @@
  * This file is part of Ghoti.io Lang-ecmascript.
  */
 
-// WeakMap and WeakSet in script (clauses 24.3 and 24.4): the constructors, receivers and what can be a key, by the fast paths and
-// without them; and what a collection leaves of them.
+// WeakMap, WeakSet and WeakRef in script (clauses 24.3, 24.4 and 26.1): the constructors, receivers and what can be held weakly, by the
+// fast paths and without them; what a collection leaves of them; and how long a target that was looked at stays (clause 9.10). And
+// FinalizationRegistry (clause 26.2): which callbacks come, in what order, and that none is lost or comes twice.
 
 #include "../machine_copies.h"
 
+#include "collection/weak_ref.h"
+#include "interp/jobs.h"
+
 #include <ghoti.io/runtime-heap/heap.h>
+
+#include <algorithm>
+#include <set>
 
 using namespace glecma_test;
 
@@ -41,6 +48,36 @@ void check(const Case (&cases)[N]) {
           << c.source << (general ? " (general)" : "");
     }
   }
+}
+
+// An agent whose collections decide what has died at the same allocations in every run.
+WorldConfig deterministic(WorldConfig c = WorldConfig()) {
+  c.master_seeded = true;
+  c.engine_options = [](GRCORE_Options * o) { ASSERT_EQ(grcore_options_set_deterministic(o, true), GRCORE_OK); };
+  return c;
+}
+
+// A collection a program asks for: gc().
+GLECMA_Result native_gc(GLECMA_Agent * agent, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+  EXPECT_EQ(grheap_collect(glecma_agent_heap(agent)), GRHEAP_OK);
+  return glecma_done_value(agent, out, GLECMA_UNDEFINED, failure);
+}
+const GLECMA_Native gc_entry = {sizeof(GLECMA_Native), 0, "test_gc", native_gc};
+
+void add_gc(Machine & m) {
+  GLECMA_Handle global = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_realm_global_object(m.w.agent, m.realm, &global, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_native_function_new(m.w.agent, &gc_entry, GLECMA_NO_HANDLE, &fn, nullptr), GLECMA_OK);
+  ASSERT_TRUE(define(m.w.agent, global, name_key(m.w.agent, "gc"), data_desc(fn)));
+}
+
+uint32_t kept_cells(Machine & m) {
+  uint32_t n = 0;
+  for (GLECMA_Value at = glecma_agent_root(m.w.agent, GLECMA_ROOT_KEPT_ALIVE); !glecma_value_is_undefined(at); n++) {
+    uint32_t words = 0;
+    at = glecma_slots_value_words(at, &words)[1];
+  }
+  return n;
 }
 
 uint64_t cleared(Machine & m) {
@@ -121,6 +158,256 @@ TEST(WeakCollections, ACollectionLeavesTheLiving) {
   collect(m.w);
   EXPECT_EQ(Eval(m, "m = null; s = null; 1;"), "1");
   collect(m.w);
+}
+
+TEST(WeakReferences, TheConstructorAndDeref) {
+  const Case cases[] = {
+      {"return WeakRef(a);", "!TypeError"},
+      {"return [undefined, null, 1, 'a', 1n, Symbol.for('r')].map(function (x) { return t(function () { new WeakRef(x); }); }).join('');",
+          "!TypeError!TypeError!TypeError!TypeError!TypeError!TypeError"},
+      {"return t(function () { new WeakRef(); });", "!TypeError"},
+      {"return [a, b, y, Symbol.iterator, [], globalThis].map(function (x) { var r = new WeakRef(x); return r.deref() === x && r.deref() === x; }).join();", "true,true,true,true,true,true"},
+      {"return [{}, undefined, a, WeakRef.prototype, Object.create(new WeakRef(a)), new WeakMap()].map(function (x) { return t(function () { WeakRef.prototype.deref.call(x); }); }).join('');",
+          "!TypeError!TypeError!TypeError!TypeError!TypeError!TypeError"},
+      // The target is looked at before the prototype.
+      {"var F = new Proxy(function () {}, {get: function (o, k) { log += String(k) + ' '; return o[k]; }}); return t(function () { Reflect.construct(WeakRef, [1], F); }) + log;", "!TypeError"},
+      {"class R extends WeakRef {} var r = new R(a); return (r.deref() === a) + '' + (r instanceof R) + Object.prototype.toString.call(r) + WeakRef.length + WeakRef.name;", "truetrue[object WeakRef]1WeakRef"},
+  };
+  check(cases);
+}
+
+// The object a WeakRef was made for, or whose deref answered it, is alive until the job ends, whatever is collected meanwhile; and not after.
+TEST(WeakReferences, ATargetIsKeptForAJobAndNoLonger) {
+  for (const int way : {0, 1, 2, 3}) {
+    const bool general = (way & 1) != 0;
+    Machine m((way & 2) != 0 ? deterministic() : WorldConfig());
+    glecma_agent_set_slow_paths_only(m.w.agent, general);
+    add_gc(m);
+    const char * const source =
+        "var log = [], r, s, kept = {n: 1}, k = new WeakRef(kept);"
+        " function make() { r = new WeakRef({n: 2}); } function seen(w) { var t = w.deref(); return t === undefined ? 'gone' : t.n; }"
+        " function forget() { var a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8; return a + b + c + d + e + f + g + h; }"
+        " make(); forget(); gc(); log.push(seen(r)); forget(); gc(); log.push(seen(r));"
+        " Promise.resolve().then(function () { gc(); log.push(seen(r), seen(k)); s = new WeakRef({n: 3}); })"
+        ".then(function () { log.push(s.deref() === undefined ? 'early' : 'alive'); forget(); gc(); log.push(seen(s)); })"
+        ".then(function () { gc(); log.push(seen(s), seen(k)); });";
+    Eval(m, source);
+    // Where every allocation collects, what a job made may be gone when the next begins.
+    const std::string got = Eval(m, "log.join();");
+    EXPECT_TRUE(got == "2,2,gone,1,alive,3,gone,1" || (tortured() && got == "2,2,gone,1,early,gone,gone,1")) << got << way;
+    EXPECT_TRUE(glecma_value_is_undefined(glecma_agent_root(m.w.agent, GLECMA_ROOT_KEPT_ALIVE)));
+  }
+}
+
+// The target of a WeakRef that nothing else holds is held from the moment it is read: the cell of the kept objects that is made next may
+// be the allocation that collects.
+TEST(WeakReferences, ACollectionWhileTheTargetIsKeptLeavesIt) {
+  for (const bool same : {false, true}) {
+    World w(same ? deterministic(steady()) : steady());
+    Scope scope(w.agent);
+    const GLECMA_Handle key = name_key(w.agent, "n");
+    GRHEAP_Stats before{}, after{};
+    grheap_stats(w.heap, &before);
+    for (int i = 0; i < 60000; i++) {
+      Scope inner(w.agent);
+      GLECMA_Handle ref = GLECMA_NO_HANDLE;
+      const GLECMA_Handle out = hold(w.agent, GLECMA_UNDEFINED);
+      ASSERT_EQ(glecma_scope_open(w.agent, nullptr), GLECMA_OK);
+      const GLECMA_Handle target = new_object(w.agent);
+      ASSERT_TRUE(define(w.agent, target, key, data_desc(hold(w.agent, glecma_number(i)))));
+      ASSERT_EQ(glecma_weak_ref_new(w.agent, target, &ref, nullptr), GLECMA_OK);
+      const GLECMA_Value word = get(w.agent, ref);
+      ASSERT_EQ(glecma_scope_close(w.agent), GLECMA_OK);
+      ref = hold(w.agent, word);
+      glecma_clear_kept_objects(w.agent);
+      // Another amount each time, so that the collections do not keep coming at the same allocation of the loop.
+      GLECMA_Handle filler = GLECMA_NO_HANDLE;
+      ASSERT_EQ(glecma_slots_new(w.agent, 1 + static_cast<uint32_t>(i) * 7 % 31, &filler, nullptr), GLECMA_OK);
+      ASSERT_EQ(glecma_weak_ref_read(w.agent, ref, out, nullptr), GLECMA_OK);
+      // A target that died before it was read is undefined, and one that was read is whole.
+      if (!glecma_value_is_undefined(get(w.agent, out))) {
+        GLECMA_PropertyDescriptor d{};
+        bool found = false;
+        ASSERT_EQ(glecma_object_get_own_property(w.agent, out, key, &found, &d, nullptr), GLECMA_OK);
+        ASSERT_TRUE(found) << i;
+        ASSERT_EQ(glecma_number_value(get(w.agent, d.value)), i);
+        // Had it died meanwhile, its slot would be empty now.
+        const GLECMA_Handle again = hold(w.agent, GLECMA_UNDEFINED);
+        ASSERT_EQ(glecma_weak_ref_read(w.agent, ref, again, nullptr), GLECMA_OK);
+        ASSERT_EQ(get(w.agent, again), get(w.agent, out)) << i;
+      }
+    }
+    grheap_stats(w.heap, &after);
+    EXPECT_GT(after.collections - before.collections, 50u);
+  }
+}
+
+// Each WeakRef is among the kept objects once, however often it is asked.
+TEST(WeakReferences, TheKeptObjectsAreCountedOnce) {
+  Machine m;
+  static uint32_t counted;
+  counted = 0;
+  static Machine * machine;
+  machine = &m;
+  static const GLECMA_Native count_entry = {sizeof(GLECMA_Native), 0, "test_kept",
+      [](GLECMA_Agent * agent, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle, GLECMA_Outcome * out, GLECMA_Failure * failure) {
+        counted = kept_cells(*machine);
+        return glecma_done_value(agent, out, GLECMA_UNDEFINED, failure);
+      }};
+  GLECMA_Handle global = GLECMA_NO_HANDLE, fn = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_realm_global_object(m.w.agent, m.realm, &global, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_native_function_new(m.w.agent, &count_entry, GLECMA_NO_HANDLE, &fn, nullptr), GLECMA_OK);
+  ASSERT_TRUE(define(m.w.agent, global, name_key(m.w.agent, "count"), data_desc(fn)));
+  Eval(m, "var a = new WeakRef({}), b = new WeakRef(a); for (var i = 0; i < 1000; i++) { a.deref(); b.deref(); } count(); 0;");
+  EXPECT_EQ(counted, 2u);
+}
+
+namespace {
+
+const char * const kForget =
+    "var log = []; function forget() { var a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8; return a + b + c + d + e + f + g + h; } 0;";
+
+// The log of a program once its jobs have run and what it dropped has died: a register of a frame that is gone holds an object no longer
+// than to the next script.
+std::string logged(Machine & m, const std::string & source) {
+  Eval(m, kForget);
+  EXPECT_EQ(m.Run(source).result, GRCORE_OK) << source;
+  for (int i = 0; i < 2; i++) {
+    Eval(m, "forget();");
+    collect(m.w);
+  }
+  Eval(m, "0;");
+  return Eval(m, "log.join(' ');");
+}
+
+}  // namespace
+
+TEST(Registries, TheConstructorAndTheMethods) {
+  const Case cases[] = {
+      {"return FinalizationRegistry(b);", "!TypeError"},
+      {"return [undefined, null, 1, {}, 'f'].map(function (x) { return t(function () { new FinalizationRegistry(x); }); }).join('');", "!TypeError!TypeError!TypeError!TypeError!TypeError"},
+      {"class R extends FinalizationRegistry {} var r = new R(b); return (r instanceof R) + Object.prototype.toString.call(r) + FinalizationRegistry.length + FinalizationRegistry.name;",
+          "true[object FinalizationRegistry]1FinalizationRegistry"},
+      {"var r = new FinalizationRegistry(b); return [r.register(a, 1), r.register(y, 1, y), r.register(a, 1, undefined), r.register(a)].join() + r.unregister(y) + r.unregister(y) + r.unregister(a);",
+          ",,,truefalsefalse"},
+      {"var r = new FinalizationRegistry(b); return [undefined, null, 1, 'a', Symbol.for('r')].map(function (x) { return t(function () { r.register(x, 2); })"
+       " + (x === undefined ? '!TypeError' : t(function () { r.register(a, 2, x); })) + t(function () { r.unregister(x); }); }).join('') === '!TypeError'.repeat(15);", "true"},
+      // The target and the held value may not be the same, and that is asked before the token.
+      {"var r = new FinalizationRegistry(b); return t(function () { r.register(a, a); }) + t(function () { r.register(a, a, 1); }) + t(function () { r.register(a, b, a); });", "!TypeError!TypeErrorundefined"},
+      {"return ['register', 'unregister'].filter(function (k) { return [{}, undefined, 1, new WeakRef(a), FinalizationRegistry.prototype].some(function (x) {"
+       " return t(function () { FinalizationRegistry.prototype[k].call(x, a, 1); }) !== '!TypeError'; }); }).length;", "0"},
+      {"var r = new FinalizationRegistry(b), n = {}; for (var i = 0; i < 9; i++) r.register({}, i, i % 2 ? n : a); return r.unregister(n) + '' + r.unregister(n) + r.unregister(a);", "truefalsetrue"},
+  };
+  check(cases);
+}
+
+// Each callback comes once with its held value: the registries in the order they were made, their records in the order of registration.
+TEST(Registries, TheCallbacksComeInOrder) {
+  for (const bool general : {false, true}) {
+    Machine m(steady());
+    glecma_agent_set_slow_paths_only(m.w.agent, general);
+    const uint64_t before = cleared(m);
+    EXPECT_EQ(logged(m,
+                  "var first = new FinalizationRegistry(function (h) { log.push('a' + h); }), second = new FinalizationRegistry(function (h) { log.push('b' + h); }),"
+                  " third = new FinalizationRegistry(function (h) { log.push('c' + h); }), kept = {}, all = [];" // which die together
+                  " function until(x) { all.push(x); return x; }"
+                  " for (var i = 0; i < 100; i++) { third.register(until({}), i); second.register(until(i % 2 ? {} : Symbol()), i); first.register(i % 10 ? until({}) : kept, i); }"
+                  " all = null; 0;"),
+        [] {
+          std::string all;
+          for (const char r : {'a', 'b', 'c'}) {
+            for (int i = 0; i < 100; i++) {
+              if (r != 'a' || i % 10 != 0) {
+                all += (all.empty() ? "" : " ") + std::string(1, r) + std::to_string(i);
+              }
+            }
+          }
+          return all;
+        }());
+    EXPECT_GE(cleared(m) - before, 290u);
+  }
+}
+
+// They come after every promise job, and those a callback makes after the callbacks of its registry.
+TEST(Registries, TheCallbacksComeAfterTheOtherJobs) {
+  for (const bool same : {false, true}) {
+    Machine m(same ? deterministic(steady()) : steady());
+    add_gc(m);
+    Eval(m, kForget);
+    Eval(m,
+        "var r = new FinalizationRegistry(function (h) { log.push(h); Promise.resolve().then(function () { log.push('job of ' + h); }); });"
+        " (function () { r.register({}, 1); r.register({}, 2); })(); forget(); 0;");
+    Eval(m, "forget(); gc(); log.push('script'); Promise.resolve().then(function () { log.push('job'); }).then(function () { log.push('last'); }); 0;");
+    EXPECT_EQ(Eval(m, "log.join();"), "script,job,last,1,2,job of 1,job of 2");
+  }
+}
+
+// A callback that throws ends its job and loses its own record alone: the rest come in another job.
+TEST(Registries, ACallbackMayThrow) {
+  Machine m;
+  EXPECT_EQ(logged(m,
+                "var r = new FinalizationRegistry(function (h) { log.push(h); if (h % 2) throw h; }); (function () { for (var i = 1; i < 6; i++) r.register({}, i); })(); 0;"),
+      "1 2 3 4 5");
+}
+
+// A callback may do as it likes with its registry, and with the collector.
+TEST(Registries, ACallbackMayChangeItsRegistry) {
+  Machine m;
+  add_gc(m);
+  EXPECT_EQ(logged(m,
+                "var token = {}, r = new FinalizationRegistry(function (h) { log.push(h); if (h === 1) { log.push(r.unregister(token)); for (var i = 10; i < 30; i++) r.register({}, i); }"
+                " if (h === 4) { forget(); gc(); gc(); } });"
+                " (function () { r.register({}, 1); r.register({}, 2, token); r.register({}, 3, token); r.register({}, 4); r.register({}, 5); })(); 0;").substr(0, 12),
+      "1 true 4 5 1");
+  EXPECT_EQ(Eval(m, "log.slice(4).join();"), "10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29");
+}
+
+// A record whose target has died is in the registry until its callback is called, so it can be unregistered; a registry that nothing
+// reaches is gone with its callbacks; and one whose cleanup is under way is called for no record twice.
+TEST(Registries, WhatIsUnregisteredOrUnreachableIsNotCalled) {
+  Machine m;
+  add_gc(m);
+  EXPECT_EQ(logged(m,
+                "var token = {}, r = new FinalizationRegistry(function (h) { log.push(h); }); (function () { r.register({}, 1, token); r.register({}, 2);"
+                " new FinalizationRegistry(function (h) { log.push('never ' + h); }).register({}, 3); })(); forget(); gc(); gc(); log.push(r.unregister(token)); 0;"),
+      "true 2");
+}
+
+// Refused memory at every place in turn, while the cleanup is looked for, enqueued and run: what a refusal ends is ended, and the next run
+// goes on, so that every callback comes once and in order. Only the one whose call was refused may be missing.
+TEST(Registries, ARefusalLosesNoCallback) {
+  for (const bool handles : {false, true}) {
+    uint32_t ended = 0, late = 0;
+    for (uint64_t nth = 1;; nth += nth < 400 ? 1 : nth / 8) {
+      SCOPED_TRACE(std::string(handles ? "handle " : "allocation ") + std::to_string(nth));
+      Machine m(steady());
+      Eval(m, kForget);
+      Eval(m,
+          "var r = new FinalizationRegistry(function (h) { log.push(h); }), s = new FinalizationRegistry(function (h) { log.push(h); });"
+          " (function () { for (var i = 1; i < 4; i++) { r.register({}, i); s.register({}, i + 3); } })(); 0;");
+      Eval(m, "forget();");
+      collect(m.w);
+      m.fault_handles = handles;
+      const Ran ran = m.Run("0;", false, GLECMA_FAULT_OOM, nth);
+      m.fault_handles = false;
+      const std::string first = Eval(m, "log.join('');"), all = Eval(m, "log.join('');");
+      ended += ran.result != GRCORE_OK;
+      late += first != all;
+      if (all != "123456") {
+        ASSERT_GE(all.size(), 5u) << all;
+        std::string by_registry = all; // the rest of the first's may come after the second's
+        std::stable_partition(by_registry.begin(), by_registry.end(), [](char c) { return c < '4'; });
+        ASSERT_TRUE(std::is_sorted(by_registry.begin(), by_registry.end())) << all;
+        ASSERT_EQ(std::set<char>(all.begin(), all.end()).size(), all.size()) << all;
+        ASSERT_NE(ran.result, GRCORE_OK);
+      }
+      if (m.fault_left != 0) {
+        break;
+      }
+    }
+    EXPECT_GT(ended, 10u);
+    EXPECT_GT(late, 0u) << "no refusal left callbacks for the next run";
+  }
 }
 
 int main(int argc, char ** argv) {

@@ -37,7 +37,11 @@
 
 #include "bigint/progress.h"
 #include "collection/table.h"
+#include "collection/registry.h"
+#include "collection/weak_ref.h"
 #include "collection/weak_table.h"
+#include "interp/jobs.h"
+#include "object/islots.h"
 #include "object/namespace.h"
 #include "object/proxy.h"
 #include "../objdiff.h"
@@ -331,7 +335,7 @@ enum Anchor : uint32_t {
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
   A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_PROGRESS, A_VIEW, A_PART,
   A_BUFFER, A_BUFFER_EMPTY, A_BUFFER_RESIZABLE, A_BUFFER_DETACHED, A_BUFFER_LARGE, A_VIEW_FIXED, A_VIEW_TRACKING, A_DATA_VIEW,
-  A_MAP_TABLE, A_WEAK_KEYS, A_WEAK_TABLE, A_COUNT
+  A_MAP_TABLE, A_WEAK_KEYS, A_WEAK_TABLE, A_WEAK_REF, A_WEAK_REF_DEAD, A_REGISTRY, A_COUNT
 };
 
 // A Map's table with a key of every kind that is hashed in its own way, the second of them removed; each value is the
@@ -427,6 +431,42 @@ GLECMA_Handle weak_keys(GLECMA_Agent * a) {
     EXPECT_EQ(glecma_slots_set(a, keys, i, get(a, each[i])), GLECMA_OK);
   }
   return keys;
+}
+
+// A registry in the agent's list, with three targets of which the image has the first alone; the first and the last share a token.
+void new_registry(GLECMA_Agent * a, GLECMA_Handle keys, GLECMA_Handle * out) {
+  GLECMA_Handle table;
+  const GLECMA_Handle job = new_object(a), none = hold(a, GLECMA_UNDEFINED);
+  ASSERT_EQ(glecma_registry_new(a, job, none, &table, nullptr), GLECMA_OK);
+  for (int i = 0; i < 3; i++) {
+    Scope inner(a);
+    ASSERT_EQ(glecma_registry_add(a, table, i == 0 ? slot_at(a, keys, 0) : new_object(a), hold(a, glecma_number_from_int32(i + 40)),
+                  i == 1 ? none : slot_at(a, keys, 1), nullptr, nullptr), GLECMA_OK);
+  }
+  *out = new_object(a);
+  ASSERT_EQ(glecma_islot_set(a, *out, GLECMA_ISLOT_FINALIZATION_DATA, table, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_registry_enlist(a, *out, nullptr), GLECMA_OK);
+}
+
+// The two whose targets the image had not are found dead, with a cleanup job for them; and the token still names the first and the last.
+void check_registry(GLECMA_Agent * a, GLECMA_Handle registry, GLECMA_Handle keys) {
+  GLECMA_Value word = GLECMA_UNDEFINED;
+  ASSERT_TRUE(glecma_islot_get(a, get(a, registry), GLECMA_ISLOT_FINALIZATION_DATA, &word));
+  const GLECMA_Handle table = hold(a, word), held = hold(a, GLECMA_UNDEFINED);
+  ASSERT_NE(glecma_registry_of(a, word)->flags & GLECMA_REGISTRY_STALE, 0u);
+  ASSERT_TRUE(glecma_job_queue_empty(a));
+  ASSERT_EQ(glecma_registry_scan(a), GLECMA_OK);
+  EXPECT_FALSE(glecma_job_queue_empty(a)) << "nothing reported the deaths, so the restore itself has to";
+  (void)glecma_job_queue_take(a);
+  bool did = false;
+  ASSERT_EQ(glecma_registry_take(a, table, held, &did, nullptr, nullptr), GLECMA_OK);
+  EXPECT_TRUE(did);
+  EXPECT_EQ(get(a, held), glecma_number(41));
+  ASSERT_EQ(glecma_registry_remove(a, table, slot_at(a, keys, 1), &did, nullptr, nullptr), GLECMA_OK);
+  EXPECT_TRUE(did);
+  EXPECT_EQ(glecma_registry_of(a, get(a, table))->count, 0u);
+  ASSERT_EQ(glecma_registry_take(a, table, held, &did, nullptr, nullptr), GLECMA_OK);
+  EXPECT_FALSE(did);
 }
 
 // A suspended frame's cell over a unit installed for the purpose, which is what gives the cell a reference it can
@@ -627,6 +667,14 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   put_at(A_WEAK_KEYS, keys);
   new_weak_table(a, keys, &h);
   put_at(A_WEAK_TABLE, h);
+  // A WeakRef used in the job that takes the image, and one whose target the image has not.
+  ASSERT_EQ(glecma_weak_ref_new(a, slot_at(a, keys, 0), &h, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_weak_ref_read(a, h, hold(a, GLECMA_UNDEFINED), nullptr), GLECMA_OK);
+  put_at(A_WEAK_REF, h);
+  ASSERT_EQ(glecma_weak_ref_new(a, new_object(a), &h, nullptr), GLECMA_OK);
+  put_at(A_WEAK_REF_DEAD, h);
+  new_registry(a, keys, &h);
+  put_at(A_REGISTRY, h);
   GLECMA_Outcome detached = GLECMA_OUTCOME_INIT;
   ASSERT_EQ(glecma_buffer_detach(a, slot_at(a, table, A_BUFFER_DETACHED), nullptr, &detached, nullptr), GLECMA_OK);
   *out_anchor = table;
@@ -806,6 +854,15 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   EXPECT_EQ(glecma_witness_of_view(a, get(a, at(A_VIEW_TRACKING)), GLECMA_LENGTH_SEQ_CST).length, 4997u);
   check_map_table(a, at(A_MAP_TABLE), at(A_OBJECT));
   check_weak_table(a, at(A_WEAK_TABLE), at(A_WEAK_KEYS));
+  // The turn of the agent that took the image is not this one's: the target is not among the kept objects yet, and then it is.
+  const GLECMA_Handle target = hold(a, GLECMA_TRUE);
+  ASSERT_EQ(glecma_agent_set_root(a, GLECMA_ROOT_KEPT_ALIVE, GLECMA_UNDEFINED), GLECMA_OK);
+  ASSERT_EQ(glecma_weak_ref_read(a, at(A_WEAK_REF), target, nullptr), GLECMA_OK);
+  EXPECT_EQ(get(a, target), get(a, slot_at(a, at(A_WEAK_KEYS), 0)));
+  EXPECT_FALSE(glecma_value_is_undefined(glecma_agent_root(a, GLECMA_ROOT_KEPT_ALIVE)));
+  ASSERT_EQ(glecma_weak_ref_read(a, at(A_WEAK_REF_DEAD), target, nullptr), GLECMA_OK);
+  EXPECT_EQ(get(a, target), GLECMA_UNDEFINED);
+  check_registry(a, at(A_REGISTRY), at(A_WEAK_KEYS));
   // The restored heap goes on: it allocates, collects and keeps what it holds.
   GLECMA_Handle more = new_object(a, at(A_CHILD));
   EXPECT_TRUE(put(a, more, name_key(a, "z"), 9));
@@ -930,6 +987,84 @@ TEST(HeapImage, AWeakTableIsNotTrusted) {
         Scope scope(r.w->agent);
         const GLECMA_Handle both = hold(r.w->agent, glecma_agent_root(r.w->agent, GLECMA_ROOT_PERSISTENT_TABLE));
         check_weak_table(r.w->agent, slot_at(r.w->agent, both, 0), slot_at(r.w->agent, both, 1));
+      }
+    }
+  }
+}
+
+// Nor are the chains of a registry's records: used, or collected before anything has used them.
+TEST(HeapImage, ARegistryIsNotTrusted) {
+  struct Case {
+    const char * name;
+    void (*spoil)(GLECMA_Registry * t, uint32_t * arrays); // the states, hashes, nexts, befores and heads of four records
+    bool taken;
+  };
+  const Case cases[] = {
+      {"nothing", [](GLECMA_Registry *, uint32_t *) {}, true},
+      {"chains that loop", [](GLECMA_Registry * t, uint32_t * x) {
+         for (uint32_t i = 8; i < 20; i++) {
+           x[i] = 1;
+         }
+         t->first = t->scan = 3;
+       }, true},
+      {"links and counts past the end", [](GLECMA_Registry * t, uint32_t * x) {
+         for (uint32_t i = 4; i < 20; i++) {
+           x[i] = 0xFFFFFFF0u;
+         }
+         t->count = t->dead = t->scan = t->first = 0xFFFFFFF0u;
+       }, true},
+      {"none said to be dead", [](GLECMA_Registry * t, uint32_t *) { t->dead = 0; }, true},
+      {"a capacity of twice", [](GLECMA_Registry * t, uint32_t *) { t->capacity *= 2; }, false},
+      {"a capacity of none", [](GLECMA_Registry * t, uint32_t *) { t->capacity = 0; }, false},
+      {"more records than room", [](GLECMA_Registry * t, uint32_t *) { t->used = 5; }, false},
+  };
+  for (const Case & c : cases) {
+    SCOPED_TRACE(c.name);
+    Image image;
+    {
+      World a(steady());
+      {
+        Scope scope(a.agent);
+        const GLECMA_Handle keys = weak_keys(a.agent);
+        GLECMA_Handle registry, both;
+        new_registry(a.agent, keys, &registry);
+        ASSERT_EQ(glecma_slots_new(a.agent, 2, &both, nullptr), GLECMA_OK);
+        ASSERT_EQ(glecma_slots_set(a.agent, both, 0, get(a.agent, registry)), GLECMA_OK);
+        ASSERT_EQ(glecma_slots_set(a.agent, both, 1, get(a.agent, keys)), GLECMA_OK);
+        ASSERT_EQ(glecma_agent_set_root(a.agent, GLECMA_ROOT_PERSISTENT_TABLE, get(a.agent, both)), GLECMA_OK);
+        GLECMA_Value word = GLECMA_UNDEFINED;
+        ASSERT_TRUE(glecma_islot_get(a.agent, get(a.agent, registry), GLECMA_ISLOT_FINALIZATION_DATA, &word));
+        GLECMA_Registry * table = glecma_registry_of(a.agent, word);
+        ASSERT_EQ(table->capacity, 4u);
+        c.spoil(table, reinterpret_cast<uint32_t *>(reinterpret_cast<uint64_t *>(table + 1) + 4));
+      }
+      ASSERT_EQ(take(a, &image), GRHEAP_OK);
+    }
+    for (const bool first : {false, true}) {
+      Restored r;
+      restore_into(&r, image.p, GLECMA_SEED_REDRAW);
+      EXPECT_EQ(r.restore_result, c.taken ? GRHEAP_OK : GRHEAP_ERR_INVALID) << r.why;
+      if (r.restore_result != GRHEAP_OK) {
+        continue;
+      }
+      Scope scope(r.w->agent);
+      const GLECMA_Handle both = hold(r.w->agent, glecma_agent_root(r.w->agent, GLECMA_ROOT_PERSISTENT_TABLE));
+      if (first) { // the first target and the token die before anything has looked at the chains
+        const GLECMA_Handle keys = slot_at(r.w->agent, both, 1);
+        ASSERT_EQ(glecma_slots_set(r.w->agent, keys, 0, GLECMA_UNDEFINED), GLECMA_OK);
+        ASSERT_EQ(glecma_slots_set(r.w->agent, keys, 1, GLECMA_UNDEFINED), GLECMA_OK);
+        collect(*r.w);
+        GLECMA_Value word = GLECMA_UNDEFINED;
+        ASSERT_TRUE(glecma_islot_get(r.w->agent, get(r.w->agent, slot_at(r.w->agent, both, 0)), GLECMA_ISLOT_FINALIZATION_DATA, &word));
+        const GLECMA_Handle table = hold(r.w->agent, word), held = hold(r.w->agent, GLECMA_UNDEFINED);
+        for (int i = 0; i < 4; i++) {
+          bool did = false;
+          ASSERT_EQ(glecma_registry_take(r.w->agent, table, held, &did, nullptr, nullptr), GLECMA_OK);
+          ASSERT_EQ(did, i < 3);
+          EXPECT_EQ(get(r.w->agent, held), glecma_number(std::min(i, 2) + 40));
+        }
+      } else {
+        check_registry(r.w->agent, slot_at(r.w->agent, both, 0), slot_at(r.w->agent, both, 1));
       }
     }
   }

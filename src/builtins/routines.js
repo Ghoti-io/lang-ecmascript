@@ -7244,3 +7244,49 @@ function builtin_weak_map_get_or_insert_computed(thisv, newTarget, callee, data,
   %weakmap_set(thisv, key, value);
   return value;
 }
+
+// WeakRef (clause 26.1.1.1).
+function builtin_weak_ref(thisv, newTarget, callee, data, args, target) {
+  if (newTarget === undefined) {
+    %Throw("COLLECTION_REQUIRES_NEW");
+  }
+  if (!%can_be_held_weakly(target)) {
+    %Throw("NOT_HELD_WEAKLY");
+  }
+  return %weakref_create(%Routine("proto_from_ctor", newTarget, %Get("%WeakRef.prototype%")), target);
+}
+
+// FinalizationRegistry (clause 26.2.1.1). The function of its cleanup job is made here, with [[CleanupCallback]] and what
+// HostMakeJobCallback answers for it, so a job that is due needs little memory.
+function builtin_finalization_registry(thisv, newTarget, callee, data, args, cleanupCallback) {
+  if (newTarget === undefined) {
+    %Throw("COLLECTION_REQUIRES_NEW");
+  }
+  if (typeof cleanupCallback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const proto = %Routine("proto_from_ctor", newTarget, %Get("%FinalizationRegistry.prototype%"));
+  const host = %CallHook(0, cleanupCallback);
+  const realm = %CurrentRealm();
+  return %finreg_create(proto,
+      %hidden_function("builtin_finalization_cleanup", cleanupCallback, host, undefined, realm), realm);
+}
+
+// CleanupFinalizationRegistry (clause 9.13): the callback for each record whose target has died, the oldest first. One
+// that throws ends the job; what is left is found by the next one.
+function builtin_finalization_cleanup(thisv, newTarget, callee, data, args, registry) {
+  const callback = %GetSlot(callee, 7, 33);
+  const host = %GetSlot(callee, 7, 34);
+  for (;;) {
+    const held = %finreg_take(registry, callee);
+    if (held === callee) {
+      return undefined;
+    }
+    %CallHook(1, host);
+    try {
+      %Call(callback, undefined, held);
+    } finally {
+      %CallHook(2, host);
+    }
+  }
+}
