@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The re-entry gate: a symbol-reference gate over src/.
 
-The interpreter's dispatch loop is reached from two places only: the run and resume entry (`glecma_agent_entry`,
-which core calls) and the nested-activation entry (`glecma_interp_reenter`, which an opaque native that must call
+The interpreter's dispatch loop is reached from three places only: the two run and resume entries, which core calls
+(`glecma_agent_entry` for a script or a call, `glecma_agent_pump` for the jobs of an agent that waits), and the nested-activation entry (`glecma_interp_reenter`, which an opaque native that must call
 back into script calls). Engine C never runs script any other way, so no other function may name the loop's
 functions, and the entries themselves may be named only where the interpreter's own interface declares them.
 
-  * `run_frames` is called only by those two entries;
+  * `run_frames` is called only by those three entries;
   * `run_frames_inner` only by `run_frames`, `exec_frame` and `exec_frame_instrumented` (the dispatch with a
     tool's actions armed) only by `run_frames_inner`, `step_frame` only by those two;
   * no other file of src/ names any of them;
@@ -21,7 +21,7 @@ import re
 import sys
 
 LOOP = {
-    "run_frames": {"glecma_agent_entry", "glecma_interp_reenter"},
+    "run_frames": {"glecma_agent_entry", "glecma_agent_pump", "glecma_interp_reenter"},
     "run_frames_inner": {"run_frames"},
     "exec_frame": {"run_frames_inner"},
     "exec_frame_instrumented": {"run_frames_inner"},
@@ -157,7 +157,7 @@ def main():
     except Failure as e:
         print("check-reentry: %s" % e, file=sys.stderr)
         return 1
-    print("check-reentry: the dispatch loop is reached only from the run entry and the nested-activation entry")
+    print("check-reentry: the dispatch loop is reached only from the run entries and the nested-activation entry")
     return 0
 
 

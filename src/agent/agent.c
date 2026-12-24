@@ -36,6 +36,7 @@
 #include "interp/interp.h"
 #include "interp/seam.h"
 
+#include <ghoti.io/cutil/clock.h>
 #include <ghoti.io/runtime-core/b/budget.h>
 #include <ghoti.io/runtime-core/b/masking.h>
 #include <ghoti.io/runtime-core/b/roots.h>
@@ -418,4 +419,13 @@ uint64_t glecma_agent_option(const GLECMA_Agent * agent, GLECMA_Option option) {
     return 0;
   }
   return agent->options[option];
+}
+
+int64_t glecma_agent_now(const GLECMA_Agent * agent) {
+  return agent->clock.read != NULL ? agent->clock.read(agent->clock.user) : gcu_clock_monotonic_ns();
+}
+
+void glecma_agent_set_clock(GLECMA_Agent * agent, int64_t (*read)(void * user), void * user) {
+  agent->clock.read = read;
+  agent->clock.user = user;
 }

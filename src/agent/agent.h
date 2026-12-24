@@ -272,6 +272,12 @@ GLECMA_INTERNAL_API void glecma_agent_set_handle_fault(GLECMA_Agent * agent, GLE
  *  operation ends in a RangeError and not in a refusal. */
 GLECMA_INTERNAL_API bool glecma_agent_alloc_fault_hit_block(const GLECMA_Agent * agent);
 
+/** @brief Nanoseconds on the agent's monotonic clock: what every deadline of the engine is measured by. */
+GLECMA_INTERNAL_API int64_t glecma_agent_now(const GLECMA_Agent * agent);
+
+/** @brief A test instrument: `read` answers ::glecma_agent_now from now on; NULL is the machine's clock again. */
+GLECMA_INTERNAL_API void glecma_agent_set_clock(GLECMA_Agent * agent, int64_t (*read)(void * user), void * user);
+
 /** @brief The agent attached to a context; NULL when none (owner only). */
 GLECMA_INTERNAL_API GLECMA_Agent * glecma_agent_of(const GRCORE_Context * context);
 

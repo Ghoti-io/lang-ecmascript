@@ -224,6 +224,11 @@ struct GLECMA_Agent {
     int handles_kind;
     bool hit_block; ///< The fault that fired refused a data block's bytes, which is an answer script can catch.
   } fault;
+  /** The clock a test put in place of the machine's (glecma_agent_set_clock). */
+  struct {
+    int64_t (*read)(void * user);
+    void * user;
+  } clock;
   /** What an access to a buffer with no room for it addresses (buffer/element.h). */
   uint64_t buffer_pad;
   /** External memory and the collector (buffer/block.h). */

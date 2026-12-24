@@ -734,3 +734,5 @@
 631|the-bigint-comes-after-the-operation|an atomic operation makes the BigInt it answers with after it has changed the element, so a refusal does it twice|631-the-bigint-comes-after-the-operation.patch|test-quiet
 637|the-result-comes-after-the-operation|an atomic operation makes the handle of its answer after it has changed the element, so a refusal does it twice|637-the-result-comes-after-the-operation.patch|test-quiet
 784|a-shared-compare-exchange-is-two-steps|a compare-exchange of shared memory is a load and then a store, so an update of another agent between them is lost|784-a-shared-compare-exchange-is-two-steps.patch|test-quiet
+733|the-pump-waits-before-its-first-drain|the pump looks at the clock and waits before it has run the jobs that are queued|733-the-pump-waits-before-its-first-drain.patch|test-quiet
+791|the-pump-looks-at-the-queue-alone|a pump with no job queued goes to sleep without looking for the cleanup jobs of the registries|791-the-pump-looks-at-the-queue-alone.patch|test-quiet

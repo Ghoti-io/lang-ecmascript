@@ -326,6 +326,44 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_interp_define_arguments_iterator(GLECMA
 /** @brief The engine's entry function for `grcore_run`; `state` is the agent. */
 GLECMA_INTERNAL_API GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state);
 
+/* ---- The pump ------------------------------------------------------------------------------- */
+
+/** @brief Why a pump ended. */
+typedef enum {
+  GLECMA_PUMP_IDLE,  ///< No job is left, and the host waits for nothing.
+  GLECMA_PUMP_WOKEN, ///< A request came and its handlers let the run go on: the host looks for what it waits for.
+  GLECMA_PUMP_LIMIT  ///< The host's time has come.
+} GLECMA_PumpEnd;
+
+/**
+ * @brief One pump of an agent: the `state` of ::glecma_agent_pump. It must live until the run has ended.
+ */
+typedef struct {
+  GLECMA_Agent * agent;
+  /** The host has something to wait for (mail, a timer): then the pump waits when no job is left. */
+  bool host_waits;
+  /** When to come back to the host at the latest, on the clock of ::glecma_agent_now; INT64_MAX for no such time. */
+  int64_t until_ns;
+  GLECMA_PumpEnd end; ///< Written when the run finishes.
+} GLECMA_Pump;
+
+/** @brief Before a run of ::glecma_agent_pump, as the prepare calls are before one of ::glecma_agent_entry. The jobs' realm
+ *  is their own; between them the realm current now is.
+ * @return ::GLECMA_OK; ::GLECMA_ERR_INVALID for a running or paused context, or a pending exception. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_pump_prepare(GLECMA_Agent * agent, GLECMA_Failure * failure);
+
+/**
+ * @brief The entry function for `grcore_run` of an agent with no script to run: runs the jobs that are queued, then waits
+ *   for a request or the host's time. `state` is a ::GLECMA_Pump.
+ *
+ * It returns to the host for whatever is the host's: a timer or a message is run as a script or a call of its own, and then
+ * the host pumps again. A host wakes the pump by posting a request kind of its own, whose handler clears it.
+ *
+ * **A pause.** The poll after a wait has no guest frame. A handler that votes to pause there pauses the run with an empty
+ * stack; resuming goes on with the pump.
+ */
+GLECMA_INTERNAL_API GRCORE_Step glecma_agent_pump(GRCORE_Context * context, void * state);
+
 /** @brief The name the interpreter gives a frame of anonymous code. */
 #define GLECMA_ANONYMOUS_CODE_NAME "<anonymous>"
 

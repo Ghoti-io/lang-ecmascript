@@ -4140,6 +4140,14 @@ not begun stay in the queue, since the queue is the agent's and not the run's, a
 its script. The job that was running is over: it had left the queue when it began, and is not run again. So no job runs
 twice, and none that had not begun is lost while the agent lives.
 
+**The pump** (`glecma_agent_pump`) is a second entry function, for an agent whose script has ended and whose host still waits for
+something. It runs the jobs that are queued, waits for a request or for the host's time, and returns to the host, which runs its
+timer or its message as a call of its own and pumps again. The jobs come before the wait, each time: a queued job
+posts no request, so a wait would sleep on it. The poll after the wait has no guest frame; a pause there leaves an empty
+stack, and resuming goes on with the pump. The drain is the run's own, so it empties the kept objects after each job and looks for the
+cleanup jobs of the registries when no other job is left. An agent collects on its own thread alone, so a target can die in
+the wait only by what a request's handler does, and the drain after that wake finds it.
+
 **The queue** (`src/interp/jobs.c`) is a linked list in the agent's `job_queue` root. A job is a function, its argument
 list and the realm it is for: the realm of the handler or of the thenable's `then`, the current one when that is a revoked
 proxy, none for a reaction with no handler.
@@ -4643,8 +4651,8 @@ request and has a continuation; an OPAQUE one holds raw words and may re-enter, 
 cannot pause. The statistic of declared C segments at a poll is zero over every program the tests run and one only inside
 an opaque native.
 
-**Reentry.** The interpreter's loop is reached from two places only, the run entry and the nested-activation entry
-(`glecma_interp_reenter`); `make check-reentry` reads the sources and fails any other function that names the loop's
+**Reentry.** The interpreter's loop is reached from three places only: the run entry, the pump of an agent that waits
+(`glecma_agent_pump`), and the nested-activation entry (`glecma_interp_reenter`); `make check-reentry` reads the sources and fails any other function that names the loop's
 functions.
 
 ## The minimal intrinsics

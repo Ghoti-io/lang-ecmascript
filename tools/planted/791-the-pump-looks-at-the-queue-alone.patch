@@ -1,0 +1,12 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -6685,7 +6685,8 @@
+   for (;;) {
+     // The jobs come first, for nothing wakes a wait on account of a job that is queued already. A run that paused in one goes on
+     // with it.
+-    Flow f = grcore_stack_frame_count(r.stack) != 0 ? F_SWITCH : next_job(&r);
++    const bool idle = glecma_job_queue_empty(pump->agent);
++    Flow f = grcore_stack_frame_count(r.stack) != 0 ? F_SWITCH : idle ? F_END : next_job(&r);
+     if (f == F_SWITCH) {
+       f = run_frames(&r);
+     }

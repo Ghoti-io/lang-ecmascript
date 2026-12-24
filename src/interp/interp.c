@@ -6581,20 +6581,10 @@ static Flow run_frames_inner(Run * r) {
   }
 }
 
-GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state) {
-  GLECMA_Agent * agent = state;
-  Run r;
-  run_init(&r, agent);
-  r.context = context;
-  if (r.in == NULL || grcore_stack_frame_count(r.stack) == 0) {
-    return GRCORE_STEP_FINISHED;
-  }
-  if (__builtin_expect(r.in->dead_frames, 0)) {
-    drop_dead_frames(agent); // the frames of a run that ended unwound never run again
-    return GRCORE_STEP_FINISHED;
-  }
-  Flow f = run_frames(&r);
-  flush_fuel(&r);
+/* How a run leaves its entry function: what the loop ended with, as core's step. */
+static GRCORE_Step end_entry(Run * r, Flow f) {
+  GLECMA_Agent * agent = r->agent;
+  flush_fuel(r);
   if (__builtin_expect(agent->seam != NULL, 0) && f != F_PAUSE) {
     glecma_seam_side_truncate(agent->seam, 0); // the run is over and no frame is left to restart
   }
@@ -6607,14 +6597,88 @@ GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state) {
     // A poll's unwind verdict (a terminate request, a budget) left the frames where they were. The run is over: they are
     // dropped by whatever comes next, the next prepare or a run made without one. They are not dropped here, because
     // dropping them inside the run ends a fuel scope's unwind, and core then finds no unwind to report.
-    r.in->dead_frames = grcore_stack_frame_count(r.stack) != 0;
+    r->in->dead_frames = grcore_stack_frame_count(r->stack) != 0;
     drop_script_exception(agent); // a limit ended the drain (its own end has taken the exception)
-    if (grcore_context_unwind_result(context) != GRCORE_ERR_GUEST) {
+    if (grcore_context_unwind_result(r->context) != GRCORE_ERR_GUEST) {
       // The exception a throw was carrying when the limit came is not the run's result, and would block the next run.
       (void)glecma_agent_set_root(agent, GLECMA_ROOT_PENDING_EXCEPTION, GLECMA_UNDEFINED);
-      r.in->site.set = false;
+      r->in->site.set = false;
     }
     return GRCORE_STEP_UNWOUND;
+  }
+}
+
+GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state) {
+  GLECMA_Agent * agent = state;
+  Run r;
+  run_init(&r, agent);
+  r.context = context;
+  if (r.in == NULL || grcore_stack_frame_count(r.stack) == 0) {
+    return GRCORE_STEP_FINISHED;
+  }
+  if (__builtin_expect(r.in->dead_frames, 0)) {
+    drop_dead_frames(agent); // the frames of a run that ended unwound never run again
+    return GRCORE_STEP_FINISHED;
+  }
+  return end_entry(&r, run_frames(&r));
+}
+
+/* ---- The pump ---------------------------------------------------------------------------------- */
+
+GLECMA_Result glecma_pump_prepare(GLECMA_Agent * agent, GLECMA_Failure * failure) {
+  const GLECMA_Result r = prepare_check(agent, failure);
+  if (r == GLECMA_OK) {
+    note_entry_realm(agent);
+  }
+  return r;
+}
+
+GRCORE_Step glecma_agent_pump(GRCORE_Context * context, void * state) {
+  GLECMA_Pump * pump = state;
+  Run r;
+  run_init(&r, pump->agent);
+  r.context = context;
+  for (;;) {
+    // The jobs come first, for nothing wakes a wait on account of a job that is queued already. A run that paused in one goes on
+    // with it.
+    Flow f = grcore_stack_frame_count(r.stack) != 0 ? F_SWITCH : next_job(&r);
+    if (f == F_SWITCH) {
+      f = run_frames(&r);
+    }
+    if (f != F_END) {
+      return end_entry(&r, f);
+    }
+    flush_fuel(&r);
+    if (!pump->host_waits) {
+      pump->end = GLECMA_PUMP_IDLE;
+      return end_entry(&r, F_END);
+    }
+    uint64_t left = GRCORE_UNLIMITED;
+    if (pump->until_ns != INT64_MAX) {
+      const int64_t now = glecma_agent_now(pump->agent);
+      if (now >= pump->until_ns) {
+        pump->end = GLECMA_PUMP_LIMIT;
+        return end_entry(&r, F_END);
+      }
+      left = (uint64_t)(pump->until_ns - now);
+    }
+    bool woken = false;
+    if (grcore_context_wait(context, left, &woken) != GRCORE_OK) {
+      return end_entry(&r, end_out_of_memory(&r)); // the port could not be made: the only refusal in a run
+    }
+    if (woken) {
+      r.in->stats.polls[GLECMA_POLLED_RUNTIME]++;
+      switch (grcore_poll(context, (GRCORE_Location){NULL, 0})) {
+      case GRCORE_VERDICT_PAUSE:
+        return end_entry(&r, F_PAUSE);
+      case GRCORE_VERDICT_UNWIND:
+        return end_entry(&r, end_unwound(&r));
+      default:
+        break;
+      }
+      pump->end = GLECMA_PUMP_WOKEN; // whatever the request was for, the host looks: it may have come for two reasons
+      return end_entry(&r, F_END);
+    }
   }
 }
 
