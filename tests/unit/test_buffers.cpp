@@ -355,7 +355,7 @@ TEST(Buffers, ABlockThatBytesCannotMakeAgainRefusesTheImage) {
       } else {
         GRCORE_Region * region = nullptr;
         ASSERT_EQ(grcore_region_create(w.group, 100, 100, &region), GRCORE_OK);
-        ASSERT_EQ(glecma_block_new_region(w.agent, region, &b, nullptr), GLECMA_BLOCK_DONE);
+        ASSERT_EQ(glecma_shared_block_of(w.agent, region, &b, nullptr), GLECMA_BLOCK_DONE);
         grcore_region_release(region);
       }
       GLECMA_Handle h;
@@ -528,7 +528,7 @@ TEST(BufferElements, AnAccessAtAnyOffsetIsItsBytes) {
   GRCORE_Region * region = nullptr;
   ASSERT_EQ(grcore_region_create(w.group, 40, 40, &region), GRCORE_OK);
   GLECMA_DataBlock * shared = nullptr;
-  ASSERT_EQ(glecma_block_new_region(w.agent, region, &shared, nullptr), GLECMA_BLOCK_DONE);
+  ASSERT_EQ(glecma_shared_block_of(w.agent, region, &shared, nullptr), GLECMA_BLOCK_DONE);
   grcore_region_release(region);
   GLECMA_DataBlock * plain = block_of(w, make(w, 40));
   for (GLECMA_DataBlock * b : {plain, shared}) {
@@ -572,7 +572,7 @@ TEST(BufferElements, ACopyMovesOrRepeatsAsItsModeSays) {
   GRCORE_Region * region = nullptr;
   ASSERT_EQ(grcore_region_create(w.group, 32, 32, &region), GRCORE_OK);
   GLECMA_DataBlock * shared = nullptr;
-  ASSERT_EQ(glecma_block_new_region(w.agent, region, &shared, nullptr), GLECMA_BLOCK_DONE);
+  ASSERT_EQ(glecma_shared_block_of(w.agent, region, &shared, nullptr), GLECMA_BLOCK_DONE);
   grcore_region_release(region);
   GLECMA_DataBlock * plain = block_of(w, make(w, 32));
   GLECMA_DataBlock * other = block_of(w, make(w, 32));
@@ -616,19 +616,27 @@ TEST(BufferElements, ACopyMovesOrRepeatsAsItsModeSays) {
 // Two agents over one region: aligned accesses of every kind are whole, and under a race detector none of the layer's
 // accesses is a race.
 TEST(BufferElements, TwoAgentsReadAndWriteOneRegion) {
-  World w;
+  WorldConfig c;
+  c.engine_options = [](GRCORE_Options * o) {
+    ASSERT_EQ(grcore_options_set_capabilities(o, GRCORE_CAPABILITY_SHARED_MEMORY), GRCORE_OK);
+  };
+  World w(c);
   GRCORE_Region * region = nullptr;
   ASSERT_EQ(grcore_region_create(w.group, 256, 256, &region), GRCORE_OK);
   GRCORE_Context * ctx = nullptr;
   GRHEAP_Heap * heap = nullptr;
   GLECMA_Agent * second = nullptr;
-  ASSERT_EQ(grcore_context_create(w.group, nullptr, &ctx), GRCORE_OK);
+  GRCORE_Options * options = nullptr;
+  ASSERT_EQ(grcore_options_create(nullptr, &options), GRCORE_OK);
+  c.engine_options(options);
+  ASSERT_EQ(grcore_context_create(w.group, options, &ctx), GRCORE_OK);
+  grcore_options_destroy(options);
   ASSERT_EQ(grheap_heap_create(ctx, nullptr, &heap), GRHEAP_OK);
   ASSERT_EQ(glecma_agent_attach(ctx, nullptr, &second), GLECMA_OK);
   GLECMA_DataBlock * mine = nullptr;
   GLECMA_DataBlock * theirs = nullptr;
-  ASSERT_EQ(glecma_block_new_region(w.agent, region, &mine, nullptr), GLECMA_BLOCK_DONE);
-  ASSERT_EQ(glecma_block_new_region(second, region, &theirs, nullptr), GLECMA_BLOCK_DONE);
+  ASSERT_EQ(glecma_shared_block_of(w.agent, region, &mine, nullptr), GLECMA_BLOCK_DONE);
+  ASSERT_EQ(glecma_shared_block_of(second, region, &theirs, nullptr), GLECMA_BLOCK_DONE);
   grcore_region_release(region);
   auto work = [](const GLECMA_Agent * agent, const GLECMA_DataBlock * b, uint8_t mark, uint64_t * torn) {
     GLECMA_Witness v = glecma_witness_of_block(b, GLECMA_LENGTH_SEQ_CST);

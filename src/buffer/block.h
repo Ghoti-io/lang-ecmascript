@@ -186,10 +186,46 @@ GLECMA_INTERNAL_API GLECMA_BlockAnswer glecma_block_new(GLECMA_Agent * agent, ui
 GLECMA_INTERNAL_API GLECMA_BlockAnswer glecma_block_new_host(GLECMA_Agent * agent, const GLECMA_DataBlockOps * ops,
     void * user, void * base, size_t length, size_t capacity, GLECMA_DataBlock ** out_block, GLECMA_Failure * failure);
 
-/** @brief A shared block over a region, of which it takes a reference of its own; one reference to the block. The region
- *  charges its cluster. ::GLECMA_BLOCK_DONE, `REFUSED` for a region that cannot be retained, or `OOM`. */
-GLECMA_INTERNAL_API GLECMA_BlockAnswer glecma_block_new_region(GLECMA_Agent * agent, GRCORE_Region * region,
+/* ---- Shared blocks -------------------------------------------------------------------------------------------------- */
+
+/**
+ * @brief A zeroed shared block of `length` bytes over a new region, which the agent's context attaches; one reference.
+ *
+ * `max_length` is ::GLECMA_BLOCK_FIXED, or the most the block may grow to: that much address space is reserved, and the
+ * pages of `length` are committed and charged to the cluster. A region cannot have a maximum of 0, so one byte is asked
+ * for then, and the buffer object keeps the 0.
+ *
+ * **An agent has at most one block for a region**, so two buffers of it share memory exactly when their blocks are the
+ * same pointer. The agent's table of them holds a reference of its own to each, and lets go of those no buffer object
+ * refers to at a safe point after a collection (::glecma_shared_blocks_sweep). A GC point.
+ *
+ * @return ::GLECMA_BLOCK_DONE; `OVER_CAP`; `IMPOSSIBLE` when the reservation, the pages or the cluster's limit is refused
+ *   twice, with a collection between; `LIMIT` or `OOM` for a small allocation beside them. Nothing is made unless DONE.
+ */
+GLECMA_INTERNAL_API GLECMA_BlockAnswer glecma_shared_block_new(GLECMA_Agent * agent, uint64_t length,
+    uint64_t max_length, GLECMA_DataBlock ** out_block, GLECMA_Failure * failure);
+
+/**
+ * @brief The agent's block for a region of its cluster, made and attached at the first request; with one more reference.
+ *
+ * This is how a buffer another agent made arrives. The region's bytes count towards this agent's collections too
+ * (::glecma_external_pressure), or an agent that only receives buffers and drops them would keep each of them until its
+ * few small cells brought on a collection. A GC point. The caller holds a reference to the region.
+ *
+ * @return ::GLECMA_BLOCK_DONE; `REFUSED` when the context may not attach the region (another cluster's, or shared with a
+ *   context that was not granted shared memory); `LIMIT` or `OOM`.
+ */
+GLECMA_INTERNAL_API GLECMA_BlockAnswer glecma_shared_block_of(GLECMA_Agent * agent, GRCORE_Region * region,
     GLECMA_DataBlock ** out_block, GLECMA_Failure * failure);
+
+/** @brief Lets go of the shared blocks no buffer object refers to, if a collection has run since the last time: detaches
+ *  the region and drops the table's reference. Cheap when none has. A region an interrupted wait is queued on stays. The
+ *  owner thread; allocates nothing. */
+GLECMA_INTERNAL_API void glecma_shared_blocks_sweep(GLECMA_Agent * agent);
+
+/** @brief Drops the table's references when the agent ends. The context gives its attachments back by itself, and the
+ *  buffer objects that are left drop theirs when the heap goes. */
+GLECMA_INTERNAL_API void glecma_shared_blocks_release(GLECMA_Agent * agent);
 
 /** @brief Adds a reference. Any thread that holds one, or the owner thread while a buffer object holds one. */
 GLECMA_INTERNAL_API void glecma_block_retain(GLECMA_DataBlock * block);
@@ -241,10 +277,18 @@ GLECMA_INTERNAL_API GLECMA_BlockAnswer glecma_block_resize(GLECMA_Agent * agent,
     uint64_t length, uint64_t max_length, GLECMA_WorkPoll * poll, GLECMA_DataBlock ** out_fresh,
     GLECMA_Failure * failure);
 
-/** @brief Grows a shared block to `length`, on any thread that holds it: a host's by its table, a region's by the region.
- *  ::GLECMA_BLOCK_DONE; `REFUSED` for a length below the present one or above the region's maximum, or with no way to
- *  grow; `IMPOSSIBLE` when the cluster's limit or the host refuses the pages. */
-GLECMA_INTERNAL_API GLECMA_BlockAnswer glecma_block_grow(GLECMA_DataBlock * block, uint64_t length);
+/**
+ * @brief Grows a shared block of the agent's to `length`: a host's by its table, a region's by the region. A GC point.
+ *
+ * Other agents may be growing it at the same time; the region puts them in an order. The growth counts towards this
+ * agent's collections.
+ *
+ * @return ::GLECMA_BLOCK_DONE, also for the present length; `REFUSED` for a length below the present one or above the
+ *   region's maximum, or with no way to grow; `OVER_CAP`; `IMPOSSIBLE` when the cluster's limit or the host refuses the
+ *   pages twice, with a collection between.
+ */
+GLECMA_INTERNAL_API GLECMA_BlockAnswer glecma_block_grow(GLECMA_Agent * agent, GLECMA_DataBlock * block, uint64_t length,
+    GLECMA_Failure * failure);
 
 /** @brief From inside a table's `resize`: the storage the host's block has now. False, changing nothing, for storage
  *  ::glecma_block_new_host would refuse. */
@@ -275,7 +319,8 @@ GLECMA_INTERNAL_API GLECMA_ErrorCode glecma_block_error_code(GLECMA_BlockAnswer 
  * The heap sees a buffer of a gigabyte as one small cell, so whoever takes external memory that a heap object keeps says
  * so: this before the memory is taken, ::glecma_external_added once it is had. A GC point.
  *
- * The threshold is ::GLECMA_EXTERNAL_PRESSURE_BYTES or, if more, the external bytes that survived the last collection; in
+ * The threshold is ::GLECMA_EXTERNAL_PRESSURE_BYTES or, if more, the external bytes that survived the last collection,
+ * those of the shared blocks among them; in
  * a deterministic context it is the constant, and only a collection that decides weak references starts the count again,
  * so that when one runs depends on what the program allocated and on nothing else.
  */

@@ -233,6 +233,13 @@ struct GLECMA_Agent {
     uint64_t pressed;        ///< Collections external memory brought on.
     uint64_t blocks_refused; ///< Data blocks whose bytes were refused.
   } external;
+  /** The blocks of the shared regions this agent's buffers have met, one for a region (buffer/block.h). */
+  struct {
+    struct GLECMA_DataBlock ** blocks; ///< Each with one reference of the table's.
+    size_t count;
+    size_t capacity;
+    uint64_t swept; ///< The heap's count of collections when it was last swept.
+  } shared;
   /** What the object model has made: for the measurements and the tests. */
   uint64_t shapes_made;
   uint64_t dictionaries_made;

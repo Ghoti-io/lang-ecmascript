@@ -1,0 +1,17 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -373,13 +373,7 @@
+   if (block == NULL) {
+     return GLECMA_BLOCK_OOM;
+   }
+-  const uint64_t bytes = grcore_region_length(region);
+-  glecma_external_pressure(agent, bytes);
+-  answer = shared_enter(agent, region, block, out_block, failure);
+-  if (answer == GLECMA_BLOCK_DONE) {
+-    glecma_external_added(agent, bytes);
+-  }
+-  return answer;
++  return shared_enter(agent, region, block, out_block, failure);
+ }
+ 
+ void glecma_shared_blocks_sweep(GLECMA_Agent * agent) {

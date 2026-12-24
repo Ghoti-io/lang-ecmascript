@@ -1,0 +1,11 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -359,7 +359,7 @@
+     return GLECMA_BLOCK_REFUSED;
+   }
+   for (size_t i = 0; i < agent->shared.count; i++) {
+-    if (agent->shared.blocks[i]->region == region) {
++    if (agent->shared.blocks[i]->region == region && i > agent->shared.count) {
+       glecma_block_retain(agent->shared.blocks[i]);
+       *out_block = agent->shared.blocks[i];
+       return GLECMA_BLOCK_DONE;

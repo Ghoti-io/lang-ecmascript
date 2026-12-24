@@ -28,6 +28,7 @@
 #include <ghoti.io/lang-ecmascript/libver.h>
 
 #include "agent/agent_internal.h"
+#include "buffer/block.h"
 #include "object/function.h"
 #include "realm/realm.h"
 #include "core/core_internal.h"
@@ -387,6 +388,7 @@ static void agent_destroy(GRCORE_Context * context, void * value) {
   glecma_interp_release(agent);
   glecma_agent_handles_release(agent);
   glecma_agent_types_release(agent);
+  glecma_shared_blocks_release(agent);
   gcu_allocator_free(agent->allocator, agent->collation);
   gcu_allocator_free(agent->allocator, agent->natives);
   gcu_allocator_free(agent->allocator, agent);

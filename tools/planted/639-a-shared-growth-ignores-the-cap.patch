@@ -1,0 +1,14 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -623,10 +623,7 @@
+   if (block->kind != GLECMA_BLOCK_SHARED) {
+     return GLECMA_BLOCK_REFUSED;
+   }
+-  GLECMA_BlockAnswer fits = check_length(agent, length, GLECMA_BLOCK_FIXED, failure);
+-  if (fits != GLECMA_BLOCK_DONE) {
+-    return fits;
+-  }
++  (void)failure;
+   if (block->ops != NULL) {
+     return OPS_HAVE(block->ops, grow) ? block->ops->grow(block->user, block, (size_t)length) : GLECMA_BLOCK_REFUSED;
+   }

@@ -5,7 +5,7 @@
 // the one payer of a block's charge at every step (a context, the group's
 // in-flight total, a region, a host), a block retained past its context and
 // freed by a thread that made nothing, storage that never moves under a
-// holder, a host's operation table, the pressure on the collector, and the
+// holder, an agent's table of the shared regions it has met, a host's operation table, the pressure on the collector, and the
 // allocation fault that reaches blocks, handles and scopes.
 
 #include "../agent_fixture.h"
@@ -75,8 +75,12 @@ struct Neighbor {
   GRCORE_Context * ctx = nullptr;
   GRHEAP_Heap * heap = nullptr;
   GLECMA_Agent * agent = nullptr;
-  explicit Neighbor(World & w) {
-    EXPECT_EQ(grcore_context_create(w.group, nullptr, &ctx), GRCORE_OK);
+  explicit Neighbor(World & w, GRCORE_Capabilities granted = 0) {
+    GRCORE_Options * options = nullptr;
+    EXPECT_EQ(grcore_options_create(nullptr, &options), GRCORE_OK);
+    EXPECT_EQ(grcore_options_set_capabilities(options, granted), GRCORE_OK);
+    EXPECT_EQ(grcore_context_create(w.group, options, &ctx), GRCORE_OK);
+    grcore_options_destroy(options);
     EXPECT_EQ(grheap_heap_create(ctx, nullptr, &heap), GRHEAP_OK);
     EXPECT_EQ(glecma_agent_attach(ctx, nullptr, &agent), GLECMA_OK);
   }
@@ -561,30 +565,319 @@ TEST(Blocks, AtEveryStepExactlyOnePays) {
   expect_paid(0, 0, 0);
 }
 
-TEST(Blocks, ARegionChargesItsClusterAndNoContext) {
-  World w;
-  size_t granule = grcore_page_provider_default()->page_size;
-  GRCORE_Region * region = nullptr;
-  ASSERT_EQ(grcore_region_create(w.group, 100, 8 * granule, &region), GRCORE_OK);
-  uint64_t group = grcore_group_memory_in_use(w.group);
+/* ---- Shared blocks ------------------------------------------------------ */
+
+WorldConfig sharing(WorldConfig c = WorldConfig()) {
+  c.engine_options = [](GRCORE_Options * o) {
+    ASSERT_EQ(grcore_options_set_capabilities(o, GRCORE_CAPABILITY_SHARED_MEMORY), GRCORE_OK);
+  };
+  return c;
+}
+
+GLECMA_DataBlock * make_shared(GLECMA_Agent * agent, uint64_t length, uint64_t max = GLECMA_BLOCK_FIXED) {
   GLECMA_DataBlock * b = nullptr;
-  ASSERT_EQ(glecma_block_new_region(w.agent, region, &b, nullptr), GLECMA_BLOCK_DONE);
-  grcore_region_release(region);
+  EXPECT_EQ(glecma_shared_block_new(agent, length, max, &b, nullptr), GLECMA_BLOCK_DONE);
+  return b;
+}
+
+const size_t kGranule = grcore_page_provider_default()->page_size;
+
+TEST(Blocks, ARegionChargesItsClusterAndNoContext) {
+  World w(sharing());
+  uint64_t group = grcore_group_memory_in_use(w.group);
+  GLECMA_DataBlock * b = make_shared(w.agent, 100, 8 * kGranule);
+  ASSERT_NE(b, nullptr);
   EXPECT_EQ(external(w), 0u);
-  EXPECT_EQ(grcore_group_memory_in_use(w.group), group);
-  EXPECT_EQ(b->base, grcore_region_data(region));
+  EXPECT_GE(grcore_group_memory_in_use(w.group), group + kGranule);
+  EXPECT_EQ(grcore_group_region_bytes(w.group), kGranule);
+  EXPECT_EQ(b->base, grcore_region_data(b->region));
   EXPECT_EQ(glecma_block_length(b, GLECMA_LENGTH_UNORDERED), 100u);
-  EXPECT_EQ(glecma_block_grow(b, 5 * granule), GLECMA_BLOCK_DONE);
-  EXPECT_EQ(glecma_block_length(b, GLECMA_LENGTH_SEQ_CST), 5 * granule);
-  EXPECT_EQ(glecma_block_grow(b, 9 * granule), GLECMA_BLOCK_REFUSED);
-  EXPECT_EQ(glecma_block_grow(b, 1), GLECMA_BLOCK_REFUSED);
+  EXPECT_TRUE(all_are(b->base, 0, 100, 0));
+  EXPECT_EQ(glecma_block_grow(w.agent, b, 5 * kGranule, nullptr), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(glecma_block_length(b, GLECMA_LENGTH_SEQ_CST), 5 * kGranule);
+  EXPECT_EQ(grcore_group_region_bytes(w.group), 5 * kGranule);
+  EXPECT_EQ(external(w), 0u);
+  EXPECT_EQ(glecma_block_grow(w.agent, b, 5 * kGranule, nullptr), GLECMA_BLOCK_DONE) << "its own length";
+  EXPECT_EQ(glecma_block_grow(w.agent, b, 9 * kGranule, nullptr), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(glecma_block_grow(w.agent, b, 1, nullptr), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(glecma_block_length(b, GLECMA_LENGTH_SEQ_CST), 5 * kGranule);
   GLECMA_DataBlock * fresh = nullptr;
   EXPECT_EQ(glecma_block_resize(w.agent, b, 200, 1000, nullptr, &fresh, nullptr), GLECMA_BLOCK_REFUSED);
   EXPECT_EQ(glecma_block_adopt(w.agent, b), GLECMA_BLOCK_DONE);
   glecma_block_retain(b);
   glecma_block_let_go(b);
   EXPECT_EQ(b->payer, GLECMA_PAYER_REGION);
-  glecma_block_release(b);
+  glecma_block_let_go(b);
+  ASSERT_EQ(grheap_reclaim(w.heap), GRHEAP_OK);
+  glecma_shared_blocks_sweep(w.agent);
+  EXPECT_EQ(grcore_group_region_count(w.group), 0u);
+  EXPECT_EQ(grcore_group_region_bytes(w.group), 0u);
+  EXPECT_EQ(grcore_context_region_count(w.ctx), 0u);
+}
+
+TEST(Blocks, ASharedBlockMayBeEmptyAndKeepsTheCap) {
+  WorldConfig c;
+  c.engine_options = [](GRCORE_Options * o) {
+    ASSERT_EQ(glecma_options_set(o, GLECMA_OPTION_BUFFER_BYTES, 5000), GLECMA_OK);
+  };
+  World w(c);
+  GLECMA_DataBlock * none = nullptr;
+  for (uint64_t max : {GLECMA_BLOCK_FIXED, UINT64_C(0)}) {
+    GLECMA_DataBlock * empty = make_shared(w.agent, 0, max);
+    ASSERT_NE(empty, nullptr);
+    EXPECT_EQ(glecma_block_length(empty, GLECMA_LENGTH_SEQ_CST), 0u);
+    glecma_block_let_go(empty);
+  }
+  GLECMA_DataBlock * b = make_shared(w.agent, 10, 5000);
+  ASSERT_NE(b, nullptr);
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  EXPECT_EQ(glecma_shared_block_new(w.agent, 5001, GLECMA_BLOCK_FIXED, &none, &f), GLECMA_BLOCK_OVER_CAP);
+  EXPECT_STREQ(f.limit, "buffer_bytes");
+  EXPECT_EQ(glecma_shared_block_new(w.agent, 10, 5001, &none, nullptr), GLECMA_BLOCK_OVER_CAP);
+  EXPECT_EQ(none, nullptr);
+  EXPECT_EQ(glecma_block_grow(w.agent, b, 5000, nullptr), GLECMA_BLOCK_DONE);
+  glecma_block_let_go(b);
+  // A region a host made may have a larger maximum than the cap.
+  GRCORE_Region * region = nullptr;
+  ASSERT_EQ(grcore_region_create(w.group, 10, 9000, &region), GRCORE_OK);
+  ASSERT_EQ(glecma_shared_block_of(w.agent, region, &b, nullptr), GLECMA_BLOCK_DONE);
+  grcore_region_release(region);
+  f = GLECMA_FAILURE_INIT;
+  EXPECT_EQ(glecma_block_grow(w.agent, b, 5001, &f), GLECMA_BLOCK_OVER_CAP);
+  EXPECT_STREQ(f.limit, "buffer_bytes");
+  EXPECT_EQ(glecma_block_length(b, GLECMA_LENGTH_SEQ_CST), 10u);
+  EXPECT_EQ(glecma_block_grow(w.agent, b, 5000, nullptr), GLECMA_BLOCK_DONE);
+  glecma_block_let_go(b);
+}
+
+TEST(Blocks, AnAgentHasOneBlockForARegion) {
+  World w(sharing());
+  Neighbor n(w, GRCORE_CAPABILITY_SHARED_MEMORY);
+  GLECMA_DataBlock * made = make_shared(w.agent, 64);
+  ASSERT_NE(made, nullptr);
+  GLECMA_DataBlock * again = nullptr;
+  ASSERT_EQ(glecma_shared_block_of(w.agent, made->region, &again, nullptr), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(again, made);
+  EXPECT_EQ(grcore_context_region_count(w.ctx), 1u);
+  GLECMA_DataBlock * theirs = nullptr;
+  ASSERT_EQ(glecma_shared_block_of(n.agent, made->region, &theirs, nullptr), GLECMA_BLOCK_DONE);
+  EXPECT_NE(theirs, made);
+  EXPECT_EQ(theirs->base, made->base);
+  // Growth by one is seen by the other.
+  GLECMA_DataBlock * wide = make_shared(n.agent, 8, 100);
+  GLECMA_DataBlock * mine = nullptr;
+  ASSERT_EQ(glecma_shared_block_of(w.agent, wide->region, &mine, nullptr), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(glecma_block_grow(w.agent, mine, 90, nullptr), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(glecma_block_length(wide, GLECMA_LENGTH_SEQ_CST), 90u);
+  // A block a buffer still has outlives the sweep; one that nobody has does not.
+  glecma_block_let_go(made);
+  ASSERT_EQ(grheap_reclaim(w.heap), GRHEAP_OK);
+  glecma_shared_blocks_sweep(w.agent);
+  EXPECT_EQ(grcore_context_region_count(w.ctx), 2u);
+  glecma_block_let_go(again);
+  glecma_shared_blocks_sweep(w.agent);
+  EXPECT_EQ(grcore_context_region_count(w.ctx), 2u) << "no collection has run since, so it need not look";
+  ASSERT_EQ(grheap_reclaim(w.heap), GRHEAP_OK);
+  glecma_shared_blocks_sweep(w.agent);
+  EXPECT_EQ(grcore_context_region_count(w.ctx), 1u);
+  EXPECT_EQ(grcore_group_region_count(w.group), 2u) << "the other agent has it";
+  glecma_block_let_go(mine);
+  glecma_block_let_go(wide);
+  glecma_block_let_go(theirs);
+}
+
+TEST(Blocks, ARegionAContextMayNotAttachIsRefused) {
+  World w; // granted nothing: it holds a region alone
+  Neighbor n(w);
+  World other;
+  GLECMA_DataBlock * b = make_shared(w.agent, 64);
+  ASSERT_NE(b, nullptr);
+  GLECMA_DataBlock * none = nullptr;
+  EXPECT_EQ(glecma_shared_block_of(n.agent, b->region, &none, nullptr), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(glecma_shared_block_of(other.agent, b->region, &none, nullptr), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(glecma_shared_block_of(w.agent, nullptr, &none, nullptr), GLECMA_BLOCK_REFUSED);
+  EXPECT_EQ(none, nullptr);
+  EXPECT_EQ(grcore_context_region_count(n.ctx), 0u);
+  glecma_block_let_go(b);
+}
+
+// An agent that receives a region, drops it and allocates nothing else gives it back all the same: without that the
+// cluster's limit refuses the agents beside it.
+TEST(Blocks, RegionsCountTowardsTheCollectionsOfEveryAgentThatHasThem) {
+  World w(sharing(steady()));
+  Neighbor n(w, GRCORE_CAPABILITY_SHARED_MEMORY);
+  const uint64_t mib = 1 << 20;
+  ASSERT_EQ(grcore_group_set_memory_limit(w.group, 256 * mib), GRCORE_OK);
+  uint64_t most = 0;
+  for (int i = 0; i < 1000; i++) {
+    GLECMA_DataBlock * mine = nullptr;
+    ASSERT_EQ(glecma_shared_block_new(w.agent, mib, GLECMA_BLOCK_FIXED, &mine, nullptr), GLECMA_BLOCK_DONE) << i;
+    GLECMA_DataBlock * theirs = nullptr;
+    ASSERT_EQ(glecma_shared_block_of(n.agent, mine->region, &theirs, nullptr), GLECMA_BLOCK_DONE) << i;
+    glecma_block_let_go(mine);
+    glecma_block_let_go(theirs);
+    most = std::max(most, grcore_group_region_bytes(w.group));
+  }
+  EXPECT_LE(most, 80 * mib);
+  EXPECT_GE(glecma_external_stats(n.agent).pressed, 25u);
+  EXPECT_LE(glecma_external_stats(n.agent).pressed, 40u);
+  EXPECT_EQ(glecma_external_stats(w.agent).blocks_refused, 0u);
+  // The growth counts for the agent that grows.
+  uint64_t before = glecma_external_stats(n.agent).since_gc;
+  ASSERT_LE(before, 31 * mib);
+  uint64_t pressed = glecma_external_stats(n.agent).pressed;
+  GLECMA_DataBlock * b = make_shared(n.agent, 0, 64 * mib);
+  EXPECT_EQ(glecma_block_grow(n.agent, b, 40 * mib, nullptr), GLECMA_BLOCK_DONE);
+  EXPECT_EQ(glecma_external_stats(n.agent).pressed, pressed + 1);
+  EXPECT_EQ(glecma_external_stats(n.agent).since_gc, 40 * mib);
+  // What is held and in use raises the threshold, or an agent with a large region would collect for ever.
+  ASSERT_EQ(grheap_collect(n.heap), GRHEAP_OK);
+  pressed = glecma_external_stats(n.agent).pressed;
+  GLECMA_DataBlock * next = make_shared(n.agent, 36 * mib);
+  EXPECT_EQ(glecma_external_stats(n.agent).pressed, pressed);
+  glecma_block_let_go(next);
+  glecma_block_let_go(b);
+}
+
+// A source of region pages that refuses some of its calls.
+struct Pages {
+  int refuse_reserve = 0, refuse_commit = 0; // how many of the next calls
+  int reserves = 0, commits = 0;
+  GRCORE_RegionPages table{};
+  Pages() {
+    table.ctx = this;
+    table.reserve = [](void * ctx, size_t size) -> void * {
+      auto * p = static_cast<Pages *>(ctx);
+      p->reserves++;
+      if (p->refuse_reserve > 0) {
+        p->refuse_reserve--;
+        return nullptr;
+      }
+      const GRCORE_PageProvider * d = grcore_page_provider_default();
+      return d->map(d->ctx, size);
+    };
+    table.commit = [](void * ctx, void *, size_t) {
+      auto * p = static_cast<Pages *>(ctx);
+      p->commits++;
+      return p->refuse_commit > 0 ? (p->refuse_commit--, false) : true;
+    };
+    table.release = [](void *, void * at, size_t size) {
+      const GRCORE_PageProvider * d = grcore_page_provider_default();
+      d->unmap(d->ctx, at, size);
+    };
+  }
+};
+
+TEST(Blocks, PagesThatCannotBeHadAreOneAnswerAndATryAfterACollectionIsMade) {
+  Pages pages;
+  {
+    World w(sharing(steady()));
+    ASSERT_EQ(grcore_group_set_region_pages(w.group, &pages.table), GRCORE_OK);
+    GLECMA_DataBlock * none = nullptr;
+    const uint64_t group = grcore_group_memory_in_use(w.group);
+    for (int * refuse : {&pages.refuse_reserve, &pages.refuse_commit}) {
+      uint64_t collections = w.stats().collections;
+      *refuse = 2;
+      EXPECT_EQ(glecma_shared_block_new(w.agent, 100, 8 * kGranule, &none, nullptr), GLECMA_BLOCK_IMPOSSIBLE);
+      EXPECT_EQ(*refuse, 0) << "the second try was not made";
+      EXPECT_EQ(w.stats().collections, collections + 1);
+      EXPECT_EQ(none, nullptr);
+      EXPECT_EQ(grcore_group_memory_in_use(w.group), group);
+      EXPECT_EQ(grcore_context_region_count(w.ctx), 0u);
+    }
+    EXPECT_EQ(glecma_external_stats(w.agent).blocks_refused, 2u);
+    pages.refuse_reserve = 1;
+    GLECMA_DataBlock * b = make_shared(w.agent, 100, 8 * kGranule);
+    ASSERT_NE(b, nullptr);
+    pages.refuse_commit = 2;
+    const uint64_t bytes = grcore_group_region_bytes(w.group);
+    EXPECT_EQ(glecma_block_grow(w.agent, b, 3 * kGranule, nullptr), GLECMA_BLOCK_IMPOSSIBLE);
+    EXPECT_EQ(pages.refuse_commit, 0);
+    EXPECT_EQ(glecma_block_length(b, GLECMA_LENGTH_SEQ_CST), 100u);
+    EXPECT_EQ(grcore_group_region_bytes(w.group), bytes);
+    pages.refuse_commit = 1;
+    EXPECT_EQ(glecma_block_grow(w.agent, b, 3 * kGranule, nullptr), GLECMA_BLOCK_DONE);
+    EXPECT_EQ(glecma_external_stats(w.agent).blocks_refused, 3u);
+    // The cluster's limit: what the agent itself no longer uses makes the room.
+    ASSERT_EQ(grcore_group_set_memory_limit(w.group, grcore_group_memory_in_use(w.group) + 2 * kGranule), GRCORE_OK);
+    EXPECT_EQ(glecma_block_grow(w.agent, b, 8 * kGranule, nullptr), GLECMA_BLOCK_IMPOSSIBLE);
+    EXPECT_EQ(glecma_shared_block_new(w.agent, 4 * kGranule, GLECMA_BLOCK_FIXED, &none, nullptr), GLECMA_BLOCK_IMPOSSIBLE);
+    glecma_block_let_go(b);
+    b = make_shared(w.agent, 4 * kGranule);
+    glecma_block_let_go(b);
+  }
+  EXPECT_GT(pages.reserves, 0);
+}
+
+// Every small allocation beside the pages, refused in turn: an ordinary refusal with nothing left behind.
+TEST(Blocks, ASharedBlocksSmallAllocationsAreRefusedAsSuch) {
+  for (GLECMA_FaultKind kind : {GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM}) {
+    int small = 0, pages = 0;
+    for (uint64_t at = 1;; at++) {
+      World w(sharing(steady()));
+      ASSERT_EQ(glecma_agent_set_alloc_fault(w.agent, kind, at), GLECMA_OK);
+      GLECMA_DataBlock * b = nullptr;
+      GLECMA_Failure f = GLECMA_FAILURE_INIT;
+      GLECMA_BlockAnswer answer = glecma_shared_block_new(w.agent, 100, 200, &b, &f);
+      if (answer == GLECMA_BLOCK_DONE) {
+        glecma_block_let_go(b);
+        break;
+      }
+      EXPECT_EQ(b, nullptr);
+      EXPECT_EQ(grcore_context_region_count(w.ctx), 0u);
+      EXPECT_EQ(grcore_group_region_count(w.group), 0u);
+      if (answer == GLECMA_BLOCK_IMPOSSIBLE) {
+        pages++;
+      } else {
+        small++;
+        EXPECT_EQ(answer, kind == GLECMA_FAULT_OOM ? GLECMA_BLOCK_OOM : GLECMA_BLOCK_LIMIT);
+        EXPECT_EQ(f.result, kind == GLECMA_FAULT_OOM ? GLECMA_ERR_OOM : GLECMA_ERR_LIMIT);
+      }
+      b = make_shared(w.agent, 100, 200); // and again: it works
+      ASSERT_NE(b, nullptr);
+      glecma_block_let_go(b);
+    }
+    EXPECT_EQ(pages, 1);
+    EXPECT_EQ(small, kind == GLECMA_FAULT_OOM ? 2 : 1);
+  }
+  // The attachment itself: the context's own list is full, with a region a host attached, and the table is not.
+  WorldConfig c = sharing(steady());
+  c.reserve = 0;
+  World w(c);
+  std::vector<GLECMA_DataBlock *> live;
+  for (int i = 0; i < 3; i++) {
+    live.push_back(make_shared(w.agent, 1));
+  }
+  GRCORE_Region * region = nullptr;
+  ASSERT_EQ(grcore_region_create(w.group, 1, 1, &region), GRCORE_OK);
+  ASSERT_EQ(grcore_context_region_attach(w.ctx, region), GRCORE_OK);
+  grcore_region_release(region);
+  ASSERT_EQ(grcore_region_create(w.group, 1, 1, &region), GRCORE_OK);
+  ASSERT_EQ(grcore_context_set_memory_bytes(w.ctx, grcore_context_memory_in_use(w.ctx)), GRCORE_OK);
+  GLECMA_DataBlock * none = nullptr;
+  EXPECT_EQ(glecma_shared_block_of(w.agent, region, &none, nullptr), GLECMA_BLOCK_LIMIT);
+  EXPECT_EQ(none, nullptr);
+  ASSERT_EQ(grcore_context_set_memory_bytes(w.ctx, GRCORE_UNLIMITED), GRCORE_OK);
+  ASSERT_EQ(glecma_shared_block_of(w.agent, region, &none, nullptr), GLECMA_BLOCK_DONE);
+  grcore_region_release(region);
+  live.push_back(none);
+  for (GLECMA_DataBlock * b : live) {
+    glecma_block_let_go(b);
+  }
+}
+
+// A block that others hold past its agent, freed by another thread.
+TEST(Blocks, ASharedBlockOutlivesItsAgent) {
+  World w(sharing());
+  GLECMA_DataBlock * b = nullptr;
+  {
+    Neighbor n(w, GRCORE_CAPABILITY_SHARED_MEMORY);
+    b = make_shared(n.agent, 64);
+    ASSERT_NE(b, nullptr);
+  }
+  EXPECT_EQ(grcore_group_region_count(w.group), 1u);
+  b->base[3] = 7;
+  std::thread([&] { glecma_block_release(b); }).join();
   EXPECT_EQ(grcore_group_region_count(w.group), 0u);
 }
 
@@ -639,7 +932,7 @@ TEST(Blocks, AHostsBlockIsResizedByItsTableAndMayMove) {
   EXPECT_EQ(resize(w, b, 10, 10000), GLECMA_BLOCK_REFUSED);
   EXPECT_EQ(m.resized, 2);
   EXPECT_EQ(b->length, 5000u);
-  EXPECT_EQ(glecma_block_grow(b, 6000), GLECMA_BLOCK_REFUSED) << "it is not shared";
+  EXPECT_EQ(glecma_block_grow(w.agent, b, 6000, nullptr), GLECMA_BLOCK_REFUSED) << "it is not shared";
   EXPECT_EQ(m.resized, 2);
   EXPECT_EQ(m.released, 0);
   glecma_block_let_go(b);

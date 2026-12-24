@@ -5245,6 +5245,29 @@ counted once they are had, so a refused block and a retried step count nothing. 
 and only a collection that decides weak references starts the count again, so the schedule follows the program and nothing else; a
 collection after a refusal decides none, because the refusal depends on the host.
 
+### Shared blocks
+
+A shared block's storage is a region of the cluster (runtime-core, `b/region.h`): reserved at its maximum, committed as it grows, and
+never moved or made shorter, so an agent that read an old length may go on inside it. Each agent keeps a table of the regions its buffers
+have met, with **one block for a region**; two buffers share memory exactly when their blocks are the same pointer. The table has a
+reference of its own to each block and attaches the region to the context.
+
+| Step | What happens |
+| --- | --- |
+| A buffer is made here, or arrives from another agent | The table is asked first; a region it lacks is attached and gets its block |
+| A buffer object dies | Its reference is dropped, and nothing else: the agent may be gone, and a region with an interrupted wait cannot be detached |
+| The next request for external memory after a collection | Blocks with only the table's reference are detached and let go |
+| The agent ends | The table's references are dropped; the context gives its attachments back |
+
+The small allocations (the table's room, the header) come before the region, which is made once. The reservation, the pages and the
+cluster's limit are the block's bytes: refused twice, with a collection and a sweep of the table between, they are `BUFFER_IMPOSSIBLE`.
+
+**A region's bytes count towards the collections of every agent that attaches it**, and a growth towards those of the agent that grows
+it. An agent that only received buffers and dropped them would otherwise keep them all, since its cells are few and small, and the
+cluster's limit would refuse the agents beside it. One limit is left. Only the agent that was refused collects, so it can still be
+refused for what another holds as garbage; there is no request that asks a peer to collect. A host that runs agents close to their
+cluster's limit collects in the others when one reports `BUFFER_IMPOSSIBLE`.
+
 ## ArrayBuffer objects and their bytes
 
 An ArrayBuffer (`src/object/buffer_object.h`) is an ordinary object with one reference to a data block and its maximum length. It is

@@ -716,3 +716,8 @@
 801|dead-token-is-unlinked-by-the-report|The heap's report of a dead token takes the record out of its chain, whose links may be out of an image|801-dead-token-is-unlinked-by-the-report.patch|test-quiet
 803|settled-registry-forgets-its-dead|A registry whose chains are made again sets its count of the dead to none after the walk|803-settled-registry-forgets-its-dead.patch|test-quiet
 657|kept-objects-are-cleared-at-a-poll|The kept objects are cleared at a poll inside a job, so a target that was looked at can die before the job ends|657-kept-objects-are-cleared-at-a-poll.patch|test-quiet
+633|the-shared-blocks-are-never-swept|the shared blocks no buffer refers to are never let go, and their regions stay attached|633-the-shared-blocks-are-never-swept.patch|test-quiet
+636|refused-pages-are-out-of-memory|pages a region cannot have end the program as out of memory instead of being a RangeError|636-refused-pages-are-out-of-memory.patch|test-quiet
+639|a-shared-growth-ignores-the-cap|a shared buffer grows past the buffer_bytes option|639-a-shared-growth-ignores-the-cap.patch|test-quiet
+734|a-region-presses-its-maker-only|a region counts towards the collections of the agent that made it and of no other|734-a-region-presses-its-maker-only.patch|test-quiet
+780|a-region-has-a-second-block|an agent that meets a region again makes another block of it, so two buffers of one region look like two memories|780-a-region-has-a-second-block.patch|test-quiet

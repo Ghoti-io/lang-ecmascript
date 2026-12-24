@@ -1,0 +1,11 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -386,7 +386,7 @@
+   GRHEAP_Stats stats;
+   // Without a collection no buffer object has died.
+   if (agent->shared.count == 0 || grheap_stats(agent->heap, &stats) != GRHEAP_OK ||
+-      stats.collections == agent->shared.swept) {
++      stats.collections != agent->shared.swept || stats.collections != 0) {
+     return;
+   }
+   agent->shared.swept = stats.collections;

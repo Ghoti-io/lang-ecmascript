@@ -1,0 +1,11 @@
+--- a/src/buffer/block.c
++++ b/src/buffer/block.c
+@@ -343,7 +343,7 @@
+   if (region == NULL) {
+     gcu_allocator_free(block->memory, block);
+     agent->external.blocks_refused++;
+-    return GLECMA_BLOCK_IMPOSSIBLE;
++    return GLECMA_BLOCK_OOM;
+   }
+   answer = shared_enter(agent, region, block, out_block, failure);
+   grcore_region_release(region); // the attachment and the block have theirs

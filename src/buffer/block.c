@@ -44,9 +44,19 @@
 
 /* ---- External memory and the collector ------------------------------------------------------------------------------ */
 
+// The bytes of the shared blocks the agent holds. Nobody's external charge has them: a region charges its cluster.
+static uint64_t shared_bytes(const GLECMA_Agent * agent) {
+  uint64_t bytes = 0;
+  for (size_t i = 0; i < agent->shared.count; i++) {
+    bytes += grcore_region_length(agent->shared.blocks[i]->region);
+  }
+  return bytes;
+}
+
 // The counter starts again when a collection ran. In a deterministic context only one that decides weak references
 // counts: the others run when a budget or a torture mode asks, and the schedule must not follow them.
 static void follow_collections(GLECMA_Agent * agent) {
+  glecma_shared_blocks_sweep(agent);
   GRHEAP_Stats stats;
   if (grheap_stats(agent->heap, &stats) != GRHEAP_OK) {
     return;
@@ -55,7 +65,7 @@ static void follow_collections(GLECMA_Agent * agent) {
   if (ran != agent->external.collections) {
     agent->external.collections = ran;
     agent->external.since_gc = 0;
-    agent->external.survived = grcore_context_memory_external(agent->context);
+    agent->external.survived = grcore_context_memory_external(agent->context) + shared_bytes(agent);
   }
 }
 
@@ -252,22 +262,156 @@ GLECMA_BlockAnswer glecma_block_new_host(GLECMA_Agent * agent, const GLECMA_Data
   return GLECMA_BLOCK_DONE;
 }
 
-GLECMA_BlockAnswer glecma_block_new_region(GLECMA_Agent * agent, GRCORE_Region * region, GLECMA_DataBlock ** out_block,
-    GLECMA_Failure * failure) {
-  GLECMA_DataBlock * block = header_new(agent, failure);
-  if (block == NULL) {
-    return GLECMA_BLOCK_OOM;
+/* ---- Shared blocks ---------------------------------------------------------------------------------------------------- */
+
+static GLECMA_BlockAnswer small_refusal(GLECMA_Result r) {
+  return r == GLECMA_ERR_LIMIT ? GLECMA_BLOCK_LIMIT : GLECMA_BLOCK_OOM;
+}
+
+// Room in the table for one more block.
+static GLECMA_BlockAnswer shared_room(GLECMA_Agent * agent, GLECMA_Failure * failure) {
+  if (agent->shared.count < agent->shared.capacity) {
+    return GLECMA_BLOCK_DONE;
   }
-  if (grcore_region_retain(region) != GRCORE_OK) {
+  GLECMA_FaultKind fault = glecma_alloc_fault_take(agent);
+  if (fault != GLECMA_FAULT_NONE) {
+    return small_refusal(glecma_alloc_fault_refuse(agent, fault, failure));
+  }
+  size_t capacity = agent->shared.capacity == 0 ? 4u : agent->shared.capacity * 2u;
+  uint64_t refusals = grcore_context_memory_refusals(agent->context);
+  GLECMA_DataBlock ** grown =
+      gcu_allocator_realloc(agent->allocator, agent->shared.blocks, capacity * sizeof(GLECMA_DataBlock *));
+  if (grown == NULL) {
+    return small_refusal(glecma_agent_alloc_failed(agent->context, refusals, failure));
+  }
+  agent->shared.blocks = grown;
+  agent->shared.capacity = capacity;
+  return GLECMA_BLOCK_DONE;
+}
+
+// Attaches a region the table lacks and gives it `block`, which has nothing in it yet and one reference, the table's; the
+// caller gets another. The table has room. Refused, `block` is freed.
+static GLECMA_BlockAnswer shared_enter(GLECMA_Agent * agent, GRCORE_Region * region, GLECMA_DataBlock * block,
+    GLECMA_DataBlock ** out_block, GLECMA_Failure * failure) {
+  uint64_t refusals = grcore_context_memory_refusals(agent->context);
+  GRCORE_Result attached = grcore_context_region_attach(agent->context, region);
+  if (attached != GRCORE_OK) {
     gcu_allocator_free(block->memory, block);
-    return GLECMA_BLOCK_REFUSED;
+    return attached == GRCORE_ERR_INVALID
+               ? GLECMA_BLOCK_REFUSED
+               : small_refusal(glecma_agent_alloc_failed(agent->context, refusals, failure));
   }
+  (void)grcore_region_retain(region);
   block->kind = GLECMA_BLOCK_SHARED;
   block->region = region;
   block->base = grcore_region_data(region);
   block->payer = GLECMA_PAYER_REGION;
+  agent->shared.blocks[agent->shared.count++] = block;
+  glecma_block_retain(block);
   *out_block = block;
   return GLECMA_BLOCK_DONE;
+}
+
+GLECMA_BlockAnswer glecma_shared_block_new(GLECMA_Agent * agent, uint64_t length, uint64_t max_length,
+    GLECMA_DataBlock ** out_block, GLECMA_Failure * failure) {
+  GLECMA_BlockAnswer answer = check_length(agent, length, max_length, failure);
+  if (answer != GLECMA_BLOCK_DONE) {
+    return answer;
+  }
+  uint64_t most = max_length == GLECMA_BLOCK_FIXED ? length : max_length;
+  // The small allocations first: refused after the region, they would have it made twice.
+  answer = shared_room(agent, failure);
+  GLECMA_DataBlock * block = answer == GLECMA_BLOCK_DONE ? header_new(agent, failure) : NULL;
+  if (block == NULL) {
+    return answer == GLECMA_BLOCK_DONE ? GLECMA_BLOCK_OOM : answer;
+  }
+  // An armed fault refuses both tries, as in storage().
+  GLECMA_FaultKind fault = glecma_alloc_fault_take(agent);
+  agent->fault.hit_block |= fault != GLECMA_FAULT_NONE;
+  glecma_external_pressure(agent, length);
+  GRCORE_Region * region = NULL;
+  for (int pass = 0; pass < 2 && region == NULL; pass++) {
+    if (pass == 1) {
+      (void)grheap_reclaim(agent->heap);
+      glecma_shared_blocks_sweep(agent);
+    }
+    // Every refusal here is the pages': the region's own record is not told apart.
+    if (fault == GLECMA_FAULT_NONE) {
+      (void)grcore_region_create(block->group, (size_t)length, most == 0 ? 1u : (size_t)most, &region);
+    }
+  }
+  if (region == NULL) {
+    gcu_allocator_free(block->memory, block);
+    agent->external.blocks_refused++;
+    return GLECMA_BLOCK_IMPOSSIBLE;
+  }
+  answer = shared_enter(agent, region, block, out_block, failure);
+  grcore_region_release(region); // the attachment and the block have theirs
+  if (answer == GLECMA_BLOCK_DONE) {
+    glecma_external_added(agent, length);
+  }
+  return answer;
+}
+
+GLECMA_BlockAnswer glecma_shared_block_of(GLECMA_Agent * agent, GRCORE_Region * region, GLECMA_DataBlock ** out_block,
+    GLECMA_Failure * failure) {
+  if (region == NULL) {
+    return GLECMA_BLOCK_REFUSED;
+  }
+  for (size_t i = 0; i < agent->shared.count; i++) {
+    if (agent->shared.blocks[i]->region == region) {
+      glecma_block_retain(agent->shared.blocks[i]);
+      *out_block = agent->shared.blocks[i];
+      return GLECMA_BLOCK_DONE;
+    }
+  }
+  GLECMA_BlockAnswer answer = shared_room(agent, failure);
+  if (answer != GLECMA_BLOCK_DONE) {
+    return answer;
+  }
+  GLECMA_DataBlock * block = header_new(agent, failure);
+  if (block == NULL) {
+    return GLECMA_BLOCK_OOM;
+  }
+  const uint64_t bytes = grcore_region_length(region);
+  glecma_external_pressure(agent, bytes);
+  answer = shared_enter(agent, region, block, out_block, failure);
+  if (answer == GLECMA_BLOCK_DONE) {
+    glecma_external_added(agent, bytes);
+  }
+  return answer;
+}
+
+void glecma_shared_blocks_sweep(GLECMA_Agent * agent) {
+  GRHEAP_Stats stats;
+  // Without a collection no buffer object has died.
+  if (agent->shared.count == 0 || grheap_stats(agent->heap, &stats) != GRHEAP_OK ||
+      stats.collections == agent->shared.swept) {
+    return;
+  }
+  agent->shared.swept = stats.collections;
+  size_t kept = 0;
+  for (size_t i = 0; i < agent->shared.count; i++) {
+    GLECMA_DataBlock * block = agent->shared.blocks[i];
+    // One reference is stable: another is made only from the table, on this thread, or from one that exists.
+    if (gcu_atomic_size_load(&block->refs) == 1 &&
+        grcore_context_region_detach(agent->context, block->region) == GRCORE_OK) {
+      glecma_block_release(block);
+    } else {
+      agent->shared.blocks[kept++] = block;
+    }
+  }
+  agent->shared.count = kept;
+}
+
+void glecma_shared_blocks_release(GLECMA_Agent * agent) {
+  for (size_t i = 0; i < agent->shared.count; i++) {
+    glecma_block_release(agent->shared.blocks[i]);
+  }
+  gcu_allocator_free(agent->allocator, agent->shared.blocks);
+  agent->shared.blocks = NULL;
+  agent->shared.count = 0;
+  agent->shared.capacity = 0;
 }
 
 /* ---- References and the payer ------------------------------------------------------------------------------------------ */
@@ -474,22 +618,45 @@ GLECMA_BlockAnswer glecma_block_resize(GLECMA_Agent * agent, GLECMA_DataBlock * 
   return GLECMA_BLOCK_DONE;
 }
 
-GLECMA_BlockAnswer glecma_block_grow(GLECMA_DataBlock * block, uint64_t length) {
-  if (block->kind != GLECMA_BLOCK_SHARED || length > SIZE_MAX) {
+GLECMA_BlockAnswer glecma_block_grow(GLECMA_Agent * agent, GLECMA_DataBlock * block, uint64_t length,
+    GLECMA_Failure * failure) {
+  if (block->kind != GLECMA_BLOCK_SHARED) {
     return GLECMA_BLOCK_REFUSED;
+  }
+  GLECMA_BlockAnswer fits = check_length(agent, length, GLECMA_BLOCK_FIXED, failure);
+  if (fits != GLECMA_BLOCK_DONE) {
+    return fits;
   }
   if (block->ops != NULL) {
     return OPS_HAVE(block->ops, grow) ? block->ops->grow(block->user, block, (size_t)length) : GLECMA_BLOCK_REFUSED;
   }
-  if (length > grcore_region_max_length(block->region)) {
+  const size_t was = grcore_region_length_seq_cst(block->region);
+  if (length < was || length > grcore_region_max_length(block->region)) {
     return GLECMA_BLOCK_REFUSED;
   }
-  switch (grcore_region_grow(block->region, (size_t)length)) {
-    case GRCORE_OK: return GLECMA_BLOCK_DONE;
-    case GRCORE_ERR_OOM:
-    case GRCORE_ERR_LIMIT: return GLECMA_BLOCK_IMPOSSIBLE;
-    default: return GLECMA_BLOCK_REFUSED;
+  if (length == was) {
+    return GLECMA_BLOCK_DONE;
   }
+  GLECMA_FaultKind fault = glecma_alloc_fault_take(agent);
+  agent->fault.hit_block |= fault != GLECMA_FAULT_NONE;
+  glecma_external_pressure(agent, length - was);
+  for (int pass = 0; pass < 2; pass++) {
+    if (pass == 1) {
+      (void)grheap_reclaim(agent->heap);
+      glecma_shared_blocks_sweep(agent);
+    }
+    GRCORE_Result grown =
+        fault == GLECMA_FAULT_NONE ? grcore_region_grow(block->region, (size_t)length) : GRCORE_ERR_OOM;
+    if (grown == GRCORE_OK) {
+      glecma_external_added(agent, length - was);
+      return GLECMA_BLOCK_DONE;
+    }
+    if (grown == GRCORE_ERR_INVALID) {
+      return GLECMA_BLOCK_REFUSED; // another agent grew it past this length meanwhile
+    }
+  }
+  agent->external.blocks_refused++;
+  return GLECMA_BLOCK_IMPOSSIBLE;
 }
 
 GLECMA_ErrorCode glecma_block_error_code(GLECMA_BlockAnswer answer) {
