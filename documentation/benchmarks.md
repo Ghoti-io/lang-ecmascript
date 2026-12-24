@@ -1252,6 +1252,49 @@ random elements of 64, 65,536 and 4,194,304:
 
 As for the elements of an Array, the run resolves no cost: the largest difference is where the load waits for memory.
 
+### Collections, weak references and JSON
+
+`bench/builtins.c`, `--match 'collection: '` and `--match 'JSON: '`, and `bench/weak_table.c`, release build in the pinned build image, a shared host
+(calibration 1.43 to 1.77 ns/step; the spread of a case was 3 to 95 percent, so these are magnitudes, and the best of the repeats). One call, over the empty loop
+inside a function:
+
+| Case | ns |
+| --- | --- |
+| `get` of a Map of 1,000 Numbers; of strings | 1,707; 1,517 |
+| `set` of a key a Map has | 1,213 |
+| `has` of a Set of 1,000 | 2,265 |
+| `get` of a WeakMap | 1,299 |
+| `set` of 100,000 new Numbers in a Map, each; `add` in a Set | 1,508; 1,331 |
+| `add` and `delete` of the oldest, a queue | 2,710 |
+| `set` of a new object in a WeakMap (the object alone is 114) | 1,921 |
+
+For each entry of a Set of 100,000, less the making of it: a copy, 1,190; `for`-`of`, 3,925; `forEach`, 2,515; `union` with itself, 13,258, which makes a Set through
+the interpreter's calls.
+
+**A WeakMap is one table and not an object an entry.** Per entry, every key alive, for 10, 1,000 and 100,000 entries. The table's figures count both its cells, the pairs and the
+index. A key's stable ID costs 64.0, 41.0 and 52.4 bytes besides, whichever way its entry is kept.
+
+| | one table | one ephemeron object an entry |
+| --- | --- | --- |
+| bytes | 57.6 / 28.8 / 36.7 | 80.0 / 72.2 / 74.5 |
+| ns to insert | 457 / 227 / 336 | 319 / 270 / 485 |
+| ns to look up | 67 / 82 / 480 | 48 / 60 / 468 |
+| ns of a collection | 115 / 76 / 107 | 135 / 137 / 249 |
+
+The table takes half the bytes and half the time of a collection from 1,000 entries on; a look-up is no faster by it.
+
+**A plain value is written at once.** `JSON.stringify` of 10,000 records of about 100 units each (seven properties, an array of two and an object of two inside), for each record, less the making
+of it, before the kernel `json_plain` and with it:
+
+| | before | with it |
+| --- | --- | --- |
+| `stringify`, ns | 142,900 | 19,700 |
+| the same, instructions of the interpreter | 1,711 | 133 |
+| with a gap of 2, ns | 271,400 | 16,800 |
+| with a replacer function, ns | 294,400 | 169,400 (the walk is the same; the difference is the host) |
+
+`JSON.parse` of the same text is 13,700 to 19,700 ns a record, and with a reviver that keeps every value 235,000 more, in the quieter of the two runs.
+
 ### `caller` and `arguments` of sloppy functions (before and after)
 
 `bench/builtins.c` and `bench/interp.c`, release build in the pinned build image, before and after plain sloppy
