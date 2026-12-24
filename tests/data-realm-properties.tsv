@@ -37,6 +37,7 @@ P	GLOBAL	parseInt	w-c	obj %parseInt%
 P	GLOBAL	Math	w-c	obj %Math%
 P	GLOBAL	ArrayBuffer	w-c	obj %ArrayBuffer%
 P	GLOBAL	SharedArrayBuffer	w-c	obj %SharedArrayBuffer%
+P	GLOBAL	Atomics	w-c	obj %Atomics%
 P	GLOBAL	Int8Array	w-c	obj %Int8Array%
 P	GLOBAL	Uint8Array	w-c	obj %Uint8Array%
 P	GLOBAL	Uint8ClampedArray	w-c	obj %Uint8ClampedArray%
@@ -169,6 +170,18 @@ P	%AsyncGeneratorPrototype%	throw	w-c	fn name=throw length=1 ctor=0
 P	%AsyncGeneratorPrototype%	@@Symbol.toStringTag	--c	str AsyncGenerator
 OBJ	%AsyncIteratorPrototype%	proto=%Object.prototype%	callable=0	ctor=0
 P	%AsyncIteratorPrototype%	@@Symbol.asyncIterator	w-c	fn name=[Symbol.asyncIterator] length=0 ctor=0
+OBJ	%Atomics%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Atomics%	load	w-c	fn name=load length=2 ctor=0
+P	%Atomics%	store	w-c	fn name=store length=3 ctor=0
+P	%Atomics%	add	w-c	fn name=add length=3 ctor=0
+P	%Atomics%	sub	w-c	fn name=sub length=3 ctor=0
+P	%Atomics%	and	w-c	fn name=and length=3 ctor=0
+P	%Atomics%	or	w-c	fn name=or length=3 ctor=0
+P	%Atomics%	xor	w-c	fn name=xor length=3 ctor=0
+P	%Atomics%	exchange	w-c	fn name=exchange length=3 ctor=0
+P	%Atomics%	compareExchange	w-c	fn name=compareExchange length=4 ctor=0
+P	%Atomics%	isLockFree	w-c	fn name=isLockFree length=1 ctor=0
+P	%Atomics%	@@Symbol.toStringTag	--c	str Atomics
 OBJ	%BigInt%	proto=%Function.prototype%	callable=1	ctor=1
 P	%BigInt%	length	--c	num 1
 P	%BigInt%	name	--c	str BigInt

@@ -990,6 +990,32 @@ GLECMA_FUNCTION(SHARED_ARRAY_BUFFER_PROTOTYPE_GROW, SB, DATA, UNIT, SHARED_ARRAY
     builtin_shared_array_buffer_grow, NONE, 0, NONE, NO, NULL, NULL)
 GLECMA_VALUE(SB, SHARED_ARRAY_BUFFER_PROTOTYPE, "@@toStringTag", C, STRING("SharedArrayBuffer"), NULL, NULL)
 
+/* ---- Atomics (clause 25.4) ------------------------------------------------------------------------------------- */
+/* The keys are in the order V8 makes them, which the edition leaves open. */
+GLECMA_OBJECT(AT, ATOMICS, ORDINARY, OBJECT_PROTOTYPE)
+GLECMA_VALUE(G, GLOBAL, "Atomics", WC, INTRINSIC(ATOMICS), NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_LOAD, AT, DATA, UNIT, ATOMICS, "load", "load", 2, WC, builtin_atomics_load,
+    NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_STORE, AT, DATA, UNIT, ATOMICS, "store", "store", 3, WC, builtin_atomics_store,
+    NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_ADD, AT, DATA, UNIT, ATOMICS, "add", "add", 3, WC, builtin_atomics_modify,
+    NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_SUB, AT, DATA, UNIT, ATOMICS, "sub", "sub", 3, WC, builtin_atomics_modify,
+    NONE, 1, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_AND, AT, DATA, UNIT, ATOMICS, "and", "and", 3, WC, builtin_atomics_modify,
+    NONE, 2, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_OR, AT, DATA, UNIT, ATOMICS, "or", "or", 3, WC, builtin_atomics_modify,
+    NONE, 3, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_XOR, AT, DATA, UNIT, ATOMICS, "xor", "xor", 3, WC, builtin_atomics_modify,
+    NONE, 4, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_EXCHANGE, AT, DATA, UNIT, ATOMICS, "exchange", "exchange", 3, WC, builtin_atomics_modify,
+    NONE, 5, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_COMPARE_EXCHANGE, AT, DATA, UNIT, ATOMICS, "compareExchange", "compareExchange", 4, WC, builtin_atomics_compare_exchange,
+    NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(ATOMICS_IS_LOCK_FREE, AT, DATA, UNIT, ATOMICS, "isLockFree", "isLockFree", 1, WC, builtin_atomics_is_lock_free,
+    NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(AT, ATOMICS, "@@toStringTag", C, STRING("Atomics"), NULL, NULL)
+
 /* ---- The typed arrays (clause 23.2) ----------------------------------------------------------------------------- */
 GLECMA_OBJECT(TA, TYPED_ARRAY, FUNCTION, FUNCTION_PROTOTYPE)
 GLECMA_OBJECT(TA, TYPED_ARRAY_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)

@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_atomics.c
++++ b/src/interp/kernel_atomics.c
+@@ -128,7 +128,7 @@
+   if (w->out_of_bounds) {
+     return glecma_kernel_throw(call, GLECMA_ERROR_CODE_VIEW_OUT_OF_BOUNDS, NULL);
+   }
+-  if (index >= w->length) {
++  if (index > w->length) {
+     return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INDEX_OUT_OF_RANGE, NULL);
+   }
+   *position = w->start + (size_t)index * w->width;

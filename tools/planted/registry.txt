@@ -730,3 +730,7 @@
 640|a-validation-reads-an-unordered-length|the validation of a typed array reads the length without the order the edition asks for|640-a-validation-reads-an-unordered-length.patch|test-quiet
 783|a-shared-view-counts-as-resizable|a typed array of a fixed length over a growable shared buffer refuses to become non-extensible|783-a-shared-view-counts-as-resizable.patch|test-quiet
 785|a-base64-method-reads-an-unordered-length|the first read of the length by the base64 and hexadecimal methods has not the order the edition asks for|785-a-base64-method-reads-an-unordered-length.patch|test-quiet
+629|a-partial-element-passes|the second validation of an atomic access takes the element that begins at the end of the array, of which the buffer may hold a part|629-a-partial-element-passes.patch|test-quiet
+631|the-bigint-comes-after-the-operation|an atomic operation makes the BigInt it answers with after it has changed the element, so a refusal does it twice|631-the-bigint-comes-after-the-operation.patch|test-quiet
+637|the-result-comes-after-the-operation|an atomic operation makes the handle of its answer after it has changed the element, so a refusal does it twice|637-the-result-comes-after-the-operation.patch|test-quiet
+784|a-shared-compare-exchange-is-two-steps|a compare-exchange of shared memory is a load and then a store, so an update of another agent between them is lost|784-a-shared-compare-exchange-is-two-steps.patch|test-quiet

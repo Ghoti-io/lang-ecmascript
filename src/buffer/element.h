@@ -266,6 +266,109 @@ static inline void glecma_raw_write(const GLECMA_Agent * agent, const GLECMA_Wit
   }
 }
 
+/** @brief The read-modify-write operations of Atomics (clause 25.4). */
+typedef enum {
+  GLECMA_ATOMIC_ADD = 0,
+  GLECMA_ATOMIC_SUB,
+  GLECMA_ATOMIC_AND,
+  GLECMA_ATOMIC_OR,
+  GLECMA_ATOMIC_XOR,
+  GLECMA_ATOMIC_EXCHANGE,
+  GLECMA_ATOMIC_OP_COUNT
+} GLECMA_AtomicOp;
+
+/**
+ * @brief The sequentially consistent operations on an element of `width` bytes (1, 2, 4 or 8) at a checked, aligned position.
+ *
+ * Bits are an integer in the host's byte order, as ::glecma_raw_load has them. The last two answer what the element held
+ * before. An ordinary buffer has one thread, and a host's storage need not be aligned, so there they are plain accesses.
+ */
+#define GLECMA_ATOMIC_WIDTHS(X) X(1, 8) X(2, 16) X(4, 32) X(8, 64)
+
+static inline uint64_t glecma_raw_atomic_load(const GLECMA_Agent * agent, const GLECMA_Witness * w, size_t position,
+    size_t width) {
+  if (!w->shared) {
+    return glecma_raw_load(agent, w, position, width);
+  }
+  const void * at = glecma_buffer_at(agent, w, position, width);
+  switch (width) {
+#define GLECMA_ATOMIC_CASE(bytes, bits) \
+    case bytes: return grcore_shared_atomic_load_u##bits((const uint##bits##_t *)at);
+    GLECMA_ATOMIC_WIDTHS(GLECMA_ATOMIC_CASE)
+#undef GLECMA_ATOMIC_CASE
+    default: return 0;
+  }
+}
+
+static inline void glecma_raw_atomic_store(const GLECMA_Agent * agent, const GLECMA_Witness * w, size_t position,
+    size_t width, uint64_t value) {
+  if (!w->shared) {
+    glecma_raw_store(agent, w, position, width, value);
+    return;
+  }
+  void * at = glecma_buffer_at(agent, w, position, width);
+  switch (width) {
+#define GLECMA_ATOMIC_CASE(bytes, bits) \
+    case bytes: grcore_shared_atomic_store_u##bits((uint##bits##_t *)at, (uint##bits##_t)value); return;
+    GLECMA_ATOMIC_WIDTHS(GLECMA_ATOMIC_CASE)
+#undef GLECMA_ATOMIC_CASE
+    default: return;
+  }
+}
+
+static inline uint64_t glecma_raw_atomic_modify(const GLECMA_Agent * agent, const GLECMA_Witness * w, size_t position,
+    size_t width, GLECMA_AtomicOp op, uint64_t value) {
+  if (!w->shared) {
+    const uint64_t old = glecma_raw_load(agent, w, position, width);
+    const uint64_t next = op == GLECMA_ATOMIC_ADD ? old + value : op == GLECMA_ATOMIC_SUB ? old - value
+        : op == GLECMA_ATOMIC_AND ? (old & value) : op == GLECMA_ATOMIC_OR ? (old | value)
+        : op == GLECMA_ATOMIC_XOR ? (old ^ value) : value;
+    glecma_raw_store(agent, w, position, width, next);
+    return old;
+  }
+  void * at = glecma_buffer_at(agent, w, position, width);
+  switch (width) {
+#define GLECMA_ATOMIC_CASE(bytes, bits) \
+    case bytes: \
+      switch (op) { \
+        case GLECMA_ATOMIC_ADD: return grcore_shared_atomic_add_u##bits((uint##bits##_t *)at, (uint##bits##_t)value); \
+        case GLECMA_ATOMIC_SUB: return grcore_shared_atomic_sub_u##bits((uint##bits##_t *)at, (uint##bits##_t)value); \
+        case GLECMA_ATOMIC_AND: return grcore_shared_atomic_and_u##bits((uint##bits##_t *)at, (uint##bits##_t)value); \
+        case GLECMA_ATOMIC_OR: return grcore_shared_atomic_or_u##bits((uint##bits##_t *)at, (uint##bits##_t)value); \
+        case GLECMA_ATOMIC_XOR: return grcore_shared_atomic_xor_u##bits((uint##bits##_t *)at, (uint##bits##_t)value); \
+        default: return grcore_shared_atomic_exchange_u##bits((uint##bits##_t *)at, (uint##bits##_t)value); \
+      }
+    GLECMA_ATOMIC_WIDTHS(GLECMA_ATOMIC_CASE)
+#undef GLECMA_ATOMIC_CASE
+    default: return 0;
+  }
+}
+
+static inline uint64_t glecma_raw_atomic_compare_exchange(const GLECMA_Agent * agent, const GLECMA_Witness * w,
+    size_t position, size_t width, uint64_t expected, uint64_t replacement) {
+  if (!w->shared) {
+    const uint64_t old = glecma_raw_load(agent, w, position, width);
+    if (old == expected) {
+      glecma_raw_store(agent, w, position, width, replacement);
+    }
+    return old;
+  }
+  void * at = glecma_buffer_at(agent, w, position, width);
+  switch (width) {
+#define GLECMA_ATOMIC_CASE(bytes, bits) \
+    case bytes: return grcore_shared_atomic_compare_exchange_u##bits((uint##bits##_t *)at, (uint##bits##_t)expected, \
+        (uint##bits##_t)replacement);
+    GLECMA_ATOMIC_WIDTHS(GLECMA_ATOMIC_CASE)
+#undef GLECMA_ATOMIC_CASE
+    default: return 0;
+  }
+}
+
+/** @brief What Atomics.isLockFree answers (clause 25.4.8). */
+static inline bool glecma_raw_is_lock_free(size_t width) {
+  return grcore_shared_is_lock_free(width);
+}
+
 /** @brief The position an access would really touch: what ::glecma_buffer_at does with a position no check let through,
  *  for the masking test. SIZE_MAX for the pad. */
 GLECMA_INTERNAL_API size_t glecma_buffer_probe(const GLECMA_Agent * agent, const GLECMA_Witness * w, size_t position,

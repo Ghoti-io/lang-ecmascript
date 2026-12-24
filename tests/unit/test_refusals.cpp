@@ -479,7 +479,7 @@ const Program large[] = {
     {"encodeURIComponent('\\u00e9'.repeat(100000)).length;"},
     {"escape('\\u00e9'.repeat(100000)).length;"},
     {"decodeURIComponent('%41'.repeat(100000)).length;"},
-    {"(10n ** 9000n).toLocaleString().length;"},
+    {"(10n ** 60000n).toLocaleString().length;"},
     {"'\\u00e9'.repeat(200000).toUpperCase().length;"},
     {"'e\\u0301'.repeat(100000).normalize('NFC').length;"},
     {"'ab'.repeat(200000).replaceAll('b', 'cde').length;"},

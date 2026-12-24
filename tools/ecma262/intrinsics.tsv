@@ -39,7 +39,7 @@
 %AsyncGeneratorFunction%	ASYNC_GENERATOR_FUNCTION	table	-	M4 s7 done
 %AsyncGeneratorPrototype%	ASYNC_GENERATOR_PROTOTYPE	table	-	M3
 %AsyncIteratorPrototype%	ASYNC_ITERATOR_PROTOTYPE	table	-	M2
-%Atomics%	ATOMICS	table	-	M4 s13
+%Atomics%	ATOMICS	table	-	M4 s13 done
 %BigInt%	BIG_INT	table	-	M2
 %BigInt64Array%	BIG_INT_64_ARRAY	table	-	M4 s11 done
 %BigUint64Array%	BIG_UINT_64_ARRAY	table	-	M4 s11 done

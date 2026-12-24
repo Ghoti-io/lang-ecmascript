@@ -161,6 +161,12 @@ kernel sharedarraybuffer_get_growable	pure	reads its operands and makes one resu
 kernel sharedarraybuffer_get_max_byte_length	pure	reads its operands and makes one result
 kernel sharedarraybuffer_allocate	fresh	a new region and buffer that nothing else holds yet; pages refused are the RangeError
 kernel sharedarraybuffer_grow	last	the answer's handle is made before the region grows; pages refused are the RangeError
+kernel atomics_length	pure	reads its operands and makes one result
+kernel atomics_load	pure	the answer's room is had, and then the element is read
+kernel atomics_store	last	the answer's handle is made before the element is written
+kernel atomics_modify	last	the answer's handle, and its BigInt, are made before the operation, which then fills them
+kernel atomics_compare_exchange	last	the answer's handle, and its BigInt, are made before the operation, which then fills them
+kernel atomics_is_lock_free	pure	reads its operand and makes one result
 kernel buffer_length	pure	reads its operands and makes one result
 kernel buffer_max_length	pure	reads its operands and makes one result
 kernel buffer_same	pure	reads its operands and makes one result

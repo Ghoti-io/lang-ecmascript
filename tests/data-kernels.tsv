@@ -154,6 +154,12 @@ sharedarraybuffer_get_growable	string_pair	1000	200
 sharedarraybuffer_get_max_byte_length	string_pair	1000	200
 sharedarraybuffer_allocate	bytes_allocate	1000000	200
 sharedarraybuffer_grow	bytes_grow	1000000	200
+atomics_length	string_pair	1000	200
+atomics_load	string_pair	1000	200
+atomics_store	string_pair	1000	200
+atomics_modify	string_pair	1000	200
+atomics_compare_exchange	string_pair	1000	200
+atomics_is_lock_free	string_pair	1000	200
 buffer_length	string_pair	1000	200
 buffer_max_length	string_pair	1000	200
 buffer_same	string_pair	1000	200

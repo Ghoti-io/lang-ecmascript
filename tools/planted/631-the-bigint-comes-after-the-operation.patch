@@ -1,0 +1,24 @@
+--- a/src/interp/kernel_atomics.c
++++ b/src/interp/kernel_atomics.c
+@@ -194,13 +194,19 @@
+   }
+   GLECMA_Witness w;
+   size_t position = 0;
+-  GLECMA_KernelStatus status = answer_room(call, kind);
++  GLECMA_KernelStatus status = glecma_kind_is_big(kind) ? GLECMA_KSTATUS_DONE : answer_room(call, kind);
+   if (status == GLECMA_KSTATUS_DONE) {
+     status = place(call, index, &w, &position);
+   }
+   if (status == GLECMA_KSTATUS_DONE) {
+     const uint64_t bits = glecma_value_to_raw(kind, operand(call, 2));
+-    answer(call, kind, glecma_raw_atomic_modify(call->agent, &w, position, w.width, (GLECMA_AtomicOp)op, bits));
++    const uint64_t old = glecma_raw_atomic_modify(call->agent, &w, position, w.width, (GLECMA_AtomicOp)op, bits);
++    if (glecma_kind_is_big(kind)) {
++      status = answer_room(call, kind);
++    }
++    if (status == GLECMA_KSTATUS_DONE) {
++      answer(call, kind, old);
++    }
+   }
+   return status;
+ }

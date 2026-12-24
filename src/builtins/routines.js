@@ -6253,6 +6253,56 @@ function builtin_shared_array_buffer_slice(thisv, newTarget, callee, data, args,
   return made;
 }
 
+// ---- Atomics (clause 25.4) --------------------------------------------------------------------------------------------
+//
+// The array is validated, then the index is converted and compared with the length from before, then the values are converted. The
+// kernel validates the place again, since the conversions may run script, and does the one operation.
+
+// ValidateAtomicAccessOnIntegerTypedArray (clause 25.4.3.3), as the index of an element.
+function _routine_atomics_index(ta, index) {
+  const length = %atomics_length(ta);
+  const i = %Routine("to_index", index);
+  if (i >= length) {
+    %Throw("INDEX_OUT_OF_RANGE");
+  }
+  return i;
+}
+
+// The conversion of a value for the array: ToBigInt, or ToIntegerOrInfinity, which has no -0.
+function _routine_atomics_value(ta, value) {
+  return %typedarray_is_big(ta) ? %Routine("to_bigint", value) : %math_trunc(+value) || 0;
+}
+
+// Atomics.load (clause 25.4.9).
+function builtin_atomics_load(thisv, newTarget, callee, data, args, ta, index) {
+  return %atomics_load(ta, %Routine("atomics_index", ta, index));
+}
+
+// Atomics.store (clause 25.4.11).
+function builtin_atomics_store(thisv, newTarget, callee, data, args, ta, index, value) {
+  const i = %Routine("atomics_index", ta, index);
+  return %atomics_store(ta, i, %Routine("atomics_value", ta, value));
+}
+
+// AtomicReadModifyWrite (clause 25.4.3.14): add, sub, and, or, xor and exchange, which are 0 to 5 in `data`.
+function builtin_atomics_modify(thisv, newTarget, callee, data, args, ta, index, value) {
+  const i = %Routine("atomics_index", ta, index);
+  return %atomics_modify(ta, i, %Routine("atomics_value", ta, value), data);
+}
+
+// Atomics.compareExchange (clause 25.4.6).
+function builtin_atomics_compare_exchange(thisv, newTarget, callee, data, args, ta, index, expected) {
+  const replacement = %Ordinary("ListLength", args) > 3 ? %Ordinary("ListGet", args, 3) : undefined;
+  const i = %Routine("atomics_index", ta, index);
+  const before = %Routine("atomics_value", ta, expected);
+  return %atomics_compare_exchange(ta, i, before, %Routine("atomics_value", ta, replacement));
+}
+
+// Atomics.isLockFree (clause 25.4.8).
+function builtin_atomics_is_lock_free(thisv, newTarget, callee, data, args, size) {
+  return %atomics_is_lock_free(%math_trunc(+size) || 0);
+}
+
 // ---- The typed arrays (clause 23.2) ---------------------------------------------------------------------------------
 //
 // `data` of a constructor is its element type, a number of src/buffer/kinds.def. As with ArrayBuffer, a kernel is given a

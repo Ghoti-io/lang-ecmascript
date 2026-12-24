@@ -243,3 +243,7 @@ GLECMA_DELEGATE(BASE64_LAST_CHUNK, "base64_last_chunk", 1, "image:builtin_uint8_
 GLECMA_DELEGATE(UINT8_ARRAY_OVER, "uint8_array_over", 1, "image:builtin_uint8_array_from_base64")
 GLECMA_DELEGATE(CODEC_COUNTS, "codec_counts", 1, "image:builtin_uint8_array_set_from_base64")
 GLECMA_DELEGATE(SET_RECORD, "set_record", 2, "image:builtin_set_method")
+
+/* What the methods of Atomics share (clause 25.4). */
+GLECMA_DELEGATE(ATOMICS_INDEX, "atomics_index", 2, "image:builtin_atomics_load")
+GLECMA_DELEGATE(ATOMICS_VALUE, "atomics_value", 2, "image:builtin_atomics_store")

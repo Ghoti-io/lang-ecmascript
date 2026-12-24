@@ -234,6 +234,14 @@ GLECMA_KERNEL(buffer_length, glecma_kernel_buffer_length, BOUNDED, NONE, 1, ALLO
 GLECMA_KERNEL(buffer_max_length, glecma_kernel_buffer_max_length, BOUNDED, NONE, 1, ALLOC, OBJECT, NONE)
 GLECMA_KERNEL(buffer_same, glecma_kernel_buffer_same, BOUNDED, NONE, 2, ALLOC, OBJECT, NONE)
 
+/* ---- Atomics (clause 25.4) -------------------------------------------------------------------------------------- */
+GLECMA_KERNEL(atomics_length, glecma_kernel_atomics_length, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(atomics_load, glecma_kernel_atomics_load, BOUNDED, NONE, 2, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(atomics_store, glecma_kernel_atomics_store, BOUNDED, NONE, 3, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(atomics_modify, glecma_kernel_atomics_modify, BOUNDED, NONE, 4, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(atomics_compare_exchange, glecma_kernel_atomics_compare_exchange, BOUNDED, NONE, 4, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(atomics_is_lock_free, glecma_kernel_atomics_is_lock_free, BOUNDED, NONE, 1, ALLOC, NONE, NONE)
+
 /* ---- Typed arrays (clause 23.2) ------------------------------------------------------------------------------- */
 GLECMA_KERNEL(typedarray_get_buffer, glecma_kernel_typedarray_get_buffer, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)
 GLECMA_KERNEL(typedarray_get_byte_length, glecma_kernel_typedarray_get_byte_length, BOUNDED, NONE, 1, THROW | ALLOC, OBJECT, NONE)

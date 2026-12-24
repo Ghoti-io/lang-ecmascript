@@ -5374,6 +5374,22 @@ with more elements is a RangeError, before anything is allocated.
 - *Preventing extensions.* A view of a fixed length over a shared buffer can lose no element, because the buffer never shrinks, so
   it may become non-extensible. Over a resizable ArrayBuffer it may not.
 
+### Atomics
+
+`Atomics` is an ordinary object. A routine validates the array, converts the index and compares it with the length from before, and
+converts the values; then a kernel (`src/interp/kernel_atomics.c`) looks at the array again, since a conversion may have changed
+its buffer, and does one operation.
+
+- *One operation, once.* The handle of the answer, and the BigInt it may be, are made before the operation, and the BigInt is filled
+  afterwards. A call refused memory has therefore changed nothing, and a call that changed something cannot be refused.
+- *The order* is that of one total order of all such operations: each is one sequentially consistent operation of runtime-core
+  on the element. On an ordinary buffer it is a load and a store, because no other agent sees that memory, and storage given by
+  a host need not be aligned.
+- *An element that is there in part.* The 17th edition compares only the position with the length of the buffer, which an element cut by
+  `resize` passes. The kernel asks for the whole element and throws the same RangeError.
+- *A lock.* `Atomics.isLockFree(8)` is false where eight bytes take a lock (32-bit PowerPC). The narrower operations do not take
+  it; the memory model promises nothing about a race between operations of different widths.
+
 ### Typed arrays in script
 
 The twelve constructors are one unit, `builtin_typed_array_constructor`, whose `data` is the element type. `src/buffer/kinds.def` is the

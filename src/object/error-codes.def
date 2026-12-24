@@ -191,3 +191,4 @@ GLECMA_ECODE(REGISTRY_HOLDS_TARGET, 0x50C, TYPE, "the target and the held value 
 GLECMA_ECODE(SHARED_MEMORY, 0x50D, TYPE, "the host has not allowed shared memory here")
 GLECMA_ECODE(SHARED_BUFFER_SHRINK, 0x50E, RANGE, "a shared buffer cannot be made shorter")
 GLECMA_ECODE(SHARED_BUFFER_SPECIES, 0x50F, TYPE, "the species constructor's buffer is too short, or the same memory")
+GLECMA_ECODE(ATOMICS_ARRAY, 0x510, TYPE, "a typed array of integers is required")

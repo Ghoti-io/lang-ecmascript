@@ -1,0 +1,11 @@
+--- a/src/buffer/element.h
++++ b/src/buffer/element.h
+@@ -346,7 +346,7 @@
+ 
+ static inline uint64_t glecma_raw_atomic_compare_exchange(const GLECMA_Agent * agent, const GLECMA_Witness * w,
+     size_t position, size_t width, uint64_t expected, uint64_t replacement) {
+-  if (!w->shared) {
++  if (width != 0) {
+     const uint64_t old = glecma_raw_load(agent, w, position, width);
+     if (old == expected) {
+       glecma_raw_store(agent, w, position, width, replacement);
