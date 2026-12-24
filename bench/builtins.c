@@ -63,6 +63,10 @@ static uint64_t gc_threshold = UINT64_C(1) << 40;
 
 static bool smoke = false;
 
+static void share(GRCORE_Options * options) {
+  (void)grcore_options_set_capabilities(options, GRCORE_CAPABILITY_SHARED_MEMORY);
+}
+
 static int repeats(void) {
   return smoke ? 1 : MEASURE_REPEATS;
 }
@@ -74,7 +78,7 @@ static MeasureFigure measure_script(const char * text, int64_t n, bool general_o
   for (int r = 0; r < repeats(); r++) {
     MeasureWorld w;
     GLECMA_Agent * agent = NULL;
-    measure_world_open(&w, gc_threshold);
+    measure_world_open_tuned(&w, gc_threshold, share);
     if (glecma_agent_attach(w.ctx, NULL, &agent) != GLECMA_OK || glecma_scope_open(agent, NULL) != GLECMA_OK) {
       measure_setup_failed("an agent");
     }
@@ -351,6 +355,20 @@ int main(int argc, char ** argv) {
     snprintf(name, sizeof(name), "write of %s", kinds[i]);
     report_one("typed array", name, setup, big ? "(a[i & 63] = 7n)" : "(a[i & 63] = i)", n);
   }
+  for (size_t i = 0; i < 9; i++) { // the integers; Uint8Clamped has no atomic operations
+    if (i == 2) {
+      continue;
+    }
+    char name[48], setup[96];
+    const bool big = strncmp(kinds[i], "Big", 3) == 0;
+    snprintf(setup, sizeof(setup), "var a = new %sArray(new SharedArrayBuffer(512));", kinds[i]);
+    snprintf(name, sizeof(name), "load of %s", kinds[i]);
+    report_one("Atomics", name, setup, "Atomics.load(a, i & 63)", n);
+    snprintf(name, sizeof(name), "add to %s", kinds[i]);
+    report_one("Atomics", name, setup, big ? "Atomics.add(a, i & 63, 7n)" : "Atomics.add(a, i & 63, 7)", n);
+  }
+  report_one("Atomics", "add to Int32, not shared", "var a = new Int32Array(64);", "Atomics.add(a, i & 63, 7)", n);
+  report_one("Atomics", "notify with nobody waiting", "var a = new Int32Array(new SharedArrayBuffer(512));", "Atomics.notify(a, i & 63)", n);
   const char * view = "var v = new DataView(new ArrayBuffer(64));";
   report_two("DataView", "getUint8", view, "v.getUint8(i & 31)", n);
   report_two("DataView", "getFloat64, little-endian", view, "v.getFloat64(i & 31, true)", n);

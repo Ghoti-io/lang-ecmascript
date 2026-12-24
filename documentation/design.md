@@ -1804,7 +1804,7 @@ with the Module goal.
 (`tests/t262/t262_exec.c`, test-only code outside `src/`). The host makes a fresh world and realm per pair (every
 extension off and the feature set empty, so the score is the edition's; `--extensions on` leaves the default realm), installs
 `print` and `$262`'s `global`, `gc`, `evalScript`, `createRealm`, `IsHTMLDDA` (a host object with the Annex B.3.6 flag) and
-`detachArrayBuffer`, and runs the harness files and the test as one script through the engine's entry function. It
+`detachArrayBuffer` and `agent`, and runs the harness files and the test as one script through the engine's entry function. It
 reaches the engine only through the run, the uncaught exception of the agent's slot and the job mechanisms. A pair ends in one
 of three answers:
 
@@ -1831,6 +1831,21 @@ file is read into with a given text before the read, and tests without the words
 matters to the memory, while tests that have them (at their very end, or after a NUL) must be found. It also holds every ledger
 row and exclusion with one of these causes against its files: one whose file has none of the words fails. Planted defects 725 and
 726 are a host that searches past the text and a check that does not look.
+
+**The agents of the test host** (`$262.agent`, `tests/t262/t262_agents.h`) are real ones: each has a thread, a context and a heap of its
+own, in the cluster of its pair. What passes between them is the block under a SharedArrayBuffer, a number and strings, kept
+outside every heap under one mutex, and no call of the engine is made with it held.
+
+- An agent runs its script and then the pump, until nothing is left that could run. A broadcast is posted to its port as a request;
+  its function is then called in a run of its own, so an exception in it is seen, which one that escapes a job is not. `leaving` only ends the waiting for it, because it may still have a promise to settle.
+- The main agent of an asynchronous test pumps too, for it may wait for a promise that another agent's notify settles.
+- A test with the flag `CanBlockIsFalse` gets a main agent without the right to block. The others may always block.
+- `setTimeout` is there for the tests whose helper file wants one, and only for them, so that no other test can come to depend on it.
+  Without it the helper would read `Date` in a loop of promises. A timer's function is a run of its own too, and the pump returns to
+  the host when the next is due.
+- A pair that has done no work for two minutes is ended and is a failure: every thread of it waits for what will not come. So is a pair
+  that is not over two minutes after its first agent was started, since an agent may wait in a loop (twenty minutes with the collector
+  at every allocation), and one whose agent throws. A script without agents that works for longer is left to finish.
 
 ### The built-ins score
 

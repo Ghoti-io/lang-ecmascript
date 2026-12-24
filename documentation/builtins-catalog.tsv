@@ -29,4 +29,4 @@ TA	%TypedArray%, the twelve constructors, Uint8Array base64/hex	23.2, 23.3	Typed
 DV	DataView	25.3	DataView	done	dataview_get_buffer,dataview_get_byte_length,dataview_get_byte_offset	11
 D	Date, Annex B getYear/setYear/toGMTString	21.4, B.2.3	Date; annexB: Date	pending		12
 SB	SharedArrayBuffer (growable)	25.2	SharedArrayBuffer	done	sharedarraybuffer_get_byte_length,sharedarraybuffer_get_growable,sharedarraybuffer_get_max_byte_length	13
-AT	Atomics (incl. waitAsync; no pause, which is not in this edition)	25.4	Atomics	started		13
+AT	Atomics (incl. waitAsync; no pause, which is not in this edition)	25.4	Atomics	done		13

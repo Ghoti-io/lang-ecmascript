@@ -608,7 +608,7 @@
 586|an-ended-call-leaves-its-joins|the frames a budget of a nested call unwinds leave their joins on the list: the array is the empty String to the next join|586-an-ended-call-leaves-its-joins.patch|test-quiet
 587|a-sort-writes-a-single-element|sort of an array of one element reads and writes it, so a frozen one is a TypeError|587-a-sort-writes-a-single-element.patch|test-quiet
 725|the-host-searches-past-the-text|The test host reads a file without ending it and searches it with strstr, so it finds import( in what the memory held before and leaves the test out|725-the-host-searches-past-the-text.patch|check-test262-host
-726|a-ledger-cause-is-not-looked-up|A ledger row that blames import() or $262.agent is not held against the text of its file|726-a-ledger-cause-is-not-looked-up.patch|check-test262-host
+726|a-ledger-cause-is-not-looked-up|A ledger row that blames import() is not held against the text of its file|726-a-ledger-cause-is-not-looked-up.patch|check-test262-host
 599|the-hold-goes-before-the-block|the last release gives the group's hold back before it frees the block, so the group may be destroyed under it|599-the-hold-goes-before-the-block.patch|test-quiet
 600|a-refused-adoption-loses-the-charge|a block whose adoption the budget refuses is charged to nobody|600-a-refused-adoption-loses-the-charge.patch|test-quiet
 607|a-resize-skips-the-hosts-table|a host's block is resized in place without its own resize being asked|607-a-resize-skips-the-hosts-table.patch|test-quiet
@@ -751,3 +751,4 @@
 788|a-pump-with-no-time-looks-at-nothing|a pump whose time is up returns without looking at the requests, so a host that never waits is never told|788-a-pump-with-no-time-looks-at-nothing.patch|test-quiet
 789|a-request-met-in-a-job-is-slept-on|the pump waits though a poll inside a job has spent the host's request|789-a-request-met-in-a-job-is-slept-on.patch|test-quiet
 793|a-pending-wait-lets-its-buffer-go|a pending asynchronous wait does not hold its buffer, so a heap with one can be taken as an image that loses it|793-a-pending-wait-lets-its-buffer-go.patch|test-quiet
+790|work-is-taken-for-waiting|the test host ends a script that has worked for as long as a pair may wait|790-work-is-taken-for-waiting.patch|check-test262-host

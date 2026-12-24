@@ -196,8 +196,6 @@ class Catalog:
 def pending_cause(catalog, name, observed_cause):
     """(owner, cause) of a pair that does not pass. `owner` is 'M4 s<n>' or 'M5 s3'; `cause` is the ledger text, which
     names the milestone and the story that supplies what the pair lacks."""
-    if observed_cause.startswith("host: $262.agent"):
-        return "M4 s13", "M4 s13 ($262.agent)"
     if observed_cause.startswith(("module resolution", "import() and import.meta")):
         return "M5 s3", "M5 s3 (module loading and import())"
     m = re.match(r"outside the table: ([A-Za-z_$][\w$]*)", observed_cause)
@@ -620,7 +618,6 @@ def selftest():
             (pending_cause(c, "test/built-ins/Array/prototype/map/a.js", "outside the table: Math.pow")[1], "M4 s4 (Math)"),
             (pending_cause(c, "test/built-ins/Array/prototype/map/a.js", "outside the table: arr.reduce")[1], "M4 s6 (Array)"),
             (pending_cause(c, "test/built-ins/Array/prototype/map/a.js", "not built: IntrinsicUnsupported")[1], "M4 s6 (Array)"),
-            (pending_cause(c, "test/built-ins/Array/a.js", "host: $262.agent")[1], "M4 s13 ($262.agent)"),
             (pending_cause(c, "test/built-ins/Array/a.js", "module resolution (M5)")[1], "M5 s3 (module loading and import())"),
             (c.in_commit_scope("test/built-ins/Array/a.js"), True),
             (c.in_commit_scope("test/built-ins/Math/a.js"), False),

@@ -44,7 +44,8 @@
  * getter, a coercion, an iterator step or a callback passed to a built-in is paused at and the answer must not change.
  *
  * The host's `$262` (INTERPRETING.md; the members the command-line host of the public API will have): `createRealm`,
- * `evalScript`, `gc`, `global`, `detachArrayBuffer` and `IsHTMLDDA`, a callable object with the [[IsHTMLDDA]] slot of Annex B.3.6 whose call answers null. `$262.agent` arrives with the agents' story.
+ * `evalScript`, `gc`, `global`, `detachArrayBuffer` and `IsHTMLDDA`, a callable object with the [[IsHTMLDDA]] slot of Annex B.3.6 whose call answers null; and `agent` (t262_agents.h), whose agents
+ * run on threads of their own. A pair that waits for two minutes, or whose agents take as long, is ended (`GLECMA_TEST_PAIR_SECONDS` says otherwise).
  * `--extensions off` (the default) makes every realm without the extensions of src/realm/extensions.def, the
  * edition score; `--extensions on` leaves them on, the default-on run printed beside it.
  */
@@ -54,9 +55,13 @@
 #include <ghoti.io/lang-ecmascript/lang-ecmascript.h>
 
 #include "agent/agent.h"
+#include "bigint/bigint.h"
+#include "buffer/block.h"
 #include "compile/compile.h"
 #include "heap/heap.h"
+#include "interp/convert.h"
 #include "interp/interp.h"
+#include "interp/jobs.h"
 #include "key/key.h"
 #include "object/buffer_object.h"
 #include "object/function.h"
@@ -69,6 +74,10 @@
 #include "unit/records.h"
 #include "unit/unit.h"
 
+#include <ghoti.io/cutil/clock.h>
+#include <ghoti.io/cutil/cond.h>
+#include <ghoti.io/cutil/mutex.h>
+#include <ghoti.io/cutil/thread.h>
 #include <ghoti.io/runtime-core/a/stack.h>
 #include <ghoti.io/runtime-core/b/budget.h>
 #include <ghoti.io/runtime-core/b/context.h>
@@ -76,6 +85,8 @@
 #include <ghoti.io/runtime-core/b/options.h>
 #include <ghoti.io/runtime-core/b/key.h>
 #include <ghoti.io/runtime-core/b/poll.h>
+#include <ghoti.io/runtime-core/b/region.h>
+#include <ghoti.io/runtime-core/b/request.h>
 #include <ghoti.io/runtime-core/b/run.h>
 #include <ghoti.io/runtime-heap/heap.h>
 #include <ghoti.io/runtime-heap/options.h>
@@ -85,32 +96,58 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static bool torture = false;
 // The extensions the realms of a run have on: none (the edition score), or all of them (the default-on run).
 static bool extensions_on = false;
 
+typedef struct Cluster Cluster;
+
+#define MAX_TIMERS 64
+
 typedef struct {
-  GRCORE_Group * group;
+  GRCORE_Group * group; // the pair's own world alone has it to destroy
   GRCORE_Context * ctx;
   GRHEAP_Heap * heap;
   GLECMA_Agent * agent;
+  Cluster * cluster;
+  struct Peer * peer; // NULL for the pair's own world
+  GLECMA_Handle realm;
+  GLECMA_Handle callback; // an agent's: the slot of the function that waits for a broadcast
+  GLECMA_Unit * unit;     // an agent's
+  uint64_t polls_seen;
+  GLECMA_Pump * pump; // the one that runs
+  // The timers of `setTimeout`: a slot each for the function, and beside it when to call it. Those of one time are called in the
+  // order in which they were set.
+  GLECMA_Handle timers;
+  struct {
+    int64_t at; // on glecma_agent_now's clock
+    uint64_t order; // 0 for a free one
+  } timer[MAX_TIMERS];
+  uint64_t timers_set;
 } World;
+
+#define MAX_PEERS 32
+
+// The world whose agent runs on this thread.
+static _Thread_local World * current_world = NULL;
 
 // A run's budgets: fuel for about a minute of the loop, and memory enough for any test.
 #define FUEL_BUDGET UINT64_C(4000000000)
 #define MEMORY_BUDGET (UINT64_C(1) << 31)
 
-static bool world_open(World * w) {
+// A world in the cluster `group`, or in one of its own for NULL.
+static bool world_open(World * w, GRCORE_Group * group, bool may_block) {
   memset(w, 0, sizeof(*w));
   GRCORE_Options * o = NULL;
-  if (grcore_group_create(NULL, NULL, &w->group) != GRCORE_OK || grcore_options_create(NULL, &o) != GRCORE_OK) {
+  if ((group == NULL && grcore_group_create(NULL, NULL, &w->group) != GRCORE_OK) || grcore_options_create(NULL, &o) != GRCORE_OK) {
     return false;
   }
   (void)grcore_options_set_fuel(o, FUEL_BUDGET);
   (void)grcore_options_set_memory_bytes(o, MEMORY_BUDGET);
-  (void)grcore_options_set_capabilities(o, GRCORE_CAPABILITY_SHARED_MEMORY);
-  if (grcore_context_create(w->group, o, &w->ctx) != GRCORE_OK) {
+  (void)grcore_options_set_capabilities(o, may_block ? GRCORE_CAPABILITIES_ALL : GRCORE_CAPABILITY_SHARED_MEMORY);
+  if (grcore_context_create(group != NULL ? group : w->group, o, &w->ctx) != GRCORE_OK) {
     return false;
   }
   grcore_options_destroy(o);
@@ -179,14 +216,15 @@ static GLECMA_Result native_print(GLECMA_Agent * agent, GLECMA_Handle callee, GL
   if (glecma_slots_get(agent, arguments, 0, &v) == GLECMA_OK && glecma_value_is_string(v)) {
     char line[VERDICT_LENGTH];
     text_of_string(v, line, sizeof(line));
-    if (strncmp(line, "Test262:Async", 13) == 0 && async_verdict[0] == '\0') {
+    if (strncmp(line, "Test262:Async", 13) == 0 && async_verdict[0] == '\0' && current_world->peer == NULL) {
       memcpy(async_verdict, line, sizeof(async_verdict));
+      if (current_world->pump != NULL) {
+        current_world->pump->until_ns = INT64_MIN; // the pair is over when the jobs are done, whatever else it waits for
+      }
     }
   }
   return glecma_done_value(agent, out, GLECMA_UNDEFINED, failure);
 }
-
-static World * current_world = NULL;
 
 static GLECMA_Result native_gc(GLECMA_Agent * agent, GLECMA_Handle callee, GLECMA_Handle this_value,
     GLECMA_Handle arguments, GLECMA_Outcome * out, GLECMA_Failure * failure) {
@@ -251,6 +289,7 @@ static const GLECMA_Native print_entry = {sizeof(GLECMA_Native), 1, "print", nat
 static const GLECMA_Native gc_entry = {sizeof(GLECMA_Native), 0, "gc", native_gc};
 
 static bool install_host(GLECMA_Agent * agent, GLECMA_Handle realm);
+static bool install_agents(GLECMA_Agent * agent, GLECMA_Handle object_proto, GLECMA_Handle function_proto, GLECMA_Handle host);
 
 // The UTF-8 of a string's code units (a lone surrogate as U+FFFD), in a buffer the caller frees.
 static char * utf8_of_string(GLECMA_Value s, size_t * length) {
@@ -420,30 +459,31 @@ static const GLECMA_Native eval_script_entry = {sizeof(GLECMA_Native), 1, "evalS
 static const GLECMA_Native create_realm_entry = {sizeof(GLECMA_Native), 0, "createRealm", native_create_realm};
 
 static bool install_host(GLECMA_Agent * agent, GLECMA_Handle realm) {
-  GLECMA_Handle global, object_proto, host, fn;
+  GLECMA_Handle global, object_proto, function_proto, host, fn;
   if (glecma_realm_global_object(agent, realm, &global, NULL) != GLECMA_OK ||
       glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, &object_proto, NULL, NULL) != GLECMA_OK ||
+      glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &function_proto, NULL, NULL) != GLECMA_OK ||
       glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, object_proto, &host, NULL) != GLECMA_OK) {
     return false;
   }
-  if (glecma_native_function_new(agent, &print_entry, GLECMA_NO_HANDLE, &fn, NULL) != GLECMA_OK ||
+  if (glecma_native_function_new(agent, &print_entry, function_proto, &fn, NULL) != GLECMA_OK ||
       !define_data(agent, global, "print", fn)) {
     return false;
   }
-  if (glecma_native_function_new(agent, &gc_entry, GLECMA_NO_HANDLE, &fn, NULL) != GLECMA_OK ||
+  if (glecma_native_function_new(agent, &gc_entry, function_proto, &fn, NULL) != GLECMA_OK ||
       !define_data(agent, host, "gc", fn)) {
     return false;
   }
-  if (glecma_native_function_new(agent, &eval_script_entry, GLECMA_NO_HANDLE, &fn, NULL) != GLECMA_OK ||
+  if (glecma_native_function_new(agent, &eval_script_entry, function_proto, &fn, NULL) != GLECMA_OK ||
       glecma_islot_set(agent, fn, GLECMA_ISLOT_CAPTURE_0, realm, NULL) != GLECMA_OK ||
       !define_data(agent, host, "evalScript", fn)) {
     return false;
   }
-  if (glecma_native_function_new(agent, &create_realm_entry, GLECMA_NO_HANDLE, &fn, NULL) != GLECMA_OK ||
+  if (glecma_native_function_new(agent, &create_realm_entry, function_proto, &fn, NULL) != GLECMA_OK ||
       !define_data(agent, host, "createRealm", fn)) {
     return false;
   }
-  if (glecma_native_function_new(agent, &detach_entry, GLECMA_NO_HANDLE, &fn, NULL) != GLECMA_OK ||
+  if (glecma_native_function_new(agent, &detach_entry, function_proto, &fn, NULL) != GLECMA_OK ||
       !define_data(agent, host, "detachArrayBuffer", fn)) {
     return false;
   }
@@ -456,7 +496,7 @@ static bool install_host(GLECMA_Agent * agent, GLECMA_Handle realm) {
       return false;
     }
   }
-  return define_data(agent, host, "global", global) && define_data(agent, global, "$262", host);
+  return install_agents(agent, object_proto, function_proto, host) && define_data(agent, host, "global", global) && define_data(agent, global, "$262", host);
 }
 
 // ---- Reading what a run ended with -----------------------------------------------------------------------------
@@ -522,14 +562,12 @@ static void thrown_message(GLECMA_Agent * agent, GLECMA_Value v, char * out, siz
 
 // ---- Pausing at the polls ---------------------------------------------------------------------------------------
 
-static uint64_t pause_every = 0;
-static uint64_t polls_seen = 0;
+static uint64_t pause_every = 0; // set once, before any thread
 
 static void pause_poll(GRCORE_Context * context, void * value, GRCORE_PollCall * call) {
   (void)context;
-  (void)value;
-  polls_seen++;
-  if (pause_every != 0 && polls_seen % pause_every == 0) {
+  World * w = value;
+  if (++w->polls_seen % pause_every == 0) {
     (void)grcore_pollcall_vote(call, GRCORE_VERDICT_PAUSE);
   }
 }
@@ -538,22 +576,31 @@ static const GRCORE_Key pause_key = GRCORE_KEY_INIT("t262 pause", GRCORE_CARDINA
     pause_poll, NULL, NULL, NULL, NULL);
 
 // Registers the key that pauses a run, when the environment asks for it.
-static bool pause_install(GLECMA_Agent * agent, GRCORE_Context * context) {
-  const char * every = getenv("GLECMA_TEST_PAUSE_EVERY");
-  pause_every = every != NULL ? strtoull(every, NULL, 10) : 0;
-  polls_seen = 0;
+static bool pause_install(World * w) {
   if (pause_every == 0) {
     return true;
   }
   GRCORE_RequestKind kind;
   GRCORE_Port * port = NULL;
-  if (glecma_interp_setup(agent, NULL) != GLECMA_OK || grcore_context_request_kind(context, &pause_key, &kind) != GRCORE_OK ||
-      grcore_context_port(context, &port) != GRCORE_OK ||
-      grcore_context_register(context, &pause_key, &polls_seen) != GRCORE_OK || grcore_port_post(port, kind) != GRCORE_OK) {
+  if (glecma_interp_setup(w->agent, NULL) != GLECMA_OK || grcore_context_request_kind(w->ctx, &pause_key, &kind) != GRCORE_OK ||
+      grcore_context_port(w->ctx, &port) != GRCORE_OK ||
+      grcore_context_register(w->ctx, &pause_key, w) != GRCORE_OK || grcore_port_post(port, kind) != GRCORE_OK) {
     return false;
   }
   grcore_port_release(port);
   return true;
+}
+
+/* Runs an entry function to its end, whatever pauses it. */
+static GRCORE_Result run_through(World * w, GRCORE_EntryFn entry, void * user, GRCORE_Outcome * outcome) {
+  GRCORE_Result r = grcore_run(w->ctx, entry, user, outcome);
+  // The fuel bounds a run that goes on. This bounds one that pauses again and again and gets nowhere, and is far above what
+  // the longest script takes when it pauses at every poll.
+  uint64_t pauses = 0;
+  while (r == GRCORE_OK && *outcome == GRCORE_OUTCOME_PAUSED && pauses++ < 100000000) {
+    r = grcore_resume(w->ctx, outcome);
+  }
+  return r;
 }
 
 // ---- One pair ---------------------------------------------------------------------------------------------------
@@ -641,16 +688,7 @@ static void answer(const char * kind, const char * detail) {
   puts(line);
 }
 
-// The host members a test names that this host does not provide: the pair is pending on them, never run.
-static const char * missing_host_member(const char * text, size_t length) {
-  static const char * const members[] = {"$262.agent"};
-  for (size_t i = 0; i < sizeof(members) / sizeof(members[0]); i++) {
-    if (mentions(text, length, members[i])) {
-      return members[i];
-    }
-  }
-  return NULL;
-}
+#include "t262_agents.h"
 
 /* Whether the promise a run answered with is rejected, and why. */
 static bool promise_rejection(GLECMA_Agent * agent, GLECMA_Value * out_reason) {
@@ -676,19 +714,12 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
     free(test);
     return;
   }
-  const char * host_member = missing_host_member(test, length);
-  if (host_member != NULL) {
-    char cause[120];
-    snprintf(cause, sizeof(cause), "host: %s", host_member);
-    answer("PENDING", cause);
-    free(test);
-    return;
-  }
   if (mentions(test, length, "import(") || mentions(test, length, "import.meta")) {
     answer("PENDING", "import() and import.meta (M5)");
     free(test);
     return;
   }
+  const bool timed = strstr(includes, "atomicsHelper.js") != NULL;
   Buffer script = {NULL, 0, 0};
   if (strict) {
     append(&script, "\"use strict\";\n", 14);
@@ -739,24 +770,26 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
   }
   async_verdict[0] = '\0';
   World w;
+  Cluster cluster;
   current_world = &w;
-  if (!world_open(&w)) {
+  if (!world_open(&w, NULL, strstr(flags, "CanBlockIsFalse") == NULL)) {
     answer("FAIL", "the world could not be made");
     glecma_tree_destroy(tree);
     glecma_source_release(source);
     world_close(&w);
     return;
   }
+  const bool clustered = cluster_open(&cluster, &w);
   GLECMA_Agent * agent = w.agent;
   GLECMA_Handle realm = GLECMA_NO_HANDLE, record = GLECMA_NO_HANDLE, global = GLECMA_NO_HANDLE;
   GLECMA_Unit * unit = NULL;
   GLECMA_Failure failure = GLECMA_FAILURE_INIT;
   char detail[300];
   detail[0] = '\0';
-  if (glecma_scope_open(agent, NULL) != GLECMA_OK ||
+  if (!clustered || glecma_scope_open(agent, NULL) != GLECMA_OK ||
       create_realm(agent, &realm) != GLECMA_OK ||
       glecma_realm_set_current(agent, realm, NULL) != GLECMA_OK || !install_host(agent, realm) ||
-      glecma_realm_global_object(agent, realm, &global, NULL) != GLECMA_OK) {
+      glecma_realm_global_object(agent, realm, &global, NULL) != GLECMA_OK || (timed && !timers_install(&w, realm, global))) {
     answer("FAIL", "the realm could not be made");
     goto done;
   }
@@ -787,16 +820,13 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
   }
   {
     GRCORE_Outcome outcome = GRCORE_OUTCOME_FINISHED;
-    if (!pause_install(agent, w.ctx)) {
+    if (!pause_install(&w)) {
       answer("FAIL", "the pause key could not be registered");
       goto done;
     }
-    GRCORE_Result r = grcore_run(w.ctx, glecma_agent_entry, agent, &outcome);
-    // The fuel bounds a run that goes on. This bounds one that pauses again and again and gets nowhere, and is far above what
-    // the longest script takes when it pauses at every poll.
-    uint64_t pauses = 0;
-    while (r == GRCORE_OK && outcome == GRCORE_OUTCOME_PAUSED && pauses++ < 100000000) {
-      r = grcore_resume(w.ctx, &outcome);
+    GRCORE_Result r = run_through(&w, glecma_agent_entry, agent, &outcome);
+    if (r == GRCORE_OK && outcome == GRCORE_OUTCOME_FINISHED && is_async && async_verdict[0] == '\0') {
+      r = pump_pair(&w, &outcome);
     }
     bool runtime_negative = strncmp(negative, "runtime:", 8) == 0;
     /* A module that awaits answers with its promise, which the host reads: a rejection is the module's throw. */
@@ -845,6 +875,8 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
       const char * what = glecma_interp_unsupported_what(agent);
       snprintf(detail, sizeof(detail), "not built: %s", what != NULL ? what : "?");
       answer("PENDING", detail);
+    } else if (r == GRCORE_ERR_LIMIT && cluster_failure(&cluster, detail, sizeof(detail))) {
+      answer("FAIL", detail);
     } else {
       snprintf(detail, sizeof(detail), "the run ended %d outcome %d reason %d", (int)r, (int)outcome,
           (int)glecma_interp_reason(agent));
@@ -852,6 +884,7 @@ static void run_pair(char * mode, char * path, char * includes, char * flags, ch
     }
   }
 done:
+  cluster_close(&cluster);
   glecma_unit_release(unit);
   glecma_tree_destroy(tree);
   glecma_source_release(source);
@@ -860,6 +893,8 @@ done:
 }
 
 int main(int argc, char ** argv) {
+  const char * every = getenv("GLECMA_TEST_PAUSE_EVERY");
+  pause_every = every != NULL ? strtoull(every, NULL, 10) : 0;
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--torture") == 0) {
       torture = true;

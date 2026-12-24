@@ -921,15 +921,15 @@ def run_exec_driver(driver, lines, env_extra=None, extra_args=()):
 def selftest_host(driver):
     """The test host reads a text to its end and no further. Its --leftover fills the memory a file is read into before the
     read, so what a search past the end would find is there each time and not by the chance of what was freed."""
-    import_cause, agent_cause = "PENDING import() and import.meta (M5)", "PENDING host: $262.agent"
+    import_cause = "PENDING import() and import.meta (M5)"
     full = b"//" + b"x" * ((1 << 16) - 3) + b"\n"
-    cases = [("import( ", b"1 == 1;\n", "PASS"), ("import.meta ", b"1 == 1;\n", "PASS"), ("$262.agent ", b"1 == 1;\n", "PASS"),
+    cases = [("import( ", b"1 == 1;\n", "PASS"), ("import.meta ", b"1 == 1;\n", "PASS"),
              ("(", b"1 == 1; // import", "PASS"), ("import( ", b"", "PASS"),
              # as long as the memory first asked for, one byte less, and past it
              ("import( ", full, "PASS"), ("import( ", full[:2] + full[3:], "PASS"), ("import( ", full + b"1 == 1;\n", "PASS"),
              # and a text that has the word is found to have it: at its very end, after a NUL, past the first memory
              ("x", b"1 == 1; // import(", import_cause), ("x", b"/*\0*/ import('x');\n", import_cause),
-             ("x", full + b"import.meta", import_cause), ("x", b"/*\0*/ $262.agent;\n", agent_cause)]
+             ("x", full + b"import.meta", import_cause)]
     with tempfile.TemporaryDirectory() as d:
         for i, (left, text, want) in enumerate(cases):
             path = os.path.join(d, "t%d.js" % i)
@@ -939,12 +939,24 @@ def selftest_host(driver):
             if got != [want]:
                 fail("the test host answered %r for %r%s with %r left in its memory, which should be %r" % (
                     got, text[:24], "..." if len(text) > 24 else "", left, want))
-    return len(cases)
+        # With a second for a pair: work is not cut short, and a wait for what will not come is, asleep or in a loop.
+        late = "FAIL the pair and its agents were not over in time"
+        agents = [("var t = $262.agent.monotonicNow(); while ($262.agent.monotonicNow() - t < 2500);", "PASS"),
+                  ("Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);", late),
+                  ("$262.agent.start('1;'); while ($262.agent.getReport() === null);", late),
+                  ("$262.agent.start('throw 1;'); while ($262.agent.getReport() === null);", "FAIL an agent's script threw")]
+        for text, want in agents:
+            path = os.path.join(d, "agents.js")
+            with open(path, "w") as f:
+                f.write(text)
+            got = run_exec_driver(driver, ["\t".join(("sloppy", path, "-", "-", "-"))], {"GLECMA_TEST_PAIR_SECONDS": "1"})
+            if got != [want]:
+                fail("the test host answered %r for %r with a second for the pair, which should be %r" % (got, text, want))
+    return len(cases) + len(agents)
 
 
 # The causes that say what a test's own text names: a row with one is false for a file that does not have the text.
-TEXT_CAUSES = (("import() and import.meta", ("import(", "import.meta"), False), ("host: $262.agent", ("$262.agent",), False),
-               ("M4 s13 ($262.agent)", ("$262.agent",), False), ("M5 s3 (module loading", ("import(", "import.meta"), True),
+TEXT_CAUSES = (("import() and import.meta", ("import(", "import.meta"), False), ("M5 s3 (module loading", ("import(", "import.meta"), True),
                ("needs module loading or import()", ("import(", "import.meta"), True))
 MODULE_FLAG = re.compile(r"^\s*flags:.*\bmodule\b", re.M)
 
@@ -971,13 +983,13 @@ def selftest_unfounded():
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, "t"))
         for name, text in (("a.js", "import('x');"), ("b.js", "import.meta;"), ("c.js", "1 == 1;"), ("m.js", "/*---\nflags: [module]\n---*/"),
-                           ("g.js", "$262.agent;"), ("unscored.js", "")):
+                           ("g.js", "gc();"), ("unscored.js", "")):
             with open(os.path.join(d, "t", name), "w") as f:
                 f.write(text)
-        late, agent, module = "import() and import.meta (M5)", "host: $262.agent", "M5 s3 (module loading and import())"
-        rows = [(1, "t/a.js", late), (2, "t/b.js", late), (3, "t/c.js", late), (4, "t/", late), (5, "t/g.js", agent), (6, "t/a.js", agent),
+        late, module = "import() and import.meta (M5)", "M5 s3 (module loading and import())"
+        rows = [(1, "t/a.js", late), (2, "t/b.js", late), (3, "t/c.js", late), (4, "t/", late),
                 (7, "t/m.js", module), (8, "t/c.js", module), (9, "t/c.js", "not built: RegExpLiteral"), (10, "t/gone.js", late)]
-        want = [(3, "t/c.js"), (4, "t/c.js"), (4, "t/g.js"), (4, "t/m.js"), (6, "t/a.js"), (8, "t/c.js"), (10, "t/gone.js")]
+        want = [(3, "t/c.js"), (4, "t/c.js"), (4, "t/g.js"), (4, "t/m.js"), (8, "t/c.js"), (10, "t/gone.js")]
         got = unfounded_rows(d, rows, {"t/%s.js" % n for n in "abcmg"})
         if got != want:
             fail("the check of the causes a text shows answered %r, which should be %r" % (got, want))

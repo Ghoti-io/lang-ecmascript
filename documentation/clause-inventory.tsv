@@ -28,7 +28,7 @@
 9.4	M3 s2	tests/unit/test_run.cpp	unit	execution contexts, the running context and the active function
 9.5	M4 s8	tests/unit/test_promise.cpp	unit	jobs and the host operations that enqueue, call and report them, and the drain
 9.6	M2 s8	tests/unit/test_agent.cpp	unit	agents
-9.7	M4 s13	-	test262-only	agent clusters: shared memory is M4 s13
+9.7	M4 s13	tests/unit/test_wait.cpp	unit	agent clusters: agents on threads of their own that share memory, and the right to block
 9.8	M4 s13	-	test262-only	forward progress rests on test262 and the host's scheduling: M4 s13 and M5 s7
 9.9	M4 s9	-	test262-only	weak reference targets
 9.10	M4 s8	tests/unit/test_promise.cpp	unit	ClearKeptObjects at the end of the script and of each job; what fills the list is WeakRef (M4 s9)

@@ -1,0 +1,11 @@
+--- a/tests/t262/t262_agents.h
++++ b/tests/t262/t262_agents.h
+@@ -113,7 +113,7 @@
+     const int64_t now = gcu_clock_monotonic_ms();
+     if (now - looked >= slice) {
+       const int64_t w = work_done();
+-      if (w - work > (now - looked) / 100) { // more than the watchdog itself takes
++      if (w < work) {
+         busy = now;
+       }
+       looked = now;

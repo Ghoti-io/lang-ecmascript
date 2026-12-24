@@ -20,7 +20,9 @@
 
 A case is a program of a few steps: views of every element type are made over a buffer at random offsets, some of a fixed length and
 some that follow the buffer, and each step calls a method of a view, of DataView or of the buffer, reads or writes an element, or
-resizes or detaches the buffer; also from inside a conversion, a callback, a comparator or a species constructor. A case answers what
+resizes or detaches the buffer; also from inside a conversion, a callback, a comparator or a species constructor. In some the buffer is
+a SharedArrayBuffer, which grows and is never detached. The operations of Atomics are among the steps, with one agent: a wait has a
+time that is over at once, since nobody would wake it. A case answers what
 each step gave or threw, what each conversion saw in what order, the extent of every view, and the bytes at the end.
 
 What the pinned V8 does otherwise than the edition is the table KNOWN: each row's program is run in both, and must be answered as the
@@ -36,6 +38,7 @@ import argparse
 import importlib.util
 import os
 import random
+import re
 import sys
 import tempfile
 
@@ -60,7 +63,7 @@ function __text(v, depth) {
   if (typeof v === "bigint") return v + "n";
   if (typeof v !== "object" || v === null) return typeof v === "function" ? "function" : String(v);
   if (depth > 2) return "...";
-  if (v instanceof ArrayBuffer) return v === __b ? "the buffer" : "buffer " + v.byteLength + "/" + v.maxByteLength + (v.detached ? " detached" : "") + (v.detached ? "" : " " + __bytes(v));
+  if (v instanceof ArrayBuffer || v instanceof SharedArrayBuffer) return v === __b ? "the buffer" : "buffer " + v.byteLength + "/" + v.maxByteLength + (v.detached ? " detached" : "") + (v.detached ? "" : " " + __bytes(v));
   if (v instanceof DataView) return "view";
   if (ArrayBuffer.isView(v)) {
     var at = __views.indexOf(v), own = at >= 0 ? "view " + at : v[Symbol.toStringTag] + (v.buffer === __b ? "@" + v.byteOffset : "");
@@ -72,9 +75,10 @@ function __text(v, depth) {
   return "object";
 }
 function __bytes(b) { var u = new Uint8Array(b), out = ""; for (var i = 0; i < u.length; i++) out += (u[i] < 16 ? "0" : "") + u[i].toString(16); return out; }
-function __p(length, max, make, steps) {
+function __p(length, max, make, steps, shared) {
   __log = "";
-  __b = max === undefined ? new ArrayBuffer(length) : new ArrayBuffer(length, {maxByteLength: max});
+  var Buffer = shared ? SharedArrayBuffer : ArrayBuffer;
+  __b = max === undefined ? new Buffer(length) : new Buffer(length, {maxByteLength: max});
   __views = [];
   var u = new Uint8Array(__b);
   for (var i = 0; i < u.length; i++) u[i] = i * 37 % 89;
@@ -88,8 +92,9 @@ function __p(length, max, make, steps) {
   __views.forEach(function (x) { out += x.length + "@" + x.byteOffset + "+" + x.byteLength + " "; });
   return out + "| " + (__b.detached ? "detached" : __bytes(__b)) + " | " + __log;
 }
-function __size(n) { try { __b.resize(n); } catch (e) { __log += "resize " + e.name + ";"; } }
-function __gone() { __b.detached || __b.transfer(); }
+function __size(n) { try { __b.grow ? __b.grow(n) : __b.resize(n); } catch (e) { __log += "resize " + e.name + ";"; } }
+function __gone() { __b.grow || __b.detached || __b.transfer(); }
+function __waited(r) { return [r.async, typeof r.value, String(r.value)]; }
 function __h(name, v, act) { return {valueOf: function () { __log += name + ";"; if (act) act(); return v; }, toString: function () { __log += name + " text;"; if (act) act(); return String(v); }}; }
 function __saw(v, k) { __log += "saw " + __text(v, 3) + " " + k + ";"; }
 function __plain(x) { delete x.constructor; return x; }
@@ -117,6 +122,11 @@ ALWAYS = (
     "__p(4, 8, function (b) { return [new Uint8Array(b)]; }, [function (a) { return a.includes(undefined, __h('from', 9, function () { __size(2); })); }])",
     # with converts its index first (clause 23.2.3.36).
     "__p(2, undefined, function (b) { return [new Uint8Array(b)]; }, [function (a) { return a.with(__h('index', 0), __h('value', 1)); }])",
+    # wait and waitAsync convert the index, the value and the time in that order, then compare (clause 25.4.3.15), and grow does not move them.
+    "__p(8, 16, function (b) { return [new Int32Array(b)]; }, [function (a) { a[1] = 5; return Atomics.wait(a, __h('index', 1), __h('value', 5, function () { __size(16); }), __h('time', 0)); },"
+    " function (a) { return Atomics.wait(a, 1, 6, 0); }, function (a) { return __waited(Atomics.waitAsync(a, __h('index', 1), __h('value', 5), __h('time', 0))); }, function (a) { return __waited(Atomics.waitAsync(a, 1, 6)); }], true)",
+    "__p(16, undefined, function (b) { return [new BigInt64Array(b)]; }, [function (a) { a[1] = 5n; return Atomics.wait(a, 1, 5n, 0); }, function (a) { return Atomics.wait(a, 1, 6n); },"
+    " function (a) { return __waited(Atomics.waitAsync(a, 1, 5n, 0)); }, function (a) { return Atomics.wait(a, 1, 5, 0); }], true)",
 )
 
 
@@ -131,6 +141,21 @@ KNOWN = (
     ("__p(2, 2, function (b) { return [new Uint8Array(b)]; }, [function (a) { return __species(a, function (n) { return a; }).map(function () { __size(0); return 5; }); }])",
      "view 0[]; 0@0+0 |  | ", "throws TypeError; 0@0+0 |  | ",
      "map stores by [[Set]], which passes over an element that is not there (clause 10.4.5.5), and V8 throws once its target is out of bounds"),
+    ("__p(8, 8, function (b) { return [new Int32Array(b)]; }, [function (a) { return Atomics.load(a, __h('index', 1, function () { __size(6); })); }])",
+     "throws RangeError; 1@0+4 | 00254a163b07 | index;", "throws TypeError; 1@0+4 | 00254a163b07 | index;",
+     "an atomic access that the buffer no longer holds is a RangeError (clause 25.4.3.4), as SpiderMonkey 158 has it; V8"
+     " and JavaScriptCore 2.54 throw a TypeError"),
+    ("__p(8, undefined, function (b) { return [new Int32Array(b)]; }, [function (a) { return Atomics.notify(a, __h('index', 0, __gone)); }])",
+     "0; 0@0+0 | detached | index;", "throws RangeError; 0@0+0 | detached | index;",
+     "notify compares the index with the length it took first and answers 0 for a buffer that is not shared, whatever became of it"
+     " (clauses 25.4.3.2 and 25.4.15), as SpiderMonkey 158 and JavaScriptCore 2.54 do; V8 takes the length after the conversion"),
+    ("__p(8, 16, function (b) { return [new Int32Array(b)]; }, [function (a) { return Atomics.notify(a, __h('index', 2, function () { __size(16); })); }], true)",
+     "throws RangeError; 4@0+16 | 00254a163b072c510000000000000000 | index;", "0; 4@0+16 | 00254a163b072c510000000000000000 | index;",
+     "the same length of notify, for an index the conversion makes room for (SpiderMonkey 158 and JavaScriptCore 2.54 throw)"),
+    ("__p(8, 16, function (b) { return [new Int32Array(b)]; }, [function (a) { return __waited(Atomics.waitAsync(a, __h('index', 2, function () { __size(16); }), 9, 0)); }], true)",
+     "throws RangeError; 4@0+16 | 00254a163b072c510000000000000000 | index;", "[false,'string','not-equal']; 4@0+16 | 00254a163b072c510000000000000000 | index;",
+     "waitAsync, as wait, compares the index with the length it took first (clause 25.4.3.2), as SpiderMonkey 158 and"
+     " JavaScriptCore 2.54 do; V8 takes the length after the conversion"),
 )
 
 
@@ -154,6 +179,7 @@ def program(rng):
     big = kinds[0] in BIGS
     length = rng.choice((8, 12, 16, 24, 31)) if not big else rng.choice((16, 24, 40))
     most = rng.choice((None, length, length + 8, length * 2))
+    shared = rng.random() < 0.3
     fixed = most is None
 
     def view():
@@ -204,8 +230,8 @@ def program(rng):
         one = "1n" if big else "1"
         name = rng.choice(METHODS)
         p = position
-        if name == "resize":
-            return name, "b_.resize(%s)" % hook("size", str(rng.randrange((most or length) + 2)))
+        if name == "resize" or shared and name == "transfer":
+            return "grow" if shared else name, "b_.%s(%s)" % ("grow" if shared else "resize", hook("size", str(rng.randrange((most or length) + 2))))
         if name == "transfer":
             return name, "b_.%s(%s)" % (rng.choice(("transfer", "transferToFixedLength")), rng.choice(("", str(rng.randrange(length + 9)))))
         if name == "buffer slice":
@@ -225,6 +251,23 @@ def program(rng):
                 # A number's bytes in the wrong order could be a NaN of any payload; it is only read.
                 return name, "%s.get%s(%s%s)" % (view_, kind, p("index"), order)
             return name, "%s.set%s(%s, %s%s)" % (view_, kind, p("index"), value(), order if not kind.startswith("Float") else ", " + HOST)
+        if name == "Atomics":
+            op = rng.choice(ATOMICS)
+            if op == "isLockFree":
+                return "Atomics." + op, "Atomics.isLockFree(%s)" % hook("size", rng.choice(("0", "1", "2", "3", "4", "8", "16", "'4'", "undefined")))
+            rest = [p("index")]
+            if op == "notify":
+                rest += [hook("count", rng.choice(POSITIONS))][:rng.randrange(2)]
+            elif op != "load":
+                rest += [value() for _ in range(2 if op == "compareExchange" else 1)]
+            if op in ("wait", "waitAsync"):
+                rest.append(hook("time", rng.choice(("0", "-0", "-1", "'0'", "null", "-Infinity", "false"))))
+            if not shared:  # a buffer that shrinks under the access is in KNOWN; one that grows is not
+                rest = [re.sub(r"__size\(\d+\)", "__size(%s)" % most, x) for x in rest]
+            if op in ("notify", "wait", "waitAsync"):  # V8 takes the length after this conversion (KNOWN)
+                rest[0] = re.sub(r"__size\(\d+\)|__gone\(\)", "", rest[0])
+            called = "Atomics.%s(%s)" % (op, ", ".join([o] + rest))
+            return "Atomics." + op, "__waited(%s)" % called if op == "waitAsync" else called
         if name == "constructor":
             kind = rng.choice(kinds)
             return name, rng.choice(("new %s(%s)" % (kind, source()), "new %s(b_%s)" % (kind, rng.choice(("", ", 0", ", 8", ", 1", ", 8, 1", ", 0, 9"))),
@@ -277,11 +320,12 @@ def program(rng):
         first = first or name
         log.append(text)
         steps.append("function (%s) { var b_ = __b; return %s; }" % (", ".join(names), text))
-    return first, "__p(%d, %s, function (b) { return [%s]; }, [%s])" % (length, "undefined" if fixed else most, ", ".join(views), ", ".join(steps))
+    return first, "__p(%d, %s, function (b) { return [%s]; }, [%s)" % (length, "undefined" if fixed else most, ", ".join(views), ", ".join(steps) + ("]" if not shared else "], true"))
 
 
 HOST = "new Uint8Array(new Uint16Array([1]).buffer)[0] === 1"
-METHODS = ("at", "copyWithin", "every", "fill", "filter", "find", "findIndex", "findLast", "findLastIndex", "forEach", "includes", "indexOf", "join", "keys of",
+ATOMICS = ("add", "and", "compareExchange", "exchange", "isLockFree", "load", "notify", "or", "store", "sub", "wait", "waitAsync", "xor")
+METHODS = ("Atomics",) * 6 + ("at", "copyWithin", "every", "fill", "filter", "find", "findIndex", "findLast", "findLastIndex", "forEach", "includes", "indexOf", "join", "keys of",
            "lastIndexOf", "map", "reduce", "reduceRight", "reverse", "set", "slice", "some", "sort", "subarray", "toReversed", "toSorted", "with",
            "resize", "transfer", "buffer slice", "get", "set element", "keys", "DataView get", "DataView set", "constructor", "constructor", "set", "slice")
 
@@ -299,14 +343,14 @@ def selftest():
     if cases(random.Random(1), 50) != cases(random.Random(1), 50):
         fail("selftest: the same seed gave different cases")
     many = cases(random.Random(2), 4000)
-    for wanted in ("__size(", "__gone()", "__species(", "new DataView(", "undefined, function (b)", "BigUint64Array", "Float64Array", "{length: "):
+    for wanted in ("__size(", "__gone()", "__species(", "new DataView(", "undefined, function (b)", "BigUint64Array", "Float64Array", "{length: ", "], true)", "b_.grow("):
         if not any(wanted in c[2] for c in many):
             fail("selftest: no case has %s" % wanted)
     called = " ".join(c[2] for c in many)
     with open(os.path.join(os.path.dirname(HERE), "tests", "data-edition-properties.tsv"), encoding="utf-8") as handle:
         rows = [line.rstrip("\n").split("\t") for line in handle]
     for row in rows:
-        if row[1] in ("TypedArray.prototype", "%TypedArray%.prototype", "ArrayBuffer.prototype", "DataView.prototype") and row[5] != "-" and not row[2].startswith("@@") \
+        if row[1] in ("TypedArray.prototype", "%TypedArray%.prototype", "ArrayBuffer.prototype", "SharedArrayBuffer.prototype", "DataView.prototype", "Atomics") and row[5] != "-" and not row[2].startswith("@@") \
                 and row[2] != "constructor" and "Float16" not in row[2] and row[3] == "DATA" and "." + row[2] + "(" not in called:
             fail("selftest: no case calls %s.%s" % (row[1], row[2]))
     print("check-node-buffers: selftest ok")
