@@ -140,6 +140,10 @@ const char * const programs[] = {
     " var o = {get size() { log.push('size'); return 1; }, has: function (x) { log.push('has' + x); return x > 1; }, keys: function () { log.push('keys'); return [3, 1][Symbol.iterator](); }};"
     " var s = new Set([1, 2]); log.push([...s.union(o)].join(''), [...s.intersection(o)].join(''), s.isSupersetOf(o), new Set([5]).difference(o).size);"
     " log.push([...Map.groupBy([1, 2, 3], function (x) { return x % 2; })].join('/')); log.join();",
+    // WeakMap and WeakSet
+    "var log = [], a = {}, b = {}; function* g() { try { yield [a, 1]; yield [b, 2]; yield [3, 3]; } finally { log.push('closed'); } } try { new WeakMap(g()); } catch (e) { log.push(e.name); }"
+    " class W extends WeakSet { add(v) { log.push(v === a); return super.add(v); } } var s = new W([a, b]), m = new WeakMap([[a, 5]]);"
+    " log.push(s.has(b), m.getOrInsertComputed(b, function (k) { log.push(k === b); m.delete(a); return 7; }), m.has(a), m.get(b)); log.join();",
     // an async generator with requests queued while it runs, closed by a return
     "var AFTER = [], log = AFTER; async function* g() { try { yield 1; yield 2; } finally { await null; log.push('fin'); } } var i = g();"
     " function see(p) { p.then(function (r) { log.push(r.value + ':' + r.done); }); } see(i.next()); see(i.next()); see(i.return(9)); see(i.next());"
@@ -405,6 +409,7 @@ struct LongWalk {
 const LongWalk kRemoved = {"var m = new Set(); for (var i = 0; i < 9000; i++) m.add(i); for (i = 1; i < 6300; i++) m.delete(i); var w = m.values(); w.next();", "w.next().value", "6300", 1};
 const LongWalk kCopied = {"var m = new Set(); for (var i = 0; i < 9000; i++) m.add(i);", "new Set(m).size", "9000", 2};
 const LongWalk kUnited = {"var m = new Set(); for (var i = 0; i < 9000; i++) m.add(i);", "m.union(m).size", "9000", 2};
+const LongWalk kWeakGrown = {"var m = new WeakMap(), k = []; for (var i = 0; i < 8192; i++) { k.push({}); m.set(k[i], i); }", "m.set(k, 1).get(k[8191])", "8191", 2};
 const LongWalk long_walks[] = {
     {"var a = s.slice(0, 9000).split('');", "a.length = 0; a.length + '/' + (0 in a)", "0/false", 2},
     {"var a = s.slice(0, 9000).split('');", "a.length = 5; a.join('') + a[5]", "11111undefined", 2},
@@ -455,6 +460,8 @@ const LongWalk long_walks[] = {
     {"var m = new Set(); for (var i = 0; i < 20000; i++) m.add(i); for (i = 1; i < 14000; i++) m.delete(i); var w = m.values(); w.next();", "w.next().value", "14000", 3, &kRemoved},
     {"var m = new Set(); for (var i = 0; i < 20000; i++) m.add(i);", "new Set(m).size", "20000", 4, &kCopied},
     {"var m = new Set(); for (var i = 0; i < 20000; i++) m.add(i);", "m.union(m).size", "20000", 4, &kUnited},
+    // A weak table given another place, whose dead are looked for first.
+    {"var m = new WeakMap(), k = []; for (var i = 0; i < 16384; i++) { k.push({}); m.set(k[i], i); }", "m.set(k, 1).get(k[16383])", "16383", 4, &kWeakGrown},
     // The texts of a Uint8Array, a step of a kernel at a time.
     {"var a = new Uint8Array(12000); a[11999] = 7;", "var r = a.toBase64(); r.length + r.slice(-4)", "16000AAAH", 2},
     {"var a = new Uint8Array(12000); a[11999] = 7;", "var r = a.toHex(); r.length + r.slice(-4)", "240000007", 2},

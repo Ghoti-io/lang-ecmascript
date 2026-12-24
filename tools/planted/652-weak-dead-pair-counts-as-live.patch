@@ -1,0 +1,11 @@
+--- a/src/collection/weak_table.c
++++ b/src/collection/weak_table.c
+@@ -408,7 +408,7 @@
+     const uint32_t part = used - i < GLECMA_WORK_CHUNK ? used - i : GLECMA_WORK_CHUNK;
+     GLECMA_WeakTable * t = at(agent, table);
+     for (uint32_t end = i + part; i < end; i++) {
+-      live += key_at(agent, t, i) != 0;
++      live += pair_at(t, i) != NULL;
+     }
+     if (!glecma_work_report(poll, part)) {
+       return unwinding(failure);

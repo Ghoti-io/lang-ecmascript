@@ -51,6 +51,8 @@ P	GLOBAL	Float64Array	w-c	obj %Float64Array%
 P	GLOBAL	DataView	w-c	obj %DataView%
 P	GLOBAL	Map	w-c	obj %Map%
 P	GLOBAL	Set	w-c	obj %Set%
+P	GLOBAL	WeakMap	w-c	obj %WeakMap%
+P	GLOBAL	WeakSet	w-c	obj %WeakSet%
 OBJ	%AggregateError%	proto=%Error%	callable=1	ctor=1
 P	%AggregateError%	length	--c	num 2
 P	%AggregateError%	name	--c	str AggregateError
@@ -793,6 +795,29 @@ P	%Uint8ClampedArray%	BYTES_PER_ELEMENT	---	num 1
 OBJ	%Uint8ClampedArray.prototype%	proto=%TypedArray.prototype%	callable=0	ctor=0
 P	%Uint8ClampedArray.prototype%	constructor	w-c	obj %Uint8ClampedArray%
 P	%Uint8ClampedArray.prototype%	BYTES_PER_ELEMENT	---	num 1
+OBJ	%WeakMap%	proto=%Function.prototype%	callable=1	ctor=1
+P	%WeakMap%	length	--c	num 0
+P	%WeakMap%	name	--c	str WeakMap
+P	%WeakMap%	prototype	---	obj %WeakMap.prototype%
+OBJ	%WeakMap.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%WeakMap.prototype%	constructor	w-c	obj %WeakMap%
+P	%WeakMap.prototype%	delete	w-c	fn name=delete length=1 ctor=0
+P	%WeakMap.prototype%	get	w-c	fn name=get length=1 ctor=0
+P	%WeakMap.prototype%	set	w-c	fn name=set length=2 ctor=0
+P	%WeakMap.prototype%	has	w-c	fn name=has length=1 ctor=0
+P	%WeakMap.prototype%	getOrInsert	w-c	fn name=getOrInsert length=2 ctor=0
+P	%WeakMap.prototype%	getOrInsertComputed	w-c	fn name=getOrInsertComputed length=2 ctor=0
+P	%WeakMap.prototype%	@@Symbol.toStringTag	--c	str WeakMap
+OBJ	%WeakSet%	proto=%Function.prototype%	callable=1	ctor=1
+P	%WeakSet%	length	--c	num 0
+P	%WeakSet%	name	--c	str WeakSet
+P	%WeakSet%	prototype	---	obj %WeakSet.prototype%
+OBJ	%WeakSet.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%WeakSet.prototype%	constructor	w-c	obj %WeakSet%
+P	%WeakSet.prototype%	delete	w-c	fn name=delete length=1 ctor=0
+P	%WeakSet.prototype%	has	w-c	fn name=has length=1 ctor=0
+P	%WeakSet.prototype%	add	w-c	fn name=add length=1 ctor=0
+P	%WeakSet.prototype%	@@Symbol.toStringTag	--c	str WeakSet
 OBJ	%WrapForValidIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
 P	%WrapForValidIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
 P	%WrapForValidIteratorPrototype%	return	w-c	fn name=return length=0 ctor=0

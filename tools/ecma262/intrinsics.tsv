@@ -98,9 +98,9 @@
 %Uint16Array%	UINT_16_ARRAY	table	-	M4 s11 done
 %Uint32Array%	UINT_32_ARRAY	table	-	M4 s11 done
 %URIError%	URI_ERROR	table	-	M2
-%WeakMap%	WEAK_MAP	table	-	M4 s9
+%WeakMap%	WEAK_MAP	table	-	M4 s9 done
 %WeakRef%	WEAK_REF	table	-	M4 s9
-%WeakSet%	WEAK_SET	table	-	M4 s9
+%WeakSet%	WEAK_SET	table	-	M4 s9 done
 %WrapForValidIteratorPrototype%	WRAP_FOR_VALID_ITERATOR_PROTOTYPE	table	-	M4 s7 done
 %escape%	ESCAPE	table	-	M4 s2
 %unescape%	UNESCAPE	table	-	M4 s2
@@ -134,9 +134,9 @@
 %TypeError.prototype%	TYPE_ERROR_PROTOTYPE	named	-	M2
 %TypedArray.prototype%	TYPED_ARRAY_PROTOTYPE	named	-	M4 s11 done
 %URIError.prototype%	URI_ERROR_PROTOTYPE	named	-	M2
-%WeakMap.prototype%	WEAK_MAP_PROTOTYPE	named	-	M4 s9
+%WeakMap.prototype%	WEAK_MAP_PROTOTYPE	named	-	M4 s9 done
 %WeakRef.prototype%	WEAK_REF_PROTOTYPE	named	-	M4 s9
-%WeakSet.prototype%	WEAK_SET_PROTOTYPE	named	-	M4 s9
+%WeakSet.prototype%	WEAK_SET_PROTOTYPE	named	-	M4 s9 done
 %Uint8Array.prototype%	UINT_8_ARRAY_PROTOTYPE	named	-	M4 s11 done
 %IntrinsicsTestOnly%	INTRINSICS_TEST_ONLY	test	intrinsics-test-only	M2
 %Array.prototype.values%	ARRAY_PROTOTYPE_VALUES	named	-	M4 s3 done

@@ -1,0 +1,11 @@
+--- a/src/collection/weak_table.c
++++ b/src/collection/weak_table.c
+@@ -105,7 +105,7 @@
+   if (!capacity_fits(context, t, t->capacity, table_bytes(t->capacity))) {
+     return GRHEAP_ERR_INVALID;
+   }
+-  t->flags = GLECMA_WEAK_TABLE_STALE;
++  t->flags = 0;
+   return GRHEAP_OK;
+ }
+ 

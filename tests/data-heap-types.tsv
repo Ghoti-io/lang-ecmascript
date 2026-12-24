@@ -57,3 +57,5 @@ lang-ecmascript array buffer	Buffers.CollectingABufferFreesItsBlock
 lang-ecmascript typed array	Views.AViewKeepsItsBufferAliveAndIsCollectedWithIt
 lang-ecmascript data view	Views.AViewKeepsItsBufferAliveAndIsCollectedWithIt
 lang-ecmascript map table	Collections.AgreesWithTheListOfTheEdition
+lang-ecmascript weak table	WeakTables.AgreesWithAModelWhileKeysDie
+lang-ecmascript weak index	WeakTables.AgreesWithAModelWhileKeysDie

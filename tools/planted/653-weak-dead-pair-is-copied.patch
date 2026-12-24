@@ -1,0 +1,11 @@
+--- a/src/collection/weak_table.c
++++ b/src/collection/weak_table.c
+@@ -257,7 +257,7 @@
+     const uint32_t * hash = hashes(index_at(agent, table));
+     for (uint32_t end = i + part; i < end; i++) {
+       const GLECMA_Value key = i == skip ? 0 : key_at(agent, from, i);
+-      if (key != 0) {
++      if (i != skip) {
+         const GLECMA_Value value = grheap_weak_read_word(agent->heap, from, &pair_at(from, i)[1]);
+         glecma_store(agent, to, &pair_at(to, x->used)[0], key); // before its value, which lives by it
+         glecma_store(agent, to, &pair_at(to, x->used)[1], value);

@@ -518,8 +518,9 @@ bool glecma_builtin_is_adder(const GLECMA_Agent * agent, GLECMA_Value v, uint32_
     return false;
   }
   const GLECMA_Native * entry = glecma_native_entry(agent, v);
-  return entry >= entries && entry < entries + ROW_COUNT &&
-      entry->fn == (which == 0 ? builtin_kernel_map_set : builtin_kernel_set_add);
+  static const GLECMA_NativeFn adders[] = {builtin_kernel_map_set, builtin_kernel_set_add, builtin_kernel_weakmap_set,
+    builtin_kernel_weakset_add};
+  return entry >= entries && entry < entries + ROW_COUNT && entry->fn == adders[which];
 }
 
 bool glecma_builtin_qualified_name(const GLECMA_Agent * agent, GLECMA_Value v, char * out, size_t size) {
@@ -722,6 +723,14 @@ DIRECT_BUILTIN(set_delete, DIRECT_THIS_ARGUMENT)
 DIRECT_BUILTIN(set_clear, DIRECT_THIS)
 DIRECT_BUILTIN(set_get_size, DIRECT_THIS)
 DIRECT_BUILTIN(set_iterator_next, DIRECT_THIS)
+DIRECT_BUILTIN(weakmap_get, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(weakmap_set, DIRECT_THIS_PAIR)
+DIRECT_BUILTIN(weakmap_has, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(weakmap_delete, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(weakmap_get_or_insert, DIRECT_THIS_PAIR)
+DIRECT_BUILTIN(weakset_has, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(weakset_add, DIRECT_THIS_ARGUMENT)
+DIRECT_BUILTIN(weakset_delete, DIRECT_THIS_ARGUMENT)
 
 DIRECT_BUILTIN(proxy_revocable, DIRECT_PAIR)
 

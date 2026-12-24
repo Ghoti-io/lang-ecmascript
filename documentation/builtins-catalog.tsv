@@ -21,7 +21,7 @@ AF	AsyncFunction	27.7	AsyncFunction	done		8
 J	JSON (source text access, rawJSON)	25.5	JSON	pending		9
 MP	Map (incl. groupBy, getOrInsert), map iterator	24.1	Map, MapIteratorPrototype	done	map_clear,map_delete,map_get,map_get_or_insert,map_get_size,map_has,map_iterator_next,map_set	9
 ST	Set (incl. set methods), set iterator	24.2	Set, SetIteratorPrototype	done	set_add,set_clear,set_delete,set_get_size,set_has,set_iterator_next	9
-WM	WeakMap (incl. getOrInsert), WeakSet	24.3, 24.4	WeakMap, WeakSet	pending		9
+WM	WeakMap (incl. getOrInsert), WeakSet	24.3, 24.4	WeakMap, WeakSet	done	weakmap_delete,weakmap_get,weakmap_get_or_insert,weakmap_has,weakmap_set,weakset_add,weakset_delete,weakset_has	9
 WR	WeakRef, FinalizationRegistry	26.1, 26.2, 9.9 to 9.13	WeakRef, FinalizationRegistry	pending		9
 RX	RegExp, RegExp string iterator, RegExp.escape, Annex B compile; extension: legacy statics	22.2, B.2.4	RegExp, RegExpStringIteratorPrototype; annexB: RegExp	pending		10
 AB	ArrayBuffer (resizable, transfer)	25.1	ArrayBuffer	done	arraybuffer_get_byte_length,arraybuffer_get_detached,arraybuffer_get_max_byte_length,arraybuffer_get_resizable,arraybuffer_is_view	11

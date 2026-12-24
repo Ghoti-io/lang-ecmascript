@@ -385,6 +385,29 @@ int main(int argc, char ** argv) {
   }
   report_in("typed array: made and filled by a loop, for each element", "function f() { var s = 0, a = new Int32Array(N ), b = []; for (var i = 0; i < N; i++) { b.push(a[i] = (i * 7919) % 1000003); }"
             " return N ; } f();", smoke ? 2000 : 100000);
+  /* The keyed collections: one key found, then a whole collection made, walked and emptied, for each entry. */
+  report_one("collection", "get of a Map of 1,000", "var m = new Map(); for (var k = 0; k < 1000; k++) m.set(k, k);", "m.get(i % 1000)", n);
+  report_one("collection", "get of a Map by string", "var m = new Map(), t = ['alpha', 'beta', 'gamma', 'delta']; for (var x of t) m.set(x, 1);", "m.get(t[i & 3])", n);
+  report_one("collection", "set of a key a Map has", "var m = new Map([[1, 1]]);", "m.set(1, i)", n);
+  report_one("collection", "has of a Set of 1,000", "var m = new Set(); for (var k = 0; k < 1000; k++) m.add(k);", "m.has(i % 1000)", n);
+  report_one("collection", "get of a WeakMap", "var o = {}, m = new WeakMap([[o, 1]]);", "m.get(o)", n);
+  const char * const keyed[][2] = {
+      {"set of new Numbers", "var m = new Map(); for (var i = 0; i < N; i++) { m.set(i, i); }"},
+      {"add of new Numbers", "var m = new Set(); for (var i = 0; i < N; i++) { m.add(i); }"},
+      {"add and delete, a queue", "var m = new Set(); for (var i = 0; i < N; i++) { m.add(i); if (i > 99) { m.delete(i - 100); } }"},
+      {"set of new objects in a WeakMap", "var m = new WeakMap(); for (var i = 0; i < N; i++) { m.set({}, i); }"},
+      {"objects made, for comparison", "for (var i = 0; i < N; i++) { m = {}; } var m;"},
+      {"a Set made of an Array", "var a = Array.from({length: N }, function (x, i) { return i; }), m = new Set(a);"},
+      {"that and a Set copied 10 times", "var a = Array.from({length: N }, function (x, i) { return i; }), m = new Set(a); for (var i = 0; i < 10; i++) { new Set(m); }"},
+      {"that and for-of over it", "var a = Array.from({length: N }, function (x, i) { return i; }), m = new Set(a), s = 0; for (var x of m) { s += x; }"},
+      {"that and forEach", "var a = Array.from({length: N }, function (x, i) { return i; }), m = new Set(a), s = 0; m.forEach(function (x) { s += x; });"},
+      {"that and union with itself", "var a = Array.from({length: N }, function (x, i) { return i; }), m = new Set(a); m.union(m);"}};
+  for (size_t i = 0; i < sizeof(keyed) / sizeof(keyed[0]); i++) {
+    char label[80], body[512];
+    snprintf(label, sizeof(label), "collection: %s, for each entry", keyed[i][0]);
+    snprintf(body, sizeof(body), "function f() { %s return N ; } f();", keyed[i][1]);
+    report_in(label, body, smoke ? 2000 : 100000);
+  }
   const int64_t least = smoke ? 1000 : 16000, most = smoke ? 2000 : 1024000;
   report_sweep("+= of one unit", "function f() { var s = ''; for (var i = 0; i < N; i++) { s += 'x'; } return s.length; } f();", least, most);
   report_sweep("+= of one unit, read each time", "function f() { var s = '', c = 0; for (var i = 0; i < N; i++) { s += 'x'; c += s.charCodeAt(i); }"

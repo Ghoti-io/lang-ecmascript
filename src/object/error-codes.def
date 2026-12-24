@@ -186,3 +186,4 @@ GLECMA_ECODE(COLLECTION_SIZE, 0x507, RANGE, "the collection has as many entries 
 GLECMA_ECODE(COLLECTION_REQUIRES_NEW, 0x508, TYPE, "a collection's constructor requires 'new'")
 GLECMA_ECODE(SET_LIKE_SIZE, 0x509, TYPE, "the size of the set-like object is not a number")
 GLECMA_ECODE(SET_LIKE_NEGATIVE, 0x50A, RANGE, "the size of the set-like object is negative")
+GLECMA_ECODE(NOT_HELD_WEAKLY, 0x50B, TYPE, "the value is not an object or an unregistered symbol, which alone can be held weakly")

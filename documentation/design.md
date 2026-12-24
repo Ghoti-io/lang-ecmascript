@@ -128,6 +128,7 @@ documentation and tested as a choice.
 | Buffers and their bytes | `src/object/buffer_object.c`, `src/buffer/element.h`, `src/buffer/convert.h` (internal), `make check-buffers` | The ArrayBuffer brand with its image, detachment and its key; the one layer that turns a position in a buffer into an address, masked, tearing where the edition allows it and race-free on a shared block; every element type's bits to a value and back (see "ArrayBuffer objects and their bytes") |
 | Views of a buffer | `src/object/view_object.c` (internal) | The typed array and DataView brands, the one read that answers a view's bounds and length, and the internal methods of clause 10.4.5 (see "Views: typed arrays and DataView") |
 | Collections | `src/collection/table.c` (internal) | The ordered table of Map and Set and its cursor, which keeps its place over removal, growth and `clear`; the `collection_entries` option (see "Collections") |
+| Weak references | `src/collection/weak_table.c` (internal) | The table of WeakMap and WeakSet, an ephemeron table with its chains in a second cell (see "Weak references") |
 | Internal methods | `src/object/methods.c`, `src/call/`, `src/object/invariants.c` (internal), `make check-calls` | The per-type method table, the three-way result and the routine ids, the call seam with its one-field native entry, minimal errors, and the invariant checker (see "Internal methods and the call seam") |
 | Host types and foreign references | `src/object/host.c` (internal) | The host-object heap type over runtime-heap's host instances, the one fill of a descriptor's method table, and the foreign reference over another engine's codec (see "Host object types", "Foreign references") |
 | Private elements | `src/object/private.c` (internal) | Private names, each object's private elements, the five clauses over them, and the HostEnsureCanAddPrivateElement seam (see "Private elements") |
@@ -2268,7 +2269,7 @@ the failure record's limit name (the names are registered, append-only, in
 | `call_depth` | Frames on the guest stack at once, the script's own included | 10,000 | 2^24; see "Call depth and guest stack bytes" |
 | `guest_stack_bytes` | Bytes the guest stack holds at once, frame headers included | 2^24 | 2^40; see "Call depth and guest stack bytes" |
 | `buffer_bytes` | Bytes in one buffer, a resizable one's maximum included | 2^53 - 1 | 2^53 - 1 (the bound of the edition's ToIndex); see "Data blocks" |
-| `collection_entries` | Entries in one Map or Set | 2^26 | 2^30 (an index and the capacity above it fit 32 bits); see "Collections" |
+| `collection_entries` | Entries in one Map, Set, WeakMap or WeakSet | 2^26 | 2^30 (an index and the capacity above it fit 32 bits); see "Collections" |
 
 Beside the caps, the options carry one value that is not a cap: the hash
 seed (`glecma_options_set_hash_seed`, `glecma_options_get_hash_seed`), which
@@ -5157,6 +5158,24 @@ the start and an ended run leaves the collection as it was. Whatever calls a pro
 
 **Images.** A table out of an image has its chains made again before they are read, since the hash seed may be another and the image's word is not to be
 trusted. A header that does not fit the cell refuses the image.
+
+## Weak references
+
+**The table of WeakMap and WeakSet** (`src/collection/weak_table.c`) is two cells. The first holds the pairs of a key and its value, which the
+collector reads as an ephemeron table: a value is marked when its key is, so a key that only its own value reaches dies. The second is the
+index: hashes, chains and the free pairs, plain data that no collection reads or writes.
+
+- *A dead pair is noticed late.* The collector clears its two words and nothing else. It stays in its chain, where it equals no key, until an
+  insertion finds no room: that counts the live pairs, and frees the dead in place or makes a table of another size. So the
+  work of a collection does not depend on the chains, and an insertion's is constant when spread over those before it.
+- *A key is hashed by its stable ID*, which an object or a symbol is given when it first is a key anywhere and which no collection changes.
+- *The cap* is the option `collection_entries`, on the keys that are alive: at it the dead are looked for first.
+- *An operation is one kernel*, as those of Map are: it finds, makes room and stores, with the answer made before the change.
+- *Images.* The heap writes a pair whose key the image has not as no pair. The index is never trusted: the chains are made again from the
+  pairs before they are read, and an index that is missing or of another size is replaced.
+
+What can be held weakly (clause 9.13) is an object or a symbol that `Symbol.for` did not make. `new WeakMap(iterable)` always walks its argument; the
+short way of copying a Map or a Set is for those alone, since a weak collection cannot be walked.
 
 ## Data blocks
 

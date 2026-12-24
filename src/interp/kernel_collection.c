@@ -21,11 +21,11 @@
 /**
  * @file
  *
- * The kernels of the keyed collections (clauses 24.1 and 24.2; documentation/design.md, "Collections"). A collection is an ordinary
+ * The kernels of the keyed collections (clauses 24.1 to 24.4; documentation/design.md, "Collections"). A collection is an ordinary
  * object with its table in an internal slot. A kernel holds the table in a handle; where an operation answers with
  * another table, storing it in the slot is the kernel's one effect, and nothing after it can be refused.
  *
- * `which`, a number the units and the kernels agree on, is 0 for a Map and 1 for a Set.
+ * `which`, a number the units and the kernels agree on, is 0 for a Map, 1 for a Set, 2 for a WeakMap and 3 for a WeakSet.
  */
 
 #include <ghoti.io/lang-ecmascript/macros.h>
@@ -35,7 +35,9 @@
 #include "agent/agent_internal.h"
 #include "builtins/builtins.h"
 #include "collection/table.h"
+#include "collection/weak_table.h"
 #include "heap/heap.h"
+#include "key/key.h"
 #include "object/array.h"
 #include "object/islots.h"
 #include "object/methods.h"
@@ -44,17 +46,19 @@
 #include "realm/realm.h"
 #include "value/value.h"
 
-/* What the two collections differ in. */
+/* What the collections differ in. The first two are ordered: they alone are walked and copied. */
 typedef struct {
   uint32_t slot, iterator_slot, stride;
   GLECMA_Intrinsic prototype;
 } Collection;
 
-enum { MAP = 0, SET = 1, COLLECTIONS };
+enum { MAP = 0, SET = 1, ORDERED, WEAK_MAP = ORDERED, WEAK_SET, COLLECTIONS };
 
 static const Collection collections[COLLECTIONS] = {
   {GLECMA_ISLOT_MAP_DATA, GLECMA_ISLOT_MAP_ITERATOR, 2, GLECMA_INTRINSIC_MAP_PROTOTYPE},
   {GLECMA_ISLOT_SET_DATA, GLECMA_ISLOT_SET_ITERATOR, 1, GLECMA_INTRINSIC_SET_PROTOTYPE},
+  {GLECMA_ISLOT_WEAK_MAP_DATA, 0, 0, GLECMA_INTRINSIC_WEAK_MAP_PROTOTYPE},
+  {GLECMA_ISLOT_WEAK_SET_DATA, 0, 0, GLECMA_INTRINSIC_WEAK_SET_PROTOTYPE},
 };
 
 /* The words of a cursor's slot array. The last two are only there in one the engine walks itself with. */
@@ -263,6 +267,102 @@ GLECMA_KernelStatus glecma_kernel_set_get_size(GLECMA_KernelCall * call) {
   return size(call, SET);
 }
 
+/* ---- WeakMap and WeakSet (clauses 24.3 and 24.4) ------------------------------------------------------------------- */
+
+/* CanBeHeldWeakly (clause 9.13). */
+GLECMA_KernelStatus glecma_kernel_can_be_held_weakly(GLECMA_KernelCall * call) {
+  return done(call, glecma_value_from_bool(glecma_value_can_be_held_weakly(operand(call, 0))));
+}
+
+/*
+ * The same for a weak collection. A value that cannot be held weakly (clause 9.13) is in none: an operation that would add it throws,
+ * and the rest do not find it. A WeakSet's values are `true`.
+ */
+static GLECMA_KernelStatus weak_keyed(GLECMA_KernelCall * call, uint32_t which, Operation operation) {
+  GLECMA_Agent * agent = call->agent;
+  const GLECMA_Value word = table_word(call, operand(call, 0), which);
+  if (glecma_value_is_undefined(word)) {
+    return incompatible(call);
+  }
+  const bool inserts = operation == INSERT_SET || operation == INSERT_IF_ABSENT;
+  if (!glecma_value_can_be_held_weakly(operand(call, 1))) {
+    return inserts ? glecma_kernel_throw(call, GLECMA_ERROR_CODE_NOT_HELD_WEAKLY, NULL)
+                   : done(call, operation == FIND_VALUE ? GLECMA_UNDEFINED : GLECMA_FALSE);
+  }
+  GLECMA_Failure f = GLECMA_FAILURE_INIT;
+  GLECMA_WorkPoll poll = {collection_work, call, false};
+  GLECMA_MapPlace place;
+  GLECMA_Handle table = GLECMA_NO_HANDLE, value = GLECMA_NO_HANDLE;
+  GLECMA_Result r = glecma_handle_new(agent, word, &table, &f);
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, which == WEAK_SET ? GLECMA_TRUE : operand(call, 2), &value, &f);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, GLECMA_UNDEFINED, &call->result, &f);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_weak_table_find(agent, table, call->args[1], &place, &poll, &f);
+  }
+  if (r != GLECMA_OK) {
+    return not_done(call, r, &poll, &f);
+  }
+  const bool found = place.index != GLECMA_MAP_TABLE_NONE;
+  GLECMA_Value answer = glecma_value_from_bool(found);
+  if (operation == INSERT_SET) {
+    answer = operand(call, 0);
+  } else if (operation == FIND_VALUE || operation == INSERT_IF_ABSENT) {
+    answer = found ? glecma_weak_table_value(agent, table, place) : operation == FIND_VALUE ? GLECMA_UNDEFINED : word_of(call, value);
+  }
+  (void)glecma_handle_set(agent, call->result, answer);
+  if (found && operation == INSERT_SET) {
+    glecma_weak_table_set_value(agent, table, place, value);
+  } else if (found && operation == REMOVE) {
+    r = glecma_weak_table_remove(agent, table, place, &poll, &f);
+  } else if (!found && inserts) {
+    r = glecma_weak_table_reserve(agent, table, &poll, &f);
+    if (r == GLECMA_OK) {
+      glecma_weak_table_add(agent, table, call->args[1], value, place.hash);
+    }
+  }
+  if (r != GLECMA_OK) {
+    return not_done(call, r, &poll, &f);
+  }
+  keep_table(call, call->args[0], which, table);
+  return GLECMA_KSTATUS_DONE;
+}
+
+GLECMA_KernelStatus glecma_kernel_weakmap_get(GLECMA_KernelCall * call) {
+  return weak_keyed(call, WEAK_MAP, FIND_VALUE);
+}
+
+GLECMA_KernelStatus glecma_kernel_weakmap_has(GLECMA_KernelCall * call) {
+  return weak_keyed(call, WEAK_MAP, FIND_WHETHER);
+}
+
+GLECMA_KernelStatus glecma_kernel_weakmap_set(GLECMA_KernelCall * call) {
+  return weak_keyed(call, WEAK_MAP, INSERT_SET);
+}
+
+GLECMA_KernelStatus glecma_kernel_weakmap_get_or_insert(GLECMA_KernelCall * call) {
+  return weak_keyed(call, WEAK_MAP, INSERT_IF_ABSENT);
+}
+
+GLECMA_KernelStatus glecma_kernel_weakmap_delete(GLECMA_KernelCall * call) {
+  return weak_keyed(call, WEAK_MAP, REMOVE);
+}
+
+GLECMA_KernelStatus glecma_kernel_weakset_has(GLECMA_KernelCall * call) {
+  return weak_keyed(call, WEAK_SET, FIND_WHETHER);
+}
+
+GLECMA_KernelStatus glecma_kernel_weakset_add(GLECMA_KernelCall * call) {
+  return weak_keyed(call, WEAK_SET, INSERT_SET);
+}
+
+GLECMA_KernelStatus glecma_kernel_weakset_delete(GLECMA_KernelCall * call) {
+  return weak_keyed(call, WEAK_SET, REMOVE);
+}
+
 /* ---- Making and copying a collection ------------------------------------------------------------------------------- */
 
 /* collection_create(prototype, which): a new, empty collection. */
@@ -272,7 +372,8 @@ GLECMA_KernelStatus glecma_kernel_collection_create(GLECMA_KernelCall * call) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
   GLECMA_Handle table;
-  GLECMA_Result r = glecma_map_table_new(call->agent, collections[which].stride, &table, NULL);
+  GLECMA_Result r = which < ORDERED ? glecma_map_table_new(call->agent, collections[which].stride, &table, NULL)
+                                    : glecma_weak_table_new(call->agent, &table, NULL);
   if (r == GLECMA_OK) {
     r = glecma_object_new(call->agent, GLECMA_OBJECT_TYPE_ORDINARY, call->args[0], &call->result, NULL);
   }
@@ -300,7 +401,7 @@ GLECMA_KernelStatus glecma_kernel_collection_adder(GLECMA_KernelCall * call) {
 GLECMA_KernelStatus glecma_kernel_collection_intact(GLECMA_KernelCall * call) {
   GLECMA_Agent * agent = call->agent;
   uint32_t which = 0;
-  if (!small(call, 1, COLLECTIONS, &which)) {
+  if (!small(call, 1, ORDERED, &which)) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
   const GLECMA_Value v = operand(call, 0);
@@ -327,7 +428,7 @@ GLECMA_KernelStatus glecma_kernel_collection_intact(GLECMA_KernelCall * call) {
  * a program had already: an entry was added, or an iterator made. */
 GLECMA_KernelStatus glecma_kernel_collection_copy(GLECMA_KernelCall * call) {
   uint32_t which = 0;
-  if (!small(call, 2, COLLECTIONS, &which)) {
+  if (!small(call, 2, ORDERED, &which)) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
   const GLECMA_Value word = table_word(call, operand(call, 1), which);
@@ -364,7 +465,7 @@ GLECMA_KernelStatus glecma_kernel_collection_copy(GLECMA_KernelCall * call) {
 GLECMA_KernelStatus glecma_kernel_cursor_open(GLECMA_KernelCall * call) {
   GLECMA_Agent * agent = call->agent;
   uint32_t which = 0, kind = 0;
-  if (!small(call, 1, COLLECTIONS, &which) || !small(call, 2, KINDS, &kind)) {
+  if (!small(call, 1, ORDERED, &which) || !small(call, 2, KINDS, &kind)) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
   const GLECMA_Value word = table_word(call, operand(call, 0), which);

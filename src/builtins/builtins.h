@@ -134,7 +134,7 @@ GLECMA_INTERNAL_API const char * glecma_builtin_initial_name(const GLECMA_Agent 
 GLECMA_INTERNAL_API bool glecma_builtin_only_enters(const GLECMA_Agent * agent, GLECMA_Value v);
 
 /** @brief Whether the value is the built-in function, of any realm, that a collection's constructor adds with: `which` is 0 for
- *  Map.prototype.set and 1 for Set.prototype.add. */
+ *  Map.prototype.set, 1 for Set.prototype.add, 2 for WeakMap.prototype.set and 3 for WeakSet.prototype.add. */
 GLECMA_INTERNAL_API bool glecma_builtin_is_adder(const GLECMA_Agent * agent, GLECMA_Value v, uint32_t which);
 
 /** @brief The name a stack trace gives a built-in function: the object it is a method of, without `.prototype`, a dot and

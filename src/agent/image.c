@@ -33,6 +33,7 @@
 #include "bigint/bigint.h"
 #include "bigint/progress.h"
 #include "collection/table.h"
+#include "collection/weak_table.h"
 #include "env/env.h"
 #include "heap/heap.h"
 #include "interp/coroutine.h"
@@ -135,6 +136,8 @@ static const TypeFn type_fns[] = {
     glecma_typed_array_heap_type,
     glecma_data_view_heap_type,
     glecma_map_table_type,
+    glecma_weak_table_type,
+    glecma_weak_index_type,
 };
 
 size_t glecma_heap_type_count(void) {

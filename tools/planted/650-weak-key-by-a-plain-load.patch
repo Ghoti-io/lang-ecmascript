@@ -1,0 +1,12 @@
+--- a/src/collection/weak_table.c
++++ b/src/collection/weak_table.c
+@@ -225,7 +225,8 @@
+ 
+ /* The key of a pair, or 0 when it has none or it died. */
+ static GLECMA_Value key_at(const GLECMA_Agent * agent, GLECMA_WeakTable * t, uint32_t place) {
+-  return grheap_weak_read_word(agent->heap, t, &pair_at(t, place)[0]);
++  (void)agent;
++  return pair_at(t, place)[0];
+ }
+ 
+ /* The smallest capacity that is at least twice `live`. */

@@ -7005,28 +7005,30 @@ function builtin_data_view_set_big(thisv, newTarget, callee, data, args, byteOff
   %dataview_set(thisv, index, number, !!littleEndian, data);
 }
 
-// ---- Map and Set (clauses 24.1 and 24.2) ------------------------------------------------------------------------
+// ---- Map, Set, WeakMap and WeakSet (clauses 24.1 to 24.4) -------------------------------------------------------
 //
-// The kernels name the two by a number: 0 a Map, 1 a Set.
+// The kernels name them by a number: 0 a Map, 1 a Set, 2 a WeakMap, 3 a WeakSet.
 
-// The constructors (clauses 24.1.1.1 and 24.2.2.1), with AddEntriesFromIterable (clause 24.1.1.2); `data` is the number. An
+// The constructors (clauses 24.1.1.1, 24.2.2.1, 24.3.1.1 and 24.4.1.1), with AddEntriesFromIterable (clause 24.1.1.2); `data` is the number. An
 // adder that is the built-in one is not called: its kernel runs, which no program can tell. With such an adder a collection
 // of the same kind that nothing has changed the iteration of is copied whole.
 function builtin_collection(thisv, newTarget, callee, data, args, iterable) {
   if (newTarget === undefined) {
     %Throw("COLLECTION_REQUIRES_NEW");
   }
-  const fallback = data === 0 ? %Get("%Map.prototype%") : %Get("%Set.prototype%");
+  const fallback = data === 0 ? %Get("%Map.prototype%") : data === 1 ? %Get("%Set.prototype%")
+      : data === 2 ? %Get("%WeakMap.prototype%") : %Get("%WeakSet.prototype%");
+  const pairs = data === 0 || data === 2;
   const made = %collection_create(%Routine("proto_from_ctor", newTarget, fallback), data);
   if (iterable === undefined || iterable === null) {
     return made;
   }
-  const adder = data === 0 ? made.set : made.add;
+  const adder = pairs ? made.set : made.add;
   if (typeof adder !== "function") {
     %Throw("NOT_CALLABLE");
   }
   const plain = %collection_adder(adder, data);
-  if (plain && %collection_intact(iterable, data) && %collection_copy(made, iterable, data)) {
+  if (plain && data < 2 && %collection_intact(iterable, data) && %collection_copy(made, iterable, data)) {
     return made;
   }
   const record = %Routine("get_iterator", iterable);
@@ -7042,9 +7044,11 @@ function builtin_collection(thisv, newTarget, callee, data, args, iterable) {
     }
     const item = result.value;
     try {
-      if (data === 1) {
-        if (plain) {
+      if (!pairs) {
+        if (plain && data === 1) {
           %set_add(made, item);
+        } else if (plain) {
+          %weakset_add(made, item);
         } else {
           %Call(adder, made, item);
         }
@@ -7054,8 +7058,10 @@ function builtin_collection(thisv, newTarget, callee, data, args, iterable) {
         }
         const key = item[0];
         const value = item[1];
-        if (plain) {
+        if (plain && data === 0) {
           %map_set(made, key, value);
+        } else if (plain) {
+          %weakmap_set(made, key, value);
         } else {
           %Call(adder, made, key, value);
         }
@@ -7220,4 +7226,21 @@ function builtin_set_method(thisv, newTarget, callee, data, args, value) {
       }
     }
   }
+}
+
+// WeakMap.prototype.getOrInsertComputed (clause 24.3.3.5): the key is looked at before the callback.
+function builtin_weak_map_get_or_insert_computed(thisv, newTarget, callee, data, args, key, callback) {
+  const found = %weakmap_has(thisv, key); // RequireInternalSlot
+  if (!found && !%can_be_held_weakly(key)) {
+    %Throw("NOT_HELD_WEAKLY");
+  }
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  if (found) {
+    return %weakmap_get(thisv, key);
+  }
+  const value = %Call(callback, undefined, key);
+  %weakmap_set(thisv, key, value);
+  return value;
 }

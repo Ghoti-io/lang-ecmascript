@@ -252,6 +252,9 @@ const Program programs[] = {
     {"var a = new Set([1, 2, 3]), b = new Set([2, 3, 4]), r = []; for (var k of ['union', 'intersection', 'difference', 'symmetricDifference']) { r.push([...a[k](b)].join('')); } r.join() + a.isSubsetOf(b) + a.isDisjointFrom(b);"},
     {"var m = new Map(); m.set(1, 2); m.delete(1) + '' + m.getOrInsert(6, 7) + m.size;"},
     {"var n = 0, s = new Set(); s.add(1); s.forEach((v) => { n++; if (v < 4) { s.delete(v); s.add(v + 1); } }); n + '' + [...s];"},
+    // WeakMap and WeakSet, whose keys are alive all the while.
+    {"var m = new WeakMap(), k = [], out = ''; for (var i = 0; i < 12; i++) { k.push(i % 3 ? {} : Symbol()); m.set(k[i], i).set(k[i], i + 1); } for (i = 0; i < 9; i++) { out += m.delete(k[i]) + '' + m.has(k[i]); } out + m.get(k[11]) + m.getOrInsert(k[0], 'n') + m.getOrInsertComputed(k[1], () => 'c') + m.get(k[1]);"},
+    {"var a = {}, b = {}, s = new WeakSet([a]), m = new WeakMap([[a, 1], [b, 2]]); s.add(b); s.delete(a) + '' + s.delete(a) + s.has(b) + m.get(a) + m.get(b);"},
     {"var n = 0; class K { static [(n++, 's')] = n++; static { n++; } [(n++, 'i')] = n; } K.s + '' + n + new K().i;"},
     // The environment a handler runs in.
     {"function g() { let x = 1; var h = () => x; try { let x = 2; let f = () => x; throw 3; } catch (e) { return x + e; } } g();"},

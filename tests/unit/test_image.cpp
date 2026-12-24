@@ -37,6 +37,7 @@
 
 #include "bigint/progress.h"
 #include "collection/table.h"
+#include "collection/weak_table.h"
 #include "object/namespace.h"
 #include "object/proxy.h"
 #include "../objdiff.h"
@@ -330,7 +331,7 @@ enum Anchor : uint32_t {
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
   A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_PROGRESS, A_VIEW, A_PART,
   A_BUFFER, A_BUFFER_EMPTY, A_BUFFER_RESIZABLE, A_BUFFER_DETACHED, A_BUFFER_LARGE, A_VIEW_FIXED, A_VIEW_TRACKING, A_DATA_VIEW,
-  A_MAP_TABLE, A_COUNT
+  A_MAP_TABLE, A_WEAK_KEYS, A_WEAK_TABLE, A_COUNT
 };
 
 // A Map's table with a key of every kind that is hashed in its own way, the second of them removed; each value is the
@@ -379,6 +380,53 @@ GLECMA_Handle slot_at(GLECMA_Agent * a, GLECMA_Handle table, uint32_t i) {
   GLECMA_Value v = GLECMA_UNDEFINED;
   EXPECT_EQ(glecma_slots_get(a, table, i, &v), GLECMA_OK);
   return hold(a, v);
+}
+
+// A weak collection's table with three keys the image has and one it has not, whose pair is written as none.
+void new_weak_table(GLECMA_Agent * a, GLECMA_Handle keys, GLECMA_Handle * out) {
+  ASSERT_EQ(glecma_weak_table_new(a, out, nullptr), GLECMA_OK);
+  for (uint32_t i = 0; i < 4; i++) {
+    Scope inner(a);
+    const GLECMA_Handle key = i < 3 ? slot_at(a, keys, i) : new_object(a);
+    GLECMA_MapPlace place{};
+    ASSERT_EQ(glecma_weak_table_find(a, *out, key, &place, nullptr, nullptr), GLECMA_OK);
+    ASSERT_EQ(glecma_weak_table_reserve(a, *out, nullptr, nullptr), GLECMA_OK);
+    glecma_weak_table_add(a, *out, key, hold(a, glecma_number_from_int32(static_cast<int>(i) + 70)), place.hash);
+  }
+}
+
+// The table finds the three, and takes others, whatever the image said its chains were.
+void check_weak_table(GLECMA_Agent * a, GLECMA_Handle table, GLECMA_Handle keys) {
+  ASSERT_NE(glecma_weak_table_of(a, get(a, table))->flags & GLECMA_WEAK_TABLE_STALE, 0u);
+  GLECMA_MapPlace place{};
+  for (uint32_t i = 0; i < 3; i++) {
+    ASSERT_EQ(glecma_weak_table_find(a, table, slot_at(a, keys, i), &place, nullptr, nullptr), GLECMA_OK);
+    ASSERT_NE(place.index, GLECMA_MAP_TABLE_NONE) << i;
+    EXPECT_EQ(glecma_weak_table_value(a, table, place), glecma_number_from_int32(static_cast<int>(i) + 70));
+  }
+  const auto * index = static_cast<const GLECMA_WeakIndex *>(glecma_value_cell(glecma_weak_table_of(a, get(a, table))->index));
+  EXPECT_EQ(index->capacity, 4u);
+  EXPECT_EQ(index->linked, 3u) << "the pair whose key the image had not is free";
+  for (uint32_t i = 0; i < 9; i++) {
+    const GLECMA_Handle key = new_object(a);
+    ASSERT_EQ(glecma_weak_table_find(a, table, key, &place, nullptr, nullptr), GLECMA_OK);
+    ASSERT_EQ(place.index, GLECMA_MAP_TABLE_NONE);
+    ASSERT_EQ(glecma_weak_table_reserve(a, table, nullptr, nullptr), GLECMA_OK);
+    glecma_weak_table_add(a, table, key, key, place.hash);
+    ASSERT_EQ(glecma_weak_table_find(a, table, key, &place, nullptr, nullptr), GLECMA_OK);
+    ASSERT_NE(place.index, GLECMA_MAP_TABLE_NONE);
+  }
+}
+
+GLECMA_Handle weak_keys(GLECMA_Agent * a) {
+  GLECMA_Handle keys = GLECMA_NO_HANDLE, symbol = GLECMA_NO_HANDLE;
+  EXPECT_EQ(glecma_slots_new(a, 3, &keys, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_symbol_new(a, GLECMA_NO_HANDLE, &symbol, nullptr), GLECMA_OK);
+  const GLECMA_Handle each[] = {new_object(a), symbol, new_object(a)};
+  for (uint32_t i = 0; i < 3; i++) {
+    EXPECT_EQ(glecma_slots_set(a, keys, i, get(a, each[i])), GLECMA_OK);
+  }
+  return keys;
 }
 
 // A suspended frame's cell over a unit installed for the purpose, which is what gives the cell a reference it can
@@ -575,6 +623,10 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   put_at(A_DATA_VIEW, h);
   new_map_table(a, slot_at(a, table, A_OBJECT), &h);
   put_at(A_MAP_TABLE, h);
+  const GLECMA_Handle keys = weak_keys(a);
+  put_at(A_WEAK_KEYS, keys);
+  new_weak_table(a, keys, &h);
+  put_at(A_WEAK_TABLE, h);
   GLECMA_Outcome detached = GLECMA_OUTCOME_INIT;
   ASSERT_EQ(glecma_buffer_detach(a, slot_at(a, table, A_BUFFER_DETACHED), nullptr, &detached, nullptr), GLECMA_OK);
   *out_anchor = table;
@@ -753,6 +805,7 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   EXPECT_EQ(glecma_buffer_resize(a, at(A_BUFFER_RESIZABLE), 5000, nullptr, nullptr), GLECMA_BLOCK_DONE);
   EXPECT_EQ(glecma_witness_of_view(a, get(a, at(A_VIEW_TRACKING)), GLECMA_LENGTH_SEQ_CST).length, 4997u);
   check_map_table(a, at(A_MAP_TABLE), at(A_OBJECT));
+  check_weak_table(a, at(A_WEAK_TABLE), at(A_WEAK_KEYS));
   // The restored heap goes on: it allocates, collects and keeps what it holds.
   GLECMA_Handle more = new_object(a, at(A_CHILD));
   EXPECT_TRUE(put(a, more, name_key(a, "z"), 9));
@@ -814,6 +867,69 @@ TEST(HeapImage, ACollectionTableIsNotTrusted) {
         Scope scope(r.w->agent);
         const GLECMA_Handle both = hold(r.w->agent, glecma_agent_root(r.w->agent, GLECMA_ROOT_PERSISTENT_TABLE));
         check_map_table(r.w->agent, slot_at(r.w->agent, both, 0), slot_at(r.w->agent, both, 1));
+      }
+    }
+  }
+}
+
+// The index of a weak table is not read out of an image either: it may say anything, or be missing.
+TEST(HeapImage, AWeakTableIsNotTrusted) {
+  struct Case {
+    const char * name;
+    void (*spoil)(GLECMA_Agent * a, GLECMA_WeakTable * t, GLECMA_WeakIndex * x);
+    bool taken;
+  };
+  const Case cases[] = {
+      {"nothing", [](GLECMA_Agent *, GLECMA_WeakTable *, GLECMA_WeakIndex *) {}, true},
+      {"chains that loop", [](GLECMA_Agent *, GLECMA_WeakTable *, GLECMA_WeakIndex * x) {
+         for (uint32_t i = 0; i < 12; i++) {
+           reinterpret_cast<uint32_t *>(x + 1)[i] = 1;
+         }
+         x->first_free = 1;
+       }, true},
+      {"links and counts past the end", [](GLECMA_Agent *, GLECMA_WeakTable *, GLECMA_WeakIndex * x) {
+         for (uint32_t i = 0; i < 12; i++) {
+           reinterpret_cast<uint32_t *>(x + 1)[i] = 0xFFFFFFF0u;
+         }
+         x->used = x->first_free = x->linked = 0xFFFFFFF0u;
+       }, true},
+      {"no index", [](GLECMA_Agent * a, GLECMA_WeakTable * t, GLECMA_WeakIndex *) {
+         glecma_store(a, t, &t->index, GLECMA_UNDEFINED);
+       }, true},
+      {"another cell for an index", [](GLECMA_Agent * a, GLECMA_WeakTable * t, GLECMA_WeakIndex *) {
+         glecma_store(a, t, &t->index, glecma_value_from_cell(GLECMA_TAG_OBJECT, t));
+       }, true},
+      {"a capacity of twice", [](GLECMA_Agent *, GLECMA_WeakTable * t, GLECMA_WeakIndex *) { t->capacity *= 2; }, false},
+      {"a capacity of none", [](GLECMA_Agent *, GLECMA_WeakTable * t, GLECMA_WeakIndex *) { t->capacity = 0; }, false},
+      {"an index of twice", [](GLECMA_Agent *, GLECMA_WeakTable *, GLECMA_WeakIndex * x) { x->capacity *= 2; }, false},
+  };
+  for (const Case & c : cases) {
+    SCOPED_TRACE(c.name);
+    Image image;
+    {
+      World a(steady());
+      {
+        Scope scope(a.agent);
+        const GLECMA_Handle keys = weak_keys(a.agent);
+        GLECMA_Handle t, both;
+        new_weak_table(a.agent, keys, &t);
+        ASSERT_EQ(glecma_slots_new(a.agent, 2, &both, nullptr), GLECMA_OK);
+        ASSERT_EQ(glecma_slots_set(a.agent, both, 0, get(a.agent, t)), GLECMA_OK);
+        ASSERT_EQ(glecma_slots_set(a.agent, both, 1, get(a.agent, keys)), GLECMA_OK);
+        ASSERT_EQ(glecma_agent_set_root(a.agent, GLECMA_ROOT_PERSISTENT_TABLE, get(a.agent, both)), GLECMA_OK);
+        GLECMA_WeakTable * table = glecma_weak_table_of(a.agent, get(a.agent, t));
+        c.spoil(a.agent, table, static_cast<GLECMA_WeakIndex *>(glecma_value_cell(table->index)));
+      }
+      ASSERT_EQ(take(a, &image), GRHEAP_OK);
+    }
+    for (GLECMA_RestoreSeed seed : {GLECMA_SEED_KEEP, GLECMA_SEED_REDRAW}) {
+      Restored r;
+      restore_into(&r, image.p, seed);
+      EXPECT_EQ(r.restore_result, c.taken ? GRHEAP_OK : GRHEAP_ERR_INVALID) << r.why;
+      if (r.restore_result == GRHEAP_OK) {
+        Scope scope(r.w->agent);
+        const GLECMA_Handle both = hold(r.w->agent, glecma_agent_root(r.w->agent, GLECMA_ROOT_PERSISTENT_TABLE));
+        check_weak_table(r.w->agent, slot_at(r.w->agent, both, 0), slot_at(r.w->agent, both, 1));
       }
     }
   }

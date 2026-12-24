@@ -451,3 +451,12 @@ kernel collection_intact	pure	reads its operands and makes one result
 kernel collection_copy	last	the copy is whole before the target holds it
 kernel cursor_open	last	the table counts the cursor after its cell is made
 kernel cursor_next	last	the answer's handle is made before the cursor moves
+kernel weakmap_get	pure	reads its operands and makes one result
+kernel weakmap_has	pure	reads its operands and makes one result
+kernel weakmap_set	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
+kernel weakmap_get_or_insert	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
+kernel weakmap_delete	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
+kernel weakset_has	pure	reads its operands and makes one result
+kernel weakset_add	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
+kernel weakset_delete	last	the answer and what the change needs are made before the change; a chain made again is made to the same state
+kernel can_be_held_weakly	pure	reads its operand and makes one result

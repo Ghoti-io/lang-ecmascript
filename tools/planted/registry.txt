@@ -701,3 +701,7 @@
 671|set-cell-does-not-name-iterator|A Set is copied whole after Set.prototype[Symbol.iterator] was replaced|671-set-cell-does-not-name-iterator.patch|test-quiet
 672|collection-copy-of-another-prototype|A Set with another prototype, whose @@iterator a program wrote, is copied whole|672-collection-copy-of-another-prototype.patch|test-quiet
 804|collection-copy-over-what-is-there|A new collection that the getter of its adder put an entry in loses it to the copy|804-collection-copy-over-what-is-there.patch|test-quiet
+650|weak-key-by-a-plain-load|The keys of a weak table are loaded from their slots, not by the heap's weak read|650-weak-key-by-a-plain-load.patch|arm-weak-testWeaktable-0
+652|weak-dead-pair-counts-as-live|Making room in a weak table counts the pairs whose key has died, so a table given keys that die grows for ever|652-weak-dead-pair-counts-as-live.patch|test-quiet
+653|weak-dead-pair-is-copied|A weak table made anew takes the pairs whose key has died along|653-weak-dead-pair-is-copied.patch|test-quiet
+662|weak-table-of-an-image-is-trusted|The chains of a weak table out of an image are read as the image has them|662-weak-table-of-an-image-is-trusted.patch|test-quiet

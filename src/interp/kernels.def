@@ -278,3 +278,14 @@ GLECMA_KERNEL(collection_intact, glecma_kernel_collection_intact, BOUNDED, NONE,
 GLECMA_KERNEL(collection_copy, glecma_kernel_collection_copy, POLLED, ELEMENTS, 3, ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(cursor_open, glecma_kernel_cursor_open, BOUNDED, NONE, 3, THROW | ALLOC, OBJECT, OBJECT)
 GLECMA_KERNEL(cursor_next, glecma_kernel_cursor_next, POLLED, ELEMENTS, 1, ALLOC, OBJECT, OBJECT)
+
+/* ---- WeakMap and WeakSet (clauses 24.3 and 24.4) --------------------------------------------------------- */
+GLECMA_KERNEL(weakmap_get, glecma_kernel_weakmap_get, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(weakmap_has, glecma_kernel_weakmap_has, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(weakmap_set, glecma_kernel_weakmap_set, POLLED, ELEMENTS, 3, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(weakmap_get_or_insert, glecma_kernel_weakmap_get_or_insert, POLLED, ELEMENTS, 3, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(weakmap_delete, glecma_kernel_weakmap_delete, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(weakset_has, glecma_kernel_weakset_has, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, NONE)
+GLECMA_KERNEL(weakset_add, glecma_kernel_weakset_add, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(weakset_delete, glecma_kernel_weakset_delete, POLLED, ELEMENTS, 2, THROW | ALLOC, OBJECT, OBJECT)
+GLECMA_KERNEL(can_be_held_weakly, glecma_kernel_can_be_held_weakly, BOUNDED, NONE, 1, ALLOC, NONE, NONE)

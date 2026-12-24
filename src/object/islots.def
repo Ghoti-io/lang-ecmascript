@@ -65,3 +65,5 @@ GLECMA_ISLOT(MAP_DATA, 36, "[[MapData]]: the ordered table (collection/table.h)"
 GLECMA_ISLOT(SET_DATA, 37, "[[SetData]]: the ordered table")
 GLECMA_ISLOT(MAP_ITERATOR, 38, "the cursor of a map iterator (the kernel cursor_open)")
 GLECMA_ISLOT(SET_ITERATOR, 39, "the cursor of a set iterator")
+GLECMA_ISLOT(WEAK_MAP_DATA, 40, "[[WeakMapData]]: the weak table (collection/weak_table.h)")
+GLECMA_ISLOT(WEAK_SET_DATA, 41, "[[WeakSetData]]: the weak table, every value true")
