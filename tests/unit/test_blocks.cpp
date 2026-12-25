@@ -578,7 +578,7 @@ GLECMA_DataBlock * make_shared(GLECMA_Agent * agent, uint64_t length, uint64_t m
   return b;
 }
 
-const size_t kGranule = grcore_page_provider_default()->page_size;
+const size_t kGranule = test_page_granule();
 
 TEST(Blocks, ARegionChargesItsClusterAndNoContext) {
   World w(sharing());
