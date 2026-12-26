@@ -561,7 +561,7 @@
 539|the-empty-sum-is-plus-zero|Math.sumPrecise of nothing is +0|539-the-empty-sum-is-plus-zero.patch|test-quiet
 540|a-fast-path-drops-arguments|The fast path of a function of two numbers takes a call with three and ignores the last|540-a-fast-path-drops-arguments.patch|check-builtin-fast
 541|the-decimal-point-is-the-locales|The point of a number's text is the C locale's decimal separator|541-the-decimal-point-is-the-locales.patch|check-number-locale
-542|a-chron-header-included|A source includes a header of chron, which is linked for locale alone|542-a-chron-header-included.patch|check-edges
+542|a-text-header-included|A source includes a header of text, which is no dependency|542-a-text-header-included.patch|check-edges
 543|any-difference-from-the-oracle-is-allowed|The numbers differential lets the oracle differ from the exact answer anywhere, so a wrong reference is not noticed|543-any-difference-from-the-oracle-is-allowed.patch|check-node-selftest
 544|a-descriptor-starts-as-leftover-bytes|The descriptor an array's length is read into has no initializer, so it holds what the stack held|544-a-descriptor-starts-as-leftover-bytes.patch|check-initialized
 545|an-array-is-lost-to-leftover-bytes|The descriptor an array's length is read into starts with the handle the stack held, and preparing it clears that live value|545-an-array-is-lost-to-leftover-bytes.patch|test-quiet
@@ -799,3 +799,22 @@
 696|the-regexp-string-iterator-is-not-watched|A change to the next of the RegExp String Iterator leaves its cell valid|696-the-regexp-string-iterator-is-not-watched.patch|test-quiet
 731|split-ignores-its-limit|Split goes on past its limit|731-split-ignores-its-limit.patch|test-quiet
 732|split-ignores-its-own-match|Split takes the short way for an object with an @@match of its own, whose getter the splitter's constructor would run|732-split-ignores-its-own-match.patch|test-quiet
+707|the-system-clock-when-none-was-given|A realm given no clock reads the machine's|707-the-system-clock-when-none-was-given.patch|test-quiet
+708|the-image-holds-the-zone-address|An image keeps the address of the source database's zone, and the restore uses it|708-the-image-holds-the-zone-address.patch|test-quiet
+736|older-options-read-past-their-size|An options record of the first version has its zone and clock read from what stands behind it|736-older-options-read-past-their-size.patch|test-quiet
+700|a-repeated-time-is-the-later-instant|A local time a zone repeats is taken at its later instant|700-a-repeated-time-is-the-later-instant.patch|test-quiet
+701|a-skipped-time-takes-the-offset-after|A local time a zone skips is read with the offset after the transition|701-a-skipped-time-takes-the-offset-after.patch|test-quiet
+702|utc-refuses-a-local-time-past-the-range|UTC of a local time outside the range of time values is NaN|702-utc-refuses-a-local-time-past-the-range.patch|test-quiet
+703|the-first-of-the-month-must-be-in-range|MakeDay answers NaN for a month that begins before the range of time values does|703-the-first-of-the-month-must-be-in-range.patch|test-quiet
+704|the-cache-answers-at-its-end|The cached offset answers for the first instant past its interval|704-the-cache-answers-at-its-end.patch|test-quiet
+705|the-cache-is-shared-between-realms|Every realm reads and fills one cache of the zone's offset|705-the-cache-is-shared-between-realms.patch|test-quiet
+711|the-offset-is-cut-to-minutes|Local time drops the seconds of an offset|711-the-offset-is-cut-to-minutes.patch|test-quiet
+697|a-setter-reads-the-time-after-converting|A setter reads the Date's time value after its arguments were converted|697-a-setter-reads-the-time-after-converting.patch|test-quiet
+698|a-nan-date-is-stored-by-a-setter|A setter of a NaN Date stores NaN over what a conversion set|698-a-nan-date-is-stored-by-a-setter.patch|test-quiet
+699|set-full-year-stops-at-a-nan-date|setFullYear answers NaN for a NaN Date|699-set-full-year-stops-at-a-nan-date.patch|test-quiet
+706|the-environment-gives-the-zone|A realm given no zone reads TZ|706-the-environment-gives-the-zone.patch|test-quiet
+709|minus-zero-is-kept-as-a-time-value|TimeClip keeps -0|709-minus-zero-is-kept-as-a-time-value.patch|test-quiet
+710|an-undefined-argument-is-an-absent-one|A setter takes a last argument that is undefined as one that was not passed|710-an-undefined-argument-is-an-absent-one.patch|test-quiet
+735|the-locale-forms-do-not-look-at-the-stack|toLocaleString formats with no look at the native stack that is left|735-the-locale-forms-do-not-look-at-the-stack.patch|test-quiet
+737|a-zone-name-is-widened-byte-by-byte|The zone's name in toString is made of its bytes, not decoded|737-a-zone-name-is-widened-byte-by-byte.patch|test-quiet
+712|date-parse-keeps-chrons-default-length|Date.parse reads no more than chron's default length|712-date-parse-keeps-chrons-default-length.patch|test-quiet

@@ -734,7 +734,7 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
 void row_unit(Asm & s, uint32_t number, const Row & row) {
   const GLECMA_KernelInfo * info = glecma_kernel_info(number);
   const uint32_t arity = info->arity;
-  s.raw(6);
+  s.raw(8);
   s.emit(GLECMA_OP_Entry);
   const std::vector<const char *> * elements = elements_row(row);
   EXPECT_TRUE(elements == nullptr || elements->size() == arity) << row.id;
@@ -752,7 +752,7 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
     } else if (a[0] == 'E') {
       s.emit(GLECMA_OP_NewObject, {slot, static_cast<int64_t>(s.site(GLECMA_SITE_LITERAL))});
       s.emit(GLECMA_OP_LoadInt, {slot + 1, 0}, 4);
-      s.emit(GLECMA_OP_KernelCall, {6, slot, static_cast<int64_t>(glecma_kernel_find("collection_create")), slot, 2});
+      s.emit(GLECMA_OP_KernelCall, {8, slot, static_cast<int64_t>(glecma_kernel_find("collection_create")), slot, 2});
     } else if (a[0] == 'K') {
       s.emit(GLECMA_OP_LoadConst, {slot, static_cast<int64_t>(s.string(std::string(static_cast<size_t>(row.units), 'a').c_str()))});
     } else if (a[0] == 'W') {
@@ -798,15 +798,15 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
   }
   const int head = s.label(), more = s.label(), done = s.label();
   s.bind(head);
-  s.emit(GLECMA_OP_KernelCall, {6, 7, static_cast<int64_t>(number), 0, static_cast<int64_t>(arity)});
+  s.emit(GLECMA_OP_KernelCall, {8, 9, static_cast<int64_t>(number), 0, static_cast<int64_t>(arity)});
   if (info->kind == GLECMA_KCLASS_INCREMENTAL) {
-    s.emit(GLECMA_OP_Switch, {6, static_cast<int64_t>(s.table({done, done, done, done, more, done}))});
+    s.emit(GLECMA_OP_Switch, {8, static_cast<int64_t>(s.table({done, done, done, done, more, done}))});
     s.bind(more);
-    s.emit(GLECMA_OP_Mov, {static_cast<int64_t>(arity) - 1, 7});
+    s.emit(GLECMA_OP_Mov, {static_cast<int64_t>(arity) - 1, 9});
     s.emit(GLECMA_OP_JumpLoop, {head});
   }
   s.bind(done);
-  s.emit(GLECMA_OP_Return, {7});
+  s.emit(GLECMA_OP_Return, {9});
 }
 
 // The rows in parts, each a test of its own, so that the arms of a long run can share them. Neighbors, which are often as long as each other, are in
@@ -851,7 +851,7 @@ TEST_P(KernelRows, EachGivesAVerdictUnderATinyFuelScope) {
     ASSERT_NE(number, UINT32_MAX) << row.id;
     const GLECMA_KernelInfo * info = glecma_kernel_info(number);
     KRig r;
-    Asm s(8);
+    Asm s(10);
     row_unit(s, number, row);
     GLECMA_Handle record = r.install(s);
     GLECMA_Handle big = operand_of(r, row);
@@ -894,7 +894,7 @@ TEST_P(KernelRows, EachGivesAVerdictUnderASmallMemoryBudget) {
       continue;
     }
     KRig r;
-    Asm s(8);
+    Asm s(10);
     row_unit(s, number, row);
     GLECMA_Handle record = r.install(s);
     GLECMA_Handle big = operand_of(r, row);
@@ -959,7 +959,7 @@ TEST(Kernels, AStringKernelStopsWithinItsBoundOnTextAtTheCap) {
     const uint32_t number = glecma_kernel_find(row.id.c_str());
     ASSERT_NE(number, UINT32_MAX) << row.id;
     KRig r;
-    Asm s(8);
+    Asm s(10);
     row_unit(s, number, row);
     GLECMA_Handle record = r.install(s), big = GLECMA_NO_HANDLE;
     // Where a collection moves everything it would write gigabytes at each, which says nothing of the kernel: 4,096 intervals do there.

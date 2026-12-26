@@ -11,10 +11,11 @@ from every error that cutting a real program in a place it was not meant to be
 cut gives.
 
 Usage: corpus-seeds.py HARNESS OUT_DIR [--root DIR] [--count N] [--max-bytes N]
-       HARNESS is one of parser, goals, tokenizer, source, alloc, object, unit, regexp.
+       HARNESS is one of parser, goals, tokenizer, source, alloc, object, unit, regexp, date.
        The object harness reads operation streams, not text, so its seeds are random ones (a setting byte,
        then operations of four bytes, a refusal armed in some) and need no corpus.
        The unit harness reads serialized code units; it starts from the committed seeds alone, and no text makes one.
+       So does the date harness, whose input is a date as Date.parse reads it.
 """
 import argparse
 import importlib.util
@@ -52,7 +53,7 @@ def main():
     args = parser.parse_args()
     rng = random.Random(262)
     os.makedirs(args.out, exist_ok=True)
-    if args.harness in ("unit", "regexp"):
+    if args.harness in ("unit", "regexp", "date"):
         print("corpus-seeds: none for %s, which starts from the committed seeds" % args.harness)
         return
     if args.harness == "object":

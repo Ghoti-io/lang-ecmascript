@@ -28,6 +28,8 @@
 #ifndef GHOTI_IO_GLECMA_SRC_AGENT_AGENT_INTERNAL_H
 #define GHOTI_IO_GLECMA_SRC_AGENT_AGENT_INTERNAL_H
 
+#include <ghoti.io/chron/clock.h>
+#include <ghoti.io/chron/zone.h>
 #include <ghoti.io/lang-ecmascript/limits.h>
 #include <ghoti.io/lang-ecmascript/macros.h>
 
@@ -218,6 +220,11 @@ struct GLECMA_Agent {
   uint32_t native_capacity;
   /** The counters of the last image restored into this agent, until settled. */
   GLECMA_RestoredCounters restored;
+  /** The database a settle finds the zones of restored realms in, and the clock it gives to those that had one
+   *  (glecma_agent_set_zone_db, glecma_agent_set_restore_clock); both the host's. */
+  GCHRON_ZoneDb * zone_db;
+  const GCHRON_Clock * restore_clock;
+  char unrestored_zone[GCHRON_ZONE_ID_MAX + 1u]; ///< The zone the last settle could not find, else empty.
   /** The allocation fault a test arms (glecma_agent_set_alloc_fault): the
    *  countdown to the allocation it refuses, 0 when none is armed. */
   struct {

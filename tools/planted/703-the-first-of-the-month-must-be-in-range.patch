@@ -1,0 +1,11 @@
+--- a/src/date/date.c
++++ b/src/date/date.c
+@@ -83,7 +83,7 @@
+   }
+   const GCHRON_Date first = {(int32_t)ym, (uint8_t)(mn + 1), 1};
+   int64_t day = 0;
+-  if (gchron_date_to_epoch_day(&first, &day) != GCHRON_OK) {
++  if (gchron_date_to_epoch_day(&first, &day) != GCHRON_OK || fabs((double)day) > GLECMA_TIME_MAX / GLECMA_MS_PER_DAY) {
+     return (double)NAN;
+   }
+   return (double)day + glecma_date_integer(date) - 1.0;

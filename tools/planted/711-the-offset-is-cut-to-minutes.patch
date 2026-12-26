@@ -1,0 +1,11 @@
+--- a/src/date/date.c
++++ b/src/date/date.c
+@@ -144,7 +144,7 @@
+ /* The offset the zone has at an instant given in whole seconds. */
+ static int32_t offset_of(const GCHRON_Zone * zone, int64_t sec) {
+   GCHRON_ZoneInfo info;
+-  return gchron_zone_offset_at(zone, (GCHRON_Instant){sec, 0}, &info) == GCHRON_OK ? info.offset_sec : 0;
++  return gchron_zone_offset_at(zone, (GCHRON_Instant){sec, 0}, &info) == GCHRON_OK ? info.offset_sec / 60 * 60 : 0;
+ }
+ 
+ int32_t glecma_date_offset_at(GLECMA_LocalZone local, double time) {

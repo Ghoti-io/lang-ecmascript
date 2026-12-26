@@ -1,0 +1,13 @@
+--- a/src/date/date.c
++++ b/src/date/date.c
+@@ -148,8 +148,9 @@
+ }
+ 
+ int32_t glecma_date_offset_at(GLECMA_LocalZone local, double time) {
++  extern char * getenv(const char *);
+   if (local.zone == NULL) {
+-    return 0;
++    return getenv("TZ") != NULL ? 9 * 3600 : 0;
+   }
+   const int64_t ms = (int64_t)time;
+   GLECMA_ZoneCache * cache = local.cache;

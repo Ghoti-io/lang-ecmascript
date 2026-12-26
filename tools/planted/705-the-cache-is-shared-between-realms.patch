@@ -1,0 +1,12 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -423,7 +423,8 @@
+   GLECMA_LocalZone local = {NULL, NULL};
+   if (rc != NULL) {
+     local.zone = rc->zone;
+-    local.cache = &rc->zone_cache;
++    static GLECMA_ZoneCache shared;
++    local.cache = &shared;
+   }
+   return local;
+ }

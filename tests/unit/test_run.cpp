@@ -518,7 +518,10 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(110), static_cast<uint32_t>(GLECMA_ERROR_CODE_NOT_A_REGEXP));
   EXPECT_EQ(glecma_error_code_of_name(111), static_cast<uint32_t>(GLECMA_ERROR_CODE_REGEXP_COMPILE_FLAGS));
   EXPECT_EQ(glecma_error_code_of_name(112), static_cast<uint32_t>(GLECMA_ERROR_CODE_REGEXP_EXEC_RESULT));
-  EXPECT_EQ(glecma_error_code_of_name(113), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(113), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_TIME));
+  EXPECT_EQ(glecma_error_code_of_name(114), static_cast<uint32_t>(GLECMA_ERROR_CODE_INVALID_HINT));
+  EXPECT_EQ(glecma_error_code_of_name(115), static_cast<uint32_t>(GLECMA_ERROR_CODE_DATE_FORMAT_STACK));
+  EXPECT_EQ(glecma_error_code_of_name(116), 0u);
 }
 
 // IsIdentifierRef (clause 8.4.4) of a target in parentheses is false, so it names no function (clause 13.15.2, and

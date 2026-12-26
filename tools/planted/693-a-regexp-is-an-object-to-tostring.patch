@@ -6,6 +6,6 @@
      tag = "String";
 -  } else if (%GetSlot(O, 7, 45) !== undefined) {
 -    tag = "RegExp";
+   } else if (%GetSlot(O, 7, 47) !== undefined) {
+     tag = "Date";
    }
-   const custom = O[%WellKnown("Symbol.toStringTag")];
-   if (typeof custom === "string") {

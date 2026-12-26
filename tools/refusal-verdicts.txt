@@ -511,3 +511,29 @@ kernel regexp_static	same	the same input stored again leaves the same statics
 kernel regexp_escape	pure	reads the string and makes another
 kernel regexp_pristine	same	makes at most the cell of the realm, which is found again
 kernel regexp_match_all	resumes	the progress is in the state array, from which it goes on
+kernel date_now	pure	reads its operands and makes one result
+kernel date_value_of	pure	reads its operands and makes one result
+kernel date_get_year	pure	reads its operands and makes one result
+kernel date_get_full_year	pure	reads its operands and makes one result
+kernel date_get_month	pure	reads its operands and makes one result
+kernel date_get_date	pure	reads its operands and makes one result
+kernel date_get_day	pure	reads its operands and makes one result
+kernel date_get_hours	pure	reads its operands and makes one result
+kernel date_get_minutes	pure	reads its operands and makes one result
+kernel date_get_seconds	pure	reads its operands and makes one result
+kernel date_get_milliseconds	pure	reads its operands and makes one result
+kernel date_get_timezone_offset	pure	reads its operands and makes one result
+kernel date_get_utc_full_year	pure	reads its operands and makes one result
+kernel date_get_utc_month	pure	reads its operands and makes one result
+kernel date_get_utc_date	pure	reads its operands and makes one result
+kernel date_get_utc_day	pure	reads its operands and makes one result
+kernel date_get_utc_hours	pure	reads its operands and makes one result
+kernel date_get_utc_minutes	pure	reads its operands and makes one result
+kernel date_get_utc_seconds	pure	reads its operands and makes one result
+kernel date_get_utc_milliseconds	pure	reads its operands and makes one result
+kernel date_make	pure	reads its operands and makes one result
+kernel date_create	fresh	a new Date that nothing else holds yet
+kernel date_set	last	the answer's handle is made before the store
+kernel date_parse	pure	reads its operands and makes one result
+kernel date_write	pure	reads its operands and makes one result
+kernel date_format_pattern	pure	reads its operands and makes one result

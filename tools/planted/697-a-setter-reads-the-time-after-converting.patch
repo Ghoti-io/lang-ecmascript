@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -7788,7 +7788,7 @@
+   const b = count > 1 ? +%Ordinary("ListGet", args, 1) : 0;
+   const c = count > 2 ? +%Ordinary("ListGet", args, 2) : 0;
+   const d = count > 3 ? +%Ordinary("ListGet", args, 3) : 0;
+-  return %date_set(thisv, t, data & 15, a, b, c, d, count);
++  return %date_set(thisv, %date_value_of(thisv), data & 15, a, b, c, d, count);
+ }
+ 
+ // Date.prototype.setTime (clause 21.4.4.27).

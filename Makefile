@@ -192,6 +192,7 @@ REGEX_PC ?= ghoti.io-regex$(CUTIL_BRANCH)
 SECURITY_PC ?= ghoti.io-security$(CUTIL_BRANCH)
 MATH_PC ?= ghoti.io-math$(CUTIL_BRANCH)
 LOCALE_PC ?= ghoti.io-locale$(CUTIL_BRANCH)
+CHRON_PC ?= ghoti.io-chron$(CUTIL_BRANCH)
 RHEAP_PC ?= ghoti.io-runtime-heap$(RCORE_BRANCH)
 
 CUTIL_CFLAGS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --cflags $(CUTIL_PC) 2>/dev/null)
@@ -266,8 +267,21 @@ endif
 endif
 INCLUDE += $(MATH_CFLAGS)
 
-# locale: the root locale's number data (and nothing it computes), which toLocaleString hands to math's number
-# formatter. It needs chron, which the engine does not call.
+# chron: the calendar, time zones, clock, Date string forms and pattern formatter that Date is built on. The engine
+# computes no date of its own.
+CHRON_CFLAGS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --cflags $(CHRON_PC) 2>/dev/null)
+CHRON_LIBS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs $(CHRON_PC) 2>/dev/null)
+CHRON_EXISTS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --exists $(CHRON_PC) 2>/dev/null && echo yes)
+CHRON_LIBDIR := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs-only-L $(CHRON_PC) 2>/dev/null | awk '{print $$1}' | sed 's/^-L//')
+ifneq ($(CHRON_EXISTS),yes)
+ifndef SKIP_DEP_CHECK
+$(error $(CHRON_PC) was not found by pkg-config. Install chron into the same PREFIX and set PKG_CONFIG_PATH. There is deliberately no sibling-checkout fallback.)
+endif
+endif
+INCLUDE += $(CHRON_CFLAGS)
+
+# locale: the root locale's data (number and date patterns and names, collation, and the English names of time zones),
+# none of which it formats. It needs chron.
 LOCALE_CFLAGS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --cflags $(LOCALE_PC) 2>/dev/null)
 LOCALE_LIBS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs $(LOCALE_PC) 2>/dev/null)
 LOCALE_EXISTS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --exists $(LOCALE_PC) 2>/dev/null && echo yes)
@@ -326,7 +340,7 @@ TORTURE_TIMEOUT_testRealm := 7200
 TORTURE_TIMEOUT_testBuiltinfast := 7200
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
-ECMALIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
+ECMALIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
 
 ifeq ($(OS_NAME), Windows)
 TEST_LDFLAGS := -Wl,--wrap=__mingw_fprintf
@@ -343,7 +357,7 @@ TEST_EXECUTABLES := $(addprefix $(APP_DIR)/,$(addsuffix $(EXE_EXTENSION),$(TEST_
 EXAMPLE_SOURCES := $(sort $(wildcard examples/*.c))
 EXAMPLE_EXECUTABLES := $(patsubst examples/%.c,$(APP_DIR)/examples/%$(EXE_EXTENSION),$(EXAMPLE_SOURCES))
 
-TEST_LD_PATH := $(APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(SECURITY_LIBDIR):$(LOCALE_LIBDIR):$(MATH_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)
+TEST_LD_PATH := $(APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(SECURITY_LIBDIR):$(LOCALE_LIBDIR):$(CHRON_LIBDIR):$(MATH_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)
 
 all: $(APP_DIR)/$(TARGET) $(APP_DIR)/$(STATIC_TARGET) ## Build shared + static libraries
 
@@ -392,14 +406,14 @@ $(OBJ_DIR)/%.o: src/%.c $(FLAGS_STAMP) | $(LIBVER_GEN)
 
 $(MKIMAGE): tools/mkimage.c $(CORE_OBJECTS) $(FLAGS_STAMP) | $(LIBVER_GEN)
 	@mkdir -p $(@D)
-	$(CC) $(LIB_CFLAGS) $(INCLUDE) -o $@ tools/mkimage.c $(CORE_OBJECTS) $(LDFLAGS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
+	$(CC) $(LIB_CFLAGS) $(INCLUDE) -o $@ tools/mkimage.c $(CORE_OBJECTS) $(LDFLAGS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
 
 # The same tool built a second way (no optimization, no inlining, another object order), which check-image holds to the
 # same bytes: an image that depends on how the tool was built, on an uninitialized word or on an address, differs here.
 MKIMAGE_O0 := $(BUILD_DIR)/glecma-mkimage-o0$(EXE_EXTENSION)
 $(MKIMAGE_O0): tools/mkimage.c $(SOURCES) $(FLAGS_STAMP) | $(LIBVER_GEN)
 	@mkdir -p $(@D)
-	$(CC) $(filter-out -O2 -O3,$(LIB_CFLAGS)) -O0 -fno-inline $(INCLUDE) -o $@ tools/mkimage.c $(sort $(SOURCES)) $(LDFLAGS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
+	$(CC) $(filter-out -O2 -O3,$(LIB_CFLAGS)) -O0 -fno-inline $(INCLUDE) -o $@ tools/mkimage.c $(sort $(SOURCES)) $(LDFLAGS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
 
 $(IMAGE_C): $(MKIMAGE) $(IMAGE_DIALECT) $(IMAGE_MANIFEST)
 	@mkdir -p $(@D)
@@ -412,7 +426,7 @@ $(OBJ_DIR)/builtins/image_data.o: $(IMAGE_C) $(FLAGS_STAMP)
 
 $(APP_DIR)/$(TARGET): $(LIBOBJECTS)
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $^ $(LDFLAGS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) $(OS_SPECIFIC_LIBRARY_NAME_FLAG)
+	$(CXX) $(CXXFLAGS) -shared -o $@ $^ $(LDFLAGS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) $(OS_SPECIFIC_LIBRARY_NAME_FLAG)
 ifeq ($(OS_NAME), Linux)
 	@ln -f -s $(TARGET) $(APP_DIR)/$(SO_NAME)
 	@ln -f -s $(SO_NAME) $(APP_DIR)/$(BASE_NAME)
@@ -470,10 +484,10 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-libm check-fp-contract check-arch-flags check-gtest-full check-install examples bench check-bench
 .PHONY: check-edition-properties check-test262-host check-test262-exec check-test262-builtins check-test262-builtins-whole check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-refusals check-lazy check-result-mixing
-.PHONY: check-node-builtins check-node-numbers check-node-strings check-node-arrays check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
+.PHONY: check-node-date check-node-builtins check-node-numbers check-node-strings check-node-arrays check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
 .PHONY: all install test test-full test-units test-quiet test-build test-refusals-dense test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
-.PHONY: check-node-builtins check-node-numbers check-node-strings check-node-regexp check-node-arrays check-node-buffers check-node-collections check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
+.PHONY: check-node-date check-node-builtins check-node-numbers check-node-strings check-node-regexp check-node-arrays check-node-buffers check-node-collections check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
 .PHONY: all install test test-full test-units test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
@@ -818,6 +832,12 @@ check-node-builtins: $(T262_EXEC) ## Compare the built-ins (completion, descript
 
 NODE_BUILTINS_PROGRAMS ?= 800
 
+check-node-date: $(T262_EXEC) ## Compare Date (fields, setters, strings, in twelve zones) with the pinned Node
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-date.py --driver $(T262_EXEC) \
+		--engine "$(NODE_ORACLE_ENGINE)" --count $(NODE_DATE_DRAWS)
+
+NODE_DATE_DRAWS ?= 2000
+
 check-node-numbers: $(T262_EXEC) ## Compare the text of numbers, BigInt arithmetic and Math with exact arithmetic and the pinned Node (toLocaleString in the root locale)
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-node-numbers.py --driver $(T262_EXEC) \
 		--engine "$(NODE_ORACLE_ENGINE)" --count $(NODE_NUMBERS_ROUNDS)
@@ -1149,7 +1169,7 @@ ASAN_DEPFILES := $(ASAN_LIBOBJECTS:.o=.d) \
     $(foreach pair,$(TEST_PAIRS),$(ASAN_OBJ_DIR)/tests/$(basename $(notdir $(word 1,$(subst |, ,$(pair))))).d)
 -include $(ASAN_DEPFILES)
 ASAN_ARCHIVE := $(ASAN_APP_DIR)/$(STATIC_TARGET)
-ASAN_ECMALIBRARY := -Wl,--whole-archive $(ASAN_ARCHIVE) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
+ASAN_ECMALIBRARY := -Wl,--whole-archive $(ASAN_ARCHIVE) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
 ASAN_CFLAGS := $(CFLAGS) $(ASAN_UBSAN_FLAGS) -DGLECMA_BUILD
 ASAN_CXXFLAGS := $(CXXFLAGS) $(ASAN_UBSAN_FLAGS)
 ASAN_LDFLAGS := $(LDFLAGS) $(ASAN_UBSAN_FLAGS)
@@ -1199,7 +1219,7 @@ test-asan: $(ASAN_TEST_EXECUTABLES) ## Build with ASan+UBSan and run the tests
 	@for test_exe in $(ASAN_TEST_EXECUTABLES); do \
 		printf '\n### ASan+UBSan %s ###\n\n' "$$(basename $$test_exe)"; \
 		$(ASAN_PRELOAD) \
-		LD_LIBRARY_PATH="$(ASAN_APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(SECURITY_LIBDIR):$(LOCALE_LIBDIR):$(MATH_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)" \
+		LD_LIBRARY_PATH="$(ASAN_APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(SECURITY_LIBDIR):$(LOCALE_LIBDIR):$(CHRON_LIBDIR):$(MATH_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)" \
 			tools/run-gtest-full.sh $$test_exe || exit 1; \
 	done
 	@$(MAKE) --no-print-directory fuzz-replay-asan
@@ -1219,7 +1239,7 @@ TSAN_DEPFILES := $(TSAN_LIBOBJECTS:.o=.d) \
     $(foreach pair,$(TEST_PAIRS),$(TSAN_OBJ_DIR)/tests/$(basename $(notdir $(word 1,$(subst |, ,$(pair))))).d)
 -include $(TSAN_DEPFILES)
 TSAN_ARCHIVE := $(TSAN_APP_DIR)/$(STATIC_TARGET)
-TSAN_ECMALIBRARY := -Wl,--whole-archive $(TSAN_ARCHIVE) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
+TSAN_ECMALIBRARY := -Wl,--whole-archive $(TSAN_ARCHIVE) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
 TSAN_CFLAGS := $(CFLAGS) $(TSAN_FLAGS) -DGLECMA_BUILD
 TSAN_CXXFLAGS := $(CXXFLAGS) $(TSAN_FLAGS)
 TSAN_LDFLAGS := $(LDFLAGS) $(TSAN_FLAGS)
@@ -1256,7 +1276,7 @@ $(foreach pair,$(TEST_PAIRS),\
 	$(eval $(call tsan-test-executable-rule,$(word 1,$(subst |, ,$(pair))),$(word 2,$(subst |, ,$(pair))))))
 
 TSAN_TEST_EXECUTABLES := $(addprefix $(TSAN_APP_DIR)/,$(addsuffix $(EXE_EXTENSION),$(TEST_NAMES)))
-TSAN_RUN_ENV := GLECMA_TEST_SLOW=1 LD_PRELOAD= LD_LIBRARY_PATH="$(TSAN_APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(SECURITY_LIBDIR):$(LOCALE_LIBDIR):$(MATH_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)" \
+TSAN_RUN_ENV := GLECMA_TEST_SLOW=1 LD_PRELOAD= LD_LIBRARY_PATH="$(TSAN_APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(SECURITY_LIBDIR):$(LOCALE_LIBDIR):$(CHRON_LIBDIR):$(MATH_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)" \
 	TSAN_OPTIONS="halt_on_error=1:history_size=7:second_deadlock_stack=1"
 
 test-tsan: $(TSAN_TEST_EXECUTABLES) ## Build with TSan and run the tests (Linux only)
@@ -1331,7 +1351,7 @@ fuzz-replay-asan: $(ASAN_FUZZ_REPLAYS) ## Replay the corpus under ASan and UBSan
 	@find tests/fuzz/corpus -type f | sort > $(ASAN_APP_DIR)/fuzz/inputs.txt
 	@for r in $(ASAN_FUZZ_REPLAYS); do \
 		printf '\n### ASan+UBSan fuzz replay %s ###\n' "$$(basename $$r $(EXE_EXTENSION))"; \
-		LD_LIBRARY_PATH="$(ASAN_APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(SECURITY_LIBDIR):$(LOCALE_LIBDIR):$(MATH_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)" \
+		LD_LIBRARY_PATH="$(ASAN_APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(SECURITY_LIBDIR):$(LOCALE_LIBDIR):$(CHRON_LIBDIR):$(MATH_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)" \
 			$$r @$(ASAN_APP_DIR)/fuzz/inputs.txt || { printf 'fuzz-replay-asan: %s failed\n' "$$r" >&2; exit 1; }; \
 	done
 
@@ -1388,7 +1408,7 @@ $$(FUZZ_APP_DIR)/fuzz_$2: tests/fuzz/fuzz_$2.c $$(FUZZ_OBJECTS) $$(FUZZ_FLAGS_ST
 	fi
 	@mkdir -p $$(@D) $$(FUZZ_CORPUS)/$2
 	$$(FUZZ_CC) $$(FUZZ_BIN_FLAGS) -std=c17 $(INCLUDE) \
-		-o $$@ $$< $$(FUZZ_OBJECTS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
+		-o $$@ $$< $$(FUZZ_OBJECTS) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
 
 fuzz-run-$2: $$(FUZZ_APP_DIR)/fuzz_$2 ## Run the $2 fuzzer for $$(FUZZ_TIME) seconds
 	@mkdir -p $$(FUZZ_CORPUS)/$2
@@ -1449,7 +1469,7 @@ fuzz-clean: ## Remove the fuzz build
 ####################################################################
 
 LDCONF_INSTALL_PATH ?= /etc/ld.so.conf.d
-PC_REQUIRES := $(CUTIL_PC) $(UNICODE_PC) $(REGEX_PC) $(SECURITY_PC) $(LOCALE_PC) $(MATH_PC) $(RCORE_PC) $(RHEAP_PC)
+PC_REQUIRES := $(CUTIL_PC) $(UNICODE_PC) $(REGEX_PC) $(SECURITY_PC) $(LOCALE_PC) $(CHRON_PC) $(MATH_PC) $(RCORE_PC) $(RHEAP_PC)
 PKGCONFIG_INSTALL_PATH ?= $(PC_INSTALL_PATH)
 
 CHECK_INSTALL_PREFIX ?= $(if $(PREFIX),$(PREFIX),/usr/local)
@@ -1536,16 +1556,16 @@ help: ## Display this help
 
 $(FLAGS_STAMP): force-flags
 	@mkdir -p $(@D)
-	@printf '%s\n' '$(CC) $(CXX) $(LIB_CFLAGS) $(CFLAGS) $(CXXFLAGS) $(LDFLAGS) $(INCLUDE) $(ECMALIBRARY) $(RCORE_LIBS) $(RCORE_CFLAGS) $(UNICODE_LIBS) $(REGEX_LIBS) $(UNICODE_CFLAGS) $(REGEX_LIBS) $(REGEX_CFLAGS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(SECURITY_CFLAGS) $(LOCALE_CFLAGS) $(MATH_CFLAGS) $(RHEAP_LIBS) $(RHEAP_CFLAGS) $(CUTIL_LIBS) $(CUTIL_CFLAGS) $(TESTFLAGS) $(TEST_LDFLAGS) $(OS_SPECIFIC_LIBRARY_NAME_FLAG)' | tools/write-if-changed.sh $@
+	@printf '%s\n' '$(CC) $(CXX) $(LIB_CFLAGS) $(CFLAGS) $(CXXFLAGS) $(LDFLAGS) $(INCLUDE) $(ECMALIBRARY) $(RCORE_LIBS) $(RCORE_CFLAGS) $(UNICODE_LIBS) $(REGEX_LIBS) $(UNICODE_CFLAGS) $(REGEX_LIBS) $(REGEX_CFLAGS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(SECURITY_CFLAGS) $(LOCALE_CFLAGS) $(MATH_CFLAGS) $(RHEAP_LIBS) $(RHEAP_CFLAGS) $(CUTIL_LIBS) $(CUTIL_CFLAGS) $(TESTFLAGS) $(TEST_LDFLAGS) $(OS_SPECIFIC_LIBRARY_NAME_FLAG)' | tools/write-if-changed.sh $@
 
 $(ASAN_FLAGS_STAMP): force-flags
 	@mkdir -p $(@D)
-	@printf '%s\n' '$(CC) $(CXX) $(ASAN_CFLAGS) $(ASAN_CXXFLAGS) $(ASAN_LDFLAGS) $(INCLUDE) $(ASAN_ECMALIBRARY) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) $(TESTFLAGS) $(TEST_LDFLAGS)' | tools/write-if-changed.sh $@
+	@printf '%s\n' '$(CC) $(CXX) $(ASAN_CFLAGS) $(ASAN_CXXFLAGS) $(ASAN_LDFLAGS) $(INCLUDE) $(ASAN_ECMALIBRARY) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) $(TESTFLAGS) $(TEST_LDFLAGS)' | tools/write-if-changed.sh $@
 
 $(TSAN_FLAGS_STAMP): force-flags
 	@mkdir -p $(@D)
-	@printf '%s\n' '$(CC) $(CXX) $(TSAN_CFLAGS) $(TSAN_CXXFLAGS) $(TSAN_LDFLAGS) $(INCLUDE) $(TSAN_ECMALIBRARY) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) $(TESTFLAGS) $(TEST_LDFLAGS)' | tools/write-if-changed.sh $@
+	@printf '%s\n' '$(CC) $(CXX) $(TSAN_CFLAGS) $(TSAN_CXXFLAGS) $(TSAN_LDFLAGS) $(INCLUDE) $(TSAN_ECMALIBRARY) $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) $(TESTFLAGS) $(TEST_LDFLAGS)' | tools/write-if-changed.sh $@
 
 $(FUZZ_FLAGS_STAMP): force-flags
 	@mkdir -p $(@D)
-	@printf '%s\n' '$(FUZZ_CC) $(FUZZ_CXX) $(FUZZ_LIB_FLAGS) $(FUZZ_BIN_FLAGS) $(INCLUDE) $(RCORE_LIBS) $(RCORE_CFLAGS) $(UNICODE_LIBS) $(REGEX_LIBS) $(UNICODE_CFLAGS) $(REGEX_LIBS) $(REGEX_CFLAGS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(MATH_LIBS) $(SECURITY_CFLAGS) $(LOCALE_CFLAGS) $(MATH_CFLAGS) $(RHEAP_LIBS) $(RHEAP_CFLAGS) $(CUTIL_LIBS) $(FUZZ_SAN)' | tools/write-if-changed.sh $@
+	@printf '%s\n' '$(FUZZ_CC) $(FUZZ_CXX) $(FUZZ_LIB_FLAGS) $(FUZZ_BIN_FLAGS) $(INCLUDE) $(RCORE_LIBS) $(RCORE_CFLAGS) $(UNICODE_LIBS) $(REGEX_LIBS) $(UNICODE_CFLAGS) $(REGEX_LIBS) $(REGEX_CFLAGS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(SECURITY_CFLAGS) $(LOCALE_CFLAGS) $(MATH_CFLAGS) $(RHEAP_LIBS) $(RHEAP_CFLAGS) $(CUTIL_LIBS) $(FUZZ_SAN)' | tools/write-if-changed.sh $@

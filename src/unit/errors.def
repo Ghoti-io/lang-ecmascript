@@ -133,3 +133,6 @@ GLECMA_ERROR(JSON_CYCLIC, "TypeError", "the structure is cyclic, so it has no JS
 GLECMA_ERROR(NOT_A_REGEXP, "TypeError", "a RegExp object is required")
 GLECMA_ERROR(REGEXP_COMPILE_FLAGS, "TypeError", "flags cannot be given with a RegExp pattern")
 GLECMA_ERROR(REGEXP_EXEC_RESULT, "TypeError", "exec must answer an object or null")
+GLECMA_ERROR(INVALID_TIME, "RangeError", "Invalid time value")
+GLECMA_ERROR(INVALID_HINT, "TypeError", "the hint is not \"string\", \"number\" or \"default\"")
+GLECMA_ERROR(DATE_FORMAT_STACK, "RangeError", "native_stack_bytes: not enough stack is left to format a date")

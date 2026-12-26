@@ -1549,3 +1549,112 @@ GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_8, RX, GETTER, UNIT, REG_EXP, "$8", "get $
     builtin_regexp_static, NONE, 12, NONE, NO, NULL, NULL)
 GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_9, RX, GETTER, UNIT, REG_EXP, "$9", "get $9", 0, C,
     builtin_regexp_static, NONE, 13, NONE, NO, NULL, NULL)
+
+/* ---- Date (clauses 21.4 and B.2.3) ----------------------------------------------------------------------------- */
+GLECMA_OBJECT(D, DATE, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(D, DATE_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
+/* toGMTString of clause B.2.3.3 is the function toUTCString itself. */
+GLECMA_OBJECT(D, DATE_PROTOTYPE_TO_UTC_STRING, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_FUNCTION(DATE, D, DATA, CTOR, GLOBAL, "Date", "Date", 7, WC,
+    builtin_date, DATE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(D, DATE, "prototype", NONE, INTRINSIC(DATE_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(DATE_NOW, D, DATA, DIRECT, DATE, "now", "now", 0, WC,
+    builtin_kernel_date_now, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PARSE, D, DATA, UNIT, DATE, "parse", "parse", 1, WC,
+    builtin_date_parse, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_UTC, D, DATA, UNIT, DATE, "UTC", "UTC", 7, WC,
+    builtin_date_utc, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(D, DATE_PROTOTYPE, "constructor", WC, INTRINSIC(DATE), NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_DATE, D, DATA, DIRECT, DATE_PROTOTYPE, "getDate", "getDate", 0, WC,
+    builtin_kernel_date_get_date, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_DAY, D, DATA, DIRECT, DATE_PROTOTYPE, "getDay", "getDay", 0, WC,
+    builtin_kernel_date_get_day, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_FULL_YEAR, D, DATA, DIRECT, DATE_PROTOTYPE, "getFullYear", "getFullYear", 0, WC,
+    builtin_kernel_date_get_full_year, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_HOURS, D, DATA, DIRECT, DATE_PROTOTYPE, "getHours", "getHours", 0, WC,
+    builtin_kernel_date_get_hours, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_MILLISECONDS, D, DATA, DIRECT, DATE_PROTOTYPE, "getMilliseconds", "getMilliseconds", 0, WC,
+    builtin_kernel_date_get_milliseconds, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_MINUTES, D, DATA, DIRECT, DATE_PROTOTYPE, "getMinutes", "getMinutes", 0, WC,
+    builtin_kernel_date_get_minutes, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_MONTH, D, DATA, DIRECT, DATE_PROTOTYPE, "getMonth", "getMonth", 0, WC,
+    builtin_kernel_date_get_month, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_SECONDS, D, DATA, DIRECT, DATE_PROTOTYPE, "getSeconds", "getSeconds", 0, WC,
+    builtin_kernel_date_get_seconds, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_TIME, D, DATA, DIRECT, DATE_PROTOTYPE, "getTime", "getTime", 0, WC,
+    builtin_kernel_date_value_of, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_TIMEZONE_OFFSET, D, DATA, DIRECT, DATE_PROTOTYPE, "getTimezoneOffset", "getTimezoneOffset", 0, WC,
+    builtin_kernel_date_get_timezone_offset, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_UTC_DATE, D, DATA, DIRECT, DATE_PROTOTYPE, "getUTCDate", "getUTCDate", 0, WC,
+    builtin_kernel_date_get_utc_date, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_UTC_DAY, D, DATA, DIRECT, DATE_PROTOTYPE, "getUTCDay", "getUTCDay", 0, WC,
+    builtin_kernel_date_get_utc_day, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_UTC_FULL_YEAR, D, DATA, DIRECT, DATE_PROTOTYPE, "getUTCFullYear", "getUTCFullYear", 0, WC,
+    builtin_kernel_date_get_utc_full_year, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_UTC_HOURS, D, DATA, DIRECT, DATE_PROTOTYPE, "getUTCHours", "getUTCHours", 0, WC,
+    builtin_kernel_date_get_utc_hours, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_UTC_MILLISECONDS, D, DATA, DIRECT, DATE_PROTOTYPE, "getUTCMilliseconds", "getUTCMilliseconds", 0, WC,
+    builtin_kernel_date_get_utc_milliseconds, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_UTC_MINUTES, D, DATA, DIRECT, DATE_PROTOTYPE, "getUTCMinutes", "getUTCMinutes", 0, WC,
+    builtin_kernel_date_get_utc_minutes, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_UTC_MONTH, D, DATA, DIRECT, DATE_PROTOTYPE, "getUTCMonth", "getUTCMonth", 0, WC,
+    builtin_kernel_date_get_utc_month, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_UTC_SECONDS, D, DATA, DIRECT, DATE_PROTOTYPE, "getUTCSeconds", "getUTCSeconds", 0, WC,
+    builtin_kernel_date_get_utc_seconds, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_DATE, D, DATA, UNIT, DATE_PROTOTYPE, "setDate", "setDate", 1, WC,
+    builtin_date_set, NONE, 18, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_FULL_YEAR, D, DATA, UNIT, DATE_PROTOTYPE, "setFullYear", "setFullYear", 3, WC,
+    builtin_date_set, NONE, 48, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_HOURS, D, DATA, UNIT, DATE_PROTOTYPE, "setHours", "setHours", 4, WC,
+    builtin_date_set, NONE, 67, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_MILLISECONDS, D, DATA, UNIT, DATE_PROTOTYPE, "setMilliseconds", "setMilliseconds", 1, WC,
+    builtin_date_set, NONE, 22, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_MINUTES, D, DATA, UNIT, DATE_PROTOTYPE, "setMinutes", "setMinutes", 3, WC,
+    builtin_date_set, NONE, 52, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_MONTH, D, DATA, UNIT, DATE_PROTOTYPE, "setMonth", "setMonth", 2, WC,
+    builtin_date_set, NONE, 33, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_SECONDS, D, DATA, UNIT, DATE_PROTOTYPE, "setSeconds", "setSeconds", 2, WC,
+    builtin_date_set, NONE, 37, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_TIME, D, DATA, UNIT, DATE_PROTOTYPE, "setTime", "setTime", 1, WC,
+    builtin_date_set_time, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_UTC_DATE, D, DATA, UNIT, DATE_PROTOTYPE, "setUTCDate", "setUTCDate", 1, WC,
+    builtin_date_set, NONE, 26, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_UTC_FULL_YEAR, D, DATA, UNIT, DATE_PROTOTYPE, "setUTCFullYear", "setUTCFullYear", 3, WC,
+    builtin_date_set, NONE, 56, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_UTC_HOURS, D, DATA, UNIT, DATE_PROTOTYPE, "setUTCHours", "setUTCHours", 4, WC,
+    builtin_date_set, NONE, 75, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_UTC_MILLISECONDS, D, DATA, UNIT, DATE_PROTOTYPE, "setUTCMilliseconds", "setUTCMilliseconds", 1, WC,
+    builtin_date_set, NONE, 30, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_UTC_MINUTES, D, DATA, UNIT, DATE_PROTOTYPE, "setUTCMinutes", "setUTCMinutes", 3, WC,
+    builtin_date_set, NONE, 60, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_UTC_MONTH, D, DATA, UNIT, DATE_PROTOTYPE, "setUTCMonth", "setUTCMonth", 2, WC,
+    builtin_date_set, NONE, 41, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_UTC_SECONDS, D, DATA, UNIT, DATE_PROTOTYPE, "setUTCSeconds", "setUTCSeconds", 2, WC,
+    builtin_date_set, NONE, 45, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_TO_DATE_STRING, D, DATA, UNIT, DATE_PROTOTYPE, "toDateString", "toDateString", 0, WC,
+    builtin_date_to_string, NONE, 1, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_TO_ISO_STRING, D, DATA, UNIT, DATE_PROTOTYPE, "toISOString", "toISOString", 0, WC,
+    builtin_date_to_string, NONE, 4, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_TO_JSON, D, DATA, UNIT, DATE_PROTOTYPE, "toJSON", "toJSON", 1, WC,
+    builtin_date_to_json, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_TO_LOCALE_DATE_STRING, D, DATA, UNIT, DATE_PROTOTYPE, "toLocaleDateString", "toLocaleDateString", 0, WC,
+    builtin_date_to_locale_string, NONE, 1, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_TO_LOCALE_STRING, D, DATA, UNIT, DATE_PROTOTYPE, "toLocaleString", "toLocaleString", 0, WC,
+    builtin_date_to_locale_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_TO_LOCALE_TIME_STRING, D, DATA, UNIT, DATE_PROTOTYPE, "toLocaleTimeString", "toLocaleTimeString", 0, WC,
+    builtin_date_to_locale_string, NONE, 2, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_TO_STRING, D, DATA, UNIT, DATE_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_date_to_string, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_TO_TIME_STRING, D, DATA, UNIT, DATE_PROTOTYPE, "toTimeString", "toTimeString", 0, WC,
+    builtin_date_to_string, NONE, 2, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_TO_UTC_STRING, D, DATA, UNIT, DATE_PROTOTYPE, "toUTCString", "toUTCString", 0, WC,
+    builtin_date_to_string, DATE_PROTOTYPE_TO_UTC_STRING, 3, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_VALUE_OF, D, DATA, DIRECT, DATE_PROTOTYPE, "valueOf", "valueOf", 0, WC,
+    builtin_kernel_date_value_of, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_TO_PRIMITIVE, D, DATA, UNIT, DATE_PROTOTYPE, "@@toPrimitive", "[Symbol.toPrimitive]", 1, C,
+    builtin_date_to_primitive, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_GET_YEAR, D, DATA, DIRECT, DATE_PROTOTYPE, "getYear", "getYear", 0, WC,
+    builtin_kernel_date_get_year, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(DATE_PROTOTYPE_SET_YEAR, D, DATA, UNIT, DATE_PROTOTYPE, "setYear", "setYear", 1, WC,
+    builtin_date_set, NONE, 23, NONE, NO, NULL, NULL)
+GLECMA_VALUE(D, DATE_PROTOTYPE, "toGMTString", WC, INTRINSIC(DATE_PROTOTYPE_TO_UTC_STRING), NULL, NULL)

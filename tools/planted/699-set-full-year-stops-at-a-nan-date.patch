@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_date.c
++++ b/src/interp/kernel_date.c
+@@ -285,7 +285,7 @@
+     local = glecma_realm_current_local_zone(call->agent);
+   }
+   if (isnan(t)) {
+-    if (field != SET_FULL_YEAR && field != SET_YEAR) {
++    if (field != SET_YEAR) {
+       return false;
+     }
+     t = 0.0; // +0, not the local time of +0

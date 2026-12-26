@@ -196,6 +196,11 @@ GLECMA_Result glecma_agent_settle_restored(GLECMA_Agent * agent, GLECMA_RestoreS
         NULL, NULL, 0, NULL);
     return GLECMA_ERR_INVALID;
   }
+  // The realms' zones before the counters: it can fail and be retried, and changes nothing a second settle redoes.
+  const GLECMA_Result zones = glecma_realm_settle_zones(agent, failure);
+  if (zones != GLECMA_OK) {
+    return zones;
+  }
   const GLECMA_RestoredCounters c = agent->restored;
   // The state that cannot fail first, so that a refused rehash leaves an
   // agent a second settle can finish: the counters only rise past what the

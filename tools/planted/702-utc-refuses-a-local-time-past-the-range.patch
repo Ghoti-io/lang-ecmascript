@@ -1,0 +1,11 @@
+--- a/src/date/date.c
++++ b/src/date/date.c
+@@ -42,7 +42,7 @@
+ #define CACHE_MARGIN_MS (INT64_C(2) * SECONDS_PER_DAY * MS_PER_SECOND)
+ 
+ /* A time at or beyond this is no time value and no local time of one. */
+-#define LOCAL_LIMIT (GLECMA_TIME_MAX + GLECMA_MS_PER_DAY)
++#define LOCAL_LIMIT (GLECMA_TIME_MAX)
+ 
+ double glecma_date_integer(double x) {
+   if (isnan(x)) {

@@ -65,8 +65,11 @@
 
 #include "object/function.h"
 #include "object/methods.h"
+#include "date/date.h"
 
 #include <ghoti.io/lang-ecmascript/options.h>
+#include <ghoti.io/chron/clock.h>
+#include <ghoti.io/chron/zone.h>
 #include <ghoti.io/runtime-heap/type.h>
 
 #ifdef __cplusplus
@@ -101,13 +104,47 @@ typedef enum {
 /** @brief An extension's name ("stack"); NULL outside the list. */
 GLECMA_INTERNAL_API const char * glecma_extension_name(GLECMA_Extension which);
 
-/** @brief The options a realm is created with besides its feature set. Zero-initialise, set `size`, then the fields. */
+/**
+ * @brief The options a realm is created with besides its feature set. Zero-initialise, set `size`, then the fields.
+ *
+ * A `size` from that of the first version (through `extensions_off`) up is taken: a field the record does not reach is
+ * read as zero or NULL, and a record longer than this one is taken only when every byte past it is zero.
+ */
 typedef struct {
   uint32_t size;           /**< sizeof(GLECMA_RealmOptions). */
   uint32_t extensions_off; /**< Bit i set: extension i is off in the realm. Bits past the list are refused. */
+  /** The zone local time means; NULL is UTC. **Borrowed:** the database that owns it outlives the realm. */
+  const GCHRON_Zone * zone;
+  /** Where the current time comes from; NULL means the realm does not know it (`Date.now()` is NaN). Borrowed, and
+   *  called while the engine runs, so it may not call the engine. */
+  const GCHRON_Clock * clock;
 } GLECMA_RealmOptions;
 
-#define GLECMA_REALM_OPTIONS_INIT {sizeof(GLECMA_RealmOptions), 0u}
+#define GLECMA_REALM_OPTIONS_INIT {sizeof(GLECMA_RealmOptions), 0u, NULL, NULL}
+
+/**
+ * @brief The current time of a realm, in milliseconds since the epoch: its clock's instant rounded down. NaN when the
+ *   realm has no clock, when the clock fails, when the instant is outside the range of time values, or for a handle that
+ *   is no realm. The only place the engine reads a wall clock.
+ */
+GLECMA_INTERNAL_API double glecma_realm_now(GLECMA_Agent * agent, GLECMA_Handle realm);
+
+/** @brief The zone the realm's local time is read in; NULL for UTC, for a restored realm not yet settled, and for a
+ *  handle that is no realm. */
+GLECMA_INTERNAL_API const GCHRON_Zone * glecma_realm_zone(const GLECMA_Agent * agent, GLECMA_Handle realm);
+
+/** @brief The local time of a realm: its zone and the cache of that zone. UTC for a handle that is no realm. The cache is
+ *  in the realm, so the answer is good until the next point at which the heap may move or collect the realm. */
+GLECMA_INTERNAL_API GLECMA_LocalZone glecma_realm_local_zone(const GLECMA_Agent * agent, GLECMA_Handle realm);
+
+/** @brief ::glecma_realm_local_zone of the current realm. */
+GLECMA_INTERNAL_API GLECMA_LocalZone glecma_realm_current_local_zone(const GLECMA_Agent * agent);
+
+/** @brief Turns the zone identifier each realm of a restored image holds into a zone of the agent's database
+ *  (::glecma_agent_set_zone_db), and gives back the clock (::glecma_agent_set_restore_clock) to each realm that had one.
+ *  ::GLECMA_ERR_INVALID with no database for a realm with a zone, ::GLECMA_ERR_UNSUPPORTED for a name the database does
+ *  not have (::glecma_agent_unrestored_zone says which); it may be called again. The settle calls it. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_settle_zones(GLECMA_Agent * agent, GLECMA_Failure * failure);
 
 /** @brief How a realm is held. */
 typedef enum {

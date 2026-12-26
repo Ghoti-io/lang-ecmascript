@@ -47,6 +47,7 @@
 #include "object/namespace.h"
 #include "object/proxy.h"
 #include "../objdiff.h"
+#include "../date_zones.h"
 #include "../unit_assembler.h"
 #include "interp/coroutine.h"
 #include "unit/records.h"
@@ -1129,6 +1130,117 @@ TEST(HeapImage, ARegistryIsNotTrusted) {
       }
     }
   }
+}
+
+/* ---- A realm's zone and clock ------------------------------------------------------------------ */
+
+// An image of one realm with the zone and the clock given, the realm kept in the persistent root.
+GRHEAP_Result take_zoned_realm(const GCHRON_Zone * zone, const GCHRON_Clock * clock, Image * out) {
+  World a(steady());
+  {
+    Scope scope(a.agent);
+    GLECMA_RealmOptions o = GLECMA_REALM_OPTIONS_INIT;
+    o.zone = zone;
+    o.clock = clock;
+    GLECMA_Handle realm = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_realm_create_with(a.agent, GLECMA_REALM_HOST_HELD, nullptr, &o, &realm, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_agent_set_root(a.agent, GLECMA_ROOT_PERSISTENT_TABLE, get(a.agent, realm)), GLECMA_OK);
+  }
+  collect(a);
+  return grheap_image_take(a.heap, nullptr, &out->p);
+}
+
+// A restore of such an image, settled with the database and the clock given.
+struct Zoned {
+  Restored r;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  GLECMA_Result settled = GLECMA_ERR_INTERNAL;
+  GLECMA_Agent * agent() { return r.w->agent; }
+  Zoned(const GRHEAP_Image * image, GCHRON_ZoneDb * db, const GCHRON_Clock * clock) {
+    WorldConfig c = steady();
+    c.attach = false;
+    r.w = std::make_unique<World>(c);
+    World & w = *r.w;
+    EXPECT_EQ(glecma_agent_attach_for_restore(w.ctx, &failure, &w.agent), GLECMA_OK);
+    register_everything(w, &r.reg);
+    GRHEAP_RestoreEnv env = GRHEAP_RESTORE_ENV_INIT(resolve, nullptr);
+    EXPECT_EQ(grheap_image_instantiate(w.heap, image, &env), GRHEAP_OK);
+    glecma_agent_set_zone_db(w.agent, db);
+    glecma_agent_set_restore_clock(w.agent, clock);
+    settled = glecma_agent_settle_restored(w.agent, GLECMA_SEED_KEEP, &failure);
+  }
+  GLECMA_Handle realm() { return hold(agent(), glecma_agent_root(agent(), GLECMA_ROOT_PERSISTENT_TABLE)); }
+};
+
+// The offset of a zone at the epoch.
+int32_t offset_of(const GCHRON_Zone * zone) {
+  GCHRON_ZoneInfo info{};
+  EXPECT_EQ(gchron_zone_offset_at(zone, GCHRON_Instant{0, 0}, &info), GCHRON_OK);
+  return info.offset_sec;
+}
+
+TEST(HeapImage, ARealmsZoneIsHeldByNameAndItsClockIsGivenAgain) {
+  ZoneDb first, second;
+  FixedClock then(1000), now(2000);
+  const GCHRON_Zone * fixed = nullptr;
+  const GCHRON_Zone * rule = nullptr;
+  ASSERT_EQ(gchron_zonedb_fixed(first.db, -12600, &fixed), GCHRON_OK);
+  ASSERT_EQ(gchron_zonedb_posix(first.db, "CET-1CEST,M3.5.0,M10.5.0/3", &rule), GCHRON_OK);
+  for (const GCHRON_Zone * zone : {first.zone("Asia/Tokyo"), fixed, rule}) {
+    Image image;
+    ASSERT_EQ(take_zoned_realm(zone, then.get(), &image), GRHEAP_OK) << gchron_zone_restore_id(zone);
+    Zoned z(image.p, second.db, now.get());
+    ASSERT_EQ(z.settled, GLECMA_OK) << z.failure.message;
+    Scope scope(z.agent());
+    const GCHRON_Zone * found = glecma_realm_zone(z.agent(), z.realm());
+    ASSERT_NE(found, nullptr);
+    EXPECT_NE(found, zone) << "the other database's";
+    EXPECT_STREQ(gchron_zone_restore_id(found), gchron_zone_restore_id(zone));
+    EXPECT_EQ(offset_of(found), offset_of(zone));
+    EXPECT_EQ(glecma_realm_now(z.agent(), z.realm()), 2000000.0) << "the clock given to the restore, not the source's";
+  }
+  // A realm that had no clock is given none, and one with no zone needs no database.
+  Image image;
+  ASSERT_EQ(take_zoned_realm(nullptr, nullptr, &image), GRHEAP_OK);
+  Zoned z(image.p, nullptr, now.get());
+  ASSERT_EQ(z.settled, GLECMA_OK);
+  Scope scope(z.agent());
+  EXPECT_EQ(glecma_realm_zone(z.agent(), z.realm()), nullptr);
+  EXPECT_TRUE(std::isnan(glecma_realm_now(z.agent(), z.realm())));
+}
+
+// The image names the zone; the rules are those of the database it is restored under, with the same engine.
+TEST(HeapImage, ARestoredZoneHasTheRulesOfTheDatabaseItIsRestoredUnder) {
+  OneZoneDb before("Test/Zone", 3600), after("Test/Zone", 7200), other("Test/Other", 0);
+  ASSERT_NE(before.zone, nullptr);
+  ASSERT_NE(after.zone, nullptr);
+  Image image;
+  ASSERT_EQ(take_zoned_realm(before.zone, nullptr, &image), GRHEAP_OK);
+  {
+    Zoned z(image.p, after.db, nullptr);
+    ASSERT_EQ(z.settled, GLECMA_OK) << z.failure.message;
+    Scope scope(z.agent());
+    EXPECT_EQ(offset_of(glecma_realm_zone(z.agent(), z.realm())), 7200);
+  }
+  // A database without the name, and none at all: the settle fails and says which zone, and may be done again.
+  Zoned z(image.p, other.db, nullptr);
+  EXPECT_EQ(z.settled, GLECMA_ERR_UNSUPPORTED);
+  EXPECT_STREQ(glecma_agent_unrestored_zone(z.agent()), "Test/Zone");
+  glecma_agent_set_zone_db(z.agent(), nullptr);
+  EXPECT_EQ(glecma_agent_settle_restored(z.agent(), GLECMA_SEED_KEEP, &z.failure), GLECMA_ERR_INVALID);
+  glecma_agent_set_zone_db(z.agent(), after.db);
+  ASSERT_EQ(glecma_agent_settle_restored(z.agent(), GLECMA_SEED_KEEP, &z.failure), GLECMA_OK);
+  EXPECT_STREQ(glecma_agent_unrestored_zone(z.agent()), "");
+}
+
+// A zone whose name is longer than a zone identifier may be has no form in an image, which must not be read back as UTC.
+TEST(HeapImage, AZoneWithNoNameAnImageCanHoldRefusesTheImage) {
+  const std::string name = "Test/" + std::string(150, 'A');
+  OneZoneDb db(name.c_str(), 3600);
+  ASSERT_NE(db.zone, nullptr);
+  ASSERT_GT(std::strlen(gchron_zone_restore_id(db.zone)), GCHRON_ZONE_ID_MAX);
+  Image image;
+  EXPECT_EQ(take_zoned_realm(db.zone, nullptr, &image), GRHEAP_ERR_INVALID);
 }
 
 TEST(HeapImage, AnUnfinishedSuspendedFrameRefusesTheImageAndAFinishedOneDoesNot) {

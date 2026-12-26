@@ -41,6 +41,8 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include <ghoti.io/lang-ecmascript/core.h>
+#include <ghoti.io/chron/clock.h>
+#include <ghoti.io/chron/zone.h>
 #include <ghoti.io/lang-ecmascript/limits.h>
 #include <ghoti.io/runtime-core/b/context.h>
 #include <ghoti.io/runtime-core/b/key.h>
@@ -218,6 +220,17 @@ typedef enum {
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_agent_settle_restored(GLECMA_Agent * agent, GLECMA_RestoreSeed seed,
     GLECMA_Failure * failure);
+
+/** @brief The zone database a settle finds the time zones of restored realms in (realm/realm.h). The host owns it and
+ *  keeps it for as long as the agent's realms live. */
+GLECMA_INTERNAL_API void glecma_agent_set_zone_db(GLECMA_Agent * agent, GCHRON_ZoneDb * db);
+
+/** @brief The clock a settle gives to each restored realm that had one. An image holds no form of a clock; a realm whose
+ *  host gives none here does not know the time. */
+GLECMA_INTERNAL_API void glecma_agent_set_restore_clock(GLECMA_Agent * agent, const GCHRON_Clock * clock);
+
+/** @brief The name of the time zone the last settle could not find; empty when it found every one. */
+GLECMA_INTERNAL_API const char * glecma_agent_unrestored_zone(const GLECMA_Agent * agent);
 
 /** @brief The heap types of the engine, every one an object of this engine's
  *  heap can have: their number, and the type at an index (NULL past the end).

@@ -102,6 +102,18 @@ GLECMA_Value glecma_agent_root(const GLECMA_Agent * agent, GLECMA_RootSlot slot)
   return agent->roots[slot];
 }
 
+void glecma_agent_set_zone_db(GLECMA_Agent * agent, GCHRON_ZoneDb * db) {
+  agent->zone_db = db;
+}
+
+void glecma_agent_set_restore_clock(GLECMA_Agent * agent, const GCHRON_Clock * clock) {
+  agent->restore_clock = clock;
+}
+
+const char * glecma_agent_unrestored_zone(const GLECMA_Agent * agent) {
+  return agent->unrestored_zone;
+}
+
 GLECMA_Result glecma_agent_set_root(GLECMA_Agent * agent, GLECMA_RootSlot slot,
     GLECMA_Value value) {
   if (agent == NULL || (unsigned)slot >= GLECMA_ROOT_COUNT) {

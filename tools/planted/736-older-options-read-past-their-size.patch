@@ -1,0 +1,17 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -863,12 +863,8 @@
+     }
+   }
+   out->extensions_off = options->extensions_off;
+-  if (size >= offsetof(GLECMA_RealmOptions, zone) + sizeof(out->zone)) {
+-    out->zone = options->zone;
+-  }
+-  if (size >= offsetof(GLECMA_RealmOptions, clock) + sizeof(out->clock)) {
+-    out->clock = options->clock;
+-  }
++  out->zone = options->zone;
++  out->clock = options->clock;
+   return (out->extensions_off >> GLECMA_EXTENSION_COUNT) == 0u;
+ }
+ 

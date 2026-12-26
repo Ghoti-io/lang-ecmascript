@@ -1,0 +1,11 @@
+--- a/src/date/date.c
++++ b/src/date/date.c
+@@ -153,7 +153,7 @@
+   }
+   const int64_t ms = (int64_t)time;
+   GLECMA_ZoneCache * cache = local.cache;
+-  if (cache != NULL && ms >= cache->from && ms < cache->until) {
++  if (cache != NULL && ms >= cache->from && ms <= cache->until) {
+     return cache->offset_sec;
+   }
+   const int64_t sec = floor_div(ms, MS_PER_SECOND);

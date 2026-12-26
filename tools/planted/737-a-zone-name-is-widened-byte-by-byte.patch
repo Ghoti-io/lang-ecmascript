@@ -1,0 +1,12 @@
+--- a/src/interp/kernel_date.c
++++ b/src/interp/kernel_date.c
+@@ -475,8 +475,7 @@
+       return GLECMA_KSTATUS_NOT_APPLICABLE;
+     }
+   }
+-  const GLECMA_Result r =
+-      glecma_string_from_utf8(call->agent, text, length, GCU_UTF_REFUSE, &call->result, NULL);
++  const GLECMA_Result r = glecma_string_from_latin1(call->agent, (const uint8_t *)text, length, &call->result, NULL);
+   return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);
+ }
+ 

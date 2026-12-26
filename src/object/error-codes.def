@@ -208,3 +208,6 @@ GLECMA_ECODE(REGEXP_TOO_LARGE, 0x51D, RANGE, "the regular expression is too larg
 GLECMA_ECODE(NOT_A_REGEXP, 0x51E, TYPE, "a RegExp object is required")
 GLECMA_ECODE(REGEXP_COMPILE_FLAGS, 0x51F, TYPE, "flags cannot be given with a RegExp pattern")
 GLECMA_ECODE(REGEXP_EXEC_RESULT, 0x520, TYPE, "exec must answer an object or null")
+GLECMA_ECODE(INVALID_TIME, 0x521, RANGE, "Invalid time value")
+GLECMA_ECODE(INVALID_HINT, 0x522, TYPE, "the hint is not \"string\", \"number\" or \"default\"")
+GLECMA_ECODE(DATE_FORMAT_STACK, 0x523, RANGE, "native_stack_bytes: not enough stack is left to format a date")

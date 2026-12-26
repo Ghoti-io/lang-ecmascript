@@ -59,6 +59,7 @@ P	GLOBAL	WeakRef	w-c	obj %WeakRef%
 P	GLOBAL	FinalizationRegistry	w-c	obj %FinalizationRegistry%
 P	GLOBAL	JSON	w-c	obj %JSON%
 P	GLOBAL	RegExp	w-c	obj %RegExp%
+P	GLOBAL	Date	w-c	obj %Date%
 OBJ	%AggregateError%	proto=%Error%	callable=1	ctor=1
 P	%AggregateError%	length	--c	num 2
 P	%AggregateError%	name	--c	str AggregateError
@@ -255,6 +256,65 @@ P	%DataView.prototype%	setBigInt64	w-c	fn name=setBigInt64 length=2 ctor=0
 P	%DataView.prototype%	getBigUint64	w-c	fn name=getBigUint64 length=1 ctor=0
 P	%DataView.prototype%	setBigUint64	w-c	fn name=setBigUint64 length=2 ctor=0
 P	%DataView.prototype%	@@Symbol.toStringTag	--c	str DataView
+OBJ	%Date%	proto=%Function.prototype%	callable=1	ctor=1
+P	%Date%	length	--c	num 7
+P	%Date%	name	--c	str Date
+P	%Date%	prototype	---	obj %Date.prototype%
+P	%Date%	now	w-c	fn name=now length=0 ctor=0
+P	%Date%	parse	w-c	fn name=parse length=1 ctor=0
+P	%Date%	UTC	w-c	fn name=UTC length=7 ctor=0
+OBJ	%Date.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%Date.prototype%	constructor	w-c	obj %Date%
+P	%Date.prototype%	getDate	w-c	fn name=getDate length=0 ctor=0
+P	%Date.prototype%	getDay	w-c	fn name=getDay length=0 ctor=0
+P	%Date.prototype%	getFullYear	w-c	fn name=getFullYear length=0 ctor=0
+P	%Date.prototype%	getHours	w-c	fn name=getHours length=0 ctor=0
+P	%Date.prototype%	getMilliseconds	w-c	fn name=getMilliseconds length=0 ctor=0
+P	%Date.prototype%	getMinutes	w-c	fn name=getMinutes length=0 ctor=0
+P	%Date.prototype%	getMonth	w-c	fn name=getMonth length=0 ctor=0
+P	%Date.prototype%	getSeconds	w-c	fn name=getSeconds length=0 ctor=0
+P	%Date.prototype%	getTime	w-c	fn name=getTime length=0 ctor=0
+P	%Date.prototype%	getTimezoneOffset	w-c	fn name=getTimezoneOffset length=0 ctor=0
+P	%Date.prototype%	getUTCDate	w-c	fn name=getUTCDate length=0 ctor=0
+P	%Date.prototype%	getUTCDay	w-c	fn name=getUTCDay length=0 ctor=0
+P	%Date.prototype%	getUTCFullYear	w-c	fn name=getUTCFullYear length=0 ctor=0
+P	%Date.prototype%	getUTCHours	w-c	fn name=getUTCHours length=0 ctor=0
+P	%Date.prototype%	getUTCMilliseconds	w-c	fn name=getUTCMilliseconds length=0 ctor=0
+P	%Date.prototype%	getUTCMinutes	w-c	fn name=getUTCMinutes length=0 ctor=0
+P	%Date.prototype%	getUTCMonth	w-c	fn name=getUTCMonth length=0 ctor=0
+P	%Date.prototype%	getUTCSeconds	w-c	fn name=getUTCSeconds length=0 ctor=0
+P	%Date.prototype%	setDate	w-c	fn name=setDate length=1 ctor=0
+P	%Date.prototype%	setFullYear	w-c	fn name=setFullYear length=3 ctor=0
+P	%Date.prototype%	setHours	w-c	fn name=setHours length=4 ctor=0
+P	%Date.prototype%	setMilliseconds	w-c	fn name=setMilliseconds length=1 ctor=0
+P	%Date.prototype%	setMinutes	w-c	fn name=setMinutes length=3 ctor=0
+P	%Date.prototype%	setMonth	w-c	fn name=setMonth length=2 ctor=0
+P	%Date.prototype%	setSeconds	w-c	fn name=setSeconds length=2 ctor=0
+P	%Date.prototype%	setTime	w-c	fn name=setTime length=1 ctor=0
+P	%Date.prototype%	setUTCDate	w-c	fn name=setUTCDate length=1 ctor=0
+P	%Date.prototype%	setUTCFullYear	w-c	fn name=setUTCFullYear length=3 ctor=0
+P	%Date.prototype%	setUTCHours	w-c	fn name=setUTCHours length=4 ctor=0
+P	%Date.prototype%	setUTCMilliseconds	w-c	fn name=setUTCMilliseconds length=1 ctor=0
+P	%Date.prototype%	setUTCMinutes	w-c	fn name=setUTCMinutes length=3 ctor=0
+P	%Date.prototype%	setUTCMonth	w-c	fn name=setUTCMonth length=2 ctor=0
+P	%Date.prototype%	setUTCSeconds	w-c	fn name=setUTCSeconds length=2 ctor=0
+P	%Date.prototype%	toDateString	w-c	fn name=toDateString length=0 ctor=0
+P	%Date.prototype%	toISOString	w-c	fn name=toISOString length=0 ctor=0
+P	%Date.prototype%	toJSON	w-c	fn name=toJSON length=1 ctor=0
+P	%Date.prototype%	toLocaleDateString	w-c	fn name=toLocaleDateString length=0 ctor=0
+P	%Date.prototype%	toLocaleString	w-c	fn name=toLocaleString length=0 ctor=0
+P	%Date.prototype%	toLocaleTimeString	w-c	fn name=toLocaleTimeString length=0 ctor=0
+P	%Date.prototype%	toString	w-c	fn name=toString length=0 ctor=0
+P	%Date.prototype%	toTimeString	w-c	fn name=toTimeString length=0 ctor=0
+P	%Date.prototype%	toUTCString	w-c	obj %Date.prototype.toUTCString%
+P	%Date.prototype%	valueOf	w-c	fn name=valueOf length=0 ctor=0
+P	%Date.prototype%	getYear	w-c	fn name=getYear length=0 ctor=0
+P	%Date.prototype%	setYear	w-c	fn name=setYear length=1 ctor=0
+P	%Date.prototype%	toGMTString	w-c	obj %Date.prototype.toUTCString%
+P	%Date.prototype%	@@Symbol.toPrimitive	--c	fn name=[Symbol.toPrimitive] length=1 ctor=0
+OBJ	%Date.prototype.toUTCString%	proto=%Function.prototype%	callable=1	ctor=0
+P	%Date.prototype.toUTCString%	length	--c	num 0
+P	%Date.prototype.toUTCString%	name	--c	str toUTCString
 OBJ	%Error%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Error%	length	--c	num 1
 P	%Error%	name	--c	str Error

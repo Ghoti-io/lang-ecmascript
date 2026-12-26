@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -7783,7 +7783,7 @@
+   const t = %date_value_of(thisv);
+   const most = data >>> 4;
+   const n = %Ordinary("ListLength", args);
+-  const count = n < 1 ? 1 : n > most ? most : n;
++  const count = n < 1 ? 1 : n > most ? most : n > 1 && %Ordinary("ListGet", args, n - 1) === undefined ? n - 1 : n;
+   const a = +first;
+   const b = count > 1 ? +%Ordinary("ListGet", args, 1) : 0;
+   const c = count > 2 ? +%Ordinary("ListGet", args, 2) : 0;

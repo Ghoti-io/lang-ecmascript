@@ -22,9 +22,6 @@ test/built-ins/Function/prototype/toString/AsyncGenerator.js	10	needs regular ex
 test/built-ins/Function/prototype/toString/bound-function.js	10	needs regular expressions
 test/built-ins/Function/prototype/toString/built-in-function-object.js	10	needs regular expressions
 test/built-ins/Object/prototype/toString/Object.prototype.toString.call-regexp.js	10	needs regular expressions
-test/built-ins/Boolean/prototype/valueOf/S15.6.4.3_A2_T3.js	12	needs Date, or the whole global object with it
-test/built-ins/Object/create/15.2.3.5-4-297.js	12	needs Date, or the whole global object with it
-test/built-ins/Object/getOwnPropertyNames/15.2.3.4-4-1.js	12	needs Date, or the whole global object with it
 test/harness/nativeFunctionMatcher.js	10	needs regular expressions
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-90.js	4	asks for the descriptor of a property of Number
 test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-196.js	4	asks for the descriptor of a property of Number
@@ -36,7 +33,6 @@ test/built-ins/Function/prototype/toString/proxy-	10	holds a regular expression 
 test/built-ins/Function/prototype/apply/this-not-callable-realm.js	10	holds a regular expression literal
 test/built-ins/Object/getOwnPropertyDescriptors/order-after-define-property.js	10	holds a regular expression literal
 test/built-ins/Error/isError/non-error-objects-other-realm.js	10	holds a regular expression literal
-test/built-ins/Function/prototype/bind/get-fn-realm.js	12	constructs a Date
 test/built-ins/Object/prototype/toString/symbol-tag-non-str-proxy-function.js	8	needs the AsyncFunction constructor
 test/built-ins/Proxy/deleteProperty/trap-is-null-target-is-proxy.js	10	holds a regular expression literal
 test/built-ins/Proxy/get/trap-is-missing-target-is-proxy.js	10	holds a regular expression literal
@@ -55,8 +51,6 @@ test/built-ins/Array/fromAsync/asyncitems-iterator-null.js	10	needs regular expr
 test/built-ins/Array/fromAsync/asyncitems-iterator-promise.js	10	needs regular expressions
 test/built-ins/Array/fromAsync/asyncitems-operations.js	10	needs regular expressions
 test/built-ins/Array/fromAsync/mapfn-result-awaited-once-per-iteration.js	10	needs regular expressions
-test/built-ins/Object/defineProperty/15.2.3.6-4-591.js	12	constructs a Date
-test/built-ins/global/S10.2.3_A1.3_T3.js	12	needs Date, or the whole global object with it
 test/built-ins/Proxy/defineProperty/trap-is-null-target-is-proxy.js	10	holds a regular expression literal
 test/built-ins/Proxy/getOwnPropertyDescriptor/trap-is-undefined-target-is-proxy.js	10	holds a regular expression literal
 test/built-ins/String/prototype/split/call-split-2-instance-is-string-one-two-three-four-five.js	10	needs regular expressions
@@ -69,7 +63,6 @@ test/built-ins/String/prototype/split/	10	needs a regular expression
 test/built-ins/String/prototype/endsWith/	10	needs a regular expression
 test/built-ins/String/prototype/includes/	10	needs a regular expression
 test/built-ins/String/prototype/startsWith/	10	needs a regular expression
-test/built-ins/BigInt/wrapper-object-ordinary-toprimitive.js	12	needs Date
 test/built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-reg-exp.js	10	needs regular expressions
 test/built-ins/Array/prototype/find/predicate-is-not-callable-throws.js	10	needs regular expressions
 test/built-ins/Array/prototype/findIndex/predicate-is-not-callable-throws.js	10	needs regular expressions

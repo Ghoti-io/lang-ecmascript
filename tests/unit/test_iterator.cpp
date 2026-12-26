@@ -272,6 +272,8 @@ TEST(IteratorBrands, EachObjectCarriesItsRowOfBrandsDef) {
       {"new WeakMap()", "WEAK_MAP"},
       {"new WeakSet()", "WEAK_SET"},
       {"new WeakRef({})", "WEAK_REF"},
+      {"new Date(0)", "DATE"},
+      {"Object.create(Date.prototype)", ""},
       {"new FinalizationRegistry(function () {})", "FINALIZATION_REGISTRY"},
       {"Object.create(Map.prototype)", ""},
       {"/a/", "REGEXP"},

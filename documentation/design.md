@@ -100,7 +100,7 @@ documentation and tested as a choice.
 | Benchmark harness | `bench/`, `benchmarks.md` | `make bench`, a smoke run and an empty-`bench/` gate in `make test`, a calibration case, and the decoder, tokenizer, parser, tree destruction, module and function re-parse cases over small seed files and, in `bench_corpus.c`, over the real-world corpus with each case's peak memory; no budget is asserted, and the first figures are in the history |
 | Real-world corpus | `tools/corpus/`, `tools/check-corpus.py`, `bench/bench_corpus.c` | Eighteen files of twelve packages fetched by hash and never committed; `check-corpus` parses each as its goal, in both encodings and with both builders, and reads every function again (see "The real-world corpus") |
 | Node differential | `tools/check-node-differential.py`, `tools/node-oracle/`, `tools/gen-programs.py`, `tests/data-node-differences.tsv` | The accept/refuse decision compared with a pinned Node over test262, the corpus, the fuzz seeds and generated programs, every disagreement classified (see "The Node differential") |
-| Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/timing/timing_hostile.cpp`, `tests/hostile_sweeps.h`, `tests/fuzz/` | The doubling (memory in `make test`, time in `make test-timing`), depth (`make test-timing`), limit, allocation-failure and thread sweeps, and ten fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
+| Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/timing/timing_hostile.cpp`, `tests/hostile_sweeps.h`, `tests/fuzz/` | The doubling (memory in `make test`, time in `make test-timing`), depth (`make test-timing`), limit, allocation-failure and thread sweeps, and eleven fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
 | Planted defects | `tools/planted/`, `tools/check-planted.sh` | The registry of defects each gate must be seen to fail on, and the target that applies each to a scratch tree; a planted tree must build before a test-running gate's failure counts, and a test binary that runs past its limit (600 s for a plant) is reported as caught by the limit. `make check-planted-patches`, part of `make test`, builds nothing: it fails when a registered patch no longer applies or the registry and the patch files disagree, and its selftest plants each disagreement |
 | Test runner | `tools/run-gtest-full.sh` | Runs one whole test binary for a gate: no inherited selection, no zero-test or all-skipped pass, and a time limit per binary (`GTEST_FULL_TIMEOUT`, 1800 s, a torture arm included, whose long suites are cut into shards; 14,400 under Valgrind) past which the binary is stopped and the gate fails with a `TIMEOUT` line; `make check-gtest-full` plants each failure, a hang included |
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
@@ -1288,7 +1288,7 @@ say, and no host should lose it to the smallest one).
 
 ## Fuzzing
 
-Ten harnesses, five of them over source text: `tests/fuzz/fuzz_tokenizer.c`, `fuzz_source.c`, `fuzz_parser.c`,
+Eleven harnesses, five of them over source text: `tests/fuzz/fuzz_tokenizer.c`, `fuzz_source.c`, `fuzz_parser.c`,
 `fuzz_goals.c` and `fuzz_alloc.c`, are libFuzzer targets (`make fuzz-tokenizer`
 and so on) and, with a replay driver, plain programs (`make fuzz-replay`) that
 run every file of the seed corpus through the same entry point. The replay
@@ -1329,6 +1329,9 @@ allocator; its seeds fail every allocation, in turn, of thirty small programs,
 because a handful of picks over large seeds do not reach the allocation of each
 construct. The unit sweep that does the same for fixed programs is
 `Hostile.EveryAllocationOfEveryGoal...` (see "Hostile input").
+
+The date harness (`fuzz_date.c`) gives a string to `Date.parse` in its eight-bit and its sixteen-bit form, which must agree, and reads back
+a time it names from `toISOString`, and to the second from `toString` and `toUTCString`.
 
 *A campaign.* `make fuzz-campaign-<harness>` runs one harness under libFuzzer for
 `FUZZ_CAMPAIGN_SECONDS` (a day by default; the milestone close ran eight hours) from a scratch copy of its committed
@@ -5062,6 +5065,7 @@ What the edition leaves to the implementation, and what this library chose.
 | `Number.prototype.toLocaleString`, `BigInt.prototype.toLocaleString` | 21.1.3.4, 21.2.3.2 | What ECMA-402 answers for the locale `und` and default options (see "Number, BigInt and Math") |
 | Text of more than 20 significant digits read as a Number (`Number`, `parseFloat`, `parseInt` in any radix) | 7.1.4.1.1, 19.2.4, 19.2.5 | Every digit counts, and the result is rounded once; the edition would allow the rest to be read as zeros, and an approximation in some radices |
 | `String.prototype.localeCompare` | 22.1.3.12 | The root collation of the Unicode Collation Algorithm with the attributes CLDR's root gives; an unpaired surrogate as an unassigned code point (see "String") |
+| `toLocaleString`, `toLocaleDateString`, `toLocaleTimeString` of a Date | 21.4.4.38 to 21.4.4.40 | The default fields as American English writes them, arguments ignored (see "Date") |
 | `toLocaleUpperCase`, `toLocaleLowerCase` | 22.1.3.27, 22.1.3.26 | What `toUpperCase` and `toLowerCase` answer: the mappings without a language |
 | The longest string | 6.1.4 | The option `string_units`; past it, a RangeError before anything is allocated |
 | The order in which `sort` and `toSorted` compare, and what an inconsistent comparator gives | 23.1.3.30.1 | A stable merge sort that takes the runs a list has and merges them in the order of powersort (see "Array"); an inconsistent comparator gives some order of the same elements |
@@ -5679,6 +5683,70 @@ of `ArrayBuffer.prototype` are the realm's, and the twelve constructors still in
 or another prototype, spends the cell. `typedarray_iterator_initial` is valid while `%TypedArray%.prototype`'s `[Symbol.iterator]`, `values`,
 `keys` and `entries` are the realm's; `next` is the arrays' own, which `array_iterator_initial` has.
 
+## Date
+
+Date (clause 21.4) is built on `chron`: its calendar, its time zones, its clock, its Date string forms and its pattern formatter. The engine
+computes no date of its own, holds no zone data and reads nothing of the machine: not its zone, not `TZ`, not the process locale, not the
+wall clock.
+
+### The zone and the clock of a realm
+
+A realm is given a zone and a clock by the host, in `GLECMA_RealmOptions` (`zone`, a `const GCHRON_Zone *`; `clock`, a
+`const GCHRON_Clock *`). Both are borrowed: the database that owns the zone outlives the realm.
+
+- **No zone is UTC.**
+- **With no clock the realm does not know the time:** `Date.now()` is NaN and `new Date()` is an Invalid Date. The library does not read the
+  wall clock by itself; 0 would be false, and a throw would break a program that only logs. A clock that fails, or answers outside the range
+  of time values, is the same. The instant is rounded down to the millisecond. A clock is C code of the host, called while the engine
+  runs, and may not call the engine. `glecma_realm_now` is the only place that reads one.
+- A record from a caller built against the first version of the options (through `extensions_off`) has no zone and no clock; a longer
+  record is taken only when every byte past what the library knows is zero.
+
+**In a heap image** a realm holds its zone's restore identifier (`gchron_zone_restore_id`) and never its rules or its address, and no form
+of the clock. A take is refused for a zone whose identifier is longer than `GCHRON_ZONE_ID_MAX` or that has none (a machine's zone file with
+no name), rather than read back as UTC. Before the settle the host gives the agent a zone database (`glecma_agent_set_zone_db`) and a clock
+(`glecma_agent_set_restore_clock`); `glecma_agent_settle_restored` finds each realm's zone by its identifier, so **the same image under a newer
+release of the time zone database has the newer rules**, and gives the clock to each realm that had one. A settle that cannot find a zone
+fails (`glecma_agent_unrestored_zone` says which) and may be done again. The identifier is read from the image as untrusted text.
+
+### The object and local time
+
+A Date is an ordinary object whose [[DateValue]], a time value or NaN, is in an internal slot. Its arithmetic is in `src/date/date.h`, its
+kernels in `src/interp/kernel_date.c`; the steps that run script (the conversions of arguments, their order, `toJSON`, `@@toPrimitive`) are
+in the dialect. A method reads the zone and the clock of **its own realm**, whoever calls it.
+
+A realm caches the interval between two transitions in which one offset holds, so a run of getters searches the zone once. A local time that
+a zone repeats is its earlier instant, and one it skips is read with the offset before the transition (clause 21.4.1.26).
+
+### Text
+
+`Date.parse` and the one-string constructor are `chron`'s grammar of `Date.parse`: the Date Time String Format and a fixed legacy grammar
+that reads what `toString` and `toUTCString` write, seconds of an offset included, so `Date.parse(d.toString())` is `d` whenever `d` has no
+milliseconds. The units are read where they lie, in one call that cannot be suspended (about 0.6 ms for a million units, `bench/builtins.c`); the work is reported before it, and a string of more
+than 2^20 code units is NaN (only a comment in parentheses could be that long and still be a date).
+
+`toString` and `toTimeString` write the zone's long name in English in parentheses, from `locale`, as the browsers write it for an English
+user. The season asked for is the one with clocks ahead, found from the offsets on either side of the instant: the time zone database's
+daylight flag marks Ireland's winter, and Morocco's Ramadan, whose clocks are behind. Where CLDR has no name the offset is written
+(`GMT-05:00`); with no zone, or UTC, `Coordinated Universal Time`. The name is of the zone's present group whatever the instant.
+
+`toLocaleString`, `toLocaleDateString` and `toLocaleTimeString` have no ECMA-402 here: they ignore their arguments and write the default
+fields in the realm's zone as American English does (`1/2/2025, 3:04:05 PM`), which is how the browsers and Node answer when no locale is
+chosen. The patterns are `locale`'s (`gloc_english_default_date_patterns`). Number and BigInt use the root locale's decimal pattern, which
+writes what American English writes, so an Array's `toLocaleString` reads as one locale's text. The formatter uses native stack; with less than 16 KiB left, or allowed by
+`glecma_engine_set_run_time_limits`, they are a RangeError.
+
+### What the edition leaves open
+
+| Point | Choice |
+| --- | --- |
+| The current time | The realm's clock, rounded down to the millisecond; NaN with none |
+| Local time zone | The realm's zone; UTC with none |
+| Name of the zone in `toString` | CLDR's English long name; the offset in force where there is none |
+| Strings that are not the Date Time String Format | `chron`'s fixed legacy grammar; NaN otherwise |
+| `toLocale*` | American English, arguments ignored |
+| `MakeDay` of a month that begins outside the range of time values | Any finite day count, as the browsers have it; a year beyond ±1,000,000 or a month beyond ±10,000,000 is NaN |
+
 ## Built-ins and the suite libraries they will use
 
 Each of these becomes a declared dependency in the commit that first uses
@@ -5690,6 +5758,7 @@ it, not before:
 | `RegExp` | `regex` | Its ECMAScript front end, legacy and Unicode modes |
 | `Number.prototype.toString`, `parseFloat`, numeric literals | `math` | Shortest round-tripping decimal and correctly rounded decimal-to-double |
 | `toLocaleString` of Number and BigInt | `locale` | The root locale's decimal pattern, symbols and digits, passed to `math`'s formatter |
+| `toLocale*` of Date, the zone's name in `toString` | `locale` | English's default date patterns and zone names; root's day periods |
 | `Math` | `math` | The elementary functions, with the bit-exactness rule above |
 | `Date` | `chron` | Calendar arithmetic and local time zone offsets |
 | Objects, strings, environments | `runtime-heap` | The collected heap |

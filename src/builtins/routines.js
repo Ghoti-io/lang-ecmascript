@@ -1766,6 +1766,8 @@ function builtin_object_to_string(thisv) {
     tag = "String";
   } else if (%GetSlot(O, 7, 45) !== undefined) {
     tag = "RegExp";
+  } else if (%GetSlot(O, 7, 47) !== undefined) {
+    tag = "Date";
   }
   const custom = O[%WellKnown("Symbol.toStringTag")];
   if (typeof custom === "string") {
@@ -8305,4 +8307,136 @@ function builtin_regexp_escape(thisv, newTarget, callee, data, args, S) {
     %Throw("CODEC_STRING");
   }
   return %regexp_escape(S);
+}
+
+
+// ---- Date (clauses 21.4 and B.2.3) ---------------------------------------------------------------------------
+//
+// A Date's [[DateValue]] is slot 45. The kernels do the arithmetic (src/interp/kernel_date.c); the steps that run
+// script, and their order, are here.
+
+// The Date constructor (clause 21.4.2.1). Called as a function it writes the current time and looks at no argument.
+// The time value is complete before the prototype is read.
+function builtin_date(thisv, newTarget, callee, data, args, value) {
+  if (newTarget === undefined) {
+    return %date_write(%date_now(), 0);
+  }
+  const n = %Ordinary("ListLength", args);
+  let tv;
+  if (n === 0) {
+    tv = %date_now();
+  } else if (n === 1) {
+    let v = value;
+    if (v !== null && (typeof v === "object" || typeof v === "function")) {
+      tv = %GetSlot(v, 7, 47);
+      if (tv === undefined) {
+        v = %ToPrimitive(v, 0);
+      }
+    }
+    if (tv === undefined) {
+      tv = typeof v === "string" ? %date_parse(v) : +v;
+    }
+  } else {
+    const year = +value;
+    const month = +%Ordinary("ListGet", args, 1);
+    const date = n > 2 ? +%Ordinary("ListGet", args, 2) : 1;
+    const hours = n > 3 ? +%Ordinary("ListGet", args, 3) : 0;
+    const minutes = n > 4 ? +%Ordinary("ListGet", args, 4) : 0;
+    const seconds = n > 5 ? +%Ordinary("ListGet", args, 5) : 0;
+    const ms = n > 6 ? +%Ordinary("ListGet", args, 6) : 0;
+    tv = %date_make(year, month, date, hours, minutes, seconds, ms, true);
+  }
+  return %date_create(%Routine("proto_from_ctor", newTarget, %Get("%Date.prototype%")), tv);
+}
+
+// Date.UTC (clause 21.4.3.4).
+function builtin_date_utc(thisv, newTarget, callee, data, args, value) {
+  const n = %Ordinary("ListLength", args);
+  const year = +value;
+  const month = n > 1 ? +%Ordinary("ListGet", args, 1) : 0;
+  const date = n > 2 ? +%Ordinary("ListGet", args, 2) : 1;
+  const hours = n > 3 ? +%Ordinary("ListGet", args, 3) : 0;
+  const minutes = n > 4 ? +%Ordinary("ListGet", args, 4) : 0;
+  const seconds = n > 5 ? +%Ordinary("ListGet", args, 5) : 0;
+  const ms = n > 6 ? +%Ordinary("ListGet", args, 6) : 0;
+  return %date_make(year, month, date, hours, minutes, seconds, ms, false);
+}
+
+// Date.parse (clause 21.4.3.2).
+function builtin_date_parse(thisv, newTarget, callee, data, args, string) {
+  return %date_parse(`${string}`);
+}
+
+// The setters of fields (clauses 21.4.4.20 to 21.4.4.34, and setYear, B.2.3.2). `data` is the setter's number, with 8
+// for a UTC one, plus 16 times the most arguments it reads. The time value is read before an argument is converted,
+// and the kernel is given that one whatever the conversions did to the Date.
+function builtin_date_set(thisv, newTarget, callee, data, args, first) {
+  const t = %date_value_of(thisv);
+  const most = data >>> 4;
+  const n = %Ordinary("ListLength", args);
+  const count = n < 1 ? 1 : n > most ? most : n;
+  const a = +first;
+  const b = count > 1 ? +%Ordinary("ListGet", args, 1) : 0;
+  const c = count > 2 ? +%Ordinary("ListGet", args, 2) : 0;
+  const d = count > 3 ? +%Ordinary("ListGet", args, 3) : 0;
+  return %date_set(thisv, t, data & 15, a, b, c, d, count);
+}
+
+// Date.prototype.setTime (clause 21.4.4.27).
+function builtin_date_set_time(thisv, newTarget, callee, data, args, time) {
+  %date_value_of(thisv);
+  return %date_set(thisv, 0, 16, +time, 0, 0, 0, 1);
+}
+
+// toString, toDateString, toTimeString, toUTCString and toISOString (clause 21.4.4): `data` is the form.
+function builtin_date_to_string(thisv, newTarget, callee, data) {
+  return %date_write(%date_value_of(thisv), data);
+}
+
+// Date.prototype.toJSON (clause 21.4.4.37): generic.
+function builtin_date_to_json(thisv) {
+  const O = %ToObject(thisv);
+  const tv = %ToPrimitive(O, 1);
+  if (typeof tv === "number" && tv - tv !== 0) {
+    return null;
+  }
+  const toISOString = O.toISOString;
+  if (typeof toISOString !== "function") {
+    %Throw("NOT_CALLABLE", "toISOString");
+  }
+  return %Call(toISOString, O);
+}
+
+// Date.prototype[@@toPrimitive] (clause 21.4.4.45): the receiver is any object, and "default" is "string".
+function builtin_date_to_primitive(thisv, newTarget, callee, data, args, hint) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (hint !== "string" && hint !== "default" && hint !== "number") {
+    %Throw("INVALID_HINT");
+  }
+  // OrdinaryToPrimitive (clause 7.1.1.1)
+  const first = hint === "number" ? "valueOf" : "toString";
+  const second = hint === "number" ? "toString" : "valueOf";
+  const a = thisv[first];
+  if (typeof a === "function") {
+    const result = %Call(a, thisv);
+    if (result === null || (typeof result !== "object" && typeof result !== "function")) {
+      return result;
+    }
+  }
+  const b = thisv[second];
+  if (typeof b === "function") {
+    const result = %Call(b, thisv);
+    if (result === null || (typeof result !== "object" && typeof result !== "function")) {
+      return result;
+    }
+  }
+  %Throw("CANNOT_CONVERT_TO_PRIMITIVE");
+}
+
+// toLocaleString, toLocaleDateString and toLocaleTimeString (clauses 21.4.4.38 to 21.4.4.40) without ECMA-402: `data`
+// is which. No argument is looked at.
+function builtin_date_to_locale_string(thisv, newTarget, callee, data) {
+  return %date_format_pattern(%date_value_of(thisv), data);
 }

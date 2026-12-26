@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_date.c
++++ b/src/interp/kernel_date.c
+@@ -493,7 +493,7 @@
+   }
+   const uint64_t headroom = glecma_interp_native_headroom(agent);
+   if ((headroom != 0 && headroom < FORMAT_STACK) ||
+-      (agent->run_limits_set && agent->run_limits.native_stack_bytes < FORMAT_STACK)) {
++      false) {
+     return glecma_kernel_throw(call, GLECMA_ERROR_CODE_DATE_FORMAT_STACK, NULL);
+   }
+   GLECMA_Handle realm = GLECMA_NO_HANDLE;

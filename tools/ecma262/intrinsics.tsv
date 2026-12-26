@@ -45,7 +45,7 @@
 %BigUint64Array%	BIG_UINT_64_ARRAY	table	-	M4 s11 done
 %Boolean%	BOOLEAN	table	-	M2
 %DataView%	DATA_VIEW	table	-	M4 s11 done
-%Date%	DATE	table	-	M4 s12
+%Date%	DATE	table	-	M4 s12 done
 %decodeURI%	DECODE_URI	table	-	M4 s2
 %decodeURIComponent%	DECODE_URI_COMPONENT	table	-	M4 s2
 %encodeURI%	ENCODE_URI	table	-	M4 s2
@@ -112,7 +112,7 @@
 %BigInt.prototype%	BIG_INT_PROTOTYPE	named	-	M2
 %Boolean.prototype%	BOOLEAN_PROTOTYPE	named	-	M2
 %DataView.prototype%	DATA_VIEW_PROTOTYPE	named	-	M4 s11 done
-%Date.prototype%	DATE_PROTOTYPE	named	-	M4 s12
+%Date.prototype%	DATE_PROTOTYPE	named	-	M4 s12 done
 %Error.prototype%	ERROR_PROTOTYPE	named	-	M2
 %EvalError.prototype%	EVAL_ERROR_PROTOTYPE	named	-	M2
 %FinalizationRegistry.prototype%	FINALIZATION_REGISTRY_PROTOTYPE	named	-	M4 s9 done
@@ -158,3 +158,4 @@
 %Float64Array.prototype%	FLOAT_64_ARRAY_PROTOTYPE	family	-	M4 s11 done
 %Map.prototype.entries%	MAP_PROTOTYPE_ENTRIES	named	-	M4 s9 done
 %Set.prototype.values%	SET_PROTOTYPE_VALUES	named	-	M4 s9 done
+%Date.prototype.toUTCString%	DATE_PROTOTYPE_TO_UTC_STRING	named	-	M4 s12 done

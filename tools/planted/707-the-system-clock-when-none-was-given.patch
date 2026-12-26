@@ -1,0 +1,11 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -419,7 +419,7 @@
+ double glecma_realm_now(GLECMA_Agent * agent, GLECMA_Handle realm) {
+   const RealmCell * rc = agent == NULL ? NULL : realm_h(agent, realm);
+   GCHRON_Instant now;
+-  if (rc == NULL || rc->clock == NULL || gchron_clock_now(rc->clock, &now) != GCHRON_OK ||
++  if (rc == NULL || gchron_clock_now(rc->clock != NULL ? rc->clock : gchron_clock_system(), &now) != GCHRON_OK ||
+       now.sec > TIME_VALUE_MAX_MS / 1000 || now.sec < -(TIME_VALUE_MAX_MS / 1000)) {
+     return (double)NAN;
+   }

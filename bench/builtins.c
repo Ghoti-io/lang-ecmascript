@@ -52,6 +52,8 @@
 #include "unit/records.h"
 #include "unit/unit.h"
 
+#include <ghoti.io/chron/clock.h>
+#include <ghoti.io/chron/zone.h>
 #include <ghoti.io/runtime-core/b/run.h>
 
 #include <stdlib.h>
@@ -62,6 +64,8 @@ static uint64_t gc_threshold = UINT64_C(1) << 40;
 #define SWEEP_GC_THRESHOLD (UINT64_C(16) << 20)
 
 static bool smoke = false;
+/* The zone of the realm a case runs in (Date's cases); NULL is UTC. The clock is the machine's. */
+static const GCHRON_Zone * realm_zone = NULL;
 
 static void share(GRCORE_Options * options) {
   (void)grcore_options_set_capabilities(options, GRCORE_CAPABILITY_SHARED_MEMORY);
@@ -93,7 +97,10 @@ static MeasureFigure measure_script(const char * text, int64_t n, bool general_o
       measure_setup_failed("a script's compile");
     }
     GLECMA_Handle realm, record;
-    if (glecma_realm_create(agent, GLECMA_REALM_HOST_HELD, NULL, &realm, NULL) != GLECMA_OK ||
+    GLECMA_RealmOptions realm_options = GLECMA_REALM_OPTIONS_INIT;
+    realm_options.zone = realm_zone;
+    realm_options.clock = gchron_clock_system();
+    if (glecma_realm_create_with(agent, GLECMA_REALM_HOST_HELD, NULL, &realm_options, &realm, NULL) != GLECMA_OK ||
         glecma_realm_set_current(agent, realm, NULL) != GLECMA_OK ||
         glecma_unit_record_bind(agent, realm, unit->identity, unit->ordinal, &record, NULL) != GLECMA_OK ||
         glecma_unit_record_install(agent, record, unit, NULL) != GLECMA_OK || glecma_interp_setup(agent, NULL) != GLECMA_OK ||
@@ -205,6 +212,33 @@ static void report_sweep(const char * name, const char * body, int64_t least, in
     report_in_as(label, body, n, false);
   }
   gc_threshold = calls_threshold;
+}
+
+/* Date: construction, the getters with and without the offset cache of the realm (times a month apart always miss it in
+ * a zone with a summer), Date.parse of the edition's format and toISOString, in UTC and in a zone. */
+static void report_dates(int64_t n) {
+  GCHRON_ZoneDb * zones = NULL;
+  const GCHRON_Zone * york = NULL;
+  if (gchron_zonedb_embedded(NULL, NULL, &zones) != GCHRON_OK ||
+      gchron_zonedb_zone(zones, "America/New_York", &york) != GCHRON_OK) {
+    measure_setup_failed("the time zone database");
+  }
+  for (int i = 0; i < 2; i++) {
+    realm_zone = i == 0 ? NULL : york;
+    const char * kind = i == 0 ? "Date in UTC" : "Date in a zone";
+    report_one(kind, "new Date()", "", "new Date()", n);
+    report_one(kind, "new Date(number)", "", "new Date(i)", n);
+    report_one(kind, "new Date of fields", "", "new Date(2025, 0, 1, 0, 0, i)", n);
+    report_one(kind, "getHours, one offset", "var d = new Date(0);", "d.getHours()", n);
+    report_one(kind, "getHours, two dates a season apart", "var d = [new Date(0), new Date(15552000000)];", "d[i & 1].getHours()", n);
+    report_one(kind, "Date.parse of an ISO string", "var t = '2025-06-03T10:20:30.000';", "Date.parse(t)", n);
+    report_one(kind, "toISOString", "var d = new Date(0);", "d.toISOString()", n);
+  }
+  realm_zone = NULL;
+  /* The longest one call of Date.parse can take: a comment that fills its cap, in one call that cannot be suspended. */
+  report_one("Date in UTC", "Date.parse of 2^20 units", "var t = 'Jan 1 1970 00:00 GMT (' + 'x'.repeat(1048552) + ')';",
+      "Date.parse(t)", n / 1000 + 1);
+  gchron_zonedb_destroy(zones);
 }
 
 int main(int argc, char ** argv) {
@@ -476,5 +510,6 @@ int main(int argc, char ** argv) {
   report_in("toString of a BigInt of 1,000,000 bits", "function f() { var a = (1n << 1000000n) / 7n, s; for (var i = 0; i < N; i++) {"
             " s = a.toString(); } return i; } f();", few);
   printf("(sink %llx)\n", (unsigned long long)sink);
+  report_dates(smoke ? 100 : 100000);
   return 0;
 }

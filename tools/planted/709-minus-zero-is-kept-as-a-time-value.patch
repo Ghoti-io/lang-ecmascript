@@ -1,0 +1,11 @@
+--- a/src/date/date.c
++++ b/src/date/date.c
+@@ -55,7 +55,7 @@
+   if (!isfinite(time) || fabs(time) > GLECMA_TIME_MAX) {
+     return (double)NAN;
+   }
+-  return glecma_date_integer(time);
++  return trunc(time);
+ }
+ 
+ double glecma_date_make_time(double hour, double minute, double second, double millisecond) {

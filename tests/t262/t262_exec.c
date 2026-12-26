@@ -52,6 +52,8 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <ghoti.io/chron/clock.h>
+#include <ghoti.io/chron/zone.h>
 #include <ghoti.io/lang-ecmascript/lang-ecmascript.h>
 
 #include "agent/agent.h"
@@ -101,6 +103,8 @@
 static bool torture = false;
 // The extensions the realms of a run have on: none (the edition score), or all of them (the default-on run).
 static bool extensions_on = false;
+// The zone every realm of the run is given (--time-zone, from the embedded database), for the differential of Date.
+static const GCHRON_Zone * time_zone = NULL;
 
 typedef struct Cluster Cluster;
 
@@ -417,6 +421,8 @@ static GLECMA_Result native_eval_script(GLECMA_Agent * agent, GLECMA_Handle call
 // A realm of this run: every extension off (the edition score) unless the run asks for the default.
 static GLECMA_Result create_realm(GLECMA_Agent * agent, GLECMA_Handle * out_realm) {
   GLECMA_RealmOptions options = GLECMA_REALM_OPTIONS_INIT;
+  options.clock = gchron_clock_system(); // tests of Date and of Atomics' helpers read the time
+  options.zone = time_zone;
   if (!extensions_on) {
     options.extensions_off = (1u << GLECMA_EXTENSION_COUNT) - 1u;
   }
@@ -895,8 +901,21 @@ done:
 int main(int argc, char ** argv) {
   const char * every = getenv("GLECMA_TEST_PAUSE_EVERY");
   pause_every = every != NULL ? strtoull(every, NULL, 10) : 0;
+  GCHRON_ZoneDb * zones = NULL; // held for the life of the process
   for (int i = 1; i < argc; i++) {
-    if (strcmp(argv[i], "--torture") == 0) {
+    if (strcmp(argv[i], "--time-zone") == 0 && i + 1 < argc) {
+      if ((zones == NULL && gchron_zonedb_embedded(NULL, NULL, &zones) != GCHRON_OK) ||
+          gchron_zonedb_zone(zones, argv[++i], &time_zone) != GCHRON_OK) {
+        fprintf(stderr, "t262_exec: no time zone '%s'\n", argv[i]);
+        return 2;
+      }
+    } else if (strcmp(argv[i], "--tzdata-version") == 0) {
+      if (zones == NULL && gchron_zonedb_embedded(NULL, NULL, &zones) != GCHRON_OK) {
+        return 2;
+      }
+      printf("%s\n", gchron_zonedb_version(zones));
+      return 0;
+    } else if (strcmp(argv[i], "--torture") == 0) {
       torture = true;
     } else if (strcmp(argv[i], "--leftover") == 0 && i + 1 < argc) {
       leftover = argv[++i];

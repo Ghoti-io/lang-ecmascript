@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_date.c
++++ b/src/interp/kernel_date.c
+@@ -365,7 +365,7 @@
+   }
+   GCHRON_Limits limits;
+   gchron_limits_default(&limits);
+-  limits.max_parse_length = PARSE_LIMIT;
++  (void)0;
+   GCHRON_ParseOptions options;
+   gchron_parse_options_date_parse(&options);
+   options.limits = &limits;

@@ -30,12 +30,14 @@
 #include "object/object_internal.h"
 
 #include <ghoti.io/runtime-core/b/seeds.h>
+#include <ghoti.io/chron/ecmascript.h>
 #include <ghoti.io/runtime-heap/heap.h>
 #include <ghoti.io/runtime-heap/image.h>
 #include <ghoti.io/runtime-heap/store.h>
 #include <ghoti.io/runtime-heap/weak.h>
 
 #include <stddef.h>
+#include <math.h>
 #include <string.h>
 
 /* ---- The list -------------------------------------------------------------------------- */
@@ -81,6 +83,11 @@ typedef struct {
   uint32_t extensions_off; // bit i: extension i is off (GLECMA_RealmOptions)
   GLECMA_FeatureSet features;
   uint64_t random[4]; // the state of Math.random's generator, all zero until the realm's first call
+  const GCHRON_Zone * zone;   // borrowed from the host's database; NULL is UTC, or a restored realm not yet settled
+  const GCHRON_Clock * clock; // borrowed; NULL: the realm does not know the time
+  GLECMA_ZoneCache zone_cache; // the interval of the zone's last offset; all zero in an image
+  uint32_t had_clock;         // in an image: the realm had a clock, which the host gives again
+  char zone_id[GCHRON_ZONE_ID_MAX + 1u]; // gchron_zone_restore_id of the zone, empty for none and for one with no name
   GLECMA_Value global_object;
   GLECMA_Value global_env;
   GLECMA_Value intrinsics;
@@ -138,25 +145,6 @@ static void table_trace(GRHEAP_Tracer * tracer, void * payload) {
   grheap_trace_word(tracer, &t->slot_names);
 }
 
-// No host pointer in the realm, its unit table or the realm table's header, and the weak part is written as weak by the
-// heap itself (a slot whose realm the image does not hold is written
-// cleared), so an image needs nothing named: the hooks write and read nothing.
-static GRHEAP_Result no_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
-  (void)context;
-  (void)payload;
-  (void)writer;
-  return GRHEAP_OK;
-}
-
-static GRHEAP_Result no_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,
-    void * user) {
-  (void)context;
-  (void)payload;
-  (void)reader;
-  (void)user;
-  return GRHEAP_OK;
-}
-
 // The heap's report of the slots a collection cleared: each held a realm the
 // count included.
 static void table_cleared(GRHEAP_Heap * heap, void * payload) {
@@ -169,8 +157,36 @@ static void table_cleared(GRHEAP_Heap * heap, void * payload) {
 
 static const GRHEAP_WeakSpec table_weak = {GRHEAP_WEAK_ARRAY, offsetof(RealmTable, slots), 0, 0, true, table_cleared};
 
+// A realm's zone and clock are the host's, so an image holds the zone's name and never an address or a rule, and no form of
+// the clock. A zone that has no name cannot be named, and the take is refused rather than made UTC.
+static GRHEAP_Result realm_snapshot(GRCORE_Context * context, void * payload, GRHEAP_ImageWriter * writer) {
+  (void)context;
+  (void)writer;
+  RealmCell * c = payload;
+  if (c->zone != NULL && c->zone_id[0] == '\0') {
+    return GRHEAP_ERR_INVALID;
+  }
+  c->had_clock = c->clock != NULL || c->had_clock != 0;
+  c->zone = NULL;
+  c->clock = NULL;
+  memset(&c->zone_cache, 0, sizeof(c->zone_cache));
+  return GRHEAP_OK;
+}
+
+static GRHEAP_Result realm_restore(GRCORE_Context * context, void * payload, GRHEAP_ImageReader * reader,
+    void * user) {
+  (void)context;
+  (void)reader;
+  (void)user;
+  RealmCell * c = payload;
+  c->zone = NULL; // whatever the bytes said
+  c->clock = NULL;
+  memset(&c->zone_cache, 0, sizeof(c->zone_cache));
+  return memchr(c->zone_id, '\0', sizeof(c->zone_id)) != NULL ? GRHEAP_OK : GRHEAP_ERR_INVALID;
+}
+
 static const GRHEAP_Type realm_type = GRHEAP_TYPE_INIT_CODEC("lang-ecmascript realm", sizeof(RealmCell), realm_trace, NULL,
-    NULL, no_snapshot, no_restore, &glecma_value_codec);
+    NULL, realm_snapshot, realm_restore, &glecma_value_codec);
 // The realm table is the one heap object every agent has (attach makes it), so
 // it carries the agent's own counters through an image: the hash seed and
 // epoch the indexes of the heap were taken under, the unit records numbered,
@@ -397,6 +413,91 @@ void glecma_realm_recount(GLECMA_Agent * agent) {
     }
   }
   t->weak_live = live;
+}
+
+/* ---- The zone and the clock ------------------------------------------------------------------- */
+
+#define TIME_VALUE_MAX_MS GCHRON_ECMASCRIPT_TIME_MAX_MS
+
+const GCHRON_Zone * glecma_realm_zone(const GLECMA_Agent * agent, GLECMA_Handle realm) {
+  const RealmCell * rc = agent == NULL ? NULL : realm_h(agent, realm);
+  return rc == NULL ? NULL : rc->zone;
+}
+
+static GLECMA_LocalZone local_zone(RealmCell * rc) {
+  GLECMA_LocalZone local = {NULL, NULL};
+  if (rc != NULL) {
+    local.zone = rc->zone;
+    local.cache = &rc->zone_cache;
+  }
+  return local;
+}
+
+GLECMA_LocalZone glecma_realm_local_zone(const GLECMA_Agent * agent, GLECMA_Handle realm) {
+  return local_zone(agent == NULL ? NULL : realm_h(agent, realm));
+}
+
+GLECMA_LocalZone glecma_realm_current_local_zone(const GLECMA_Agent * agent) {
+  return local_zone(realm_ptr(agent, glecma_realm_current_word(agent)));
+}
+
+double glecma_realm_now(GLECMA_Agent * agent, GLECMA_Handle realm) {
+  const RealmCell * rc = agent == NULL ? NULL : realm_h(agent, realm);
+  GCHRON_Instant now;
+  if (rc == NULL || rc->clock == NULL || gchron_clock_now(rc->clock, &now) != GCHRON_OK ||
+      now.sec > TIME_VALUE_MAX_MS / 1000 || now.sec < -(TIME_VALUE_MAX_MS / 1000)) {
+    return (double)NAN;
+  }
+  const int64_t ms = now.sec * 1000 + now.nsec / 1000000; // nsec is never negative, so this rounds down
+  return ms > TIME_VALUE_MAX_MS ? (double)NAN : (double)ms;
+}
+
+static GLECMA_Result settle_zone(GLECMA_Agent * agent, RealmCell * rc, GLECMA_Failure * failure) {
+  if (rc->zone_id[0] != '\0' && rc->zone == NULL) {
+    if (agent->zone_db == NULL) {
+      memcpy(agent->unrestored_zone, rc->zone_id, sizeof(rc->zone_id));
+      glecma_failure_set(failure, GLECMA_ERR_INVALID,
+          "A realm of the image has a time zone and the agent has no zone database to find it in", NULL, NULL, 0, NULL);
+      return GLECMA_ERR_INVALID;
+    }
+    const GCHRON_Zone * zone = NULL;
+    const GCHRON_Result r = gchron_zonedb_restore(agent->zone_db, rc->zone_id, &zone);
+    if (r != GCHRON_OK) {
+      memcpy(agent->unrestored_zone, rc->zone_id, sizeof(rc->zone_id));
+      const GLECMA_Result result = r == GCHRON_ERR_OOM ? GLECMA_ERR_OOM : GLECMA_ERR_UNSUPPORTED;
+      glecma_failure_set(failure, result, "The zone database does not have the time zone of a realm of the image", NULL,
+          NULL, 0, NULL);
+      return result;
+    }
+    rc->zone = zone;
+  }
+  if (rc->had_clock != 0) {
+    rc->clock = agent->restore_clock;
+  }
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_realm_settle_zones(GLECMA_Agent * agent, GLECMA_Failure * failure) {
+  RealmTable * t = agent == NULL ? NULL : table_of(agent);
+  if (t == NULL) {
+    return invalid(failure, "A NULL agent");
+  }
+  agent->unrestored_zone[0] = '\0';
+  uint32_t n = 0;
+  const GLECMA_Value * held = t->held_used == 0 ? NULL : glecma_slots_value_words(t->held, &n);
+  for (uint32_t i = 0; i < t->held_used + t->weak_used; i++) {
+    const GLECMA_Value word = i < t->held_used
+        ? held[i]
+        : grheap_weak_read_word(agent->heap, t, &t->slots[i - t->held_used]);
+    RealmCell * rc = word == 0 ? NULL : realm_ptr(agent, word);
+    if (rc != NULL) {
+      const GLECMA_Result r = settle_zone(agent, rc, failure);
+      if (r != GLECMA_OK) {
+        return r;
+      }
+    }
+  }
+  return GLECMA_OK;
 }
 
 uint32_t glecma_realm_live_count(const GLECMA_Agent * agent) {
@@ -786,11 +887,40 @@ bool glecma_realm_extension_enabled(const GLECMA_Agent * agent, GLECMA_Handle re
   return rc != NULL && (unsigned)which < GLECMA_EXTENSION_COUNT && (rc->extensions_off & (1u << (unsigned)which)) == 0;
 }
 
+// The caller's record as far as its size reaches, the rest zero; false for a size that is not one, for a byte past this
+// record that is not zero, and for an extension the build lacks.
+static bool read_options(const GLECMA_RealmOptions * options, GLECMA_RealmOptions * out) {
+  const size_t size = options->size;
+  if (size < offsetof(GLECMA_RealmOptions, zone)) {
+    return false;
+  }
+  if (size > sizeof(*out)) {
+    const unsigned char * bytes = (const unsigned char *)options;
+    for (size_t i = sizeof(*out); i < size; i++) {
+      if (bytes[i] != 0) {
+        return false;
+      }
+    }
+  }
+  out->extensions_off = options->extensions_off;
+  if (size >= offsetof(GLECMA_RealmOptions, zone) + sizeof(out->zone)) {
+    out->zone = options->zone;
+  }
+  if (size >= offsetof(GLECMA_RealmOptions, clock) + sizeof(out->clock)) {
+    out->clock = options->clock;
+  }
+  return (out->extensions_off >> GLECMA_EXTENSION_COUNT) == 0u;
+}
+
 GLECMA_Result glecma_realm_create_with(GLECMA_Agent * agent, GLECMA_RealmKind kind, const GLECMA_FeatureSet * features,
     const GLECMA_RealmOptions * options, GLECMA_Handle * out_realm, GLECMA_Failure * failure) {
-  if (options != NULL && (options->size != sizeof(GLECMA_RealmOptions) ||
-                             (options->extensions_off >> GLECMA_EXTENSION_COUNT) != 0u)) {
-    return invalid(failure, "A realm options record of the wrong size, or one that names an extension the build lacks");
+  GLECMA_RealmOptions taken = GLECMA_REALM_OPTIONS_INIT;
+  if (options != NULL) {
+    if (!read_options(options, &taken)) {
+      return invalid(failure,
+          "A realm options record shorter than the first version's, one with a member the build lacks, or one that names an "
+          "extension the build lacks");
+    }
   }
   if (agent == NULL || out_realm == NULL || (unsigned)kind > GLECMA_REALM_COLLECTABLE || agent->depth == 0 ||
       table_of(agent) == NULL) {
@@ -825,7 +955,16 @@ GLECMA_Result glecma_realm_create_with(GLECMA_Agent * agent, GLECMA_RealmKind ki
     RealmCell * rc = raw;
     rc->ordinal = 0;
     rc->kind = (uint32_t)kind;
-    rc->extensions_off = options == NULL ? 0u : options->extensions_off;
+    rc->extensions_off = taken.extensions_off;
+    rc->zone = taken.zone;
+    rc->clock = taken.clock;
+    rc->had_clock = 0;
+    memset(&rc->zone_cache, 0, sizeof(rc->zone_cache));
+    memset(rc->zone_id, 0, sizeof(rc->zone_id));
+    const char * restore_id = taken.zone == NULL ? NULL : gchron_zone_restore_id(taken.zone);
+    if (restore_id != NULL && strlen(restore_id) < sizeof(rc->zone_id)) {
+      memcpy(rc->zone_id, restore_id, strlen(restore_id));
+    }
     memset(&rc->features, 0, sizeof(rc->features));
     rc->features.size = (uint32_t)sizeof(rc->features);
     if (features != NULL) {

@@ -1,0 +1,18 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -161,7 +161,6 @@
+     return GRHEAP_ERR_INVALID;
+   }
+   c->had_clock = c->clock != NULL || c->had_clock != 0;
+-  c->zone = NULL;
+   c->clock = NULL;
+   return GRHEAP_OK;
+ }
+@@ -172,7 +171,6 @@
+   (void)reader;
+   (void)user;
+   RealmCell * c = payload;
+-  c->zone = NULL; // whatever the bytes said
+   c->clock = NULL;
+   return memchr(c->zone_id, '\0', sizeof(c->zone_id)) != NULL ? GRHEAP_OK : GRHEAP_ERR_INVALID;
+ }

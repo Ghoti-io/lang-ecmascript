@@ -1,0 +1,11 @@
+--- a/src/date/date.c
++++ b/src/date/date.c
+@@ -210,7 +210,7 @@
+     return (double)NAN;
+   }
+   // One instant, or the earlier of two; where the time was skipped, the offset of the second before the transition.
+-  const int32_t offset = offsets.count > 0 ? offsets.options[0].offset_sec
++  const int32_t offset = offsets.count > 0 ? offsets.options[offsets.count - 1].offset_sec
+                                            : offset_of(local.zone, offsets.transition.sec - 1);
+   return time - (double)offset * 1000.0;
+ }
