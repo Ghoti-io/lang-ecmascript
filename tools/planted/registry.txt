@@ -831,7 +831,7 @@
 920|fast-dense-element-reads-an-accessor|A dense read takes an accessor element for a value|920-fast-dense-element-reads-an-accessor.patch|check-fastinterp
 921|fast-dense-ignores-the-chain|A dense array is one whatever its prototypes have at an index|921-fast-dense-ignores-the-chain.patch|check-fastinterp
 922|fast-keys-lists-a-hidden-property|Object.keys lists a property that is not enumerable|922-fast-keys-lists-a-hidden-property.patch|check-fastinterp
-923|fast-push-ignores-a-fixed-length|The pushed element is added to an array whose length is not writable|923-fast-push-ignores-a-fixed-length.patch|check-fastinterp
+923|fast-push-drops-later-arguments|The fast push takes a call with several values and adds only the first|923-fast-push-drops-later-arguments.patch|check-fastinterp
 924|fast-for-of-takes-another-kind|The fast step of for-of takes a keys or entries iterator for a values one|924-fast-for-of-takes-another-kind.patch|check-fastinterp
 925|fast-search-includes-misses-nan|The fast includes compares as indexOf does|925-fast-search-includes-misses-nan.patch|check-fastinterp
 926|atom-index-keeps-dead-entries|An atom made again after its atom died adds an index entry beside the dead one|926-atom-index-keeps-dead-entries.patch|check-fastinterp

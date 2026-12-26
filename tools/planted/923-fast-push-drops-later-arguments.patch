@@ -1,0 +1,11 @@
+--- a/src/interp/fastops.inc
++++ b/src/interp/fastops.inc
+@@ -320,7 +320,7 @@
+   GLECMA_Agent * agent = r->agent;
+   GLECMA_Value value = GLECMA_UNDEFINED;
+   const uint32_t from = GLECMA_FRAME_HEADER_SLOTS + first + (in->opcode == GLECMA_OP_CallWithThis ? 1u : 0u);
+-  if (argc == 1u && glecma_builtin_is_array_push(agent, callee)) {
++  if (argc >= 1u && glecma_builtin_is_array_push(agent, callee)) {
+     return fast_push(r, in, pc, this_value, r->S[from], flow);
+   }
+   if (!glecma_builtin_call_values(agent, callee, this_value, r->S + from, argc, &value)) {

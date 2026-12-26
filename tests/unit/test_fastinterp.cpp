@@ -38,6 +38,7 @@ struct Program {
   const char * name;
   const char * source;
   const char * answer; // what both runs end in, without the "value " in front
+  const char * before = nullptr; // a script run first, whose bindings this one only finds at run time
 };
 
 const Program programs[] = {
@@ -96,6 +97,14 @@ const Program programs[] = {
         r.join())JS",
         "1,2,3,4,got,ro,undefined,number,set 0,2,3,3,5,got,ro,undefined,number,set 1,ro,TypeError,TypeError,"
         "ReferenceError,ReferenceError,i,own,i,ReferenceError,L,5,true,undefined"},
+    // Bindings another script declared, which this one's code only finds when it runs.
+    {"another-scripts-bindings",
+        R"JS(var r = [];
+        for (var i = 0; i < 2; i++) { try { sealed = 9; } catch (e) { r.push(e.name); } open_ = open_ + 1; r.push(sealed, open_, shared); shared = shared + 1; }
+        try { r.push(early); } catch (e) { r.push(e.name); } try { early = 1; } catch (e) { r.push(e.name); }
+        r.join())JS",
+        "TypeError,3,2,5,TypeError,3,3,6,ReferenceError,ReferenceError",
+        "const sealed = 3; let open_ = 1; var shared = 5; this.done = 1; (function () { throw 0; })(); let early = 0;"},
     {"keyed",
         R"JS(var r = [], a = [1, , 3], s = Symbol('k'), o = {x: 1}; o[s] = 2;
         Array.prototype[1] = 'proto';
@@ -127,6 +136,7 @@ const Program programs[] = {
         function keeps(a) { return keeps.arguments.length + ':' + a; }
         function args() { return arguments.length; }
         function rest(a, ...b) { return a + '|' + b.join(' '); }
+        function named(a, b) { return arguments.length + '' + arguments[0]; }
         function* gen() { yield 1; }
         async function later() { return 1; }
         class C { constructor() {} static s(x) { return x; } }
@@ -134,7 +144,7 @@ const Program programs[] = {
         for (var i = 0; i < 3; i++) {
           r.push(add(i, 1), add(i), add(i, 1, 2), arrow(i), o.m(i), sloppy(), strict(), strict.call(5), typeof uses.call(5),
               typeof uses(), keeps(1), keeps(1, 2), keeps(), args(1, 2), rest(1, 2, 3), gen().next().value,
-              typeof later().then, C.s(i), bound(i), Math.max(i, 1), 'abc'.charCodeAt(i), 'abc'.codePointAt(i + 2));
+              typeof later().then, C.s(i), bound(i), Math.max(i, 1), 'abc'.charCodeAt(i), 'abc'.codePointAt(i + 2), named(i));
         }
         try { C(); } catch (e) { r.push(e.name); }
         try { var n = 1; n(); } catch (e) { r.push(e.name); }
@@ -143,9 +153,9 @@ const Program programs[] = {
         function outer() { var seen = 1; function inner(d) { return d ? inner(d - 1) + seen : 0; } return inner(5); }
         r.push(outer(), outer());
         r.join())JS",
-        "1,NaN,1,not global,0,true,,5,object,object,1:1,2:1,0:undefined,2,1|2 3,1,function,0,10,1,97,99,"
-        "2,NaN,2,not global,1,true,,5,object,object,1:1,2:1,0:undefined,2,1|2 3,1,function,1,11,1,98,,"
-        "3,NaN,3,not global,2,true,,5,object,object,1:1,2:1,0:undefined,2,1|2 3,1,function,2,12,2,99,,"
+        "1,NaN,1,not global,0,true,,5,object,object,1:1,2:1,0:undefined,2,1|2 3,1,function,0,10,1,97,99,10,"
+        "2,NaN,2,not global,1,true,,5,object,object,1:1,2:1,0:undefined,2,1|2 3,1,function,1,11,1,98,,11,"
+        "3,NaN,3,not global,2,true,,5,object,object,1:1,2:1,0:undefined,2,1|2 3,1,function,2,12,2,99,,12,"
         "TypeError,TypeError,TypeError,RangeError,5,5"},
     {"built-in-calls",
         R"JS(var r = [], p = [0, 1, 2, -1, -0.5, 1.9, NaN, Infinity, undefined, '1', null], t = 'a\ud83d\ude00z';
@@ -257,6 +267,10 @@ const Program programs[] = {
 std::string run(const Program & p, bool general_only) {
   Machine m;
   glecma_agent_set_slow_paths_only(m.w.agent, general_only);
+  if (p.before != nullptr) {
+    Ran first = m.Run(p.before);
+    EXPECT_NE(first.result, GRCORE_ERR_LIMIT) << p.name; // it may end by throwing, which leaves a binding uninitialized
+  }
   Ran r = m.Run(p.source);
   return r.result == GRCORE_OK ? "value " + r.text : "threw " + m.ThrownText(r.thrown);
 }

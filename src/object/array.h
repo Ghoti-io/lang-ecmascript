@@ -79,8 +79,9 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_array_fast_pop(GLECMA_Agent * agent, GL
 GLECMA_INTERNAL_API bool glecma_array_fast_at(const GLECMA_Agent * agent, GLECMA_Value array, uint32_t index,
     GLECMA_Value * out_value, bool * out_past_end);
 
-/** @brief Whether `push` of one value onto `array` is adding the element at `*out_length`: an array nothing watches whose
- *  `length` is writable and has room for one more. */
+/** @brief Whether `push` of one value onto `array` may be adding the element at `*out_length`: an array nothing watches
+ *  whose `length` has room for one more. Whether the add is plain, a `length` that is not writable included, is
+ *  ::glecma_object_fast_add's answer. */
 GLECMA_INTERNAL_API bool glecma_array_pushes_plainly(const GLECMA_Agent * agent, GLECMA_Value array, uint32_t * out_length);
 
 /** @brief The element of an array ::glecma_object_fast_dense accepted, from storage: `*out_has` false for a hole, which
