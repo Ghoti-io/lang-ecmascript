@@ -711,6 +711,28 @@ GLECMA_Result glecma_evaluation_new(GLECMA_Agent * agent, GLECMA_Handle realm,
   return done(failure);
 }
 
+GLECMA_Value glecma_unit_record_peek(const GLECMA_Agent * agent, GLECMA_Value evaluation, uint32_t ordinal,
+    const GLECMA_Unit ** out_unit, uint32_t * out_number) {
+  *out_unit = NULL;
+  *out_number = 0;
+  if (!glecma_value_is_object(evaluation) ||
+      glecma_type_of(agent, glecma_value_cell(evaluation)) != &evaluation_type) {
+    return GLECMA_UNDEFINED;
+  }
+  const Evaluation * e = glecma_cell_of(evaluation);
+  const GLECMA_Value units = glecma_realm_units_word(agent, e->realm);
+  if (!glecma_value_is_object(units) || glecma_type_of(agent, glecma_value_cell(units)) != &table_type) {
+    return GLECMA_UNDEFINED;
+  }
+  UnitRecord * record = table_find(glecma_cell_of(units), e->identity, ordinal, NULL);
+  if (record == NULL) {
+    return GLECMA_UNDEFINED;
+  }
+  *out_unit = record->unit;
+  *out_number = record->number;
+  return glecma_value_from_cell(GLECMA_TAG_OBJECT, record);
+}
+
 GLECMA_Value glecma_evaluation_realm_word(const GLECMA_Agent * agent, GLECMA_Value evaluation) {
   if (!glecma_value_is_object(evaluation) ||
       glecma_type_of(agent, glecma_value_cell(evaluation)) != &evaluation_type) {

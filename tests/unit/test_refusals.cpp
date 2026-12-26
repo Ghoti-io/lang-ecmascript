@@ -282,6 +282,12 @@ const Program programs[] = {
     {"L.length = 5; L[7] = 1; L.push(2); L.pop(); Reflect.defineProperty(L, 20, {value: 1}); L.length = 0; L.length;"},
     {"var out = ''; var p = new Promise((a) => { p1 = a; }), p1; p.then((v) => { out += v; }).finally(() => { out += 'f'; }); p1(1); Promise.reject(2); Promise.reject(3).catch((e) => { out += e; });", "out;"},
     {"var out = ''; async function f() { for await (var x of [Promise.resolve(1), 2]) out += x; throw 5; } f(); (async () => { await null; out += 'z'; })();", "out;"},
+    // The value-level paths' allocating steps: a property added, an element pushed, a frame pushed from the slots, a
+    // spread's copy, a search, a key list and a dense apply.
+    {"var o = {}; var a = []; for (var i = 0; i < 40; i++) { o['k' + i] = i; a[i] = i; a.push(i); } Object.keys(o).length + '/' + a.length + a[79];"},
+    {"var n = 0; function f(a, b) { var c = a + b; return n++ < 20 ? f(c, b) : c; } f(1, 2) + '/' + n;"},
+    {"var a = [1, 2, 3]; var b = [...a, ...a, 0, ...[1, , 3]]; for (var i = 0; i < 4; i++) b = [...b, ...b]; b.length + '/' + b.indexOf(3) + b.includes(0);"},
+    {"var a = []; for (var i = 0; i < 50; i++) a[i] = 65; String.fromCharCode.apply(null, a) + Math.max.apply(null, a);"},
 };
 
 // The machine of every program: the host's functions and objects, a watched property and a watched `length`.

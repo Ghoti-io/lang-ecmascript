@@ -377,3 +377,75 @@ GLECMA_KernelStatus glecma_kernel_math_random(GLECMA_KernelCall * call) {
   (void)glecma_handle_set(call->agent, call->result, glecma_number(d));
   return status;
 }
+
+/* ---- The same functions on doubles ------------------------------------------------------------------------------ */
+
+/* A kernel of Math and the function it applies: the built-in's call from a frame's slots computes with it, so that
+ * one function answers both ways. */
+typedef struct {
+  GLECMA_KernelFn kernel;
+  double (*unary)(double);
+  double (*binary)(double, double);
+} DoubleRow;
+
+#define DOUBLE_KERNELS(U, B) \
+  U(math_abs, gmath_fabs) \
+  U(math_acos, gmath_acos) \
+  U(math_acosh, gmath_acosh) \
+  U(math_asin, gmath_asin) \
+  U(math_asinh, gmath_asinh) \
+  U(math_atan, gmath_atan) \
+  U(math_atanh, gmath_atanh) \
+  U(math_cbrt, gmath_cbrt) \
+  U(math_ceil, gmath_ceil) \
+  U(math_clz32, leading_zeros) \
+  U(math_cos, gmath_cos) \
+  U(math_cosh, gmath_cosh) \
+  U(math_exp, gmath_exp) \
+  U(math_expm1, gmath_expm1) \
+  U(math_floor, gmath_floor) \
+  U(math_fround, to_binary32) \
+  U(math_f16round, to_binary16) \
+  U(math_log, gmath_log) \
+  U(math_log1p, gmath_log1p) \
+  U(math_log10, gmath_log10) \
+  U(math_log2, gmath_log2) \
+  U(math_round, round_half_up) \
+  U(math_sign, sign_of) \
+  U(math_sin, gmath_sin) \
+  U(math_sinh, gmath_sinh) \
+  U(math_sqrt, gmath_sqrt) \
+  U(math_tan, gmath_tan) \
+  U(math_tanh, gmath_tanh) \
+  U(math_trunc, gmath_trunc) \
+  B(math_atan2, gmath_atan2) \
+  B(math_hypot, hypotenuse) \
+  B(math_imul, product32) \
+  B(math_max, greater) \
+  B(math_min, lesser) \
+  B(math_pow, glecma_number_exponentiate)
+
+static const DoubleRow double_rows[] = {
+#define U(name, fn) {glecma_kernel_##name, fn, NULL},
+#define B(name, fn) {glecma_kernel_##name, NULL, fn},
+    DOUBLE_KERNELS(U, B)
+#undef U
+#undef B
+};
+
+bool glecma_math_on_doubles(GLECMA_KernelFn kernel, const double * x, uint32_t count, double * out) {
+  for (size_t i = 0; i < sizeof(double_rows) / sizeof(double_rows[0]); i++) {
+    if (double_rows[i].kernel == kernel) {
+      if (count == 1u && double_rows[i].unary != NULL) {
+        *out = double_rows[i].unary(x[0]);
+        return true;
+      }
+      if (count == 2u && double_rows[i].binary != NULL) {
+        *out = double_rows[i].binary(x[0], x[1]);
+        return true;
+      }
+      return false;
+    }
+  }
+  return false;
+}

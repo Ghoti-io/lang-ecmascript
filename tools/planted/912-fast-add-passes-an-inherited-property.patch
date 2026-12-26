@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -846,7 +846,7 @@
+       return false;
+     }
+     const GLECMA_Shape * cs = shape_of(glecma_cell_of(c));
+-    if ((cs->flags & GLECMA_SHAPE_WATCH_MASK) != 0 || own_find(agent, c, key).found) {
++    if ((cs->flags & GLECMA_SHAPE_WATCH_MASK) != 0) {
+       return false;
+     }
+     c = cs->proto;

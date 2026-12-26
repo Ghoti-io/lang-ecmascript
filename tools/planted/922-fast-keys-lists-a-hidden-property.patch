@@ -1,0 +1,11 @@
+--- a/src/builtins/builtins.c
++++ b/src/builtins/builtins.c
+@@ -1254,7 +1254,7 @@
+   for (uint32_t i = 0; r == GLECMA_OK && i < n; i++) {
+     uint32_t have = 0;
+     const GLECMA_Value key = glecma_slots_value_words(glecma_hv(agent, keys), &have)[i];
+-    if (glecma_key_is_symbol(key) || !glecma_object_own_is_enumerable(agent, glecma_hv(agent, object), key)) {
++    if (glecma_key_is_symbol(key)) {
+       continue;
+     }
+     r = glecma_scope_open(agent, NULL);

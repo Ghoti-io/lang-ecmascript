@@ -321,6 +321,30 @@ TEST(AtomWeak, AnAtomNoLongerReferencedIsCollected) {
   EXPECT_EQ(glecma_atom_count(w.agent), base + 1);
 }
 
+// A name whose atom dies and is made again takes the hash index entry its dead atom left: a name made and collected
+// over and over does not lengthen its bucket's walk.
+TEST(AtomWeak, ANameMadeAgainAfterItsAtomDiedReusesItsIndexEntry) {
+  World w(steady());
+  Scope scope(w.agent);
+  atom(w.agent, "kept"); // the first atom made brings the well-known ones
+  uint64_t base = glecma_atom_count(w.agent);
+  GLECMA_AtomTableStats first;
+  for (int round = 0; round < 20; round++) {
+    {
+      Scope inner(w.agent);
+      EXPECT_EQ(units_of(atom(w.agent, "again and again")), u"again and again");
+      GLECMA_AtomTableStats now;
+      glecma_atom_table_stats(w.agent, &now);
+      if (round == 0) {
+        first = now;
+      }
+      EXPECT_EQ(now.indexed, first.indexed) << "round " << round;
+    }
+    ASSERT_EQ(grheap_collect(w.heap), GRHEAP_OK);
+    ASSERT_EQ(glecma_atom_count(w.agent), base);
+  }
+}
+
 // The same under whatever the environment's torture mode does, with the
 // table built again over cleared slots: the build copies only live atoms.
 TEST(AtomWeak, ABuildCopiesOnlyTheLiveAtomsInTheirOrder) {

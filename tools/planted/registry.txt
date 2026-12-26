@@ -11,6 +11,7 @@
 # Strings register 157 on. Append only.
 # The cleared report and the element layer register 202 on. Append only.
 # The fast paths of [[Get]], [[Set]] and [[HasProperty]] register 241 on. Append only.
+# The interpreter's value-level paths (test_fastinterp) register 911 on. Append only.
 # The gates and seam tests of the closure audit register 262 on. Append only.
 # The heap, the value word and the rooting discipline register 141 on. Append only.
 # The internal methods and the call seam register 211 on. Append only.
@@ -818,3 +819,19 @@
 735|the-locale-forms-do-not-look-at-the-stack|toLocaleString formats with no look at the native stack that is left|735-the-locale-forms-do-not-look-at-the-stack.patch|test-quiet
 737|a-zone-name-is-widened-byte-by-byte|The zone's name in toString is made of its bytes, not decoded|737-a-zone-name-is-widened-byte-by-byte.patch|test-quiet
 712|date-parse-keeps-chrons-default-length|Date.parse reads no more than chron's default length|712-date-parse-keeps-chrons-default-length.patch|test-quiet
+911|fast-walk-reads-a-string-index-from-storage|The fast walk reads an index of a String object from its storage, which has none|911-fast-walk-reads-a-string-index-from-storage.patch|check-fastinterp
+912|fast-add-passes-an-inherited-property|The fast add takes a key the prototype chain has|912-fast-add-passes-an-inherited-property.patch|check-fastinterp
+913|fast-add-takes-a-nonextensible-object|The fast add takes an object that is not extensible|913-fast-add-takes-a-nonextensible-object.patch|check-fastinterp
+914|fast-add-writes-past-a-fixed-length|The fast add moves a length that is not writable|914-fast-add-writes-past-a-fixed-length.patch|check-fastinterp
+915|fast-global-store-writes-a-const|The fast global store writes an immutable binding|915-fast-global-store-writes-a-const.patch|check-fastinterp
+916|fast-call-makes-no-arguments-object|The fast call takes a function that reads arguments|916-fast-call-makes-no-arguments-object.patch|check-fastinterp
+917|fast-call-keeps-a-sloppy-this|The fast call passes a sloppy function a primitive this|917-fast-call-keeps-a-sloppy-this.patch|check-fastinterp
+918|fast-spread-ignores-a-patched-next|The fast spread ignores a patched next of the array iterator prototype|918-fast-spread-ignores-a-patched-next.patch|check-fastinterp
+919|fast-spread-ignores-its-iterator|The fast spread ignores an @@iterator that is not Array.prototype.values|919-fast-spread-ignores-its-iterator.patch|check-fastinterp
+920|fast-dense-element-reads-an-accessor|A dense read takes an accessor element for a value|920-fast-dense-element-reads-an-accessor.patch|check-fastinterp
+921|fast-dense-ignores-the-chain|A dense array is one whatever its prototypes have at an index|921-fast-dense-ignores-the-chain.patch|check-fastinterp
+922|fast-keys-lists-a-hidden-property|Object.keys lists a property that is not enumerable|922-fast-keys-lists-a-hidden-property.patch|check-fastinterp
+923|fast-push-ignores-a-fixed-length|The pushed element is added to an array whose length is not writable|923-fast-push-ignores-a-fixed-length.patch|check-fastinterp
+924|fast-for-of-takes-another-kind|The fast step of for-of takes a keys or entries iterator for a values one|924-fast-for-of-takes-another-kind.patch|check-fastinterp
+925|fast-search-includes-misses-nan|The fast includes compares as indexOf does|925-fast-search-includes-misses-nan.patch|check-fastinterp
+926|atom-index-keeps-dead-entries|An atom made again after its atom died adds an index entry beside the dead one|926-atom-index-keeps-dead-entries.patch|check-fastinterp

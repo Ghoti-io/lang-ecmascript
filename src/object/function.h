@@ -208,6 +208,10 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_mapped_arguments_new(GLECMA_Agent * age
  *  `this` and new.target it sees. Each may be ::GLECMA_NO_HANDLE (undefined). */
 GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_set_captures(GLECMA_Agent * agent, GLECMA_Handle function,
     GLECMA_Handle environment, GLECMA_Handle this_value, GLECMA_Handle new_target);
+/** @brief A script function's evaluation record and ordinal, as words; false for any other value. Plain C. */
+GLECMA_INTERNAL_API bool glecma_script_function_parts(const GLECMA_Agent * agent, GLECMA_Value function,
+    GLECMA_Value * out_evaluation, uint32_t * out_ordinal);
+
 /** @brief The captures of a script function, as words (no GC point; use before the next one). */
 GLECMA_INTERNAL_API GLECMA_Result glecma_script_function_captures(GLECMA_Agent * agent, GLECMA_Value function,
     GLECMA_Value * out_environment, GLECMA_Value * out_this, GLECMA_Value * out_new_target);

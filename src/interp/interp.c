@@ -2949,6 +2949,59 @@ static GLECMA_Result name_atom(Run * r, uint32_t name, GLECMA_Handle * out) {
   return s;
 }
 
+/* The prototype a property of the primitive `v` is looked up on (clause 6.2.5.5), or undefined. */
+static GLECMA_Value primitive_prototype(const GLECMA_Agent * agent, GLECMA_Value v) {
+  GLECMA_Intrinsic which;
+  if (glecma_value_is_string(v)) {
+    which = GLECMA_INTRINSIC_STRING_PROTOTYPE;
+  } else if (glecma_value_is_number(v)) {
+    which = GLECMA_INTRINSIC_NUMBER_PROTOTYPE;
+  } else if (glecma_value_is_boolean(v)) {
+    which = GLECMA_INTRINSIC_BOOLEAN_PROTOTYPE;
+  } else if (glecma_value_is_symbol(v)) {
+    which = GLECMA_INTRINSIC_SYMBOL_PROTOTYPE;
+  } else if (glecma_value_is_bigint(v)) {
+    which = GLECMA_INTRINSIC_BIG_INT_PROTOTYPE;
+  } else {
+    return GLECMA_UNDEFINED; // undefined and null throw: the general path's
+  }
+  return glecma_realm_intrinsic_word(agent, glecma_realm_current_word(agent), which);
+}
+
+/* [[Get]] of a property of the primitive `base` (clause 6.2.5.5) into `o`, with no wrapper object: what ToObject makes
+ * has no property of its own but a String's indices and `length` (clause 10.4.3), so those are answered from the string
+ * and everything else is asked of the prototype with the primitive as the receiver. */
+static GLECMA_Result primitive_get(GLECMA_Agent * agent, GLECMA_Handle base, GLECMA_Handle key, GLECMA_Outcome * o) {
+  GLECMA_Value v = GLECMA_UNDEFINED, k = GLECMA_UNDEFINED;
+  GLECMA_Result s = glecma_handle_get(agent, base, &v);
+  if (s == GLECMA_OK) {
+    s = glecma_handle_get(agent, key, &k);
+  }
+  if (s != GLECMA_OK) {
+    return s;
+  }
+  if (glecma_value_is_string(v)) {
+    const uint32_t length = glecma_string_value_length(v);
+    if (glecma_key_is_index(k) && glecma_key_index(k) < (uint64_t)length) {
+      const uint32_t i = (uint32_t)glecma_key_index(k);
+      GLECMA_Handle unit = GLECMA_NO_HANDLE;
+      s = glecma_string_substring(agent, base, i, i + 1u, &unit, NULL);
+      GLECMA_Value made = GLECMA_UNDEFINED;
+      if (s == GLECMA_OK) {
+        s = glecma_handle_get(agent, unit, &made);
+      }
+      return s == GLECMA_OK ? glecma_done_value(agent, o, made, NULL) : s;
+    }
+    if (k == glecma_atom_peek_latin1(agent, (const uint8_t *)"length", 6)) {
+      return glecma_done_value(agent, o, glecma_number((double)length), NULL);
+    }
+  }
+  const GLECMA_Value prototype = primitive_prototype(agent, v);
+  GLECMA_Handle held = GLECMA_NO_HANDLE;
+  s = glecma_handle_new(agent, prototype, &held, NULL);
+  return s == GLECMA_OK ? glecma_obj_get(agent, held, key, base, o, NULL) : s;
+}
+
 static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Agent * agent = r->agent;
   uint64_t refusals_before = grcore_context_memory_refusals(r->context);
@@ -3084,7 +3137,8 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     s = glecma_handle_new(agent, bv, &h1, NULL);
     if (s == GLECMA_OK && !glecma_value_is_object(bv)) {
       primitive = h1;
-      s = glecma_to_object_value(agent, primitive, &h1, NULL);
+      // A read needs no wrapper (primitive_get); a write sets on one, with the primitive as the receiver.
+      s = get ? GLECMA_OK : glecma_to_object_value(agent, primitive, &h1, NULL);
       if (s == GLECMA_ERR_UNSUPPORTED) {
         (void)glecma_scope_close(agent);
         return unsupported(r); // a String's wrapper
@@ -3104,7 +3158,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       s = primitive == GLECMA_NO_HANDLE
           ? (get ? glecma_op_get(agent, h1, key, &o, NULL)
                  : glecma_op_set(agent, h1, key, h2, (r->unit->flags & GLECMA_UNIT_STRICT) != 0, &o, NULL))
-          : (get ? glecma_obj_get(agent, h1, key, primitive, &o, NULL)
+          : (get ? primitive_get(agent, primitive, key, &o)
                  : glecma_obj_set(agent, h1, key, h2, primitive, &o, NULL));
     }
     r->S = grcore_stack_slots(r->stack, r->frame);
@@ -5026,7 +5080,7 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     if (s == GLECMA_OK && !receiver_object(bv)) {
       // Clause 6.2.5.5: the property is looked up on the wrapper object with the primitive as the receiver.
       primitive = base;
-      s = glecma_to_object_value(agent, primitive, &base, NULL);
+      s = op == GLECMA_OP_GetKeyed ? GLECMA_OK : glecma_to_object_value(agent, primitive, &base, NULL);
       if (s == GLECMA_ERR_UNSUPPORTED) {
         return decline(r);
       }
@@ -5059,7 +5113,7 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     if (s == GLECMA_OK) {
       switch (op) {
       case GLECMA_OP_GetKeyed:
-        s = primitive != GLECMA_NO_HANDLE ? glecma_obj_get(agent, base, key, primitive, &o, NULL)
+        s = primitive != GLECMA_NO_HANDLE ? primitive_get(agent, primitive, key, &o)
                                           : glecma_op_get(agent, base, key, &o, NULL);
         break;
       case GLECMA_OP_SetKeyed:
@@ -6343,6 +6397,7 @@ static Flow kernel_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
 
 #include "interp/story5.inc"
 #include "interp/coroutine.inc"
+#include "interp/fastops.inc"
 
 /* The actions a break patch puts before the instruction it overwrote: the probe patch's count, the break patch's
  * poll. They are done once for an arrival, and the instruction then runs from the shared stream. */
@@ -6539,14 +6594,34 @@ again:;
     }
     break;
   }
+  case GLECMA_OP_GetNamed:
+    if (fast_get_named(r, &in)) {
+      break;
+    }
+    return object_op(r, &in, pc);
+  case GLECMA_OP_SetNamed: {
+    Flow f = F_NEXT;
+    if (!fast_set_named(r, &in, pc, &f)) {
+      return object_op(r, &in, pc);
+    }
+    if (f != F_NEXT) {
+      return f;
+    }
+    break;
+  }
   case GLECMA_OP_NewObject:
   case GLECMA_OP_NewArray:
   case GLECMA_OP_ArrayPush:
   case GLECMA_OP_ArrayHole:
-  case GLECMA_OP_GetNamed:
-  case GLECMA_OP_SetNamed:
+    return object_op(r, &in, pc);
   case GLECMA_OP_Call:
-  case GLECMA_OP_CallWithThis:
+  case GLECMA_OP_CallWithThis: {
+    Flow f = F_NEXT;
+    if (!fast_call(r, &in, pc, &f)) {
+      return object_op(r, &in, pc);
+    }
+    return f;
+  }
   case GLECMA_OP_Construct:
   case GLECMA_OP_CallSpread:
   case GLECMA_OP_ConstructSpread:
@@ -6567,11 +6642,20 @@ again:;
   case GLECMA_OP_SetHomeObject: case GLECMA_OP_SetInstanceElements: case GLECMA_OP_InitializeInstanceElements:
   case GLECMA_OP_ThrowError: case GLECMA_OP_LoadEnv: case GLECMA_OP_LoadEnvChecked: case GLECMA_OP_LoadEnvRaw: case GLECMA_OP_StoreEnv:
   case GLECMA_OP_StoreEnvChecked: case GLECMA_OP_InitEnv: case GLECMA_OP_DeclareGlobals:
-  case GLECMA_OP_LoadGlobal: case GLECMA_OP_LoadGlobalForTypeof: case GLECMA_OP_StoreGlobal:
   case GLECMA_OP_CheckGlobalBinding:
   case GLECMA_OP_InitGlobal: case GLECMA_OP_DeleteGlobal: case GLECMA_OP_CreateClosure: case GLECMA_OP_CreateClass:
   case GLECMA_OP_CreateUnmappedArguments: case GLECMA_OP_CreateMappedArguments:
   case GLECMA_OP_EnterWith: case GLECMA_OP_DeclareEval: case GLECMA_OP_VarEnv: case GLECMA_OP_BindThisByName:
+    return story3_op(r, &in, pc);
+  case GLECMA_OP_LoadGlobal: case GLECMA_OP_LoadGlobalForTypeof:
+    if (fast_load_global(r, &in)) {
+      break;
+    }
+    return story3_op(r, &in, pc);
+  case GLECMA_OP_StoreGlobal:
+    if (fast_store_global(r, &in)) {
+      break;
+    }
     return story3_op(r, &in, pc);
   case GLECMA_OP_DirectEval:
     return direct_eval_op(r, &in, pc);
@@ -6585,8 +6669,23 @@ again:;
       break;
     }
     return unary_op(r, &in, pc);
+  case GLECMA_OP_GetKeyed:
+    if (fast_get_keyed(r, &in)) {
+      break;
+    }
+    return property_op(r, &in, pc);
+  case GLECMA_OP_SetKeyed: {
+    Flow f = F_NEXT;
+    if (!fast_set_keyed(r, &in, pc, &f)) {
+      return property_op(r, &in, pc);
+    }
+    if (f != F_NEXT) {
+      return f;
+    }
+    break;
+  }
   case GLECMA_OP_RequireObjectCoercible:
-  case GLECMA_OP_GetKeyed: case GLECMA_OP_SetKeyed: case GLECMA_OP_DefineKeyed: case GLECMA_OP_DeleteKeyed:
+  case GLECMA_OP_DefineKeyed: case GLECMA_OP_DeleteKeyed:
   case GLECMA_OP_DefineNamed: case GLECMA_OP_DeleteNamed: case GLECMA_OP_In: case GLECMA_OP_SetPrototype:
   case GLECMA_OP_CopyDataProperties:
     return property_op(r, &in, pc);
@@ -6603,6 +6702,13 @@ again:;
         grcore_context_memory_refusals(r->context));
   }
   case GLECMA_OP_ArraySpread: {
+    Flow f = F_NEXT;
+    if (fast_spread(r, &in, pc, &f)) {
+      if (f != F_NEXT) {
+        return f;
+      }
+      break;
+    }
     GLECMA_Value av[2] = {SLOT(r, in.operands[0]), SLOT(r, in.operands[1])};
     return operator_delegate(r, &in, pc, GLECMA_ROUTINE_ARRAY_SPREAD, av, 2, UINT32_MAX,
         grcore_context_memory_refusals(r->context));
@@ -6624,6 +6730,9 @@ again:;
   case GLECMA_OP_CreateRestArray:
     return rest_op(r, &in, pc);
   case GLECMA_OP_IteratorStep: {
+    if (fast_iterator_step(r, &in, pc, &next)) {
+      break;
+    }
     GLECMA_Value av[2] = {SLOT(r, in.operands[1]), SLOT(r, in.operands[2])};
     return operator_delegate(r, &in, pc, GLECMA_ROUTINE_ITERATOR_STEP, av, 2, UINT32_MAX,
         grcore_context_memory_refusals(r->context));

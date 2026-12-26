@@ -447,6 +447,17 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_private_env_outer(GLECMA_Agent * agent,
     GLECMA_Handle * out_outer, GLECMA_Failure * failure);
 GLECMA_INTERNAL_API uint32_t glecma_private_env_count(const GLECMA_Agent * agent, GLECMA_Handle env);
 
+/** @brief What a read of the binding `atom` of the global environment `env` (clause 9.1.1.4) answers where no handle, no
+ *  script and no throw is needed: an initialized lexical binding, or a data property the global object or its chain has.
+ *  False with nothing done for anything else, and with slow paths only. No allocation and no GC point. */
+GLECMA_INTERNAL_API bool glecma_env_fast_global_load(const GLECMA_Agent * agent, GLECMA_Value env, GLECMA_Value atom,
+    GLECMA_Value * out_value);
+
+/** @brief As ::glecma_env_fast_global_load for an assignment: a mutable, initialized lexical binding, or an own writable
+ *  data property of the global object. */
+GLECMA_INTERNAL_API bool glecma_env_fast_global_store(GLECMA_Agent * agent, GLECMA_Value env, GLECMA_Value atom,
+    GLECMA_Value value);
+
 #ifdef __cplusplus
 }
 #endif

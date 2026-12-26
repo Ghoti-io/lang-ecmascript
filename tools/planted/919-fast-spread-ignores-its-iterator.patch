@@ -1,0 +1,11 @@
+--- a/src/builtins/builtins.c
++++ b/src/builtins/builtins.c
+@@ -1957,7 +1957,7 @@
+     return false;
+   }
+   const GLECMA_Value realm = glecma_realm_current_word(agent);
+-  if (method != glecma_realm_intrinsic_word(agent, realm, GLECMA_INTRINSIC_ARRAY_PROTOTYPE_VALUES) ||
++  if (
+       !glecma_object_fast_lookup(agent, glecma_realm_intrinsic_word(agent, realm, GLECMA_INTRINSIC_ARRAY_ITERATOR_PROTOTYPE),
+           glecma_atom_peek_latin1(agent, (const uint8_t *)"next", 4), &next, &found) ||
+       !found || !glecma_builtin_is_array_iterator_next(agent, next) ||

@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -859,7 +859,7 @@
+     const double now = glecma_number_value(own_value(object, &length));
+     const double index = (double)element_index(key);
+     if (index >= now) {
+-      if ((glecma_info_attrs(length.info) & GLECMA_ATTR_WRITABLE) == 0) {
++      if (false) {
+         return false;
+       }
+       *out_length = index + 1.0;

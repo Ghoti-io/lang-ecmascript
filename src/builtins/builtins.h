@@ -95,6 +95,24 @@ typedef enum {
 typedef GLECMA_Result (*GLECMA_FastPath)(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 
+/** @brief A call of a built-in function answered where its layer-1 path needs nothing but the values: `this`, `argc`
+ *  arguments, and no allocation, handle, throw or GC point. False, with nothing done, for every other callee and operand,
+ *  and with slow paths only. The answer is the one the layer-1 path gives: both compute with the same functions. */
+GLECMA_INTERNAL_API bool glecma_builtin_call_values(const GLECMA_Agent * agent, GLECMA_Value callee,
+    GLECMA_Value this_value, const GLECMA_Value * args, uint32_t argc, GLECMA_Value * out);
+/** @brief Whether the value is an %ArrayIteratorPrototype%.next, of any realm. */
+GLECMA_INTERNAL_API bool glecma_builtin_is_array_iterator_next(const GLECMA_Agent * agent, GLECMA_Value v);
+
+/** @brief Whether the value is `Array.prototype.push` itself. */
+GLECMA_INTERNAL_API bool glecma_builtin_is_array_push(const GLECMA_Agent * agent, GLECMA_Value v);
+
+/** @brief Whether spreading `iterable` is reading its elements from storage: a dense plain array whose `@@iterator` and the
+ *  iterator's `next` are the built-in ones. `*out_length` is its length, within what one step may copy. */
+GLECMA_INTERNAL_API bool glecma_builtin_spread_is_plain(const GLECMA_Agent * agent, GLECMA_Value iterable,
+    uint32_t * out_length);
+/** @brief Counts a call ::glecma_builtin_call_values answered among those the layer-1 paths took. */
+GLECMA_INTERNAL_API void glecma_builtins_count_fast(GLECMA_Agent * agent);
+
 /** @brief One row of a property table (builtins.def documents the fields). Fields a kind does not use are zero or NULL. */
 typedef struct {
   GLECMA_RowType type;

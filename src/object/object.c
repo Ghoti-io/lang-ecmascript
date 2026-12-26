@@ -54,6 +54,7 @@
 #include "object/islots.h"
 #include "object/namespace.h"
 #include "object/proxy.h"
+#include "object/string_object.h"
 #include "value/equal.h"
 
 #include <ghoti.io/runtime-heap/heap.h>
@@ -319,11 +320,20 @@ static void own_store(GLECMA_Agent * agent, GLECMA_Value object, const Own * w, 
 //
 // True with `*out_holder` the object that has `key` and `*out_own` what it
 // found, or with `*out_own` not found at the chain's end.
+//
+// A String exotic object's [[GetOwnProperty]] is the Ordinary one for every key
+// but an array index (clause 10.4.3.5), so %String.prototype% is walked like any
+// other object.
+static inline bool reads_own_from_storage(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key) {
+  return OWN_ORDINARY(agent, object, get_own_property) ||
+      (!element_key(key) && glecma_value_is_string_object(agent, object));
+}
+
 static bool walk_fast(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, bool has,
     GLECMA_Value * out_holder, Own * out_own) {
   GLECMA_Value c = object;
   for (;;) {
-    if (!OWN_ORDINARY(agent, c, get_own_property)) {
+    if (!reads_own_from_storage(agent, c, key)) {
       return false;
     }
     const GLECMA_Shape * s = shape_of(glecma_cell_of(c));
@@ -366,6 +376,22 @@ bool glecma_object_fast_get(const GLECMA_Agent * agent, GLECMA_Value object, GLE
     return false;
   }
   *out_value = own_value(holder, &w);
+  return true;
+}
+
+bool glecma_object_fast_lookup(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_Value * out_value, bool * out_found) {
+  GLECMA_Value holder;
+  Own w;
+  if (agent->slow_paths_only || !walk_fast(agent, object, key, true, &holder, &w) ||
+      !walk_fast(agent, object, key, false, &holder, &w)) {
+    return false;
+  }
+  if (w.found && (glecma_info_kind(w.info) != GLECMA_PROP_DATA || glecma_info_watch(w.info) != 0)) {
+    return false;
+  }
+  *out_found = w.found;
+  *out_value = w.found ? own_value(holder, &w) : GLECMA_UNDEFINED;
   return true;
 }
 
@@ -436,6 +462,42 @@ bool glecma_object_fast_has_own(const GLECMA_Agent * agent, GLECMA_Value object,
   return true;
 }
 
+/* Whether no object from `c` up the chain has an indexed property, and each answers [[GetOwnProperty]], [[Set]] and
+ * [[GetPrototypeOf]] the Ordinary way with no watched shape. */
+static bool unindexed_chain(const GLECMA_Agent * agent, GLECMA_Value c) {
+  while (glecma_value_is_object(c)) {
+    if (!OWN_ORDINARY(agent, c, get_own_property) || !OWN_ORDINARY(agent, c, set) ||
+        !OWN_ORDINARY(agent, c, get_prototype_of) || glecma_elements_count(c) != 0) {
+      return false;
+    }
+    const GLECMA_Shape * s = shape_of(glecma_cell_of(c));
+    if ((s->flags & GLECMA_SHAPE_WATCH_MASK) != 0) {
+      return false;
+    }
+    c = s->proto;
+  }
+  return true;
+}
+
+bool glecma_object_fast_dense(const GLECMA_Agent * agent, GLECMA_Value array) {
+  if (!glecma_array_is_plain(agent, array) || !OWN_ORDINARY(agent, array, get_own_property) ||
+      !OWN_ORDINARY(agent, array, get_prototype_of)) {
+    return false;
+  }
+  return unindexed_chain(agent, shape_of(glecma_cell_of(array))->proto);
+}
+
+bool glecma_object_fast_keys_ok(const GLECMA_Agent * agent, GLECMA_Value object) {
+  return !agent->slow_paths_only && glecma_value_is_ordinary_object(agent, object) &&
+      OWN_ORDINARY(agent, object, get_own_property) && OWN_ORDINARY(agent, object, own_property_keys) &&
+      (shape_of(glecma_cell_of(object))->flags & GLECMA_SHAPE_WATCH_MASK) == 0;
+}
+
+bool glecma_object_own_is_enumerable(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key) {
+  const Own w = own_find(agent, object, key);
+  return w.found && (glecma_info_attrs(w.info) & GLECMA_ATTR_ENUMERABLE) != 0;
+}
+
 bool glecma_object_fast_append_ok(const GLECMA_Agent * agent, GLECMA_Value array) {
   // The receiver: an extensible object whose [[Get]] and [[Set]] and [[GetOwnProperty]] are the Ordinary ones, so that a
   // Set of an index it does not have walks the chain and adds the element to the receiver itself.
@@ -449,19 +511,7 @@ bool glecma_object_fast_append_ok(const GLECMA_Agent * agent, GLECMA_Value array
   }
   // The chain: no object on it has an indexed property (a setter or a read-only element would change the Set), and
   // each answers the walk the Ordinary way.
-  GLECMA_Value c = s->proto;
-  while (glecma_value_is_object(c)) {
-    if (!OWN_ORDINARY(agent, c, get_own_property) || !OWN_ORDINARY(agent, c, set) ||
-        !OWN_ORDINARY(agent, c, get_prototype_of) || glecma_elements_count(c) != 0) {
-      return false;
-    }
-    const GLECMA_Shape * cs = shape_of(glecma_cell_of(c));
-    if ((cs->flags & GLECMA_SHAPE_WATCH_MASK) != 0) {
-      return false;
-    }
-    c = cs->proto;
-  }
-  return true;
+  return unindexed_chain(agent, s->proto);
 }
 
 void glecma_agent_set_slow_paths_only(GLECMA_Agent * agent, bool slow_only) {
@@ -767,6 +817,97 @@ static GLECMA_Result own_add(GLECMA_Agent * agent, GLECMA_Handle object, GLECMA_
   glecma_global_key_changed(agent, glecma_hv(agent, object), glecma_hv(agent, key),
       GLECMA_CELL_STORE_GLOBAL_BINDING_PROPERTY_DEFINED);
   return GLECMA_OK;
+}
+
+/* Whether Set(O, key, v) with O itself the receiver does nothing but make the property `key` on O, which O has not:
+ * OrdinarySet walks the chain, finds no descriptor, and CreateDataProperty defines it (clause 10.1.9.2 steps 1.b to 2.e).
+ * For an array index of an array, ArraySetLength's own steps follow (clause 10.4.2.1 step 3), and `*out_length` is what
+ * the length becomes (0 when it stays). Reads storage only. */
+static bool adds_plainly(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, GLECMA_Value length_key,
+    double * out_length) {
+  *out_length = 0.0;
+  if (agent->slow_paths_only || !glecma_value_is_ordinary_object(agent, object) ||
+      !OWN_ORDINARY(agent, object, get_own_property) || !OWN_ORDINARY(agent, object, set) ||
+      !OWN_ORDINARY(agent, object, get_prototype_of)) {
+    return false;
+  }
+  const bool array = glecma_value_is_array(agent, object);
+  if (!array && !OWN_ORDINARY(agent, object, define_own_property)) {
+    return false;
+  }
+  const GLECMA_Shape * s = shape_of(glecma_cell_of(object));
+  if ((s->flags & GLECMA_SHAPE_WATCH_MASK) != 0 || (s->flags & GLECMA_SHAPE_EXTENSIBLE) == 0 ||
+      own_find(agent, object, key).found) {
+    return false;
+  }
+  for (GLECMA_Value c = s->proto; glecma_value_is_object(c);) {
+    if (!reads_own_from_storage(agent, c, key) || !OWN_ORDINARY(agent, c, set) ||
+        !OWN_ORDINARY(agent, c, get_prototype_of)) {
+      return false;
+    }
+    const GLECMA_Shape * cs = shape_of(glecma_cell_of(c));
+    if ((cs->flags & GLECMA_SHAPE_WATCH_MASK) != 0 || own_find(agent, c, key).found) {
+      return false;
+    }
+    c = cs->proto;
+  }
+  if (array && element_key(key)) {
+    const Own length = own_find(agent, object, length_key);
+    if (!length.found || glecma_info_kind(length.info) != GLECMA_PROP_DATA || glecma_info_watch(length.info) != 0) {
+      return false;
+    }
+    const double now = glecma_number_value(own_value(object, &length));
+    const double index = (double)element_index(key);
+    if (index >= now) {
+      if ((glecma_info_attrs(length.info) & GLECMA_ATTR_WRITABLE) == 0) {
+        return false;
+      }
+      *out_length = index + 1.0;
+    }
+  }
+  return true;
+}
+
+GLECMA_Result glecma_object_fast_add(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, GLECMA_Value value,
+    bool * out_taken) {
+  *out_taken = false;
+  // The key `length` of an array, only looked up when the object is one: no allocation, and an array has made the atom.
+  const GLECMA_Value length_word = glecma_value_is_array(agent, object)
+      ? glecma_atom_peek_latin1(agent, (const uint8_t *)"length", 6)
+      : GLECMA_UNDEFINED;
+  double new_length = 0.0;
+  if (!adds_plainly(agent, object, key, length_word, &new_length)) {
+    return GLECMA_OK;
+  }
+  GLECMA_Result r = glecma_scope_open(agent, NULL);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  // The length's key is held too: the allocation below is a GC point.
+  GLECMA_Handle o = GLECMA_NO_HANDLE, k = GLECMA_NO_HANDLE, v = GLECMA_NO_HANDLE, l = GLECMA_NO_HANDLE;
+  r = glecma_handle_new(agent, object, &o, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, key, &k, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, value, &v, NULL);
+  }
+  if (r == GLECMA_OK && new_length != 0.0) {
+    r = glecma_handle_new(agent, length_word, &l, NULL);
+  }
+  if (r == GLECMA_OK) {
+    // The one allocating step, and it happens whole or not at all; nothing after it can be refused.
+    r = own_add(agent, o, k, glecma_info_make(GLECMA_ATTR_WRITABLE | GLECMA_ATTR_ENUMERABLE | GLECMA_ATTR_CONFIGURABLE,
+                                 GLECMA_PROP_DATA, 0u, 0u), v, GLECMA_CELL_STORE_NO_INDEXED_PROTOTYPE_ELEMENT_SET, NULL);
+  }
+  if (r == GLECMA_OK) {
+    if (new_length != 0.0) {
+      glecma_object_redefine_own_data(agent, glecma_hv(agent, o), glecma_hv(agent, l), glecma_number(new_length));
+    }
+    *out_taken = true;
+  }
+  (void)glecma_scope_close(agent);
+  return r;
 }
 
 // Changes an own property the object has: its entry becomes `info` (by a

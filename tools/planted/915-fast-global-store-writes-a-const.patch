@@ -1,0 +1,11 @@
+--- a/src/env/env.c
++++ b/src/env/env.c
+@@ -665,7 +665,7 @@
+   const int64_t e = find_entry(agent, d, atom);
+   if (e >= 0) {
+     const uint32_t meta = entry_meta(d, (uint32_t)e);
+-    if ((meta & GLECMA_BINDING_INDIRECT) != 0 || (meta & GLECMA_BINDING_MUTABLE) == 0 ||
++    if ((meta & GLECMA_BINDING_INDIRECT) != 0 || false ||
+         entry_words(d, (uint32_t)e)[E_VALUE] == GLECMA_UNINITIALIZED) {
+       return false;
+     }

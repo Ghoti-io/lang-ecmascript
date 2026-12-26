@@ -184,6 +184,14 @@ static inline GLECMA_KernelStatus glecma_kernel_throw(GLECMA_KernelCall * call, 
   return GLECMA_KSTATUS_RETRY_MEMORY;
 }
 
+/** @brief What the Math kernel `kernel` answers for `count` Numbers given as doubles, for a kernel that applies one
+ *  function to them; false for any other. No handle, no allocation. */
+GLECMA_INTERNAL_API bool glecma_math_on_doubles(GLECMA_KernelFn kernel, const double * x, uint32_t count, double * out);
+
+/** @brief charCodeAt (`code_points` false) or codePointAt of a string at a Number, as the kernel string_unit_at answers
+ *  it, for a string whose units are in one place; false for any other. No handle, no allocation. */
+GLECMA_INTERNAL_API bool glecma_string_unit_value(GLECMA_Value text, double at, bool code_points, GLECMA_Value * out);
+
 #ifdef __cplusplus
 }
 #endif

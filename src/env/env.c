@@ -617,6 +617,67 @@ static bool follow(const GLECMA_Agent * agent, EnvCell * c, uint32_t e, EnvCell 
   return false;
 }
 
+/* The two records a global environment is made of, or false for a word that is none. */
+static bool global_records(const GLECMA_Agent * agent, GLECMA_Value env, EnvCell ** out_declarative,
+    GLECMA_Value * out_binding_object) {
+  GLECMA_EnvKind kind, inner;
+  EnvCell * c = env_ptr(agent, env, &kind);
+  if (c == NULL || kind != GLECMA_ENV_GLOBAL) {
+    return false;
+  }
+  const EnvCell * object_record = env_ptr(agent, c->w[W_A], &inner);
+  *out_declarative = env_ptr(agent, c->w[W_B], NULL);
+  if (object_record == NULL || inner != GLECMA_ENV_OBJECT || *out_declarative == NULL) {
+    return false;
+  }
+  *out_binding_object = object_record->w[W_A];
+  return true;
+}
+
+bool glecma_env_fast_global_load(const GLECMA_Agent * agent, GLECMA_Value env, GLECMA_Value atom,
+    GLECMA_Value * out_value) {
+  EnvCell * d = NULL;
+  GLECMA_Value object = GLECMA_UNDEFINED;
+  if (agent->slow_paths_only || !global_records(agent, env, &d, &object)) {
+    return false;
+  }
+  const int64_t e = find_entry(agent, d, atom);
+  if (e >= 0) {
+    const GLECMA_Value v = entry_words(d, (uint32_t)e)[E_VALUE];
+    if ((entry_meta(d, (uint32_t)e) & GLECMA_BINDING_INDIRECT) != 0 || v == GLECMA_UNINITIALIZED) {
+      return false;
+    }
+    *out_value = v;
+    return true;
+  }
+  // A name no object on the global object's chain has is a ReferenceError or `undefined` to `typeof`: the general path's.
+  bool found = false;
+  return glecma_value_is_ordinary_object(agent, object) &&
+      glecma_object_fast_lookup(agent, object, atom, out_value, &found) && found;
+}
+
+bool glecma_env_fast_global_store(GLECMA_Agent * agent, GLECMA_Value env, GLECMA_Value atom, GLECMA_Value value) {
+  EnvCell * d = NULL;
+  GLECMA_Value object = GLECMA_UNDEFINED;
+  if (agent->slow_paths_only || !global_records(agent, env, &d, &object)) {
+    return false;
+  }
+  const int64_t e = find_entry(agent, d, atom);
+  if (e >= 0) {
+    const uint32_t meta = entry_meta(d, (uint32_t)e);
+    if ((meta & GLECMA_BINDING_INDIRECT) != 0 || (meta & GLECMA_BINDING_MUTABLE) == 0 ||
+        entry_words(d, (uint32_t)e)[E_VALUE] == GLECMA_UNINITIALIZED) {
+      return false;
+    }
+    cell_hit(agent, d, (uint32_t)e, GLECMA_CELL_STORE_GLOBAL_BINDING_BINDING_SET);
+    tstore(agent, d->w[W_TABLE], (uint32_t)e * E_WORDS + E_VALUE, value);
+    return true;
+  }
+  // The object record: an own writable data property of the global object, whose [[HasProperty]] is then true.
+  return glecma_value_is_ordinary_object(agent, object) &&
+      glecma_object_fast_set(agent, object, atom, value, object);
+}
+
 static GLECMA_Result decl_get(GLECMA_Agent * agent, GLECMA_Handle dh, GLECMA_Handle ah, GLECMA_Outcome * out,
     GLECMA_Failure * failure) {
   EnvCell * c = env_h(agent, dh, NULL);

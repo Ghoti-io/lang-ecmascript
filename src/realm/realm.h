@@ -312,6 +312,13 @@ GLECMA_INTERNAL_API GLECMA_Value glecma_realm_counterpart(const GLECMA_Agent * a
 /** @brief Whether more than one realm has ever been made: until then every function's realm is the current one. */
 GLECMA_INTERNAL_API bool glecma_realm_several(const GLECMA_Agent * agent);
 
+/** @brief A realm word's global environment, unit-record table and intrinsic, as words, or undefined for a word that is
+ *  no realm (or an intrinsic not made yet). Plain C: no handle, no allocation, no GC point. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_realm_global_env_word(const GLECMA_Agent * agent, GLECMA_Value realm);
+GLECMA_INTERNAL_API GLECMA_Value glecma_realm_units_word(const GLECMA_Agent * agent, GLECMA_Value realm);
+GLECMA_INTERNAL_API GLECMA_Value glecma_realm_intrinsic_word(const GLECMA_Agent * agent, GLECMA_Value realm,
+    GLECMA_Intrinsic which);
+
 /** @brief The current realm as a word, or undefined. Plain C. */
 GLECMA_INTERNAL_API GLECMA_Value glecma_realm_current_word(const GLECMA_Agent * agent);
 

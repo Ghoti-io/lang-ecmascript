@@ -1,0 +1,11 @@
+--- a/src/interp/fastops.inc
++++ b/src/interp/fastops.inc
+@@ -214,7 +214,7 @@
+     return false;
+   }
+   if (unit->kind != GLECMA_FNKIND_ARROW && (unit->flags & GLECMA_UNIT_STRICT) == 0 &&
+-      (unit->flags & GLECMA_UNIT_NEEDS_THIS) != 0 && !glecma_value_is_object(this_value)) {
++      false) {
+     return false; // the global this value, or a wrapper
+   }
+   // The engine's caps on the guest stack, whose RangeError the general path raises.

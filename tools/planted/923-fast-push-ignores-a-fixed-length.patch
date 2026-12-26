@@ -1,0 +1,11 @@
+--- a/src/object/array.c
++++ b/src/object/array.c
+@@ -456,7 +456,7 @@
+   bool writable = false;
+   if (!glecma_array_is_plain(agent, array) ||
+       !glecma_object_own_data(agent, array, glecma_atom_peek_latin1(agent, (const uint8_t *)"length", 6), &length,
+-          &writable) || !writable || !glecma_value_is_number(length) || glecma_number_value(length) >= 4294967295.0) {
++          &writable) || !glecma_value_is_number(length) || glecma_number_value(length) >= 4294967295.0) {
+     return false;
+   }
+   *out_length = (uint32_t)glecma_number_value(length);

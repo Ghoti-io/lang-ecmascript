@@ -286,6 +286,32 @@ never catchable.
 function-name callback answers it for every frame until the compiler story
 gives a unit a name.
 
+### The value-level paths
+
+The instructions that read and write properties, global bindings and array elements, that call a function, and that step a
+`for-of` or a spread each try a path that works on the values in the frame's slots: no handle, no scope, no outcome. It
+decides from storage, then acts, and **declines before any effect** for anything it cannot prove: a watched shape, a type
+with its own internal method, an accessor, a prototype with an indexed property where one would matter, a patched
+`Array.prototype.values` or `%ArrayIteratorPrototype%.next`, an agent with several realms (the call, `for-of` and spread
+paths) or an attached debugger seam (the same three). A declined instruction runs the general steps from its start. A path
+holds no cell pointer across a point where the heap may collect. The agent's slow-paths-only switch turns all of them off,
+and `testFastinterp` (`make check-fastinterp`) runs programs both ways and compares.
+
+* A named or keyed read, and a read of a global binding, allocate nothing; so does a read of a primitive's property, which
+  makes no wrapper object for it.
+* A write stores to an existing data property, or adds one to an ordinary object or array where nothing on the chain has
+  the key.
+* A call of a script function pushes its frame from the caller's slots. It declines a function that reads `arguments`, a
+  sloppy function that needs `this` made an object, and a push past a cap, whose `RangeError` the general path raises. A
+  call of a built-in whose answer needs only the values (`charCodeAt`, `codePointAt`, the number functions of `Math`) is
+  answered in place.
+
+A path makes no handle and pushes no native frame, so the caps on handles, scopes and (for `for-of`, spread and a built-in
+answered in place) guest frames refuse less often than they would on the general path. Those caps bound memory and
+recursion; they are not observable limits of the language. Each step is charged as the instruction it is, and a built-in
+answered in place its fixed cost of one unit, whatever its length: the lengths one step works through are bounded (65536
+elements for a search or a spread, 4096 keys for `Object.keys`), which bounds the time between polls.
+
 ### What a refused step may have done
 
 **The rule.** A step answers "refused, run me again" only when nothing it did would be repeated or seen. A step that has
@@ -2682,7 +2708,10 @@ a block. Beside the table is a **hash index**, a separate plain-data object
 eight-byte buckets as the table has slots, each a slot number and that
 slot's hash, probed linearly from the bucket the hash's high bits choose; a
 probe reads a slot only when the bucket's hash matches, and passes over a
-slot a collection cleared. **The count of live atoms comes from the heap's
+slot a collection cleared. A name made again takes the index entry of a
+cleared slot with its hash, where there is one, so that a name whose atom
+dies and is made over and over does not lengthen its bucket's walk.
+**The count of live atoms comes from the heap's
 cleared report**: the array's `cleared` function is called after each
 collection that cleared a slot, with the heap and the payload, and walks
 `grheap_weak_cleared_next` to take one from the table's count for each slot
@@ -4763,7 +4792,10 @@ happened (it reads storage, decides, then acts), never runs script and never thr
 dialect code, which is the specification's steps. A fast path exists only where a named benchmark asks for it.
 `Object.prototype.hasOwnProperty` has one for a string or symbol key on an ordinary receiver; `Array.prototype.push` has
 one for one value onto an Array exotic object that is extensible, has a writable `length` and whose chain has no indexed
-property, and `Array.prototype.pop` one for an array whose last element is there and plain. The agent's slow-paths-only switch (`glecma_agent_set_slow_paths_only`), which the object model's fast paths
+property, and `Array.prototype.pop` one for an array whose last element is there and plain. `Array.prototype.indexOf` and
+`includes` have one for a plain array with no indexed property on its chain, and `Object.keys` one for an object whose own
+keys are what its storage says. `Function.prototype.apply` copies the elements of such an array in one step, inside its
+general path. The agent's slow-paths-only switch (`glecma_agent_set_slow_paths_only`), which the object model's fast paths
 already honor, takes every built-in fast path out too, so a test runs the same program both ways and compares: the
 **forced-general-path differential** (`testBuiltinfast`, `make check-builtin-fast`). It also counts the calls a fast
 path completed, so that a differential over a program the fast path declines throughout fails instead of passing

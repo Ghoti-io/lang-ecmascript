@@ -117,6 +117,9 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_atom_from_latin1(GLECMA_Agent * agent, 
     GLECMA_Handle * out_handle, GLECMA_Failure * failure);
 
 /** @brief The atom of `n` UTF-16 code units. As ::glecma_atom_from_latin1. */
+/** @brief The atom of `n` bytes if there is one, else undefined: nothing is made, so there is nothing to refuse and no GC
+ *  point. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_atom_peek_latin1(const GLECMA_Agent * agent, const uint8_t * units, size_t n);
 GLECMA_INTERNAL_API GLECMA_Result glecma_atom_from_utf16(GLECMA_Agent * agent, const uint16_t * units, size_t n,
     GLECMA_Handle * out_handle, GLECMA_Failure * failure);
 
@@ -158,6 +161,7 @@ typedef struct {
   uint32_t capacity;
   uint32_t used;
   uint32_t buckets;
+  uint32_t indexed;     ///< Buckets of the hash index that hold an entry, a cleared slot's included.
   uint64_t table_bytes; ///< The weak array's payload.
   uint64_t index_bytes; ///< The hash index's payload.
 } GLECMA_AtomTableStats;

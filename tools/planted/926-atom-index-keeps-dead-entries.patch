@@ -1,0 +1,12 @@
+--- a/src/key/atom.c
++++ b/src/key/atom.c
+@@ -390,8 +390,7 @@
+   for (uint32_t i = glecma_hash_index_first(index->buckets, hash); index->bucket[i].entry != 0;
+        i = glecma_hash_index_next(index->buckets, i)) {
+     if (index->bucket[i].hash == hash && read_slot(agent, table, index->bucket[i].entry - 1u) == 0) {
+-      index->bucket[i].entry = slot + 1u;
+-      return;
++      break;
+     }
+   }
+   glecma_hash_index_put(index, slot, hash);

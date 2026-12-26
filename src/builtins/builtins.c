@@ -35,6 +35,7 @@
 #include "interp/convert.h"
 #include "interp/kernel.h"
 #include "key/key.h"
+#include "key/key_internal.h"
 #include "object/array.h"
 #include "object/function.h"
 #include "object/islots.h"
@@ -112,6 +113,12 @@ static GLECMA_Result fast_string_index_of(GLECMA_Agent * agent, GLECMA_Handle th
 static GLECMA_Result fast_string_slice(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 static GLECMA_Result fast_string_substring(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_array_index_of(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_array_includes(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_object_keys(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 
 /* DataView's accessors, two for each element type but Uint8Clamped, which no DataView reads. */
@@ -205,6 +212,9 @@ NUMBER_KERNELS(X)
 #define FASTPTR_fast_string_index_of fast_string_index_of
 #define FASTPTR_fast_string_slice fast_string_slice
 #define FASTPTR_fast_string_substring fast_string_substring
+#define FASTPTR_fast_array_index_of fast_array_index_of
+#define FASTPTR_fast_array_includes fast_array_includes
+#define FASTPTR_fast_object_keys fast_object_keys
 #define FASTPTR_fast_data_view_get_INT8 fast_data_view_get_INT8
 #define FASTPTR_fast_data_view_set_INT8 fast_data_view_set_INT8
 #define FASTPTR_fast_data_view_get_UINT8 fast_data_view_get_UINT8
@@ -277,6 +287,19 @@ static const GLECMA_Native entries[] = {
 };
 
 #define ROW_COUNT (sizeof(entries) / sizeof(entries[0]))
+
+/* The position of each function row in `entries` and `fn_rows`, which are both in the order of the rows. */
+enum {
+#define GLECMA_OBJECT(p_group, p_id, p_made, p_proto)
+#define GLECMA_VALUE(p_group, p_owner, p_key, p_attrs, p_value, p_option, p_feature)
+#define GLECMA_FUNCTION(p_row, p_group, p_role, p_kind, p_owner, p_key, p_name, p_length, p_attrs, p_routine, p_slot, \
+    p_data, p_fast, p_ef, p_option, p_feature)                                                                \
+  FNROW_##p_row,
+#include "builtins/builtins.def"
+#undef GLECMA_OBJECT
+#undef GLECMA_VALUE
+#undef GLECMA_FUNCTION
+};
 #define NATIVE_ID_BASE 16u
 
 /* What a call needs of a function row: its kind, its unit, its data word and its fast path. */
@@ -342,6 +365,10 @@ const GLECMA_PropertyRow glecma_builtin_rows[] = {
 #undef GLECMA_VALUE
 #undef GLECMA_FUNCTION
 };
+
+void glecma_builtins_count_fast(GLECMA_Agent * agent) {
+  agent->builtin_fast_taken++;
+}
 
 uint64_t glecma_builtins_fast_taken(const GLECMA_Agent * agent) {
   return agent->builtin_fast_taken;
@@ -844,6 +871,40 @@ static GLECMA_Result builtin_native_function_call(GLECMA_Agent * agent, GLECMA_H
 // engines' own argument limits are).
 #define APPLY_LIMIT 65536.0
 
+/* CreateListFromArrayLike (clause 7.3.19) of a dense plain array: its elements, a hole as undefined, read from storage.
+ * `*copied` false, with nothing observable done, for anything else; an array longer than the calls allow is left to the
+ * caller's own refusal. */
+static GLECMA_Result copy_dense(GLECMA_Agent * agent, GLECMA_Handle array, GLECMA_Handle * out_list, bool * copied,
+    GLECMA_Failure * failure) {
+  *copied = false;
+  GLECMA_Value a = glecma_hv(agent, array), length = GLECMA_UNDEFINED;
+  bool writable = false;
+  if (!glecma_object_fast_dense(agent, a) ||
+      !glecma_object_own_data(agent, a, glecma_atom_peek_latin1(agent, (const uint8_t *)"length", 6), &length,
+          &writable) || !glecma_value_is_number(length) || glecma_number_value(length) > APPLY_LIMIT) {
+    return GLECMA_OK;
+  }
+  const uint32_t n = (uint32_t)glecma_number_value(length);
+  GLECMA_Result r = glecma_slots_new(agent, n, out_list, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  a = glecma_hv(agent, array); // the allocation may have moved it
+  for (uint32_t i = 0; i < n; i++) {
+    GLECMA_Value element = GLECMA_UNDEFINED;
+    bool has = false;
+    if (!glecma_array_dense_element(agent, a, i, &element, &has)) {
+      return GLECMA_OK; // an accessor: the list is dropped and the elements are read as any array-like's
+    }
+    r = glecma_slots_set(agent, *out_list, i, element);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+  }
+  *copied = true;
+  return GLECMA_OK;
+}
+
 // Function.prototype.apply (clause 20.2.3.1). It completes or throws here when the array-like is read without running
 // script; one with an accessor (or a length that is no Number) is read by the routine apply_array_like into an array
 // that has none, which then calls this function again. Either way no frame of ours is left under the callee.
@@ -871,6 +932,11 @@ static GLECMA_Result builtin_native_function_apply(GLECMA_Agent * agent, GLECMA_
     return glecma_throw_code(agent, out, GLECMA_ERROR_CODE_NOT_AN_OBJECT, NULL, failure); // CreateListFromArrayLike step 1
   }
   GLECMA_Handle key, list;
+  bool copied = false;
+  r = copy_dense(agent, array, &list, &copied, failure);
+  if (r != GLECMA_OK || copied) {
+    return r != GLECMA_OK ? r : call_form(agent, out, this_value, receiver, list);
+  }
   GLECMA_Outcome got = GLECMA_OUTCOME_INIT;
   r = glecma_key_from_latin1(agent, (const uint8_t *)"length", 6, &key, failure);
   if (r == GLECMA_OK) {
@@ -1097,6 +1163,130 @@ static bool position_word(const GLECMA_Agent * agent, GLECMA_Handle arguments, u
   const GLECMA_Value v = argument_word(agent, arguments, i);
   *position = glecma_value_is_number(v) ? glecma_number_value(v) : absent;
   return glecma_value_is_number(v) || glecma_value_is_undefined(v);
+}
+
+// The longest array a search here reads, and the most own keys Object.keys lists here: the general path polls as it
+// goes, and this is a bound on the work done between two polls.
+#define SEARCH_LIMIT 65536.0
+#define KEYS_LIMIT 4096u
+// The longest string a search here compares element by element.
+#define NEEDLE_LIMIT 256u
+
+// Array.prototype.indexOf and includes (clauses 23.1.3.17 and 23.1.3.16) of a dense plain array: elements from storage.
+// Anything a read would do more for declines; a search has no effect, so nothing is left behind.
+static GLECMA_Result fast_array_search(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure, bool includes) {
+  GLECMA_Value array = GLECMA_UNDEFINED, length = GLECMA_UNDEFINED;
+  bool writable = false;
+  (void)glecma_handle_get(agent, this_value, &array);
+  const GLECMA_Value needle = argument_word(agent, arguments, 0), from_word = argument_word(agent, arguments, 1);
+  if (!glecma_object_fast_dense(agent, array) ||
+      !glecma_object_own_data(agent, array, glecma_atom_peek_latin1(agent, (const uint8_t *)"length", 6), &length,
+          &writable) || !glecma_value_is_number(length) || glecma_number_value(length) > SEARCH_LIMIT ||
+      (glecma_value_is_string(needle) && glecma_string_value_length(needle) > NEEDLE_LIMIT) ||
+      !(glecma_value_is_undefined(from_word) || glecma_value_is_number(from_word))) {
+    return GLECMA_OK;
+  }
+  const uint32_t n = (uint32_t)glecma_number_value(length);
+  double from = glecma_value_is_number(from_word) ? glecma_number_value(from_word) : 0.0;
+  // ToIntegerOrInfinity (clause 7.1.5), before it is made relative; the sum makes -0 the +0 an index of 0 is answered as.
+  from = from != from ? 0.0 : trunc(from) + 0.0;
+  from = from >= 0.0 ? from : (from + (double)n > 0.0 ? from + (double)n : 0.0);
+  double found = -1.0;
+  for (double k = from < (double)n ? from : (double)n; k < (double)n; k += 1.0) {
+    GLECMA_Value element = GLECMA_UNDEFINED;
+    bool has = false;
+    if (!glecma_array_dense_element(agent, array, (uint32_t)k, &element, &has)) {
+      return GLECMA_OK;
+    }
+    if (includes ? glecma_same_value_zero(element, needle) : has && glecma_is_strictly_equal(element, needle)) {
+      found = k;
+      break;
+    }
+  }
+  *taken = true;
+  return glecma_done_value(agent, out, includes ? glecma_value_from_bool(found >= 0.0) : glecma_number(found), failure);
+}
+
+static GLECMA_Result fast_array_index_of(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  return fast_array_search(agent, this_value, arguments, out, taken, failure, false);
+}
+
+static GLECMA_Result fast_array_includes(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  return fast_array_search(agent, this_value, arguments, out, taken, failure, true);
+}
+
+// Object.keys (clause 20.1.2.17) of an object whose own keys are what its storage says. Every step before the answer makes
+// only objects nothing else can see, so a refused one declines and the general path does it all again.
+static GLECMA_Result fast_object_keys(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  (void)this_value;
+  const GLECMA_Value o = argument_word(agent, arguments, 0);
+  if (!glecma_object_fast_keys_ok(agent, o) || glecma_object_own_key_count(o) > KEYS_LIMIT) {
+    return GLECMA_OK;
+  }
+  GLECMA_Handle object = GLECMA_NO_HANDLE, keys = GLECMA_NO_HANDLE, realm = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE,
+                result = GLECMA_NO_HANDLE, item = GLECMA_NO_HANDLE;
+  GLECMA_Outcome appended = GLECMA_OUTCOME_INIT;
+  GLECMA_Result r = glecma_handle_new(agent, o, &object, NULL);
+  if (r == GLECMA_OK) {
+    r = glecma_object_own_keys(agent, object, &keys, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_realm_current(agent, &realm, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_ARRAY_PROTOTYPE, &proto, NULL, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_array_create(agent, 0, proto, &result, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_handle_new(agent, GLECMA_UNDEFINED, &item, NULL);
+  }
+  if (r == GLECMA_OK) {
+    r = glecma_outcome_prepare(agent, &appended, NULL);
+  }
+  uint32_t n = 0, count = 0;
+  if (r == GLECMA_OK) {
+    (void)glecma_slots_value_words(glecma_hv(agent, keys), &n);
+  }
+  for (uint32_t i = 0; r == GLECMA_OK && i < n; i++) {
+    uint32_t have = 0;
+    const GLECMA_Value key = glecma_slots_value_words(glecma_hv(agent, keys), &have)[i];
+    if (glecma_key_is_symbol(key) || !glecma_object_own_is_enumerable(agent, glecma_hv(agent, object), key)) {
+      continue;
+    }
+    r = glecma_scope_open(agent, NULL);
+    if (r != GLECMA_OK) {
+      break;
+    }
+    if (glecma_key_is_index(key)) {
+      GLECMA_Handle text = GLECMA_NO_HANDLE;
+      r = glecma_number_to_string(agent, (double)glecma_key_index(key), &text, NULL);
+      if (r == GLECMA_OK) {
+        r = glecma_handle_set(agent, item, glecma_hv(agent, text));
+      }
+    } else {
+      r = glecma_handle_set(agent, item, key);
+    }
+    if (r == GLECMA_OK) {
+      bool added = false;
+      r = glecma_object_fast_add(agent, glecma_hv(agent, result), glecma_key_of_index(count), glecma_hv(agent, item), &added);
+      if (r == GLECMA_OK && !added) {
+        r = glecma_array_append(agent, result, item, false, &appended, NULL);
+      }
+      count++;
+    }
+    (void)glecma_scope_close(agent);
+  }
+  if (r != GLECMA_OK) {
+    return GLECMA_OK;
+  }
+  *taken = true;
+  return glecma_done_value(agent, out, glecma_hv(agent, result), failure);
 }
 
 // charCodeAt, codePointAt and charAt (clauses 22.1.3.2 to 22.1.3.4) of a string at a Number: `what` is the kernel's operand.
@@ -1747,4 +1937,86 @@ GLECMA_Result glecma_builtins_install(GLECMA_Agent * agent, GLECMA_Handle realm,
   GLECMA_Result r = glecma_builtins_install_rows(agent, realm, glecma_builtin_rows, glecma_builtin_row_count, entries,
       build_options, failure);
   return r == GLECMA_OK ? set_primitive_prototypes(agent, realm, failure) : r;
+}
+
+/* ---- A call answered from the caller's slots ------------------------------------------------------------------- */
+
+bool glecma_builtin_is_array_iterator_next(const GLECMA_Agent * agent, GLECMA_Value v) {
+  return glecma_native_entry(agent, v) == &entries[FNROW_ARRAY_ITERATOR_PROTOTYPE_NEXT];
+}
+
+bool glecma_builtin_is_array_push(const GLECMA_Agent * agent, GLECMA_Value v) {
+  return glecma_native_entry(agent, v) == &entries[FNROW_ARRAY_PROTOTYPE_PUSH];
+}
+
+bool glecma_builtin_spread_is_plain(const GLECMA_Agent * agent, GLECMA_Value iterable, uint32_t * out_length) {
+  const GLECMA_AgentRecord * record = glecma_agent_record(agent);
+  GLECMA_Value method = GLECMA_UNDEFINED, next = GLECMA_UNDEFINED, length = GLECMA_UNDEFINED;
+  bool found = false, writable = false;
+  if (record == NULL || !glecma_object_fast_dense(agent, iterable) ||
+      !glecma_object_fast_lookup(agent, iterable, record->well_known[GLECMA_WELL_KNOWN_ITERATOR], &method, &found) ||
+      !found) {
+    return false;
+  }
+  const GLECMA_Value realm = glecma_realm_current_word(agent);
+  if (method != glecma_realm_intrinsic_word(agent, realm, GLECMA_INTRINSIC_ARRAY_PROTOTYPE_VALUES) ||
+      !glecma_object_fast_lookup(agent, glecma_realm_intrinsic_word(agent, realm, GLECMA_INTRINSIC_ARRAY_ITERATOR_PROTOTYPE),
+          glecma_atom_peek_latin1(agent, (const uint8_t *)"next", 4), &next, &found) ||
+      !found || !glecma_builtin_is_array_iterator_next(agent, next) ||
+      !glecma_object_own_data(agent, iterable, glecma_atom_peek_latin1(agent, (const uint8_t *)"length", 6), &length,
+          &writable) || !glecma_value_is_number(length) || glecma_number_value(length) > SEARCH_LIMIT) {
+    return false;
+  }
+  *out_length = (uint32_t)glecma_number_value(length);
+  for (uint32_t i = 0; i < *out_length; i++) {
+    GLECMA_Value element = GLECMA_UNDEFINED;
+    bool has = false;
+    if (!glecma_array_dense_element(agent, iterable, i, &element, &has)) {
+      return false; // an accessor runs script, which the general path does in its turn
+    }
+  }
+  return true;
+}
+
+bool glecma_builtin_call_values(const GLECMA_Agent * agent, GLECMA_Value callee, GLECMA_Value this_value,
+    const GLECMA_Value * args, uint32_t argc, GLECMA_Value * out) {
+  const GLECMA_Native * entry = glecma_native_entry(agent, callee);
+  if (agent->slow_paths_only || entry < entries || entry >= entries + ROW_COUNT) {
+    return false;
+  }
+  const GLECMA_FastPath fast = fn_rows[entry - entries].fast;
+  if (fast == NULL) {
+    return false;
+  }
+  if (fast == fast_string_char_code_at || fast == fast_string_code_point_at) {
+    const GLECMA_Value at = argc > 0u ? args[0] : GLECMA_UNDEFINED;
+    return glecma_value_is_string(this_value) && (glecma_value_is_number(at) || glecma_value_is_undefined(at)) &&
+        glecma_string_unit_value(this_value, glecma_value_is_number(at) ? glecma_number_value(at) : 0.0,
+            fast == fast_string_code_point_at, out);
+  }
+  GLECMA_KernelFn kernel = NULL;
+  uint32_t takes = 0;
+#define X(name, count)                                                                                                 \
+  if (fast == fast_##name) {                                                                                           \
+    kernel = glecma_kernel_##name;                                                                                     \
+    takes = count;                                                                                                     \
+  }
+  NUMBER_KERNELS(X)
+#undef X
+  if (kernel == NULL || argc != takes || takes == 0u || takes > 2u) {
+    return false;
+  }
+  double x[2] = {0.0, 0.0};
+  for (uint32_t i = 0; i < takes; i++) {
+    if (!glecma_value_is_number(args[i])) {
+      return false;
+    }
+    x[i] = glecma_number_value(args[i]);
+  }
+  double answer = 0.0;
+  if (!glecma_math_on_doubles(kernel, x, takes, &answer)) {
+    return false;
+  }
+  *out = glecma_number(answer);
+  return true;
 }

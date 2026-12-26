@@ -375,13 +375,26 @@ static bool has_room(const GLECMA_Agent * agent) {
 }
 
 // Puts an atom into a slot of a table that has room. Not a GC point.
+//
+// A slot a collection cleared keeps its entry in the hash index until the table is built again. A name that is made
+// again takes such an entry of its own hash, pointed at its new slot: a name whose atom dies and is made over and over
+// would otherwise leave one more dead entry on its bucket's walk each time. The slots stay in the order the atoms were
+// made.
 static void insert(GLECMA_Agent * agent, GLECMA_Value atom, uint32_t hash) {
   GLECMA_AgentRecord * record = glecma_agent_record(agent);
   GLECMA_AtomTable * table = table_of(record);
   uint32_t slot = table->used++;
   table->live++;
   (void)grheap_store_word(agent->heap, table, &table->slots[slot], atom);
-  glecma_hash_index_put(index_of(record->atom_index), slot, hash);
+  GLECMA_HashIndex * index = index_of(record->atom_index);
+  for (uint32_t i = glecma_hash_index_first(index->buckets, hash); index->bucket[i].entry != 0;
+       i = glecma_hash_index_next(index->buckets, i)) {
+    if (index->bucket[i].hash == hash && read_slot(agent, table, index->bucket[i].entry - 1u) == 0) {
+      index->bucket[i].entry = slot + 1u;
+      return;
+    }
+  }
+  glecma_hash_index_put(index, slot, hash);
 }
 
 /* ---- Interning -------------------------------------------------------------- */
@@ -450,6 +463,15 @@ static GLECMA_Result intern_checked(GLECMA_Agent * agent, const void * units, si
   (void)glecma_handle_set(agent, result, atom);
   *out_handle = result;
   return ok(failure);
+}
+
+GLECMA_Value glecma_atom_peek_latin1(const GLECMA_Agent * agent, const uint8_t * units, size_t n) {
+  if (glecma_agent_record(agent) == NULL) {
+    return GLECMA_UNDEFINED;
+  }
+  const Name name = {units, n, false, 0};
+  const GLECMA_Value atom = lookup(agent, &name, glecma_string_hash_latin1(agent->hash_seed, units, n));
+  return atom != 0 ? atom : GLECMA_UNDEFINED;
 }
 
 GLECMA_Result glecma_atom_from_latin1(GLECMA_Agent * agent, const uint8_t * units, size_t n,
@@ -615,6 +637,9 @@ void glecma_atom_table_stats(const GLECMA_Agent * agent, GLECMA_AtomTableStats *
   out->capacity = table->capacity;
   out->used = table->used;
   out->buckets = index->buckets;
+  for (uint32_t i = 0; i < index->buckets; i++) {
+    out->indexed += index->bucket[i].entry != 0 ? 1u : 0u;
+  }
   out->table_bytes = offsetof(GLECMA_AtomTable, slots) + (uint64_t)table->capacity * sizeof(uint64_t);
   out->index_bytes = offsetof(GLECMA_HashIndex, bucket) + (uint64_t)index->buckets * sizeof(GLECMA_Bucket);
 }

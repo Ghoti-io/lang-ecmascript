@@ -548,6 +548,28 @@ GLECMA_INTERNAL_API void glecma_object_redefine_own_data(GLECMA_Agent * agent, G
  *  [[GetPrototypeOf]] the Ordinary way, none has an indexed property and no shape is watched. Reads storage only. */
 GLECMA_INTERNAL_API bool glecma_object_fast_append_ok(const GLECMA_Agent * agent, GLECMA_Value array);
 
+/** @brief As ::glecma_object_fast_get for HasProperty followed by Get of one key, saying whether it was found (a name
+ *  that resolves to nothing is a different answer from one that holds undefined). */
+GLECMA_INTERNAL_API bool glecma_object_fast_lookup(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_Value * out_value, bool * out_found);
+
+/**
+ * @brief Set(O, key, value) of a property neither O nor anything on its chain has, where that is exactly "define it on
+ *   O": a new named property or element, and an array's length following. `*out_taken` false with nothing done for
+ *   everything else. A GC point (the one allocation precedes the one effect); a refusal is returned with nothing done.
+ */
+GLECMA_INTERNAL_API GLECMA_Result glecma_object_fast_add(GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key,
+    GLECMA_Value value, bool * out_taken);
+
+/** @brief Whether `array` is a plain array with no indexed property anywhere on its chain, so that a read of an index it
+ *  has no element at is `undefined` and a walk of its elements meets no other object's. */
+GLECMA_INTERNAL_API bool glecma_object_fast_dense(const GLECMA_Agent * agent, GLECMA_Value array);
+/** @brief Whether an object's own keys and their enumerability are what its storage says. */
+GLECMA_INTERNAL_API bool glecma_object_fast_keys_ok(const GLECMA_Agent * agent, GLECMA_Value object);
+/** @brief Whether the object has an own property `key` that is enumerable, read from storage. */
+GLECMA_INTERNAL_API bool glecma_object_own_is_enumerable(const GLECMA_Agent * agent, GLECMA_Value object,
+    GLECMA_Value key);
+
 GLECMA_INTERNAL_API void glecma_agent_set_slow_paths_only(GLECMA_Agent * agent, bool slow_only);
 
 /* ---- Validity cells ------------------------------------------------------------------------- */

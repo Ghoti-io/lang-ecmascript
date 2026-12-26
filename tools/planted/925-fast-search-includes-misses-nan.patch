@@ -1,0 +1,11 @@
+--- a/src/builtins/builtins.c
++++ b/src/builtins/builtins.c
+@@ -1197,7 +1197,7 @@
+     if (!glecma_array_dense_element(agent, array, (uint32_t)k, &element, &has)) {
+       return GLECMA_OK;
+     }
+-    if (includes ? glecma_same_value_zero(element, needle) : has && glecma_is_strictly_equal(element, needle)) {
++    if (has && glecma_is_strictly_equal(element, needle)) {
+       found = k;
+       break;
+     }

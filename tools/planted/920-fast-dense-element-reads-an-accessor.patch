@@ -1,0 +1,11 @@
+--- a/src/object/array.c
++++ b/src/object/array.c
+@@ -443,7 +443,7 @@
+ bool glecma_array_dense_element(const GLECMA_Agent * agent, GLECMA_Value array, uint32_t index, GLECMA_Value * out_value,
+     bool * out_has) {
+   const GLECMA_ElementFound f = glecma_elements_find(agent, array, index);
+-  if (f.found && (glecma_info_kind(f.info) != GLECMA_PROP_DATA || glecma_info_watch(f.info) != 0)) {
++  if (f.found && glecma_info_watch(f.info) != 0) {
+     return false;
+   }
+   *out_has = f.found;

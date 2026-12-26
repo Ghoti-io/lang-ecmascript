@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -326,7 +326,7 @@
+ // other object.
+ static inline bool reads_own_from_storage(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key) {
+   return OWN_ORDINARY(agent, object, get_own_property) ||
+-      (!element_key(key) && glecma_value_is_string_object(agent, object));
++      glecma_value_is_string_object(agent, object);
+ }
+ 
+ static bool walk_fast(const GLECMA_Agent * agent, GLECMA_Value object, GLECMA_Value key, bool has,

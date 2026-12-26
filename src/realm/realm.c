@@ -1157,6 +1157,25 @@ GLECMA_Value glecma_realm_counterpart(const GLECMA_Agent * agent, GLECMA_Value o
   return object;
 }
 
+GLECMA_Value glecma_realm_global_env_word(const GLECMA_Agent * agent, GLECMA_Value realm) {
+  const RealmCell * rc = realm_ptr(agent, realm);
+  return rc == NULL ? GLECMA_UNDEFINED : rc->global_env;
+}
+
+GLECMA_Value glecma_realm_units_word(const GLECMA_Agent * agent, GLECMA_Value realm) {
+  const RealmCell * rc = realm_ptr(agent, realm);
+  return rc == NULL ? GLECMA_UNDEFINED : rc->units;
+}
+
+GLECMA_Value glecma_realm_intrinsic_word(const GLECMA_Agent * agent, GLECMA_Value realm, GLECMA_Intrinsic which) {
+  const RealmCell * rc = realm_ptr(agent, realm);
+  if (rc == NULL || !glecma_value_is_object(rc->intrinsics) || (unsigned)which >= GLECMA_INTRINSIC_COUNT) {
+    return GLECMA_UNDEFINED;
+  }
+  uint32_t n = 0;
+  return glecma_slots_value_words(rc->intrinsics, &n)[which];
+}
+
 #define REALM_WORD_ACCESSOR(name, field)                                                                         \
   GLECMA_Result glecma_realm_##name(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle * out,             \
       GLECMA_Failure * failure) {                                                                               \

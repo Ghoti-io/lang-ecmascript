@@ -118,6 +118,26 @@ const Program programs[] = {
         "function F() {} F.prototype.inherited = 1; var f = new F(); f.own = 1;"
         " [f.hasOwnProperty('own'), f.hasOwnProperty('inherited'), 'inherited' in f].join();",
         true},
+    // Array.prototype.indexOf and includes: elements from storage, and every shape a read would do more for.
+    {"array-search",
+        "var r = [], a = [1, 2, 3, 2, 'x', NaN, -0, , undefined, null], q = [2, 'x', NaN, 0, undefined, null, 4, {}, '2', 1n];"
+        " var from = [undefined, 0, 2, -1, -100, 100, 1.9, -1.9, NaN, Infinity, -Infinity];"
+        " for (var i = 0; i < q.length; i++) for (var j = 0; j < from.length; j++) r.push(a.indexOf(q[i], from[j]), a.includes(q[i], from[j]));"
+        " r.push(a.indexOf(), a.includes(), [].indexOf(1), [].includes(undefined), [2].indexOf(2, '0'));"
+        " r.push(1 / [2].indexOf(2, -0), 1 / [2].indexOf(2, -0.5), 1 / [2].indexOf(2, -1), 1 / [2].indexOf(2, 0.9));"
+        " var g = [0, 1]; Object.defineProperty(g, 0, {get() { g[1] = 'late'; return 0; }}); r.push(g.indexOf('late'), g.includes(1));"
+        " Array.prototype[7] = 'p'; r.push(a.indexOf('p'), a.includes('p')); delete Array.prototype[7];"
+        " r.push(Array.prototype.indexOf.call({0: 'o', length: 1}, 'o'), ['a'.repeat(400)].indexOf('a'.repeat(400))); r.join();",
+        true},
+    // Object.keys: the keys storage lists, in their order, and the objects whose keys are not their storage's.
+    {"object-keys",
+        "var s = Symbol('s'), o = {b: 1, 2: 'two', a: 2, 0: 'z', [s]: 3}; Object.defineProperty(o, 'hidden', {value: 4});"
+        " var r = [Object.keys(o).join(' '), Object.keys([9, , 9]).join(' '), Object.keys({}).length, Object.keys('ab').join(' '),"
+        " Object.keys(5).length, Object.keys(new Proxy({p: 1}, {})).join(' '), Object.keys({get a() { throw 1; }, b: 1}).join(' '),"
+        " Object.keys(function f() {}).length, Object.keys(new Uint8Array(3)).join(' ')];"
+        " var many = {}; for (var i = 0; i < 200; i++) many['k' + i] = i; many[5] = 1; r.push(Object.keys(many).join(' '));"
+        " try { Object.keys(null); } catch (e) { r.push(e.name); } r.join();",
+        true},
     // Array.prototype.push
     {"push-one-value",
         "var a = []; var r = [a.push(1), a.push('x'), a.push(undefined)]; r.join() + '/' + a.join();", true},

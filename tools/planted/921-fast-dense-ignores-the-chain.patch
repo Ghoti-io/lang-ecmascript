@@ -1,0 +1,11 @@
+--- a/src/object/object.c
++++ b/src/object/object.c
+@@ -484,7 +484,7 @@
+       !OWN_ORDINARY(agent, array, get_prototype_of)) {
+     return false;
+   }
+-  return unindexed_chain(agent, shape_of(glecma_cell_of(array))->proto);
++  return true;
+ }
+ 
+ bool glecma_object_fast_keys_ok(const GLECMA_Agent * agent, GLECMA_Value object) {

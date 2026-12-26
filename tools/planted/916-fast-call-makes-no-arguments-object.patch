@@ -1,0 +1,11 @@
+--- a/src/interp/fastops.inc
++++ b/src/interp/fastops.inc
+@@ -209,7 +209,7 @@
+       (unit->kind != GLECMA_FNKIND_FUNCTION && unit->kind != GLECMA_FNKIND_ARROW &&
+           unit->kind != GLECMA_FNKIND_METHOD && unit->kind != GLECMA_FNKIND_GETTER &&
+           unit->kind != GLECMA_FNKIND_SETTER) ||
+-      (unit->flags & GLECMA_UNIT_USES_ARGUMENTS) != 0 ||
++      
+       (argc > unit->param_count && (unit->flags & GLECMA_UNIT_KEEPS_ARGUMENTS) != 0)) {
+     return false;
+   }

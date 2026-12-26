@@ -434,6 +434,32 @@ GLECMA_KernelStatus glecma_kernel_string_from_units(GLECMA_KernelCall * call) {
 /* string_unit_at(string, index, what): what is at the index, a Number whose fraction is dropped and which is 0 when it
  * is NaN: the code unit as a Number, NaN outside the string (`what` 0, charCodeAt); the code point that starts there as a
  * Number (1, codePointAt); the string of the unit, empty outside (2, charAt) or `undefined` outside (3, at). */
+/* The index string_unit_at reads of a string of `length` units at the Number `at`: `length` for one outside it. */
+static uint32_t unit_position(double at, uint32_t length) {
+  const uint32_t i = at > 0.0 ? (at < (double)length ? (uint32_t)at : length) : 0u; // a NaN is not above 0
+  return at <= -1.0 ? length : i;
+}
+
+/* The code unit, or with `code_points` the code point, at `i`, which is in the string. */
+static int32_t unit_or_point(const Units * u, uint32_t i, bool code_points) {
+  uint32_t c = unit(u, i);
+  if (code_points && (c & 0xFC00u) == 0xD800u && i + 1u < u->length && (unit(u, i + 1u) & 0xFC00u) == 0xDC00u) {
+    c = 0x10000u + ((c - 0xD800u) << 10u) + (unit(u, i + 1u) - 0xDC00u);
+  }
+  return (int32_t)c;
+}
+
+bool glecma_string_unit_value(GLECMA_Value text, double at, bool code_points, GLECMA_Value * out) {
+  const Units u = units_of(text);
+  if (u.narrow == NULL && u.wide == NULL) {
+    return false;
+  }
+  const uint32_t i = unit_position(at, u.length);
+  *out = i == u.length ? (code_points ? GLECMA_UNDEFINED : glecma_number((double)NAN))
+                       : glecma_number_from_int32(unit_or_point(&u, i, code_points));
+  return true;
+}
+
 GLECMA_KernelStatus glecma_kernel_string_unit_at(GLECMA_KernelCall * call) {
   const GLECMA_Value iv = operand(call, 1), wv = operand(call, 2);
   if (call->argc != 3 || !glecma_value_is_string(operand(call, 0)) || !glecma_value_is_number(iv) ||
@@ -441,9 +467,9 @@ GLECMA_KernelStatus glecma_kernel_string_unit_at(GLECMA_KernelCall * call) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
   const Units u = units_of(operand(call, 0));
-  const double at = glecma_number_value(iv), what = glecma_number_value(wv);
-  const uint32_t i = at > 0.0 ? (at < (double)u.length ? (uint32_t)at : u.length) : 0u; // a NaN is not above 0
-  if (at <= -1.0 || i == u.length) {
+  const double what = glecma_number_value(wv);
+  const uint32_t i = unit_position(glecma_number_value(iv), u.length);
+  if (i == u.length) {
     if (what == 2.0) {
       const GLECMA_Result r = glecma_string_from_latin1(call->agent, (const uint8_t *)"", 0, &call->result, NULL);
       return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);
@@ -454,11 +480,7 @@ GLECMA_KernelStatus glecma_kernel_string_unit_at(GLECMA_KernelCall * call) {
     const GLECMA_Result r = glecma_string_substring(call->agent, call->args[0], i, i + 1u, &call->result, NULL);
     return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);
   }
-  uint32_t c = unit(&u, i);
-  if (what == 1.0 && (c & 0xFC00u) == 0xD800u && i + 1u < u.length && (unit(&u, i + 1u) & 0xFC00u) == 0xDC00u) {
-    c = 0x10000u + ((c - 0xD800u) << 10u) + (unit(&u, i + 1u) - 0xDC00u);
-  }
-  return done(call, glecma_number_from_int32((int32_t)c));
+  return done(call, glecma_number_from_int32(unit_or_point(&u, i, what == 1.0)));
 }
 
 /* ---- Well-formedness (clauses 22.1.3.10 and 22.1.3.31) ----------------------------------------------------------- */

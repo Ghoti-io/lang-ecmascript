@@ -564,6 +564,17 @@ GLECMA_Result glecma_script_function_set_captures(GLECMA_Agent * agent, GLECMA_H
   return GLECMA_OK;
 }
 
+bool glecma_script_function_parts(const GLECMA_Agent * agent, GLECMA_Value function, GLECMA_Value * out_evaluation,
+    uint32_t * out_ordinal) {
+  if (!glecma_value_is_script_function(agent, function)) {
+    return false;
+  }
+  const ScriptTail * t = glecma_object_tail(glecma_cell_of(function));
+  *out_evaluation = t->evaluation;
+  *out_ordinal = t->ordinal;
+  return true;
+}
+
 GLECMA_Result glecma_script_function_captures(GLECMA_Agent * agent, GLECMA_Value function,
     GLECMA_Value * out_environment, GLECMA_Value * out_this, GLECMA_Value * out_new_target) {
   if (agent == NULL || !glecma_value_is_object(function) ||

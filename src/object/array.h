@@ -74,6 +74,27 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_array_fast_push(GLECMA_Agent * agent, G
 GLECMA_INTERNAL_API GLECMA_Result glecma_array_fast_pop(GLECMA_Agent * agent, GLECMA_Handle array, bool * taken,
     GLECMA_Outcome * out, GLECMA_Failure * failure);
 
+/** @brief `array.length` and, below it, `array[index]` (a hole included) of a plain array, from storage; false for
+ *  anything a read would do more for. `*out_past_end` says `index` is not below the length, and no value is read then. */
+GLECMA_INTERNAL_API bool glecma_array_fast_at(const GLECMA_Agent * agent, GLECMA_Value array, uint32_t index,
+    GLECMA_Value * out_value, bool * out_past_end);
+
+/** @brief Whether `push` of one value onto `array` is adding the element at `*out_length`: an array nothing watches whose
+ *  `length` is writable and has room for one more. */
+GLECMA_INTERNAL_API bool glecma_array_pushes_plainly(const GLECMA_Agent * agent, GLECMA_Value array, uint32_t * out_length);
+
+/** @brief The element of an array ::glecma_object_fast_dense accepted, from storage: `*out_has` false for a hole, which
+ *  reads as `undefined`. False for an element a read would do more for (an accessor, a watched one). */
+GLECMA_INTERNAL_API bool glecma_array_dense_element(const GLECMA_Agent * agent, GLECMA_Value array, uint32_t index,
+    GLECMA_Value * out_value, bool * out_has);
+
+/** @brief The elements a plain array's storage runs to: its `length`, for one built by appending. */
+GLECMA_INTERNAL_API uint32_t glecma_array_length_now(const GLECMA_Agent * agent, GLECMA_Value array);
+
+/** @brief Takes away again the elements a plain array was given past `length`, and sets `length` back: what undoes a run of
+ *  appends to an array nothing else has seen. No allocation. */
+GLECMA_INTERNAL_API void glecma_array_drop_appended(GLECMA_Agent * agent, GLECMA_Handle array, uint32_t length);
+
 /** @brief Whether the value is an array nothing watches, of an agent that takes fast paths: an element its vector has is
  *  then read by [[Get]] and written by [[Set]] with nothing else asked. */
 GLECMA_INTERNAL_API bool glecma_array_is_plain(const GLECMA_Agent * agent, GLECMA_Value v);

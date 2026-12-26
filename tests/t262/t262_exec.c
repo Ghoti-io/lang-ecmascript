@@ -165,7 +165,12 @@ static bool world_open(World * w, GRCORE_Group * group, bool may_block) {
     return false;
   }
   grheap_options_destroy(h);
-  return glecma_agent_attach(w->ctx, NULL, &w->agent) == GLECMA_OK;
+  if (glecma_agent_attach(w->ctx, NULL, &w->agent) != GLECMA_OK) {
+    return false;
+  }
+  // GLECMA_TEST_SLOW runs every test with the fast paths off, so that the same ledger holds both ways.
+  glecma_agent_set_slow_paths_only(w->agent, getenv("GLECMA_TEST_SLOW") != NULL);
+  return true;
 }
 
 static void world_close(World * w) {

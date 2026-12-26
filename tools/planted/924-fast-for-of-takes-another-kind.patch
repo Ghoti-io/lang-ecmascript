@@ -1,0 +1,11 @@
+--- a/src/interp/fastops.inc
++++ b/src/interp/fastops.inc
+@@ -372,7 +372,7 @@
+   if (!glecma_islot_get(agent, iterator, GLECMA_ISLOT_ITERATED_OBJECT, &array) ||
+       !glecma_islot_get(agent, iterator, GLECMA_ISLOT_ITERATOR_KIND, &kind) ||
+       !glecma_islot_get(agent, iterator, GLECMA_ISLOT_ITERATOR_NEXT_INDEX, &index) ||
+-      !glecma_value_is_number(kind) || glecma_number_value(kind) != 1.0 || !glecma_value_is_number(index)) {
++      !glecma_value_is_number(kind) || !glecma_value_is_number(index)) {
+     return false;
+   }
+   const double at = glecma_number_value(index);

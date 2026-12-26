@@ -247,6 +247,21 @@ bool glecma_value_is_array(const GLECMA_Agent * agent, GLECMA_Value v) {
   return glecma_value_is_object(v) && glecma_methods_of(agent, v) == &array_methods;
 }
 
+bool glecma_array_fast_at(const GLECMA_Agent * agent, GLECMA_Value array, uint32_t index, GLECMA_Value * out_value,
+    bool * out_past_end) {
+  if (!glecma_array_is_plain(agent, array)) {
+    return false;
+  }
+  GLECMA_Value length = GLECMA_UNDEFINED;
+  bool writable = false;
+  if (!glecma_object_own_data(agent, array, glecma_atom_peek_latin1(agent, (const uint8_t *)"length", 6), &length,
+          &writable) || !glecma_value_is_number(length)) {
+    return false;
+  }
+  *out_past_end = (double)index >= glecma_number_value(length);
+  return *out_past_end || glecma_object_fast_get(agent, array, glecma_key_of_index(index), out_value);
+}
+
 bool glecma_array_is_plain(const GLECMA_Agent * agent, GLECMA_Value v) {
   return !agent->slow_paths_only && glecma_value_is_array(agent, v) &&
       (glecma_shape_of_object(v)->flags & GLECMA_SHAPE_WATCH_MASK) == 0;
@@ -406,4 +421,44 @@ GLECMA_Result glecma_array_fast_pop(GLECMA_Agent * agent, GLECMA_Handle array, b
     glecma_object_store_own_data(agent, a, k, glecma_number((double)(length - 1u)));
   }
   return r;
+}
+
+uint32_t glecma_array_length_now(const GLECMA_Agent * agent, GLECMA_Value array) {
+  (void)agent;
+  return glecma_elements_stats(array).length;
+}
+
+void glecma_array_drop_appended(GLECMA_Agent * agent, GLECMA_Handle array, uint32_t length) {
+  const GLECMA_Value a = glecma_hv(agent, array);
+  for (uint32_t i = glecma_elements_stats(a).length; i > length; i--) {
+    const GLECMA_ElementFound f = glecma_elements_find(agent, a, i - 1u);
+    if (f.found) {
+      glecma_elements_remove(agent, a, &f);
+    }
+  }
+  glecma_object_store_own_data(agent, a, glecma_atom_peek_latin1(agent, (const uint8_t *)"length", 6),
+      glecma_number((double)length));
+}
+
+bool glecma_array_dense_element(const GLECMA_Agent * agent, GLECMA_Value array, uint32_t index, GLECMA_Value * out_value,
+    bool * out_has) {
+  const GLECMA_ElementFound f = glecma_elements_find(agent, array, index);
+  if (f.found && (glecma_info_kind(f.info) != GLECMA_PROP_DATA || glecma_info_watch(f.info) != 0)) {
+    return false;
+  }
+  *out_has = f.found;
+  *out_value = f.found ? glecma_elements_value(array, &f) : GLECMA_UNDEFINED;
+  return true;
+}
+
+bool glecma_array_pushes_plainly(const GLECMA_Agent * agent, GLECMA_Value array, uint32_t * out_length) {
+  GLECMA_Value length = GLECMA_UNDEFINED;
+  bool writable = false;
+  if (!glecma_array_is_plain(agent, array) ||
+      !glecma_object_own_data(agent, array, glecma_atom_peek_latin1(agent, (const uint8_t *)"length", 6), &length,
+          &writable) || !writable || !glecma_value_is_number(length) || glecma_number_value(length) >= 4294967295.0) {
+    return false;
+  }
+  *out_length = (uint32_t)glecma_number_value(length);
+  return true;
 }

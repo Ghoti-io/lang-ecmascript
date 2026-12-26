@@ -199,7 +199,7 @@ GLECMA_FUNCTION(OBJECT_IS_FROZEN, O, DATA, UNIT, OBJECT, "isFrozen", "isFrozen",
 GLECMA_FUNCTION(OBJECT_IS_SEALED, O, DATA, UNIT, OBJECT, "isSealed", "isSealed", 1, WC,
     builtin_object_test_integrity, NONE, 1, NONE, YES, NULL, NULL)
 GLECMA_FUNCTION(OBJECT_KEYS, O, DATA, UNIT, OBJECT, "keys", "keys", 1, WC,
-    builtin_object_enumerate, NONE, 0, NONE, YES, NULL, NULL)
+    builtin_object_enumerate, NONE, 0, fast_object_keys, YES, NULL, NULL)
 GLECMA_FUNCTION(OBJECT_ENTRIES, O, DATA, UNIT, OBJECT, "entries", "entries", 1, WC,
     builtin_object_enumerate, NONE, 2, NONE, YES, NULL, NULL)
 GLECMA_FUNCTION(OBJECT_FROM_ENTRIES, O, DATA, UNIT, OBJECT, "fromEntries", "fromEntries", 1, WC,
@@ -362,9 +362,9 @@ GLECMA_FUNCTION(ARRAY_PROTOTYPE_SORT, A, DATA, UNIT, ARRAY_PROTOTYPE, "sort", "s
 GLECMA_FUNCTION(ARRAY_PROTOTYPE_SPLICE, A, DATA, UNIT, ARRAY_PROTOTYPE, "splice", "splice", 2, WC,
     builtin_array_splice, NONE, 0, NONE, NO, NULL, NULL)
 GLECMA_FUNCTION(ARRAY_PROTOTYPE_INCLUDES, A, DATA, UNIT, ARRAY_PROTOTYPE, "includes", "includes", 1, WC,
-    builtin_array_includes, NONE, 0, NONE, YES, NULL, NULL)
+    builtin_array_includes, NONE, 0, fast_array_includes, YES, NULL, NULL)
 GLECMA_FUNCTION(ARRAY_PROTOTYPE_INDEX_OF, A, DATA, UNIT, ARRAY_PROTOTYPE, "indexOf", "indexOf", 1, WC,
-    builtin_array_index_of, NONE, 0, NONE, YES, NULL, NULL)
+    builtin_array_index_of, NONE, 0, fast_array_index_of, YES, NULL, NULL)
 GLECMA_FUNCTION(ARRAY_PROTOTYPE_JOIN, A, DATA, UNIT, ARRAY_PROTOTYPE, "join", "join", 1, WC,
     builtin_array_join, NONE, 0, NONE, YES, NULL, NULL)
 GLECMA_FUNCTION(ARRAY_PROTOTYPE_KEYS, A, DATA, UNIT, ARRAY_PROTOTYPE, "keys", "keys", 0, WC,
