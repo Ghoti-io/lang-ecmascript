@@ -26,6 +26,7 @@
 
 #include "object/function.h"
 #include "agent/agent_internal.h"
+#include "key/key.h"
 #include "realm/realm.h"
 #include "unit/frame.h"
 #include "unit/records.h"
@@ -234,6 +235,39 @@ TEST(UnitRecords, AStringConstantIsMadeOnceAndKept) {
   EXPECT_EQ(get(a, first), get(a, second));
   EXPECT_EQ(string_of(get(a, first)), "materialized");
   EXPECT_EQ(glecma_unit_record_string(a, r, 1, &second, nullptr), GLECMA_ERR_INVALID);
+}
+
+TEST(UnitRecords, ANameIsKeptAcrossCollectionsUntilTheRecordIsFlushed) {
+  Asm s;
+  std::vector<uint16_t> text = u16("aNameNothingElseSpells");
+  uint32_t index = s.name("aNameNothingElseSpells");
+  GLECMA_Unit * u = unit_of(s);
+  // Under torture an object nothing traces is moved from or poisoned at the next
+  // collection, so a record that did not trace its names would be caught.
+  WorldConfig config;
+  config.torture = 1;
+  World w(config);
+  Scope scope(w.agent);
+  GLECMA_Agent * a = w.agent;
+  GLECMA_Handle r = bind_record(a, make_realm(a), identity_of(u), 0);
+  ASSERT_EQ(glecma_unit_record_install(a, r, u, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_unit_record_name(a, get(a, r), u, index), GLECMA_UNDEFINED) << "nothing until first used";
+  {
+    Scope inner(a);
+    GLECMA_Handle atom = GLECMA_NO_HANDLE;
+    ASSERT_EQ(glecma_atom_from_utf16(a, text.data(), text.size(), &atom, nullptr), GLECMA_OK);
+    glecma_unit_record_keep_name(a, get(a, r), u, index, get(a, atom));
+    glecma_unit_record_keep_name(a, get(a, r), u, index + 1000u, get(a, atom));  // no such name: nothing
+  }
+  collect(w);
+  collect(w);
+  const GLECMA_Value kept = glecma_unit_record_name(a, get(a, r), u, index);
+  ASSERT_NE(kept, GLECMA_UNDEFINED);
+  EXPECT_EQ(string_of(kept), "aNameNothingElseSpells");
+  EXPECT_EQ(glecma_unit_record_name(a, get(a, r), u, index + 1000u), GLECMA_UNDEFINED);
+  EXPECT_EQ(glecma_unit_record_name(a, get(a, r), nullptr, index), GLECMA_UNDEFINED) << "not the installed unit";
+  ASSERT_EQ(glecma_unit_record_flush(a, r, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_unit_record_name(a, get(a, r), u, index), GLECMA_UNDEFINED);
 }
 
 TEST(UnitRecords, AFeedbackSlotKeepsNothingAliveAndHasItsFailedBit) {

@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -2871,7 +2871,7 @@
+   GLECMA_Agent * agent = r->agent;
+   if (!agent->slow_paths_only) {
+     const GLECMA_Value kept =
+-        glecma_unit_record_name(agent, (GLECMA_Value)r->S[GLECMA_FRAME_UNIT_RECORD], r->unit, name);
++        glecma_unit_record_name(agent, (GLECMA_Value)r->S[GLECMA_FRAME_UNIT_RECORD], r->unit, name == 0 ? 0 : name - 1u);
+     if (!glecma_value_is_undefined(kept)) {
+       return glecma_handle_new(agent, kept, out, NULL);
+     }

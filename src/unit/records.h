@@ -104,7 +104,22 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_unit_record_find(GLECMA_Agent * agent, 
 GLECMA_INTERNAL_API GLECMA_Result glecma_unit_record_install(GLECMA_Agent * agent, GLECMA_Handle record,
     GLECMA_Unit * unit, GLECMA_Failure * failure);
 
-/** @brief Releases the record's unit, constants and feedback; the record and
+/**
+ * @brief The key a record keeps for name `index` of `unit`, or undefined: none
+ *   kept yet, or a record that does not have this unit installed.
+ *
+ * Not an inline cache: it holds nothing about any object, only the atom the
+ * name's text is interned as. It neither allocates nor collects.
+ */
+GLECMA_INTERNAL_API GLECMA_Value glecma_unit_record_name(const GLECMA_Agent * agent, GLECMA_Value record,
+    const GLECMA_Unit * unit, uint32_t index);
+
+/** @brief Keeps `key`, the atom of name `index` of `unit`, in the record that has
+ *  the unit installed; nothing for another. Neither allocates nor collects. */
+GLECMA_INTERNAL_API void glecma_unit_record_keep_name(GLECMA_Agent * agent, GLECMA_Value record,
+    const GLECMA_Unit * unit, uint32_t index, GLECMA_Value key);
+
+/** @brief Releases the record's unit, constants, names and feedback; the record and
  *  its number stay. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_unit_record_flush(GLECMA_Agent * agent, GLECMA_Handle record,
     GLECMA_Failure * failure);

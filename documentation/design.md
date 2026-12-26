@@ -4235,8 +4235,10 @@ minor collection scans no list of loaded code.
   first call), numbered there from one counter per context, and can exist
   with no unit: before a compile and after its bytecode is dropped, keeping
   its number. It holds the counted reference to the unit, the materialized
-  string constants, the feedback slots (weak, with a failed-speculation bit
-  each), the instruction-stream pointer, and, laid out but unused, the
+  string constants, the atoms of the unit's names (filled as each is first
+  used, so that a property or global name is interned once; a table of names,
+  holding nothing about any object), the feedback slots (weak, with a
+  failed-speculation bit each), the instruction-stream pointer, and, laid out but unused, the
   compiled-code entry, the call and back-edge counters and coverage.
 - A heap image keeps a record and its number and not its unit.
 - An **evaluation record** is one evaluation of one parse. It holds the

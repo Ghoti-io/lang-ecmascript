@@ -1,0 +1,10 @@
+--- a/src/unit/records.c
++++ b/src/unit/records.c
+@@ -78,7 +78,6 @@
+ static void record_trace(GRHEAP_Tracer * tracer, void * payload) {
+   UnitRecord * r = payload;
+   grheap_trace_word(tracer, &r->constants);
+-  grheap_trace_word(tracer, &r->names);
+   grheap_trace_word(tracer, &r->feedback);
+   grheap_trace_word(tracer, &r->coverage);
+ }

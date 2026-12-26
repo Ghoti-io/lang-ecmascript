@@ -51,6 +51,7 @@ typedef struct {
   GRCORE_Code * entry;
   const uint8_t * instructions;
   GLECMA_Value constants; ///< A slot array, a slot per constant, or undefined.
+  GLECMA_Value names;     ///< A slot array, a slot per name of the unit, undefined until the name is first used; or undefined.
   GLECMA_Value feedback;  ///< A feedback object, or undefined.
   GLECMA_Value coverage;  ///< Reserved: undefined.
 } UnitRecord;
@@ -77,6 +78,7 @@ static void table_trace(GRHEAP_Tracer * tracer, void * payload) {
 static void record_trace(GRHEAP_Tracer * tracer, void * payload) {
   UnitRecord * r = payload;
   grheap_trace_word(tracer, &r->constants);
+  grheap_trace_word(tracer, &r->names);
   grheap_trace_word(tracer, &r->feedback);
   grheap_trace_word(tracer, &r->coverage);
 }
@@ -406,6 +408,7 @@ static GLECMA_Result bind_in_scope(GLECMA_Agent * agent, GLECMA_Handle realm, co
   record->ordinal = ordinal;
   memcpy(record->identity, identity, GLECMA_IDENTITY_SIZE);
   glecma_store(agent, record, &record->constants, GLECMA_UNDEFINED);
+  glecma_store(agent, record, &record->names, GLECMA_UNDEFINED);
   glecma_store(agent, record, &record->feedback, GLECMA_UNDEFINED);
   glecma_store(agent, record, &record->coverage, GLECMA_UNDEFINED);
   // Numbered last: nothing above that can fail has used a number.
@@ -435,8 +438,12 @@ GLECMA_Result glecma_unit_record_bind(GLECMA_Agent * agent, GLECMA_Handle realm,
 
 static GLECMA_Result install_in_scope(GLECMA_Agent * agent, GLECMA_Handle handle, GLECMA_Unit * unit,
     GLECMA_Failure * failure) {
-  GLECMA_Handle constants, feedback;
+  GLECMA_Handle constants, names, feedback;
   GLECMA_Result r = glecma_slots_new(agent, unit->constant_count, &constants, failure);
+  if (r != GLECMA_OK) {
+    return r;
+  }
+  r = glecma_slots_new(agent, unit->name_count, &names, failure);
   if (r != GLECMA_OK) {
     return r;
   }
@@ -450,6 +457,7 @@ static GLECMA_Result install_in_scope(GLECMA_Agent * agent, GLECMA_Handle handle
   ((Feedback *)cell)->count = slots;
   UnitRecord * record = cell_of_type(agent, handle, &record_type);
   glecma_store(agent, record, &record->constants, glecma_hv(agent, constants));
+  glecma_store(agent, record, &record->names, glecma_hv(agent, names));
   glecma_store(agent, record, &record->feedback, glecma_hv(agent, feedback));
   GLECMA_Unit * old = record->unit;
   record->unit = glecma_unit_retain(unit);
@@ -483,6 +491,7 @@ GLECMA_Result glecma_unit_record_flush(GLECMA_Agent * agent, GLECMA_Handle handl
     return invalid(failure, "Not a unit record");
   }
   glecma_store(agent, record, &record->constants, GLECMA_UNDEFINED);
+  glecma_store(agent, record, &record->names, GLECMA_UNDEFINED);
   glecma_store(agent, record, &record->feedback, GLECMA_UNDEFINED);
   glecma_unit_release(record->unit);
   record->unit = NULL;
@@ -512,6 +521,43 @@ const GLECMA_Unit * glecma_unit_record_unit(const GLECMA_Agent * agent, GLECMA_V
     return NULL;
   }
   return ((const UnitRecord *)glecma_value_cell(record))->unit;
+}
+
+// The record's slot for name `index` of `unit`, or NULL: a record that is none,
+// one whose unit has been replaced or flushed, and one restored from an image
+// have no slot, and the caller interns the name each time.
+static GLECMA_Value * name_slot(const GLECMA_Agent * agent, GLECMA_Value record, const GLECMA_Unit * unit,
+    uint32_t index, void ** out_array) {
+  if (!glecma_value_is_object(record)) {
+    return NULL;
+  }
+  const UnitRecord * r = glecma_value_cell(record);
+  if (glecma_type_of(agent, r) != &record_type || r->unit != unit || glecma_value_is_undefined(r->names)) {
+    return NULL;
+  }
+  uint32_t length = 0;
+  GLECMA_Value * words = glecma_slots_value_words(r->names, &length);
+  if (index >= length) {
+    return NULL;
+  }
+  *out_array = glecma_value_cell(r->names);
+  return &words[index];
+}
+
+GLECMA_Value glecma_unit_record_name(const GLECMA_Agent * agent, GLECMA_Value record, const GLECMA_Unit * unit,
+    uint32_t index) {
+  void * array = NULL;
+  const GLECMA_Value * slot = name_slot(agent, record, unit, index, &array);
+  return slot != NULL ? *slot : GLECMA_UNDEFINED;
+}
+
+void glecma_unit_record_keep_name(GLECMA_Agent * agent, GLECMA_Value record, const GLECMA_Unit * unit,
+    uint32_t index, GLECMA_Value key) {
+  void * array = NULL;
+  GLECMA_Value * slot = name_slot(agent, record, unit, index, &array);
+  if (slot != NULL) {
+    glecma_store(agent, array, slot, key);
+  }
 }
 
 const uint8_t * glecma_unit_record_stream(const GLECMA_Agent * agent, GLECMA_Value record, const GLECMA_Unit * unit) {

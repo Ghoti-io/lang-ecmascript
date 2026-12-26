@@ -1,0 +1,12 @@
+--- a/src/unit/records.c
++++ b/src/unit/records.c
+@@ -556,7 +556,8 @@
+   void * array = NULL;
+   GLECMA_Value * slot = name_slot(agent, record, unit, index, &array);
+   if (slot != NULL) {
+-    glecma_store(agent, array, slot, key);
++    (void)slot;
++    (void)key;
+   }
+ }
+ 

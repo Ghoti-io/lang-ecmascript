@@ -2865,6 +2865,28 @@ static GLECMA_Result outcome_word(GLECMA_Agent * agent, GLECMA_Outcome * o, GLEC
   return glecma_done_value(agent, o, word, NULL);
 }
 
+/* The atom of one of the unit's names, in a new handle. The frame's unit record keeps it from the first use
+ * (glecma_unit_record_name), so that a name is interned once and not at every access. */
+static GLECMA_Result name_atom(Run * r, uint32_t name, GLECMA_Handle * out) {
+  GLECMA_Agent * agent = r->agent;
+  if (!agent->slow_paths_only) {
+    const GLECMA_Value kept =
+        glecma_unit_record_name(agent, (GLECMA_Value)r->S[GLECMA_FRAME_UNIT_RECORD], r->unit, name);
+    if (!glecma_value_is_undefined(kept)) {
+      return glecma_handle_new(agent, kept, out, NULL);
+    }
+  }
+  const GLECMA_UString * n = &r->unit->names[name];
+  const GLECMA_Result s = glecma_atom_from_utf16(agent, n->units, n->length, out, NULL);
+  // Interning can collect, which may have moved the frame's slots and the record.
+  r->S = grcore_stack_slots(r->stack, r->frame);
+  if (s == GLECMA_OK && !agent->slow_paths_only) {
+    glecma_unit_record_keep_name(agent, (GLECMA_Value)r->S[GLECMA_FRAME_UNIT_RECORD], r->unit, name,
+        glecma_hv(agent, *out));
+  }
+  return s;
+}
+
 static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Agent * agent = r->agent;
   uint64_t refusals_before = grcore_context_memory_refusals(r->context);
@@ -3007,8 +3029,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       }
     }
     if (s == GLECMA_OK) {
-      const GLECMA_UString * n = &r->unit->names[name];
-      s = glecma_atom_from_utf16(agent, n->units, n->length, &key, NULL);
+      s = name_atom(r, name, &key);
     }
     if (s == GLECMA_OK && !get) {
       s = glecma_handle_new(agent, SLOT(r, in->operands[2]), &h2, NULL);
@@ -3341,12 +3362,6 @@ static inline void refresh(Run * r) {
 }
 
 /* The atom of a name of the unit. */
-/* The atom of a name of the unit. */
-static GLECMA_Result name_atom(Run * r, uint32_t name, GLECMA_Handle * out) {
-  const GLECMA_UString * n = &r->unit->names[name];
-  return glecma_atom_from_utf16(r->agent, n->units, n->length, out, NULL);
-}
-
 /* A name as text for an error message; code units beyond ASCII read as '?'. */
 static void name_text(const Run * r, uint32_t name, char * out, size_t capacity) {
   const GLECMA_UString * n = &r->unit->names[name];

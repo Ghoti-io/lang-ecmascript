@@ -771,3 +771,6 @@
 905|types-are-searched-for|An object's type inside a run is searched for in the heap's spans|905-types-are-searched-for.patch|check-perf
 906|the-owner-is-asked-inside-a-run|The agent of a run is not remembered, so every operation inside it asks the context for its owner|906-the-owner-is-asked-inside-a-run.patch|check-perf
 907|types-are-read-under-an-instrument|An object's header is read in place with an instrument of the heap on|907-types-are-read-under-an-instrument.patch|test-quiet
+908|unit-names-are-not-kept|A unit record keeps none of its names, which are interned at every access|908-unit-names-are-not-kept.patch|check-perf
+909|unit-names-are-not-traced|A unit record does not trace the names it keeps|909-unit-names-are-not-traced.patch|test-quiet
+910|a-kept-name-is-read-for-another|The name a record keeps is read for the one after it|910-a-kept-name-is-read-for-another.patch|test-quiet
