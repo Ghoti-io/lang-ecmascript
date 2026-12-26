@@ -1347,3 +1347,32 @@ by `callgrind` for 1,000 iterations of the same loop, empty loop included (76.8 
 So a creation costs about 5.5 percent more instructions than before the two properties, where it was 10 percent; what
 is left is the two adds and the interning of their two names. In time, the best of three runs each on a loaded host was
 5,922 ns an iteration before, 6,688 with the properties, and 6,410 with both changes.
+
+### The interpreter's handle, type and name paths (before and after)
+
+Four changes: the unary operators over a Number answer from the frame's slots;
+a handle write and a type read inside a run stop calling into the heap and the
+context; a unit record keeps the atoms of its unit's names; and the poll reads
+the frame's slots once. Instructions are the speed gate's figures for an
+operation. Times are nanoseconds an iteration from `glecma-perf-run --time`
+over 200,000 iterations, the best of five runs of each build taken alternately
+on a host whose load stayed between 2.6 and 3.7; nothing gates them.
+
+| Case | instructions before | after | ns before | ns after |
+| --- | --- | --- | --- | --- |
+| array-append | 24,364 | 17,142 | 1,436 | 915 |
+| array-length | 15,927 | 9,173 | 958 | 464 |
+| array-read | 15,925 | 9,655 | 984 | 509 |
+| array-write | 16,656 | 9,951 | 1,042 | 536 |
+| call | 21,616 | 14,127 | 1,430 | 839 |
+| call-builtin | 26,996 | 16,234 | 1,729 | 927 |
+| for-of | 103,030 | 75,993 | 6,921 | 5,305 |
+| global-let-read | 8,162 | 4,751 | 479 | 242 |
+| global-let-write | 8,090 | 4,632 | 482 | 232 |
+| global-read | 11,846 | 6,864 | 730 | 372 |
+| global-write | 12,324 | 7,110 | 762 | 376 |
+| local-arithmetic | 9,109 | 4,126 | 485 | 195 |
+| loop | 2,425 | 1,275 | 128 | 67 |
+| property-read | 28,650 | 16,702 | 1,789 | 876 |
+| property-write | 29,909 | 17,274 | 1,844 | 923 |
+| string-method | 64,880 | 42,797 | 4,355 | 2,673 |
