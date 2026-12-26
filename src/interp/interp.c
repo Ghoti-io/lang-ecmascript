@@ -1103,9 +1103,12 @@ static Flow take_poll_flag(Run * r, GLECMA_PollKindTaken kind, uint32_t paused_f
   flush_fuel(r);
   count_segments(r);
   r->in->stats.polls[kind]++;
+  // The frame's identity is two raw words, read before the GC point: neither changes if the collection moves the
+  // stack, so the slots are looked up once, after the poll (verdict_flow).
+  const uint64_t number = r->S[GLECMA_FRAME_NUMBER];
+  const uint32_t at = cur_pc(r);
   gc_point(r->agent, GRHEAP_GC_POINT_ENGINE_POLL);
-  r->S = grcore_stack_slots(r->stack, r->frame);
-  GRCORE_Verdict verdict = grcore_stack_poll(r->context, (uint64_t)r->S[GLECMA_FRAME_NUMBER], cur_pc(r));
+  GRCORE_Verdict verdict = grcore_stack_poll(r->context, number, at);
   Flow f = verdict_flow(r, verdict);
   if (f == F_PAUSE) {
     r->S[GLECMA_FRAME_OPERATION] |= (uint64_t)paused_flag << 32;
@@ -4657,6 +4660,71 @@ static const char * typeof_name(const Run * r, GLECMA_Value v) {
   return typeof_name_for(r, v, true);
 }
 
+/* The unary operators over a value that needs no conversion, done on the registers: no handle scope, so the
+ * instruction cannot be refused memory or a handle. False, with nothing done, for anything else (a string, an object, a
+ * BigInt, a value `truthy` cannot judge), which takes `unary_op` from its beginning. */
+static inline bool unary_fast(Run * r, const GLECMA_Instruction * in) {
+  if (r->agent->slow_paths_only) {
+    return false;
+  }
+  const GLECMA_Value a = SLOT(r, in->operands[1]);
+  const uint32_t dst = (uint32_t)in->operands[0];
+  const uint32_t op = in->opcode;
+  if (op == GLECMA_OP_LogicalNot) {
+    bool known;
+    const bool t = truthy(r->agent, a, &known);
+    if (!known) {
+      return false;
+    }
+    SLOT(r, dst) = glecma_value_from_bool(!t);
+    return true;
+  }
+  if (op == GLECMA_OP_TypeOf || op == GLECMA_OP_ToString || op == GLECMA_OP_ToPropertyKey ||
+      !glecma_value_is_number(a)) {
+    return false;
+  }
+  if (glecma_value_is_int32(a)) {
+    const int32_t x = glecma_value_int32(a);
+    int32_t z = x;
+    switch (op) {
+    case GLECMA_OP_Negate:
+      if (x == 0 || x == INT32_MIN) {
+        goto number; // -0, and 2^31
+      }
+      z = -x;
+      break;
+    case GLECMA_OP_BitNot: z = ~x; break;
+    case GLECMA_OP_Increment:
+      if (x == INT32_MAX) {
+        goto number;
+      }
+      z = x + 1;
+      break;
+    case GLECMA_OP_Decrement:
+      if (x == INT32_MIN) {
+        goto number;
+      }
+      z = x - 1;
+      break;
+    default: break; // ToNumber, ToNumeric
+    }
+    SLOT(r, dst) = glecma_value_tagged(GLECMA_TAG_INT32, (uint32_t)z);
+    return true;
+  }
+number:;
+  const double x = glecma_number_value(a);
+  double z = x;
+  switch (op) {
+  case GLECMA_OP_Negate: z = -x; break;
+  case GLECMA_OP_BitNot: z = (double)(~to_int32(x)); break;
+  case GLECMA_OP_Increment: z = x + 1.0; break;
+  case GLECMA_OP_Decrement: z = x - 1.0; break;
+  default: break;
+  }
+  SLOT(r, dst) = glecma_number(z);
+  return true;
+}
+
 static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   GLECMA_Agent * agent = r->agent;
   uint64_t refusals_before = grcore_context_memory_refusals(r->context);
@@ -6435,6 +6503,9 @@ again:;
   case GLECMA_OP_LogicalNot: case GLECMA_OP_TypeOf: case GLECMA_OP_Negate: case GLECMA_OP_BitNot:
   case GLECMA_OP_Increment: case GLECMA_OP_Decrement: case GLECMA_OP_ToNumber: case GLECMA_OP_ToNumeric:
   case GLECMA_OP_ToString: case GLECMA_OP_ToPropertyKey:
+    if (unary_fast(r, &in)) {
+      break;
+    }
     return unary_op(r, &in, pc);
   case GLECMA_OP_RequireObjectCoercible:
   case GLECMA_OP_GetKeyed: case GLECMA_OP_SetKeyed: case GLECMA_OP_DefineKeyed: case GLECMA_OP_DeleteKeyed:

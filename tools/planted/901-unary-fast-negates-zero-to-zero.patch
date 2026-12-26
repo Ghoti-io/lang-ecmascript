@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -4688,7 +4688,7 @@
+     int32_t z = x;
+     switch (op) {
+     case GLECMA_OP_Negate:
+-      if (x == 0 || x == INT32_MIN) {
++      if (x == INT32_MIN) {
+         goto number; // -0, and 2^31
+       }
+       z = -x;

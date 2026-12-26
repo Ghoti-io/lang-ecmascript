@@ -1,10 +1,10 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -1080,6 +1080,7 @@
+@@ -1103,6 +1103,7 @@
    flush_fuel(r);
    count_segments(r);
    r->in->stats.polls[kind]++;
 +  glecma_clear_kept_objects(r->agent);
-   gc_point(r->agent, GRHEAP_GC_POINT_ENGINE_POLL);
-   r->S = grcore_stack_slots(r->stack, r->frame);
-   GRCORE_Verdict verdict = grcore_stack_poll(r->context, (uint64_t)r->S[GLECMA_FRAME_NUMBER], cur_pc(r));
+   // The frame's identity is two raw words, read before the GC point: neither changes if the collection moves the
+   // stack, so the slots are looked up once, after the poll (verdict_flow).
+   const uint64_t number = r->S[GLECMA_FRAME_NUMBER];

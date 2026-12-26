@@ -28,6 +28,7 @@
 // anything, or takes what it must decline, fails here by name.
 
 #include "../driver.h"
+#include "../script_machine.h"
 
 #include "object/elements.h"
 
@@ -571,6 +572,45 @@ TEST(FastPaths, AnotherThreadIsRefused) {
   EXPECT_EQ(got, GLECMA_ERR_INVALID);
   EXPECT_EQ(set, GLECMA_ERR_INVALID);
   EXPECT_EQ(has, GLECMA_ERR_INVALID);
+}
+
+// The unary operators over a value that needs no conversion are answered on the
+// registers. Every operand at an edge of int32 and of the doubles gives the same
+// text, the same fuel and the same number of instructions with the fast paths on
+// and off (the script calls no built-in, whose two paths run different code), and the values that need a double are the ones ECMA-262 names.
+TEST(FastPaths, UnaryOperatorsAgreeAtTheEdges) {
+  const char * source =
+      "function show(x) { return x === 0 && 1 / x < 0 ? '-0' : '' + x; }\n"
+      "function f(v) { var a = v; a++; var b = v; b--;\n"
+      "  return show(-v) + ' ' + show(~v) + ' ' + show(+v) + ' ' + show(a) + ' ' + show(b) + ' ' + !v + ' ' + !!v; }\n"
+      "var all = [0, -0, 1, -1, 2147483646, 2147483647, -2147483647, -2147483647 - 1, 2147483648, -2147483649,\n"
+      "  4294967295, 0.5, -0.5, NaN, Infinity, -Infinity, true, false, undefined, null, '', ' 12 ', 'x', {}];\n"
+      "var out = ''; for (var i = 0; i < all.length; i++) out += f(all[i]) + '\\n';\n"
+      "var big = 10n; big++; out += '' + big + ' ' + -big + ' ' + ~big + ' ' + !big + '\\n';\n"
+      "out;\n";
+  std::string text[2];
+  uint64_t fuel[2], instructions[2];
+  for (int slow = 0; slow < 2; slow++) {
+    Machine m;
+    glecma_agent_set_slow_paths_only(m.w.agent, slow != 0);
+    text[slow] = Eval(m, source);
+    fuel[slow] = glecma_interp_stats(m.w.agent).fuel_charged;
+    instructions[slow] = glecma_interp_stats(m.w.agent).instructions;
+  }
+  EXPECT_EQ(text[0], text[1]);
+  EXPECT_EQ(fuel[0], fuel[1]);
+  EXPECT_EQ(instructions[0], instructions[1]);
+  std::vector<std::string> lines;
+  std::istringstream in(text[0]);
+  for (std::string line; std::getline(in, line);) {
+    lines.push_back(line);
+  }
+  ASSERT_EQ(lines.size(), 25u) << text[0];
+  EXPECT_EQ(lines[0], "-0 -1 0 1 -1 true false");                                    // 0
+  EXPECT_EQ(lines[1], "0 -1 -0 1 -1 true false");                                    // -0
+  EXPECT_EQ(lines[5], "-2147483647 -2147483648 2147483647 2147483648 2147483646 false true");   // INT32_MAX
+  EXPECT_EQ(lines[7], "2147483648 2147483647 -2147483648 -2147483647 -2147483649 false true");  // INT32_MIN
+  EXPECT_EQ(lines[24], "11 -11 -12 false");
 }
 
 int main(int argc, char ** argv) {

@@ -4548,6 +4548,12 @@ delete; method and accessor definition with the `get ` and `set ` name prefixes;
 handler's restoration of the frame's environment (the throw's environment depth less the handler's, counted from the
 unit's scope ranges).
 
+A unary operator over a value that needs no conversion (`Negate`, `BitNot`, `Increment`, `Decrement`, `ToNumber` and
+`ToNumeric` of a Number, and `LogicalNot` of anything whose truth is read from the value alone) is answered on the frame's
+slots: no handle scope and no handle, so no cap or refused allocation reaches it, and the fuel, the polls and the result
+are those of the general path, which `glecma_agent_set_slow_paths_only` takes instead. An int32 stays an int32 where the
+result is one; `-0`, 2^31 and -2^31 - 1 are made as doubles.
+
 The C fast paths of ToPrimitive, ToString, ToNumber, ToPropertyKey and the object-reading half of ToPropertyDescriptor
 (`src/interp/convert.c`) complete the conversion or decline before anything observable has happened: a string, number,
 boolean, null, undefined or symbol operand is converted; an object operand, or an accessor on the descriptor object,

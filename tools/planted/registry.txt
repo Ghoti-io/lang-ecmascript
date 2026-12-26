@@ -763,3 +763,6 @@
 805|holder-without-an-expression|The generator of the built-ins differential has no expression for the prototype of a Set's iterator, which is built|805-holder-without-an-expression.patch|check-node-selftest
 806|function-no-case-calls|No case of the strings differential calls padEnd, and nothing says why|806-function-no-case-calls.patch|check-node-selftest
 807|difference-row-of-a-chance-program|A program's id in the built-ins differential is of its whole text, so a property built elsewhere leaves the table's rows naming nothing|807-difference-row-of-a-chance-program.patch|check-node-selftest
+900|unary-fast-increments-past-int32|The unary fast path increments the largest int32 in int32|900-unary-fast-increments-past-int32.patch|test-quiet
+901|unary-fast-negates-zero-to-zero|The unary fast path negates the int32 zero to zero, not to -0|901-unary-fast-negates-zero-to-zero.patch|test-quiet
+902|unary-fast-path-is-off|The unary operators over a number take the handle scope again|902-unary-fast-path-is-off.patch|check-perf

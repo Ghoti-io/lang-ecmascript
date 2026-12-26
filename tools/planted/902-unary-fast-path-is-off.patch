@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -6503,7 +6503,7 @@
+   case GLECMA_OP_LogicalNot: case GLECMA_OP_TypeOf: case GLECMA_OP_Negate: case GLECMA_OP_BitNot:
+   case GLECMA_OP_Increment: case GLECMA_OP_Decrement: case GLECMA_OP_ToNumber: case GLECMA_OP_ToNumeric:
+   case GLECMA_OP_ToString: case GLECMA_OP_ToPropertyKey:
+-    if (unary_fast(r, &in)) {
++    if (false && unary_fast(r, &in)) {
+       break;
+     }
+     return unary_op(r, &in, pc);
