@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -162,7 +162,7 @@
+     return glecma_kernel_throw(call, GLECMA_ERROR_CODE_REGEXP_SYNTAX, error->message);
+   case GRX_ERR_LIMIT:
+     // A request voted to stop, or a cap of the engine's was met.
+-    return error->diag == GRX_DIAG_COMPILE_STOPPED ? GLECMA_KSTATUS_UNWIND : too_large(call, error->message);
++    return error->diag == GRX_DIAG_COMPILE_STOPPED ? GLECMA_KSTATUS_UNWIND : refused(call, GLECMA_ERR_OOM);
+   case GRX_ERR_OOM:
+     return refused(call, glecma_agent_alloc_failed(call->agent->context, refusals, NULL));
+   default:

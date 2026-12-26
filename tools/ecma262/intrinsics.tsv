@@ -81,8 +81,8 @@
 %RangeError%	RANGE_ERROR	table	-	M2
 %ReferenceError%	REFERENCE_ERROR	table	-	M2
 %Reflect%	REFLECT	table	-	M4 s3 done
-%RegExp%	REG_EXP	table	-	M4 s10
-%RegExpStringIteratorPrototype%	REG_EXP_STRING_ITERATOR_PROTOTYPE	table	-	M4 s10
+%RegExp%	REG_EXP	table	-	M4 s10 done
+%RegExpStringIteratorPrototype%	REG_EXP_STRING_ITERATOR_PROTOTYPE	table	-	M4 s10 done
 %Set%	SET	table	-	M4 s9 done
 %SetIteratorPrototype%	SET_ITERATOR_PROTOTYPE	table	-	M4 s9 done
 %SharedArrayBuffer%	SHARED_ARRAY_BUFFER	table	-	M4 s13 done
@@ -125,7 +125,7 @@
 %Promise.prototype%	PROMISE_PROTOTYPE	named	-	M2
 %RangeError.prototype%	RANGE_ERROR_PROTOTYPE	named	-	M2
 %ReferenceError.prototype%	REFERENCE_ERROR_PROTOTYPE	named	-	M2
-%RegExp.prototype%	REG_EXP_PROTOTYPE	named	-	M4 s10
+%RegExp.prototype%	REG_EXP_PROTOTYPE	named	-	M4 s10 done
 %Set.prototype%	SET_PROTOTYPE	named	-	M4 s9 done
 %SharedArrayBuffer.prototype%	SHARED_ARRAY_BUFFER_PROTOTYPE	named	-	M4 s13 done
 %String.prototype%	STRING_PROTOTYPE	named	-	M2

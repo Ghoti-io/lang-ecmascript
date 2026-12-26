@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -508,7 +508,7 @@
+   const GRX_TextView subject = {bytes != NULL ? (const void *)bytes : (const void *)glecma_string_value_utf16(m->subject),
+       glecma_string_value_length(m->subject), bytes != NULL ? GRX_TEXT_LATIN1 : GRX_TEXT_UTF16};
+   const uint64_t refusals = grcore_context_memory_refusals(agent->context);
+-  const GRX_Result g = grx_run_step(m->run, &subject, REGEXP_STEP, found);
++  const GRX_Result g = grx_run_step(m->run, &subject, UINT32_MAX, found);
+   if (g != GRX_OK) {
+     // A run that failed repeats its failure, so it is dropped, and the retry searches from the start with another.
+     grx_run_destroy(m->run);

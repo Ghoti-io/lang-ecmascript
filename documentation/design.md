@@ -100,7 +100,7 @@ documentation and tested as a choice.
 | Benchmark harness | `bench/`, `benchmarks.md` | `make bench`, a smoke run and an empty-`bench/` gate in `make test`, a calibration case, and the decoder, tokenizer, parser, tree destruction, module and function re-parse cases over small seed files and, in `bench_corpus.c`, over the real-world corpus with each case's peak memory; no budget is asserted, and the first figures are in the history |
 | Real-world corpus | `tools/corpus/`, `tools/check-corpus.py`, `bench/bench_corpus.c` | Eighteen files of twelve packages fetched by hash and never committed; `check-corpus` parses each as its goal, in both encodings and with both builders, and reads every function again (see "The real-world corpus") |
 | Node differential | `tools/check-node-differential.py`, `tools/node-oracle/`, `tools/gen-programs.py`, `tests/data-node-differences.tsv` | The accept/refuse decision compared with a pinned Node over test262, the corpus, the fuzz seeds and generated programs, every disagreement classified (see "The Node differential") |
-| Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/timing/timing_hostile.cpp`, `tests/hostile_sweeps.h`, `tests/fuzz/` | The doubling (memory in `make test`, time in `make test-timing`), depth (`make test-timing`), limit, allocation-failure and thread sweeps, and eight fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
+| Hostile-input tests | `tests/unit/test_hostile.cpp`, `tests/timing/timing_hostile.cpp`, `tests/hostile_sweeps.h`, `tests/fuzz/` | The doubling (memory in `make test`, time in `make test-timing`), depth (`make test-timing`), limit, allocation-failure and thread sweeps, and ten fuzz harnesses with a dictionary and a campaign target (see "Hostile input" and "Fuzzing") |
 | Planted defects | `tools/planted/`, `tools/check-planted.sh` | The registry of defects each gate must be seen to fail on, and the target that applies each to a scratch tree; a planted tree must build before a test-running gate's failure counts, and a test binary that runs past its limit (600 s for a plant) is reported as caught by the limit. `make check-planted-patches`, part of `make test`, builds nothing: it fails when a registered patch no longer applies or the registry and the patch files disagree, and its selftest plants each disagreement |
 | Test runner | `tools/run-gtest-full.sh` | Runs one whole test binary for a gate: no inherited selection, no zero-test or all-skipped pass, and a time limit per binary (`GTEST_FULL_TIMEOUT`, 1800 s, a torture arm included, whose long suites are cut into shards; 14,400 under Valgrind) past which the binary is stopped and the gate fails with a `TIMEOUT` line; `make check-gtest-full` plants each failure, a hang included |
 | test262 gate | `tools/check-test262.py`, `tests/t262/`, `tools/test262/` | The pinned corpus, fetched and checked against a list of checksums; the classification and tag tables; the parse score in `make test` with a pending ledger (see "test262") |
@@ -1143,11 +1143,12 @@ corpus joins the gate when it is pinned.
 The pattern and flags of a literal are an early error unless `regex`'s
 ECMAScript front end accepts them (`src/parse/regexp.c`). Only the front end
 runs: the pattern is parsed and released, never compiled. The pattern is
-handed over as the UTF-8 of the source's code points, a lone surrogate (which
-a UTF-16 source can hold) as WTF-8 under regex's option for it; `g` and `y`,
-which are not pattern options, are counted here (a repeat is an error) and
-left out of the flags regex reads, which answers for the rest of the alphabet,
-a repeat and `u` with `v`. The check reads the source, never a node, so a
+handed over as its UTF-16 code units (the source's own when it is UTF-16, a
+copy made from its bytes when it is UTF-8), which is what the edition reads: a
+pattern without `u` or `v` is a sequence of code units, and under them of code
+points, a lone surrogate being one. The flags are checked by the one function a
+compile at run time uses (`src/regexp/program.c`): each of `dgimsuvy` at most
+once, and `u` not with `v`. The check reads the source, never a node, so a
 literal inside a function body that the checking builder did not build is
 validated exactly as a built one is.
 
@@ -1155,16 +1156,11 @@ validated exactly as a built one is.
 `unicode`, `regex` and this library report 17.0.0, and `make
 check-data-versions` fails when any of the three differs (it asks the built
 libraries, not their pin files; the suite's pin check compares the files).
-*They do not share an edition or a test262 pin:* regex's ECMAScript front end
-is written against the 16th edition (ES2025) and its own test262 commit, this
-library against the 17th and its own. The 17th edition's pattern clauses
-(22.2) were compared with the 16th's through the concordance and carry no
-syntax change, and every test262 regular expression literal in scope that this
-library's pin holds is refused or accepted as the edition says, which is the
-evidence that the two agree where they meet. The front end takes no edition
-argument yet, so none is passed (RX-12's edition argument is regex's, and the
-engine's feature set names no pattern-level feature to pass either: the
-registry of features is empty).
+*They share the edition and not the test262 pin:* the front end is given the
+17th edition and no pattern-level feature (the registry of features is empty),
+and regex measures itself against its own test262 commit. Every test262
+regular expression literal in scope that this library's pin holds is refused or
+accepted as the edition says.
 
 **Limits.** The pattern is bounded by the same caps as everything else. The
 front end's nesting (each group, and each alternation or class inside one,
@@ -1174,21 +1170,11 @@ syntax error. Its node count is charged to the parse's `nodes` cap and its
 pattern length is what the literal measures; its other limits are off, being
 bounded by the pattern's length. The front end recurses over the nesting, so
 a literal is validated only when the native stack has room for its deepest
-pattern: it took 114 KB for 255 levels of the worst of four shapes (groups,
-lookaheads, alternations, classes; GCC 16.2 `-O2`, a thread whose stack was
-found by bisection, which includes the thread's own base), and a literal keeps
-8 KiB and 1 KiB for each opening parenthesis or bracket in its pattern in
-reserve beyond the parser's own, so a thread that cannot hold it is refused
-with `native_stack_bytes` before the front end runs and never faults, and a
-small literal needs little.
-
-*A pattern without `u` or `v` is read as code units, and regex reads code
-points,* so the two are made to agree at the hand-over: every surrogate half
-written in such a pattern (a lone one, or half of an astral character) is
-passed as its `\uXXXX` escape, which regex reads as one unit. That orders a
-class range over the halves as the edition does (`[😀-😁]` is out of order
-without the flag, and refused) and carries a lone surrogate, which WTF-8 cannot
-without `u`. Under `u` and `v` the pattern goes as WTF-8 as it is written.
+pattern: regex states what a parse or a compile may use (32 KiB and 1.5 KiB a
+level of nesting), and that much, a level for each opening parenthesis or
+bracket of the pattern and at most 256, is kept in reserve beyond the parser's
+own, so a thread that cannot hold it is refused with `native_stack_bytes`
+before the front end runs and never faults.
 
 ### Recursive descent and the stack
 
@@ -1302,7 +1288,7 @@ say, and no host should lose it to the smallest one).
 
 ## Fuzzing
 
-Eight harnesses, five of them over source text: `tests/fuzz/fuzz_tokenizer.c`, `fuzz_source.c`, `fuzz_parser.c`,
+Ten harnesses, five of them over source text: `tests/fuzz/fuzz_tokenizer.c`, `fuzz_source.c`, `fuzz_parser.c`,
 `fuzz_goals.c` and `fuzz_alloc.c`, are libFuzzer targets (`make fuzz-tokenizer`
 and so on) and, with a replay driver, plain programs (`make fuzz-replay`) that
 run every file of the seed corpus through the same entry point. The replay
@@ -1359,7 +1345,7 @@ its end) are under the build directory and never the committed seeds; an
 input that crashed is a regression test once it is copied to
 `tests/fuzz/corpus/<harness>/` with its fix, and the campaign of a changed
 parser is run again from the start, because a campaign over a changed parser is
-not a campaign over the final one. `make -j8 fuzz-campaign` runs all eight side
+not a campaign over the final one. `make -j10 fuzz-campaign` runs all ten side
 by side. The floor for a milestone's close is eight hours per harness; a campaign of a day per
 harness, on the final commit, is a condition for the suite's first release to be
 decided, necessary and never sufficient, because the parser changes in later milestones.
@@ -1375,6 +1361,11 @@ those alone. The object harness is described with the object model.
 The JSON harness (`fuzz_json.c`) reads an input as a text, of units of eight bits or of sixteen, whole and in parts of one unit
 of work and of a few. A second reader, recursive and written from the grammar (`tests/json_model.h`), must agree on whether it is JSON and at which unit
 it is not, and the values of all three readings must be the same. `tests/fuzz/make-json-seeds.py` writes its seeds.
+
+The RegExp harness (`fuzz_regexp.c`) reads an input as flags, a pattern and a subject in code units, leaning on the characters a
+pattern is made of, and runs a script that compiles it at run time and asks every method for its answer. It runs twice, each time in
+a world of its own with a memory budget: whole, and paused by fuel again and again; two runs that finish must answer the same. Its
+seeds are written by `tests/fuzz/make-regexp-seeds.py`.
 
 ## Hostile input
 
@@ -1649,6 +1640,13 @@ It needs a container engine, so it is not in `make test`; its comparison is chec
 method over generated text, positions of every kind, templates and functions as replacements, and `localeCompare` in the root locale over pairs of
 words with a common beginning, from some thirty ranges of scripts and from unpaired surrogates. Every answer is the pinned Node's, whose ICU has the same version of
 Unicode and of CLDR's root table as `unicode` and `locale`; when one of them moves on, a difference has to be classified by the version.
+
+### The regular-expression differential
+
+`make check-node-regexp` (`tools/check-node-regexp.py`) makes random patterns, valid and not, over every flag, and compares what `exec`, `test`,
+`replace`, `split`, `match`, `matchAll` and `search` answer with the pinned Node, which interprets every pattern. Where the text and that
+engine differ (an empty match or a `lastIndex` between the halves of a pair, a group name inside a group of the same name), the case is not
+generated and a fixed case asserts both answers.
 
 ### The arrays differential
 
@@ -5121,7 +5119,7 @@ whatever the text and the pattern are, and which needs no table that grows with 
 
 **A pattern's symbol.** `match`, `matchAll`, `replace`, `replaceAll`, `search` and `split` ask a pattern for its method only when it is an
 object, as the 17th edition says; V8 13.6 still asks a primitive's prototype. A pattern that is not a regular expression is made one by `match`,
-`matchAll` and `search`, which end the run as work that is not built until RegExp is.
+`matchAll` and `search` (RegExpCreate, see "Regular expressions").
 
 **Unicode.** Normalization and case mapping are `unicode`'s, at the version `glecma_unicode_version` names; the identifier rules and the
 `regex` library read the same version, and `StringBuiltins.OneVersionOfUnicode` fails when they do not. Case mapping is the full one, without a language: a string can
@@ -5302,6 +5300,72 @@ values, which are strong; a state each; the chains of the unregister tokens; and
 - *An image* has no target that nothing else in it reaches, and no report says so. So the first use of a restored table looks at every record,
   makes the chains again and trusts neither them nor the counts; and a restored agent's first search looks at every registry.
 - *The host* may take the jobs instead (`enqueue_cleanup_job`, HostEnqueueFinalizationRegistryCleanupJob). A registry has one job at most until that has begun.
+
+## Regular expressions
+
+**A RegExp object** is an ordinary object with one own property, `lastIndex`, and an internal slot holding its record
+(`src/regexp/program.h`): the source, the flags as given and as bits, the program, the realm that made it and whether it was made for
+`%RegExp%` itself. `compile` puts a whole new record in place by one store, so a refusal leaves the object as it was.
+
+**The program** is what `regex` compiled: a cell of its own (`src/regexp/program.c`), shared by every object made from the same string with
+the same `i`, `m`, `s`, `u` and `v`; `d`, `g` and `y` do not reach it. What `regex` owns lives in the context's allocator and is freed
+by the cell's destroy hook.
+
+- *Its bytes are counted as memory held outside the heap*, after the cell is reachable, as `64 * instructions + 8 * units of the pattern`:
+  a figure of the program alone, so that when the collector runs, which decides what a weak reference answers, is the same on every
+  target.
+- *An image holds no program.* The snapshot writes the cell's two pointers as nothing, and the first use after a restore compiles it again
+  from the source the cell keeps.
+- *A literal* (clause 13.2.7.3) makes a new object each time it is evaluated, from the program its site made the first time. The unit's
+  record keeps that program strongly: dropped by a collection, the fuel of a loop would depend on when collections run.
+
+**Compiling** (`regexp_compile`) reads the pattern's own code units, copied first, since the compile asks the engine's poll as it works and a
+collection may move the string. The work reported is one unit a code unit of the pattern and `regex`'s own count. A pattern is refused
+with a RangeError, which the program can catch, when it is longer than `regexp_units` (2^20), has more groups than `regexp_groups` (32767),
+nests deeper than 256 or than the native stack left allows, or compiles to more than `regexp_program` instructions (2^22). What `regex`
+reports as a syntax error is a SyntaxError with its message.
+
+**`source`** escapes a solidus outside a class and writes a line terminator as its escape (clause 22.2.6.13.1), reading the string an
+interval at a time, since a literal's may be long.
+
+**A match** (`regexp_match`, clause 22.2.7.2) is `regex`'s own search over the subject's code units, sticky ones anchored at `lastIndex`. It is
+incremental: a call does at most 4096 units of `regex`'s work and reports them, and the loop around it is where a pause or a fuel scope
+takes hold. Its progress is a **match cell** that holds the search, the program and the subject; the subject's address is read at each
+call, since a string may move or change its form. The cell is allocated before the first step, so nothing is allocated after a step that
+found something. A search that runs out of memory is dropped and begun again, and the work it had reported is not reported twice. A run
+that did little work is kept on its program for the next match; one that did more is freed, since its stacks grow with its work. An image
+holds no run.
+
+With `u` or `v`, a `lastIndex` between the halves of a pair takes the character it belongs to; `index` and the matched substring begin at
+`lastIndex`, as the text has it. No limit of `regex` on steps, backtracking or memory is set: fuel and the context's memory budget end a
+search.
+
+**The methods that run script** (clause 22.2.6) are written in the builtins' dialect in the clause's order: `@@match`, `@@matchAll`,
+`@@replace`, `@@search`, `@@split` and the RegExp String Iterator, which `String.prototype.match`, `matchAll`, `search`, `replace`,
+`replaceAll` and `split` call. `GetSubstitution` for a RegExp is in the same dialect; the pieces of a replacement are joined once, at the end,
+with the string length limit held as they are collected.
+
+**The legacy static properties** (`RegExp.$1`, `input`, `lastMatch` and the rest, an extension a realm can be made without:
+`GLECMA_EXTENSION_REGEXP_LEGACY_STATICS`) read the match of the last successful RegExpBuiltinExec **in the realm that ran it**, whatever object
+it ran on: a subclass's match updates them, and one on another realm's object updates the running realm's, as V8, SpiderMonkey and
+JavaScriptCore do and unlike the proposal, which disables them. The match cell keeps its subject; a string is cut only when a getter asks.
+Only that realm's `%RegExp%` is a receiver of them, and with the extension on `compile` refuses an object of another realm or a subclass, as the
+proposal says.
+
+**`RegExp.escape`** is one polled kernel over the code points of the string, run once to measure and once to write.
+
+**The short cut of `exec` and `test`.** When the argument is a String, `lastIndex` is an own data property holding an integer from 0 to
+2^31 - 1 (writable, if the flags store it), and, for `test`, the object would run the realm's own `exec` (no `exec` of its own, the realm's
+`RegExp.prototype` as its prototype, and the `regexp_prototype_initial` cell standing), the call is done in C: one step of the search, the
+result built, and only then `lastIndex` and the legacy statics stored. A search that one step does not decide, and any refusal, declines with
+nothing a program can see changed; the fuel of the step is spent all the same. Three cells are kept for each realm:
+`regexp_prototype_initial`, `regexp_species` and `regexp_string_iterator_initial`.
+
+**Every match at once.** For an object with the realm's `RegExp.prototype` as it was made, nothing of its own that the clauses read, and a
+writable `lastIndex`, `@@match` with `g`, `@@replace` with `g` and `@@split` find their matches in one incremental kernel
+(`regexp_match_all`): no script can run between two of them. Split searches forward instead of trying each place with `y`, takes no match
+that begins at the end of the string, stops at its limit, and leaves the legacy statics as the clauses' own loop would. A `limit` that is
+an object, and an empty string, take the long way.
 
 ## Data blocks
 

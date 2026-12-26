@@ -152,6 +152,11 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_unit_record_feedback(GLECMA_Agent * age
 GLECMA_INTERNAL_API GLECMA_Result glecma_unit_record_set_feedback(GLECMA_Agent * agent, GLECMA_Handle record,
     uint32_t slot, GLECMA_Handle value, GLECMA_Failure * failure);
 /** @brief Whether speculation on the slot has failed; false out of range. */
+/** @brief The program the RegExp literal at feedback slot `slot` of the record (a word) made before, or undefined. Plain C. */
+GLECMA_INTERNAL_API GLECMA_Value glecma_unit_record_program(const GLECMA_Agent * agent, GLECMA_Value record, uint32_t slot);
+/** @brief Keeps `program` as the one of the literal at `slot`. A record with no unit keeps none. A GC point. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_unit_record_keep_program(GLECMA_Agent * agent, GLECMA_Handle record, uint32_t slot,
+    GLECMA_Handle program, GLECMA_Failure * failure);
 GLECMA_INTERNAL_API bool glecma_unit_record_speculation_failed(const GLECMA_Agent * agent,
     GLECMA_Handle record, uint32_t slot);
 /** @brief Sets the slot's failed-speculation bit. */

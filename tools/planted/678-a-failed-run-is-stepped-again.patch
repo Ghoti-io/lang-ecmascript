@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -511,8 +511,6 @@
+   const GRX_Result g = grx_run_step(m->run, &subject, REGEXP_STEP, found);
+   if (g != GRX_OK) {
+     // A run that failed repeats its failure, so it is dropped, and the retry searches from the start with another.
+-    grx_run_destroy(m->run);
+-    m->run = NULL;
+     return refused(call, g == GRX_ERR_OOM ? glecma_agent_alloc_failed(agent->context, refusals, NULL) : GLECMA_ERR_INTERNAL);
+   }
+   const uint64_t work = grx_run_work(m->run);

@@ -495,3 +495,19 @@ kernel json_kind	pure	reads its operand and makes one result
 kernel json_enter	fresh	a new link of a chain that nothing else holds yet
 kernel json_quote	pure	reads its operand and makes one result
 kernel json_plain	pure	makes the handles of two names, reads its operands and makes one result
+kernel regexp_compile	last	a program is stored only once regex has built it
+kernel regexp_alloc	fresh	writes only what it made itself, which nothing else holds yet
+kernel regexp_install	last	the record is made before the one store that gives it to the object
+kernel regexp_original	pure	reads the record and answers
+kernel regexp_flag	pure	reads the record and answers
+kernel regexp_source	pure	reads the source and makes a string
+kernel regexp_literal_keep	same	the same program kept again at the same place reads the same
+kernel regexp_match	resumes	the progress of the search is in the match cell
+kernel regexp_end	pure	reads the match cell and answers
+kernel regexp_build_result	fresh	writes only the result it made itself, which nothing else holds yet
+kernel regexp_matched	same	the same match stored again leaves the same statics
+kernel regexp_may_compile	pure	reads the record and answers
+kernel regexp_static	same	the same input stored again leaves the same statics
+kernel regexp_escape	pure	reads the string and makes another
+kernel regexp_pristine	same	makes at most the cell of the realm, which is found again
+kernel regexp_match_all	resumes	the progress is in the state array, from which it goes on

@@ -1,9 +1,7 @@
-diff --git b/src/parse/regexp.c a/src/parse/regexp.c
-index 941f0e2..dc89d1e 100644
---- b/src/parse/regexp.c
-+++ a/src/parse/regexp.c
-@@ -284,12 +284,9 @@ void parse_validate_regexp(Parser * p, const GLECMA_Token * literal) {
-     case GRX_ERR_OOM:
+--- a/src/parse/regexp.c
++++ b/src/parse/regexp.c
+@@ -238,12 +238,9 @@
+       }
        parser_fail_result(p, GLECMA_ERR_OOM);
      case GRX_ERR_UNSUPPORTED:
 -      // regex's ECMAScript dialect reads every pattern of the edition and

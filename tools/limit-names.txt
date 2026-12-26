@@ -15,3 +15,6 @@ slots
 handlers
 function_depth
 json_nesting
+regexp_units
+regexp_groups
+regexp_program

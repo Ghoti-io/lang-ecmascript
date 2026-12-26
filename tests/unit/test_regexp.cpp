@@ -169,6 +169,28 @@ TEST(RegexpLiterals, ALoneSurrogateInAPatternIsNotAnError) {
   EXPECT_EQ(Parse("x = /[\xf0\x9f\x98\x80-\xf0\x9f\x98\x81]/;").result, GLECMA_ERR_SYNTAX);
 }
 
+// The offset of a refusal is in the source's units, whatever units the pattern was read in: bytes for UTF-8, where a character
+// before the fault takes one to four bytes and one or two code units.
+TEST(RegexpLiterals, TheOffsetOfARefusalIsInTheSourcesUnits) {
+  const uint32_t r = GLECMA_RULE_REGEXP_PATTERN;
+  RunCases({
+    {"x = /\xc3\xa9[z-a]/;", r, 8},
+    {"x = /\xc3\xa9\xc3\xa9\xc3\xa9[z-a]/;", r, 12},
+    {"x = /\xf0\x9f\x98\x80\xf0\x9f\x98\x80[z-a]/u;", r, 14},
+    {"x = /\xf0\x9f\x98\x80\xf0\x9f\x98\x80[z-a]/;", r, 14},
+  });
+  const std::u16string text = u"x = /\u00e9\u00e9\u00e9[z-a]/;";
+  GLECMA_Source * source = nullptr;
+  ASSERT_EQ(glecma_source_create_utf16(reinterpret_cast<const uint16_t *>(text.data()), text.size(), nullptr, nullptr, nullptr,
+                &source), GLECMA_OK);
+  GLECMA_Tree * tree = nullptr;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  EXPECT_EQ(glecma_parse(source, nullptr, nullptr, &failure, &tree), GLECMA_ERR_SYNTAX);
+  EXPECT_EQ(failure.location.offset, 9u);
+  glecma_tree_destroy(tree);
+  glecma_source_release(source);
+}
+
 TEST(RegexpLiterals, APatternDeeperThanTheFrontEndAllowsIsALimitAndNeverAFault) {
   const std::string deep = "x = /" + std::string(300, '(') + "a" + std::string(300, ')') + "/;";
   auto parsed = Parse(deep);
@@ -191,7 +213,7 @@ TEST(RegexpLiterals, APatternDeeperThanTheFrontEndAllowsIsALimitAndNeverAFault) 
   EXPECT_EQ(tight.result, GLECMA_ERR_LIMIT);
   EXPECT_STREQ(tight.failure.limit, "native_stack_bytes");
   // A small literal needs little: the reserve is by the pattern's depth, not a flat sum.
-  limits.native_stack_bytes = 48 * 1024;
+  limits.native_stack_bytes = 64 * 1024; // regex's own figures: 32 KiB and 1.5 KiB a level
   EXPECT_EQ(Parse("x = /a+(b)/g;", false, 0, &limits).result, GLECMA_OK);
   // The literal's own nesting counts against the parse's.
   GLECMA_Limits few = GLECMA_LIMITS_INIT;

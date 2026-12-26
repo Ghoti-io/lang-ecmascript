@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -646,7 +646,7 @@
+     r = glecma_realm_regexp_species_cell(agent, realm, &cell, NULL);
+     pristine = r == GLECMA_OK && glecma_cell_value_valid(agent, word_of(call, cell));
+   }
+-  static const char * const names[] = {"exec", "flags", "hasIndices", "global", "ignoreCase", "multiline", "dotAll", "unicode",
++  static const char * const names[] = {"flags", "flags", "hasIndices", "global", "ignoreCase", "multiline", "dotAll", "unicode",
+       "unicodeSets", "sticky", "constructor", "lastIndex"};
+   for (size_t i = 0; r == GLECMA_OK && pristine && i < sizeof(names) / sizeof(names[0]); i++) {
+     GLECMA_Handle key;

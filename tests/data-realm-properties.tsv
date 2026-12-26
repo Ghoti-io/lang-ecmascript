@@ -58,6 +58,7 @@ P	GLOBAL	WeakSet	w-c	obj %WeakSet%
 P	GLOBAL	WeakRef	w-c	obj %WeakRef%
 P	GLOBAL	FinalizationRegistry	w-c	obj %FinalizationRegistry%
 P	GLOBAL	JSON	w-c	obj %JSON%
+P	GLOBAL	RegExp	w-c	obj %RegExp%
 OBJ	%AggregateError%	proto=%Error%	callable=1	ctor=1
 P	%AggregateError%	length	--c	num 2
 P	%AggregateError%	name	--c	str AggregateError
@@ -589,6 +590,55 @@ P	%Reflect%	preventExtensions	w-c	fn name=preventExtensions length=1 ctor=0
 P	%Reflect%	set	w-c	fn name=set length=3 ctor=0
 P	%Reflect%	setPrototypeOf	w-c	fn name=setPrototypeOf length=2 ctor=0
 P	%Reflect%	@@Symbol.toStringTag	--c	str Reflect
+OBJ	%RegExp%	proto=%Function.prototype%	callable=1	ctor=1
+P	%RegExp%	length	--c	num 2
+P	%RegExp%	name	--c	str RegExp
+P	%RegExp%	prototype	---	obj %RegExp.prototype%
+P	%RegExp%	escape	w-c	fn name=escape length=1 ctor=0
+P	%RegExp%	input	--c	accessor
+P	%RegExp%	$_	--c	accessor
+P	%RegExp%	lastMatch	--c	accessor
+P	%RegExp%	$&	--c	accessor
+P	%RegExp%	lastParen	--c	accessor
+P	%RegExp%	$+	--c	accessor
+P	%RegExp%	leftContext	--c	accessor
+P	%RegExp%	$`	--c	accessor
+P	%RegExp%	rightContext	--c	accessor
+P	%RegExp%	$'	--c	accessor
+P	%RegExp%	$1	--c	accessor
+P	%RegExp%	$2	--c	accessor
+P	%RegExp%	$3	--c	accessor
+P	%RegExp%	$4	--c	accessor
+P	%RegExp%	$5	--c	accessor
+P	%RegExp%	$6	--c	accessor
+P	%RegExp%	$7	--c	accessor
+P	%RegExp%	$8	--c	accessor
+P	%RegExp%	$9	--c	accessor
+P	%RegExp%	@@Symbol.species	--c	accessor
+OBJ	%RegExp.prototype%	proto=%Object.prototype%	callable=0	ctor=0
+P	%RegExp.prototype%	constructor	w-c	obj %RegExp%
+P	%RegExp.prototype%	compile	w-c	fn name=compile length=2 ctor=0
+P	%RegExp.prototype%	dotAll	--c	accessor
+P	%RegExp.prototype%	flags	--c	accessor
+P	%RegExp.prototype%	global	--c	accessor
+P	%RegExp.prototype%	hasIndices	--c	accessor
+P	%RegExp.prototype%	ignoreCase	--c	accessor
+P	%RegExp.prototype%	multiline	--c	accessor
+P	%RegExp.prototype%	source	--c	accessor
+P	%RegExp.prototype%	sticky	--c	accessor
+P	%RegExp.prototype%	unicode	--c	accessor
+P	%RegExp.prototype%	unicodeSets	--c	accessor
+P	%RegExp.prototype%	toString	w-c	fn name=toString length=0 ctor=0
+P	%RegExp.prototype%	exec	w-c	fn name=exec length=1 ctor=0
+P	%RegExp.prototype%	test	w-c	fn name=test length=1 ctor=0
+P	%RegExp.prototype%	@@Symbol.match	w-c	fn name=[Symbol.match] length=1 ctor=0
+P	%RegExp.prototype%	@@Symbol.matchAll	w-c	fn name=[Symbol.matchAll] length=1 ctor=0
+P	%RegExp.prototype%	@@Symbol.replace	w-c	fn name=[Symbol.replace] length=2 ctor=0
+P	%RegExp.prototype%	@@Symbol.search	w-c	fn name=[Symbol.search] length=1 ctor=0
+P	%RegExp.prototype%	@@Symbol.split	w-c	fn name=[Symbol.split] length=2 ctor=0
+OBJ	%RegExpStringIteratorPrototype%	proto=%Iterator.prototype%	callable=0	ctor=0
+P	%RegExpStringIteratorPrototype%	next	w-c	fn name=next length=0 ctor=0
+P	%RegExpStringIteratorPrototype%	@@Symbol.toStringTag	--c	str RegExp String Iterator
 OBJ	%Set%	proto=%Function.prototype%	callable=1	ctor=1
 P	%Set%	length	--c	num 0
 P	%Set%	name	--c	str Set

@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -664,7 +664,7 @@
+     if (r == GLECMA_OK) {
+       r = glecma_object_get_own_property(agent, call->args[0], key, &found, &d, NULL);
+     }
+-    pristine = r == GLECMA_OK && !found;
++    pristine = r == GLECMA_OK;
+   }
+   return r == GLECMA_OK ? done(call, glecma_value_from_bool(pristine)) : refused(call, r);
+ }

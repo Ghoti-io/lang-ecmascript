@@ -1,0 +1,10 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -518,7 +518,6 @@
+   const uint64_t work = grx_run_work(m->run);
+   if (work > m->charged) {
+     *spent += work - m->charged;
+-    m->charged = work;
+   }
+   if (*found == GRX_RUN_MATCHED) {
+     const GRX_Match * match = grx_run_match(m->run);

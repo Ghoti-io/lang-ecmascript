@@ -14,3 +14,12 @@ src/engine/debug.c breakable_locations glecma_scope_open	answered to the debugge
 src/engine/debug.c collect_unit glecma_unit_record_find	answered to the debugger as out of memory
 src/object/elements.c glecma_elements_add map_to_vector	the elements stay in the map, which holds them as well
 src/string/str.c concat_shared glecma_alloc	the text is not shared, and the general concatenation meets the refusal
+src/builtins/builtins.c fast_regexp glecma_key_from_latin1	the fast path declines with nothing done, and the general path meets the refusal
+src/builtins/builtins.c fast_regexp glecma_object_get_own_property	the fast path declines with nothing done, and the general path meets the refusal
+src/builtins/builtins.c regexp_exec_is_initial glecma_key_from_latin1	the fast path declines with nothing done, and the general path meets the refusal
+src/builtins/builtins.c regexp_exec_is_initial glecma_object_get_own_property	the fast path declines with nothing done, and the general path meets the refusal
+src/builtins/builtins.c regexp_exec_is_initial glecma_object_get_prototype	the fast path declines with nothing done, and the general path meets the refusal
+src/builtins/builtins.c regexp_exec_is_initial glecma_realm_current	the fast path declines with nothing done, and the general path meets the refusal
+src/builtins/builtins.c regexp_exec_is_initial glecma_realm_intrinsic	the fast path declines with nothing done, and the general path meets the refusal
+src/builtins/builtins.c regexp_exec_is_initial glecma_realm_regexp_prototype_cell	the fast path declines with nothing done, and the general path meets the refusal
+src/builtins/builtins.c fast_regexp glecma_handle_new	the fast path declines with nothing done, and the general path meets the refusal

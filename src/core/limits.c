@@ -79,6 +79,15 @@ GLECMA_Result glecma_limits_default(GLECMA_Limits * limits) {
   if (WITHIN(limits->size, json_nesting)) {
     limits->json_nesting = GLECMA_LIMIT_JSON_NESTING_DEFAULT;
   }
+  if (WITHIN(limits->size, regexp_units)) {
+    limits->regexp_units = GLECMA_LIMIT_REGEXP_UNITS_DEFAULT;
+  }
+  if (WITHIN(limits->size, regexp_groups)) {
+    limits->regexp_groups = GLECMA_LIMIT_REGEXP_GROUPS_DEFAULT;
+  }
+  if (WITHIN(limits->size, regexp_program)) {
+    limits->regexp_program = GLECMA_LIMIT_REGEXP_PROGRAM_DEFAULT;
+  }
   return GLECMA_OK;
 }
 
@@ -123,6 +132,15 @@ bool glecma_limits_resolve(const GLECMA_Limits * limits, GLECMA_Limits * out) {
     }
     if (WITHIN(limits->size, json_nesting)) {
       resolved.json_nesting = limits->json_nesting;
+    }
+    if (WITHIN(limits->size, regexp_units)) {
+      resolved.regexp_units = limits->regexp_units;
+    }
+    if (WITHIN(limits->size, regexp_groups)) {
+      resolved.regexp_groups = limits->regexp_groups;
+    }
+    if (WITHIN(limits->size, regexp_program)) {
+      resolved.regexp_program = limits->regexp_program;
     }
   }
   *out = resolved;

@@ -147,6 +147,15 @@ extern "C" {
 #define GLECMA_LIMIT_JSON_NESTING_DEFAULT (UINT64_C(1) << 20)
 
 /**
+ * @brief Default caps on the pattern of a `RegExp` object made at run time: the
+ *   pattern's length, its capturing groups, and the instructions of its
+ *   program.
+ */
+#define GLECMA_LIMIT_REGEXP_UNITS_DEFAULT UINT64_C(1048576)
+#define GLECMA_LIMIT_REGEXP_GROUPS_DEFAULT UINT64_C(32767)
+#define GLECMA_LIMIT_REGEXP_PROGRAM_DEFAULT UINT64_C(4194304)
+
+/**
  * @brief Caps checked before the allocation they bound.
  *
  * The first member is the size of the struct the caller was compiled
@@ -196,6 +205,13 @@ typedef struct GLECMA_Limits {
   uint64_t json_nesting; ///< Arrays and objects one inside another in a text
                          ///< JSON.parse reads. One more is a RangeError the
                          ///< program can catch.
+  uint64_t regexp_units; ///< 16-bit code units of a pattern a `RegExp` object
+                         ///< may be made from. Read, as the two below, by the
+                         ///< caps on text compiled at run time: a program is
+                         ///< refused with a RangeError it can catch.
+  uint64_t regexp_groups; ///< Capturing groups one pattern may have.
+  uint64_t regexp_program; ///< Instructions the compiled program of one
+                         ///< pattern may have.
 } GLECMA_Limits;
 
 /** @brief Initializer for a ::GLECMA_Limits: its size, and every default. */
@@ -206,7 +222,9 @@ typedef struct GLECMA_Limits {
     GLECMA_LIMIT_NATIVE_STACK_BYTES_DEFAULT,                                   \
     GLECMA_LIMIT_INSTRUCTION_BYTES_DEFAULT, GLECMA_LIMIT_CONSTANTS_DEFAULT,    \
     GLECMA_LIMIT_SLOTS_DEFAULT, GLECMA_LIMIT_HANDLERS_DEFAULT,                 \
-    GLECMA_LIMIT_FUNCTION_DEPTH_DEFAULT, GLECMA_LIMIT_JSON_NESTING_DEFAULT }
+    GLECMA_LIMIT_FUNCTION_DEPTH_DEFAULT, GLECMA_LIMIT_JSON_NESTING_DEFAULT,   \
+    GLECMA_LIMIT_REGEXP_UNITS_DEFAULT, GLECMA_LIMIT_REGEXP_GROUPS_DEFAULT,    \
+    GLECMA_LIMIT_REGEXP_PROGRAM_DEFAULT }
 
 /**
  * @brief Writes the default caps into @p limits.

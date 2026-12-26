@@ -40,6 +40,7 @@
 #include "object/view_object.h"
 #include "realm/realm.h"
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <string>
@@ -1440,6 +1441,123 @@ TEST(StringCells, WhatTheCellsDoNotNameLeavesThemValid) {
   collect(f.w);
   EXPECT_TRUE(f.valid(Strings::PROTOTYPE));
   EXPECT_TRUE(f.valid(Strings::ITERATOR));
+}
+
+/* ---- The cells of RegExp ------------------------------------------------------------------ */
+
+namespace {
+
+// The three cells of a realm's RegExp, and which of them each named property is in.
+struct RegExps {
+  enum Which { PROTOTYPE = 0, SPECIES = 1, ITERATOR = 2 };
+  struct Named {
+    GLECMA_Intrinsic object;
+    std::string key;
+    int cell[2]; // the cells that name the property, or -1
+  };
+  static std::vector<Named> named() {
+    std::vector<Named> out;
+    for (size_t i = 0; i < glecma_builtin_row_count; i++) {
+      const GLECMA_PropertyRow & row = glecma_builtin_rows[i];
+      if (row.type == GLECMA_ROW_OBJECT || row.owner != GLECMA_INTRINSIC_REG_EXP_PROTOTYPE || row.attrs == 0 ||
+          (row.type != GLECMA_ROW_VALUE && row.role == GLECMA_ROLE_SETTER)) {
+        continue;
+      }
+      out.push_back({GLECMA_INTRINSIC_REG_EXP_PROTOTYPE, row.key, {PROTOTYPE, std::string(row.key) == "constructor" ? SPECIES : -1}});
+    }
+    EXPECT_GE(out.size(), 19u);
+    out.push_back({GLECMA_INTRINSIC_REG_EXP, "@@species", {SPECIES, -1}});
+    out.push_back({GLECMA_INTRINSIC_REG_EXP_STRING_ITERATOR_PROTOTYPE, "next", {ITERATOR, -1}});
+    return out;
+  }
+  World w;
+  Scope scope;
+  GLECMA_Agent * a;
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, held[3] = {GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+  Recipient recipient;
+  RegExps() : scope(w.agent), a(w.agent) {
+    EXPECT_EQ(glecma_realm_create(a, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_regexp_prototype_cell(a, realm, &held[PROTOTYPE], nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_regexp_species_cell(a, realm, &held[SPECIES], nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_realm_regexp_string_iterator_cell(a, realm, &held[ITERATOR], nullptr), GLECMA_OK);
+    for (int i = 0; i < 3; i++) {
+      EXPECT_TRUE(valid(i)) << i;
+    }
+    recipient.cells = {held[0], held[1], held[2]};
+    recipient.reports = {0, 0, 0};
+    recipient.install(a);
+  }
+  bool valid(int which) { return glecma_cell_value_valid(a, get(a, held[which])); }
+  GLECMA_Handle object(GLECMA_Intrinsic which) {
+    GLECMA_Handle o = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_realm_intrinsic(a, realm, which, &o, nullptr, nullptr), GLECMA_OK);
+    return o;
+  }
+  GLECMA_Handle key(const std::string & name) {
+    GLECMA_Handle k = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_builtin_key(a, name.c_str(), &k, nullptr), GLECMA_OK);
+    return k;
+  }
+  void check(const Named & n, const std::string & what) {
+    for (int i = 0; i < 3; i++) {
+      const bool in = n.cell[0] == i || n.cell[1] == i;
+      EXPECT_EQ(valid(i), !in) << what << " cell " << i;
+      EXPECT_EQ(recipient.reports[i], in ? 1 : 0) << what << " cell " << i;
+    }
+  }
+};
+
+}  // namespace
+
+TEST(RegExpCells, DefiningANamedPropertyInvalidatesTheCells) {
+  for (const auto & n : RegExps::named()) {
+    RegExps f;
+    ASSERT_TRUE(put(f.a, f.object(n.object), f.key(n.key), 1)) << n.key;
+    f.check(n, n.key);
+  }
+}
+
+TEST(RegExpCells, DeletingANamedPropertyInvalidatesTheCells) {
+  for (const auto & n : RegExps::named()) {
+    RegExps f;
+    bool deleted = false;
+    ASSERT_EQ(glecma_object_delete(f.a, f.object(n.object), f.key(n.key), &deleted, nullptr), GLECMA_OK) << n.key;
+    ASSERT_TRUE(deleted) << n.key;
+    f.check(n, n.key);
+  }
+}
+
+// A [[Set]] writes the data properties; an accessor with no setter is not changed by one.
+TEST(RegExpCells, WritingANamedPropertyInvalidatesTheCells) {
+  const std::vector<std::string> data = {"constructor", "exec", "compile", "test", "toString", "@@match", "@@matchAll", "@@replace",
+      "@@search", "@@split", "next"};
+  size_t written = 0;
+  for (const auto & n : RegExps::named()) {
+    if (std::find(data.begin(), data.end(), n.key) == data.end()) {
+      continue;
+    }
+    written++;
+    for (bool general : {false, true}) {
+      RegExps f;
+      glecma_agent_set_slow_paths_only(f.a, general);
+      ASSERT_TRUE(set_value(f.a, f.object(n.object), f.key(n.key), num(f.a, 2))) << n.key;
+      glecma_agent_set_slow_paths_only(f.a, false);
+      f.check(n, n.key + (general ? " general" : " fast"));
+    }
+  }
+  EXPECT_EQ(written, data.size());
+}
+
+TEST(RegExpCells, WhatTheCellsDoNotNameLeavesThemValid) {
+  RegExps f;
+  GLECMA_Handle proto = f.object(GLECMA_INTRINSIC_REG_EXP_PROTOTYPE);
+  ASSERT_TRUE(put(f.a, proto, name_key(f.a, "extra"), 1));
+  ASSERT_TRUE(put(f.a, f.object(GLECMA_INTRINSIC_REG_EXP), name_key(f.a, "extra"), 1));
+  ASSERT_TRUE(put(f.a, new_object(f.a, proto), name_key(f.a, "exec"), 1));
+  collect(f.w);
+  for (int i = 0; i < 3; i++) {
+    EXPECT_TRUE(f.valid(i)) << i;
+  }
 }
 
 /* ---- The cells of Array ------------------------------------------------------------------- */

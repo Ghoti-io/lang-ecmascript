@@ -54,6 +54,9 @@ typedef struct {
   GLECMA_Value names;     ///< A slot array, a slot per name of the unit, undefined until the name is first used; or undefined.
   GLECMA_Value feedback;  ///< A feedback object, or undefined.
   GLECMA_Value coverage;  ///< Reserved: undefined.
+  /** A slot array, a slot per feedback slot, with the program the RegExp literal of that site made; or undefined until one
+   *  did. Held strongly: a collection that dropped a program would make the fuel of a loop depend on when collections run. */
+  GLECMA_Value programs;
 } UnitRecord;
 
 /** @brief The feedback slots: `count` weak words, then a failed byte for each. */
@@ -81,6 +84,7 @@ static void record_trace(GRHEAP_Tracer * tracer, void * payload) {
   grheap_trace_word(tracer, &r->names);
   grheap_trace_word(tracer, &r->feedback);
   grheap_trace_word(tracer, &r->coverage);
+  grheap_trace_word(tracer, &r->programs);
 }
 
 static void record_destroy(void * payload) {
@@ -411,6 +415,7 @@ static GLECMA_Result bind_in_scope(GLECMA_Agent * agent, GLECMA_Handle realm, co
   glecma_store(agent, record, &record->names, GLECMA_UNDEFINED);
   glecma_store(agent, record, &record->feedback, GLECMA_UNDEFINED);
   glecma_store(agent, record, &record->coverage, GLECMA_UNDEFINED);
+  glecma_store(agent, record, &record->programs, GLECMA_UNDEFINED);
   // Numbered last: nothing above that can fail has used a number.
   record->number = (uint32_t)++agent->unit_records_drawn;
   UnitTable * t = cell_of_type(agent, table, &table_type);
@@ -459,6 +464,7 @@ static GLECMA_Result install_in_scope(GLECMA_Agent * agent, GLECMA_Handle handle
   glecma_store(agent, record, &record->constants, glecma_hv(agent, constants));
   glecma_store(agent, record, &record->names, glecma_hv(agent, names));
   glecma_store(agent, record, &record->feedback, glecma_hv(agent, feedback));
+  glecma_store(agent, record, &record->programs, GLECMA_UNDEFINED);
   GLECMA_Unit * old = record->unit;
   record->unit = glecma_unit_retain(unit);
   record->instructions = unit->bytes;
@@ -493,6 +499,7 @@ GLECMA_Result glecma_unit_record_flush(GLECMA_Agent * agent, GLECMA_Handle handl
   glecma_store(agent, record, &record->constants, GLECMA_UNDEFINED);
   glecma_store(agent, record, &record->names, GLECMA_UNDEFINED);
   glecma_store(agent, record, &record->feedback, GLECMA_UNDEFINED);
+  glecma_store(agent, record, &record->programs, GLECMA_UNDEFINED);
   glecma_unit_release(record->unit);
   record->unit = NULL;
   record->instructions = NULL;
@@ -627,6 +634,43 @@ GLECMA_Result glecma_unit_record_set_feedback(GLECMA_Agent * agent, GLECMA_Handl
     return invalid(failure, "No such feedback slot, or not a handle");
   }
   glecma_store(agent, f, (GLECMA_Value *)&f->slots[slot], v);
+  return done(failure);
+}
+
+GLECMA_Value glecma_unit_record_program(const GLECMA_Agent * agent, GLECMA_Value record, uint32_t slot) {
+  const UnitRecord * r = glecma_value_is_object(record) &&
+          grheap_type_of(agent->heap, glecma_value_cell(record)) == &record_type
+      ? glecma_value_cell(record) : NULL;
+  uint32_t length = 0;
+  const GLECMA_Value * words = r != NULL && !glecma_value_is_undefined(r->programs)
+      ? glecma_slots_value_words(r->programs, &length) : NULL;
+  return words != NULL && slot < length ? words[slot] : GLECMA_UNDEFINED;
+}
+
+GLECMA_Result glecma_unit_record_keep_program(GLECMA_Agent * agent, GLECMA_Handle handle, uint32_t slot, GLECMA_Handle program,
+    GLECMA_Failure * failure) {
+  const UnitRecord * record = cell_of_type(agent, handle, &record_type);
+  if (record == NULL || record->unit == NULL || slot >= record->unit->feedback_count) {
+    return done(failure); // a record with no unit, or flushed since the instruction began: nothing to keep it for
+  }
+  if (glecma_value_is_undefined(record->programs)) {
+    GLECMA_Handle programs;
+    const GLECMA_Result r = glecma_slots_new(agent, record->unit->feedback_count, &programs, failure);
+    if (r != GLECMA_OK) {
+      return r;
+    }
+    UnitRecord * now = cell_of_type(agent, handle, &record_type); // the allocation may have moved it
+    glecma_store(agent, now, &now->programs, glecma_hv(agent, programs));
+  }
+  GLECMA_Value v = GLECMA_UNDEFINED;
+  const UnitRecord * now = cell_of_type(agent, handle, &record_type);
+  if (glecma_handle_get(agent, program, &v) == GLECMA_OK) {
+    uint32_t length = 0;
+    GLECMA_Value * words = glecma_slots_value_words(now->programs, &length);
+    if (words != NULL && slot < length) {
+      glecma_store(agent, glecma_value_cell(now->programs), &words[slot], v);
+    }
+  }
   return done(failure);
 }
 

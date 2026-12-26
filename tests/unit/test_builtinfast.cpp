@@ -27,6 +27,10 @@
 // that is an accessor), because a differential over calls the fast path always takes, or always declines, cannot see a
 // disagreement. The fast path's own counter proves each half took the path the half is for.
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include "../script_machine.h"
 
 #include "builtins/builtins.h"
@@ -196,6 +200,70 @@ const Program programs[] = {
         "[isNaN('x'), isNaN(undefined), isNaN(), isFinite('1'), isFinite(null), parseInt(15.9), parseInt('11', '2'), parseInt('11', 4294967298),"
         " parseInt('11', 2.9), parseInt('11', -1), parseFloat(1.50), parseFloat(), parseInt(null, 36)].join();",
         false},
+    // RegExp.prototype.exec and test: every flag that moves lastIndex or shapes the result, every lastIndex the short cut takes and
+    // some it does not, and objects that have been touched. A match longer than one step of the search declines.
+    {"regexp-exec-test",
+        R"JS(var out = [], p = ['a', '(?<x>a)(b)?', 'b*', '$', 'z'], f = ['', 'g', 'y', 'd', 'gy', 'iu'], at = [0, 1, 2, 3, 9, -1, -0, 1.5, '1'];
+        var show = function (m) { return m === null ? 'null' : [m.index, m.input, m.length, m.join('-'), m.groups && m.groups.x,
+            m.indices && m.indices.join(';')].join(); };
+        for (var i = 0; i < p.length; i++) for (var j = 0; j < f.length; j++) for (var k = 0; k < at.length; k++) {
+          var r = new RegExp(p[i], f[j]); r.lastIndex = at[k]; out.push(show(r.exec('abAab')), r.lastIndex);
+          r.lastIndex = at[k]; out.push(r.test('abAab'), r.lastIndex, RegExp.lastMatch, RegExp.$1, RegExp.leftContext);
+        }
+        var long = 'a'.repeat(20000) + 'b', q = /a*b/g; out.push(q.exec(long)[0].length, q.lastIndex, /a*c/.test(long));
+        out.join('|');)JS",
+        true},
+    // @@match and @@replace with g, and @@split: every flag, patterns that match empty, captures that take no part, limits that
+    // fall inside the captures, pairs under u and not, a subject and a list longer than one step of the search.
+    {"regexp-all",
+        R"JS(var out = [], p = ['a', 'a*', '', '(a)(b)?', '(?<x>\\d+)', '$', '^', '\\b', '(?=a)', '(?<=a)', 'z', '\ud83d', '(\\d)|(,)'],
+          f = ['', 'g', 'y', 'gy', 'u', 'gu', 'gd', 'm'], t = ['', 'a', 'aab,a1b22 ab', 'a\ud83d\ude00b\ude00', 'x\na'],
+          l = [undefined, 0, 1, 2, 3, 4294967297, -1];
+        var say = function (v) { return v === null ? 'null' : typeof v === 'string' ? v : v.length + ':' + v.join('^'); };
+        var st = function () { return [RegExp.lastMatch, RegExp.$1, RegExp.$2, RegExp.leftContext, RegExp.rightContext].join(); };
+        var from = typeof FROM === 'number' ? FROM : 0, to = typeof TO === 'number' ? TO : p.length;
+        for (var i = from; i < to; i++) for (var j = 0; j < f.length; j++) for (var k = 0; k < t.length; k++) {
+          var r = new RegExp(p[i], f[j]); r.lastIndex = 2;
+          out.push(say(t[k].match(r)), r.lastIndex, st()); r.lastIndex = 1;
+          out.push(t[k].replace(r, '[$&$1$2$<x>]'), r.lastIndex, st());
+          out.push(t[k].replace(r, function () { return arguments.length + '/' + arguments[0]; }), st());
+          for (var n = 0; n < l.length; n++) { /a/.test('a'); out.push(say(t[k].split(r, l[n])), st()); }
+        }
+        if (to === p.length) {
+          var long = 'ab'.repeat(3000); out.push(long.match(/b/g).length, long.replace(/a/g, '').length, long.split(/b/).length,
+            long.split(/(a)/, 77).length, ('a'.repeat(9000) + 'b').split(/b/).join('+').length);
+        }
+        out.join('|');)JS",
+        true},
+    {"regexp-all-touched",
+        R"JS(var out = [], say = function (g) { try { out.push(String(g())); } catch (e) { out.push(e.name); } };
+        var a = /a/g; Object.freeze(a); say(function () { return 'a'.match(a); }); say(function () { return 'a'.replace(a, 'b'); });
+        say(function () { return 'bab'.split(a); });
+        var b = /a/g; b.exec = function () { return null; }; say(function () { return 'a'.match(b); });
+        var c = /a/g; Object.defineProperty(c, 'flags', {value: ''}); say(function () { return 'aa'.match(c).index; });
+        var d = /a/; d.constructor = {[Symbol.species]: function (p, f) { out.push('species ' + f); return new RegExp('b', f); }};
+        say(function () { return 'abc'.split(d); });
+        var e = /a/g; say(function () { return 'aaa'.replace(e, function () { e.compile('b'); return 'x'; }); });
+        say(function () { return 'abab'.split(/b/, {valueOf: function () { return 1; }}); });
+        say(function () { return 'abab'.split(/b/, '1'); });
+        var real = RegExp.prototype.exec; RegExp.prototype.exec = function (s) { out.push('mine'); return real.call(this, s); };
+        say(function () { return 'aa'.match(/a/g); }); RegExp.prototype.exec = real;
+        say(function () { class R extends RegExp {} return ['aa'.match(new R('a', 'g')), 'aba'.split(new R('b'))]; });
+        out.join('|');)JS",
+        true},
+    {"regexp-touched",
+        R"JS(var out = [], say = function (g) { try { out.push(g()); } catch (e) { out.push(e.name); } };
+        var a = /a/g; Object.freeze(a); say(function () { return a.test('a'); }); say(function () { return a.exec('b'); });
+        var b = /a/; Object.freeze(b); say(function () { return b.test('a') + b.exec('xa').index; });
+        var c = /a/; c.exec = function () { return null; }; say(function () { return c.test('a'); });
+        var d = /a/; d.extra = 1; say(function () { return d.test('a'); });
+        class R extends RegExp {} var e = new R('a', 'g'); say(function () { return [e.test('aa'), e.exec('aa').index, e.lastIndex]; });
+        var real = RegExp.prototype.exec; RegExp.prototype.exec = function (s) { out.push('mine ' + s); return real.call(this, s); };
+        say(function () { return /a/.test('a'); }); RegExp.prototype.exec = real; say(function () { return /a/.test('a'); });
+        say(function () { return /a/.test(); }); say(function () { return /undefined/.test(); }); say(function () { return /1/.test(1); });
+        say(function () { return RegExp.prototype.test.call({exec: function () { return {}; }}, 'a'); });
+        say(function () { return RegExp.prototype.exec.call({}, 'a'); }); out.join('|');)JS",
+        true},
 };
 
 struct Result {
@@ -213,21 +281,74 @@ Result run(const Program & p, bool general_only) {
   return out;
 }
 
+// The programs of RegExp run a great many matches each, so they are tests of their own, which the arms can share between
+// shards; the others are one.
+bool of_regexp(const Program & p) {
+  return std::string(p.name).rfind("regexp-", 0) == 0;
+}
+
+uint64_t both_paths(const Program & p) {
+  Result fast = run(p, false), general = run(p, true);
+  EXPECT_EQ(fast.text, general.text) << p.name;
+  EXPECT_EQ(general.taken, 0u) << p.name << ": a fast path ran with the agent set to the general path only";
+  if (p.expect_taken) {
+    EXPECT_GT(fast.taken, 0u) << p.name << ": the fast path took no call, so the differential saw nothing";
+  }
+  return fast.taken;
+}
+
+// A test of TEST_P: a program, or the part of regexp-all that runs some of its patterns (the program reads FROM and TO).
+struct Part {
+  std::string name, source;
+  bool expect_taken;
+};
+
+// regexp-all collects some thousands of times more often than the rest when every allocation collects, so each of its first
+// patterns is a test of its own, and the last test takes whatever patterns remain.
+constexpr int kRegExpAllAlone = 12;
+
+std::vector<Part> regexp_parts() {
+  std::vector<Part> out;
+  for (const Program & p : programs) {
+    if (!of_regexp(p)) {
+      continue;
+    }
+    std::string name = p.name;
+    std::replace(name.begin(), name.end(), '-', '_');
+    if (std::string(p.name) != "regexp-all") {
+      out.push_back({name, p.source, p.expect_taken});
+      continue;
+    }
+    for (int i = 0; i < kRegExpAllAlone; i++) {
+      const std::string from = std::to_string(i);
+      out.push_back({name + "_" + from, "var FROM = " + from + ", TO = FROM + 1;\n" + p.source, p.expect_taken});
+    }
+    out.push_back({name + "_rest", "var FROM = " + std::to_string(kRegExpAllAlone) + ";\n" + p.source, p.expect_taken});
+  }
+  return out;
+}
+
+class BuiltinFastRegExp : public testing::TestWithParam<Part> {};
+
 }  // namespace
 
 TEST(BuiltinFast, EveryProgramEndsTheSameOnBothPaths) {
   uint64_t engaged = 0;
   for (const Program & p : programs) {
-    Result fast = run(p, false), general = run(p, true);
-    EXPECT_EQ(fast.text, general.text) << p.name;
-    EXPECT_EQ(general.taken, 0u) << p.name << ": a fast path ran with the agent set to the general path only";
-    if (p.expect_taken) {
-      EXPECT_GT(fast.taken, 0u) << p.name << ": the fast path took no call, so the differential saw nothing";
+    if (!of_regexp(p)) {
+      engaged += both_paths(p);
     }
-    engaged += fast.taken;
   }
   EXPECT_GT(engaged, 50u);
 }
+
+TEST_P(BuiltinFastRegExp, EndsTheSameOnBothPaths) {
+  const Part & part = GetParam();
+  both_paths({part.name.c_str(), part.source.c_str(), part.expect_taken});
+}
+
+INSTANTIATE_TEST_SUITE_P(Programs, BuiltinFastRegExp, testing::ValuesIn(regexp_parts()),
+    [](const testing::TestParamInfo<Part> & info) { return info.param.name; });
 
 // The programs fix the answers too: a table that only compared two runs of one wrong answer would pass.
 TEST(BuiltinFast, TheAnswersAreTheSpecificationsOwn) {

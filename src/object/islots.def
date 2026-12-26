@@ -70,3 +70,5 @@ GLECMA_ISLOT(WEAK_SET_DATA, 41, "[[WeakSetData]]: the weak table, every value tr
 GLECMA_ISLOT(WEAK_REF_DATA, 42, "[[WeakRefTarget]]: the weak cell (collection/weak_ref.h)")
 GLECMA_ISLOT(FINALIZATION_DATA, 43, "[[Cells]] of a FinalizationRegistry: its table (collection/registry.h)")
 GLECMA_ISLOT(IS_RAW_JSON, 44, "[[IsRawJSON]]: true, on the object JSON.rawJSON makes")
+GLECMA_ISLOT(REGEXP_DATA, 45, "[[RegExpMatcher]] and the rest: a record of a RegExp object (regexp/program.h)")
+GLECMA_ISLOT(REGEXP_STRING_ITERATOR, 46, "the state of a RegExp string iterator: matcher, string, global, unicode, done")

@@ -1,0 +1,12 @@
+--- a/src/regexp/program.c
++++ b/src/regexp/program.c
+@@ -81,8 +81,7 @@
+   (void)context;
+   (void)writer;
+   GLECMA_RegexpProgram * p = payload;
+-  p->regex = NULL;
+-  p->idle = NULL;
++  (void)p;
+   return GRHEAP_OK;
+ }
+ 

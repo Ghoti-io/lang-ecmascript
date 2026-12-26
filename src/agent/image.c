@@ -35,6 +35,7 @@
 #include "collection/table.h"
 #include "collection/registry.h"
 #include "collection/weak_ref.h"
+#include "regexp/program.h"
 #include "collection/weak_table.h"
 #include "env/env.h"
 #include "heap/heap.h"
@@ -143,6 +144,8 @@ static const TypeFn type_fns[] = {
     glecma_weak_table_type,
     glecma_weak_index_type,
     glecma_weak_ref_type,
+    glecma_regexp_program_type,
+    glecma_regexp_match_type,
     glecma_registry_type,
     glecma_registry_list_type,
     glecma_json_reader_type,

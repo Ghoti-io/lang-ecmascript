@@ -176,7 +176,14 @@ TEST(AbiLayout, RuleAndFeatureAreAppendedAtTheEnd) {
   // And the nesting of a JSON text.
   EXPECT_EQ(offsetof(GLECMA_Limits, json_nesting),
       offsetof(GLECMA_Limits, function_depth) + sizeof(uint64_t));
-  EXPECT_EQ(sizeof(GLECMA_Limits), 104u);
+  // Then the three of a RegExp object's pattern.
+  EXPECT_EQ(offsetof(GLECMA_Limits, regexp_units),
+      offsetof(GLECMA_Limits, json_nesting) + sizeof(uint64_t));
+  EXPECT_EQ(offsetof(GLECMA_Limits, regexp_groups),
+      offsetof(GLECMA_Limits, regexp_units) + sizeof(uint64_t));
+  EXPECT_EQ(offsetof(GLECMA_Limits, regexp_program),
+      offsetof(GLECMA_Limits, regexp_groups) + sizeof(uint64_t));
+  EXPECT_EQ(sizeof(GLECMA_Limits), 128u);
   // The parse options gain the goal and its context at the end.
   EXPECT_EQ(offsetof(GLECMA_ParseOptions, goal),
       offsetof(GLECMA_ParseOptions, features) + sizeof(void *));

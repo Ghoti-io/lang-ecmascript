@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -1764,8 +1764,6 @@
+     tag = "Number";
+   } else if (%GetSlot(O, 7, 2) !== undefined) {
+     tag = "String";
+-  } else if (%GetSlot(O, 7, 45) !== undefined) {
+-    tag = "RegExp";
+   }
+   const custom = O[%WellKnown("Symbol.toStringTag")];
+   if (typeof custom === "string") {

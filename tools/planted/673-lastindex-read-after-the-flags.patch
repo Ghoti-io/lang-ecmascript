@@ -1,0 +1,13 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -7591,9 +7591,9 @@
+ 
+ // RegExpBuiltinExec (clause 22.2.7.2).
+ function _routine_regexp_builtin_exec(R, S) {
+-  let lastIndex = %ToLength(R.lastIndex);
+   const global = %regexp_flag(R, 2);
+   const sticky = %regexp_flag(R, 128);
++  let lastIndex = %ToLength(R.lastIndex);
+   if (!global && !sticky) {
+     lastIndex = 0;
+   }

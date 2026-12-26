@@ -1,0 +1,20 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -488,7 +488,7 @@
+   if (r != GLECMA_OK) {
+     return refused(call, r);
+   }
+-  if (glecma_regexp_program_of(agent, word_of(call, program))->regex == NULL) {
++  if (glecma_regexp_program_of(agent, word_of(call, program))->source == GLECMA_UNDEFINED) {
+     const GLECMA_KernelStatus status = compile_program(call, program);
+     if (status != GLECMA_KSTATUS_DONE) {
+       return status;
+@@ -1129,7 +1129,7 @@
+   if (r != GLECMA_OK) {
+     return refused(call, r);
+   }
+-  if (glecma_regexp_program_of(agent, word_of(call, program))->regex == NULL) {
++  if (glecma_regexp_program_of(agent, word_of(call, program))->source == GLECMA_UNDEFINED) {
+     const GLECMA_KernelStatus status = compile_program(call, program);
+     if (status != GLECMA_KSTATUS_DONE) {
+       return status;

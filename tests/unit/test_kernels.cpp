@@ -45,6 +45,7 @@
 #include "object/methods.h"
 #include "heap/heap.h"
 #include "realm/realm.h"
+#include "regexp/program.h"
 #include "unit/frame.h"
 #include "string/str.h"
 #include "unit/records.h"
@@ -349,6 +350,9 @@ const std::vector<const char *> * elements_row(const Row & row) {
       {"set_add", {"T", "K"}},
       {"set_delete", {"T", "K"}},
       {"set_iterator_next", {"T"}},
+      {"regexp_match", {"T", "K", "0", "U"}},
+      {"regexp_match_all", {"T", "K", "0", "0", "U"}},
+      {"regexp_static", {"3", "T"}},
       {"collection_copy", {"E", "T", "0"}},
       {"cursor_next", {"T"}},
       {"weakmap_get", {"T", "T"}},
@@ -396,6 +400,9 @@ const TextRow * text_row(const Row & row) {
       {"uint8array_from_hex", u'A', u'A', {"T", "U", "N", "U"}},
       {"json_parse", u' ', u'1', {"T", "F", "U"}},
       {"json_quote", u'\u0100', u'\n', {"T"}},
+      {"regexp_compile", u'a', u'a', {"T", "Z", "U"}}, // Z: the empty string
+      {"regexp_source", u'/', u'/', {"T"}},
+      {"regexp_escape", u'a', u'a', {"T"}},
   };
   if (elements_row(row) != nullptr) {
     return nullptr;
@@ -498,6 +505,62 @@ GLECMA_Handle operand_of(KRig & r, const Row & row) {
       EXPECT_EQ(glecma_scope_close(agent), GLECMA_OK);
     }
     return f;
+  }
+  if (row.operand == "measured_regexp_source") {
+    // A RegExp object whose pattern is `units` solidi, each of which `source` writes escaped.
+    const std::string pattern(static_cast<size_t>(row.units), '/');
+    GLECMA_Handle source = GLECMA_NO_HANDLE, flags = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_string_from_latin1(agent, reinterpret_cast<const uint8_t *>(pattern.data()), pattern.size(), &source, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_string_from_latin1(agent, reinterpret_cast<const uint8_t *>(""), 0, &flags, nullptr), GLECMA_OK);
+    const GLECMA_Handle undefined = hold(agent, GLECMA_UNDEFINED);
+    // Of a short pattern, since a compile of the long one would poll, which a call from here has no run for; `source` reads the
+    // record's string whatever the program is.
+    const GLECMA_Handle program = called(agent, "regexp_compile", {flags, flags, undefined});
+    const GLECMA_Handle object = called(agent, "regexp_alloc", {new_object(agent), hold(agent, GLECMA_TRUE)});
+    called(agent, "regexp_install", {object, source, flags, program});
+    return object;
+  }
+  if (row.operand == "regexp_match_object") {
+    // A RegExp object whose pattern is not in the subject of `units` letters, so a search reads it all.
+    GLECMA_Handle pattern = GLECMA_NO_HANDLE, flags = GLECMA_NO_HANDLE;
+    EXPECT_EQ(glecma_string_from_latin1(agent, reinterpret_cast<const uint8_t *>("b"), 1, &pattern, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_string_from_latin1(agent, reinterpret_cast<const uint8_t *>(""), 0, &flags, nullptr), GLECMA_OK);
+    const GLECMA_Handle program = called(agent, "regexp_compile", {pattern, flags, hold(agent, GLECMA_UNDEFINED)});
+    const GLECMA_Handle object = called(agent, "regexp_alloc", {new_object(agent), hold(agent, GLECMA_TRUE)});
+    called(agent, "regexp_install", {object, pattern, flags, program});
+    return object;
+  }
+  if (row.operand == "regexp_match_cell" || row.operand == "regexp_statics") {
+    // A finished match of "(a+)" over `units` letters, whose result copies them twice. Written here, since a search that long would
+    // poll, which a call from here has no run for.
+    GLECMA_Handle pattern = GLECMA_NO_HANDLE, flags = GLECMA_NO_HANDLE, subject = GLECMA_NO_HANDLE;
+    const std::string letters(static_cast<size_t>(row.units), 'a');
+    EXPECT_EQ(glecma_string_from_latin1(agent, reinterpret_cast<const uint8_t *>("(a+)"), 4, &pattern, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_string_from_latin1(agent, reinterpret_cast<const uint8_t *>(""), 0, &flags, nullptr), GLECMA_OK);
+    EXPECT_EQ(glecma_string_from_latin1(agent, reinterpret_cast<const uint8_t *>(letters.data()), letters.size(), &subject, nullptr),
+        GLECMA_OK);
+    const GLECMA_Handle program = called(agent, "regexp_compile", {pattern, flags, hold(agent, GLECMA_UNDEFINED)});
+    void * cell = nullptr;
+    EXPECT_EQ(glecma_alloc(agent, glecma_regexp_match_type(), glecma_regexp_match_size(1), &cell, nullptr), GLECMA_OK);
+    auto * m = static_cast<GLECMA_RegexpMatch *>(cell);
+    m->groups = 1;
+    for (int i = 0; i < 2; i++) {
+      glecma_regexp_match_span(m)[2 * i] = 0;
+      glecma_regexp_match_span(m)[2 * i + 1] = static_cast<uint32_t>(row.units);
+    }
+    GLECMA_Value word = GLECMA_UNDEFINED;
+    EXPECT_EQ(glecma_handle_get(agent, program, &word), GLECMA_OK);
+    glecma_store(agent, m, &m->program, word);
+    EXPECT_EQ(glecma_handle_get(agent, subject, &word), GLECMA_OK);
+    glecma_store(agent, m, &m->subject, word);
+    if (row.operand == "regexp_statics") {
+      // The last match of the realm begins a tenth of the way in, so its left context is copied, not shared with the subject.
+      EXPECT_EQ(glecma_realm_set_current(agent, r.realm, nullptr), GLECMA_OK);
+      glecma_regexp_match_span(m)[0] = static_cast<uint32_t>(row.units / 10u);
+      glecma_regexp_match_span(m)[1] = static_cast<uint32_t>(row.units);
+      EXPECT_EQ(glecma_realm_regexp_matched(agent, glecma_value_from_cell(GLECMA_TAG_OBJECT, m)), GLECMA_OK);
+    }
+    return hold(agent, glecma_value_from_cell(GLECMA_TAG_OBJECT, m));
   }
   if (row.operand.rfind("collection_", 0) == 0) {
     return collection_of(r, row);
@@ -711,6 +774,8 @@ void row_unit(Asm & s, uint32_t number, const Row & row) {
       s.emit(GLECMA_OP_LoadFalse, {static_cast<int64_t>(i)});
     } else if (a[0] == 'N') {
       s.emit(GLECMA_OP_LoadNull, {static_cast<int64_t>(i)});
+    } else if (a[0] == 'Z') {
+      s.emit(GLECMA_OP_LoadConst, {static_cast<int64_t>(i), static_cast<int64_t>(s.string(""))});
     } else {
       s.emit(GLECMA_OP_LoadInt, {static_cast<int64_t>(i), std::stoll(a)}, 4);
     }
@@ -883,8 +948,8 @@ TEST(Kernels, AStringKernelStopsWithinItsBoundOnTextAtTheCap) {
   for (const Row & row : rows()) {
     if (text_row(row) == nullptr || row.id == "string_from_units" || row.id == "string_trim" || row.id == "string_repeat" ||
         row.id == "string_pad" || row.id == "string_html" || row.id == "json_parse" || // U+0000 is no JSON
-        row.id.rfind("uint8array_", 0) == 0) {
-      continue; // a list, or a result past the cap or text of its own, which other suites have
+        row.id.rfind("uint8array_", 0) == 0 || row.id == "regexp_compile" || row.id == "regexp_source") {
+      continue; // a list, or a result past the cap or text of its own, or (a pattern) refused unread past its own cap
     }
     const bool wide = row.id == "string_is_well_formed" || row.id == "string_to_well_formed" || row.id == "string_case_map" ||
         row.id == "string_normalize";

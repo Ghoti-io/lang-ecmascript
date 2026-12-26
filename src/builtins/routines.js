@@ -1764,6 +1764,8 @@ function builtin_object_to_string(thisv) {
     tag = "Number";
   } else if (%GetSlot(O, 7, 2) !== undefined) {
     tag = "String";
+  } else if (%GetSlot(O, 7, 45) !== undefined) {
+    tag = "RegExp";
   }
   const custom = O[%WellKnown("Symbol.toStringTag")];
   if (typeof custom === "string") {
@@ -3272,7 +3274,7 @@ function _routine_is_regexp(argument) {
   if (matcher !== undefined) {
     return !!matcher;
   }
-  return false; // no object has a [[RegExpMatcher]] slot yet
+  return %GetSlot(argument, 7, 45) !== undefined; // [[RegExpMatcher]]
 }
 
 // The search string of includes, startsWith and endsWith, which refuse a regular expression.
@@ -3447,7 +3449,8 @@ function builtin_string_match(thisv, newTarget, callee, data, args, regexp) {
     }
   }
   const S = `${thisv}`;
-  return %Unsupported(); // RegExpCreate
+  const rx = %Routine("regexp_create", regexp, undefined);
+  return %Call(data === 0 ? rx[%WellKnown("Symbol.match")] : rx[%WellKnown("Symbol.search")], rx, S);
 }
 
 // String.prototype.matchAll (clause 22.1.3.14).
@@ -3463,7 +3466,8 @@ function builtin_string_match_all(thisv, newTarget, callee, data, args, regexp) 
     }
   }
   const S = `${thisv}`;
-  return %Unsupported(); // RegExpCreate
+  const rx = %Routine("regexp_create", regexp, "g");
+  return %Call(rx[%WellKnown("Symbol.matchAll")], rx, S);
 }
 
 // String.prototype.normalize (clause 22.1.3.15).
@@ -7715,4 +7719,590 @@ function _routine_json_array(state, value, stepBack, outer) {
     text += stepBack;
   }
   return text + "]";
+}
+
+// RegExpInitialize (clause 22.2.3.3) but for its last step, the store of `lastIndex`, which each caller does: the strings the pattern
+// and the flags come to, their program, and the record that holds them, in place of the object's by one store. `from` is a RegExp
+// object whose program may serve, or undefined. A refusal leaves the object as it was.
+function _routine_regexp_initialize(rx, pattern, flags, from) {
+  const P = pattern === undefined ? "" : `${pattern}`;
+  const F = flags === undefined ? "" : `${flags}`;
+  const program = %regexp_compile(P, F, from);
+  %regexp_install(rx, P, F, program);
+  rx.lastIndex = 0;
+}
+
+// RegExp(pattern, flags) (clause 22.2.4.1).
+function builtin_regexp(thisv, newTarget, callee, data, args, pattern, flags) {
+  const isRegExp = %Routine("is_regexp", pattern);
+  let target = newTarget;
+  if (newTarget === undefined) {
+    target = callee;
+    if (isRegExp && flags === undefined) {
+      if (pattern.constructor === callee) {
+        return pattern;
+      }
+    }
+  }
+  let P = pattern;
+  let F = flags;
+  let from = undefined;
+  if (pattern !== null && (typeof pattern === "object" || typeof pattern === "function")) {
+    const source = %regexp_original(pattern, 0);
+    if (source !== undefined) {
+      P = source;
+      if (flags === undefined) {
+        F = %regexp_original(pattern, 1);
+      }
+      from = pattern;
+    } else if (isRegExp) {
+      P = pattern.source;
+      if (flags === undefined) {
+        F = pattern.flags;
+      }
+    }
+  }
+  const proto = %Routine("proto_from_ctor", target, %Get("%RegExp.prototype%"));
+  const O = %regexp_alloc(proto, target === %Get("%RegExp%"));
+  %Routine("regexp_initialize", O, P, F, from);
+  return O;
+}
+
+// RegExp.prototype.compile (clause B.2.4.1).
+function builtin_regexp_compile(thisv, newTarget, callee, data, args, pattern, flags) {
+  if (%regexp_original(thisv, 0) === undefined) {
+    %Throw("NOT_A_REGEXP");
+  }
+  if (!%regexp_may_compile(thisv)) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  let P = pattern;
+  let F = flags;
+  let from = thisv;
+  const source = %regexp_original(pattern, 0);
+  if (source !== undefined) {
+    if (flags !== undefined) {
+      %Throw("REGEXP_COMPILE_FLAGS");
+    }
+    P = source;
+    F = %regexp_original(pattern, 1);
+    from = pattern;
+  }
+  %Routine("regexp_initialize", thisv, P, F, from);
+  return thisv;
+}
+
+// get RegExp.prototype.source (clause 22.2.6.13).
+function builtin_regexp_source(thisv) {
+  const source = %regexp_source(thisv);
+  if (source !== undefined) {
+    return source;
+  }
+  if (thisv === %Get("%RegExp.prototype%")) {
+    return "(?:)";
+  }
+  %Throw("NOT_A_REGEXP");
+}
+
+// The getters of the flags (RegExpHasFlag, clause 22.2.6.4.1): the row's data word is the flag's bit.
+function builtin_regexp_has_flag(thisv, newTarget, callee, data) {
+  const has = %regexp_flag(thisv, data);
+  if (has !== undefined) {
+    return has;
+  }
+  if (thisv === %Get("%RegExp.prototype%")) {
+    return undefined;
+  }
+  %Throw("NOT_A_REGEXP");
+}
+
+// get RegExp.prototype.flags (clause 22.2.6.4): the flags as the getters give them, whatever the object is.
+function builtin_regexp_flags(thisv) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  let result = "";
+  if (thisv.hasIndices) {
+    result += "d";
+  }
+  if (thisv.global) {
+    result += "g";
+  }
+  if (thisv.ignoreCase) {
+    result += "i";
+  }
+  if (thisv.multiline) {
+    result += "m";
+  }
+  if (thisv.dotAll) {
+    result += "s";
+  }
+  if (thisv.unicode) {
+    result += "u";
+  }
+  if (thisv.unicodeSets) {
+    result += "v";
+  }
+  if (thisv.sticky) {
+    result += "y";
+  }
+  return result;
+}
+
+// RegExp.prototype.toString (clause 22.2.6.17).
+function builtin_regexp_to_string(thisv) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const source = `${thisv.source}`;
+  const flags = `${thisv.flags}`;
+  return "/" + source + "/" + flags;
+}
+
+// RegExpBuiltinExec (clause 22.2.7.2).
+function _routine_regexp_builtin_exec(R, S) {
+  let lastIndex = %ToLength(R.lastIndex);
+  const global = %regexp_flag(R, 2);
+  const sticky = %regexp_flag(R, 128);
+  if (!global && !sticky) {
+    lastIndex = 0;
+  }
+  let match = null;
+  if (lastIndex <= S.length) {
+    match = %regexp_match(R, S, lastIndex, undefined);
+  }
+  if (match === null) {
+    if (global || sticky) {
+      R.lastIndex = 0;
+    }
+    return null;
+  }
+  if (global || sticky) {
+    R.lastIndex = %regexp_end(match);
+  }
+  %regexp_matched(match);
+  return %regexp_build_result(match);
+}
+
+// RegExpExec (clause 22.2.7.1): the object's `exec`, or the built-in one for a RegExp with none.
+function _routine_regexp_exec(R, S) {
+  const exec = R.exec;
+  if (typeof exec === "function") {
+    const result = %Call(exec, R, S);
+    if (result !== null && typeof result !== "object" && typeof result !== "function") {
+      %Throw("REGEXP_EXEC_RESULT");
+    }
+    return result;
+  }
+  if (%regexp_original(R, 0) === undefined) {
+    %Throw("NOT_A_REGEXP");
+  }
+  return %Routine("regexp_builtin_exec", R, S);
+}
+
+// RegExp.prototype.exec (clause 22.2.6.2).
+function builtin_regexp_exec(thisv, newTarget, callee, data, args, string) {
+  if (%regexp_original(thisv, 0) === undefined) {
+    %Throw("NOT_A_REGEXP");
+  }
+  return %Routine("regexp_builtin_exec", thisv, `${string}`);
+}
+
+// RegExp.prototype.test (clause 22.2.6.16).
+function builtin_regexp_test(thisv, newTarget, callee, data, args, string) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const S = `${string}`;
+  return %Routine("regexp_exec", thisv, S) !== null;
+}
+
+// RegExpCreate (clause 22.2.3.1).
+function _routine_regexp_create(P, F) {
+  const rx = %regexp_alloc(%Get("%RegExp.prototype%"), true);
+  %Routine("regexp_initialize", rx, P, F, undefined);
+  return rx;
+}
+
+// AdvanceStringIndex (clause 22.2.7.3).
+function _routine_regexp_advance(S, index, unicode) {
+  return unicode && index + 1 < S.length && %string_unit_at(S, index, 1) > 65535 ? index + 2 : index + 1;
+}
+
+// Whether the flags a `flags` getter answered name a mode where a character is a code point.
+function _routine_regexp_full_unicode(flags) {
+  return %string_search(flags, "u", 0, 0) >= 0 || %string_search(flags, "v", 0, 0) >= 0;
+}
+
+// The `lastIndex` of a RegExp moved past an empty match at it.
+function _routine_regexp_skip_empty(rx, S, unicode) {
+  const thisIndex = %ToLength(rx.lastIndex);
+  rx.lastIndex = %Routine("regexp_advance", S, thisIndex, unicode);
+}
+
+// RegExp.prototype[@@match] (clause 22.2.6.8).
+function builtin_regexp_symbol_match(thisv, newTarget, callee, data, args, string) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const S = `${string}`;
+  if (%regexp_flag(thisv, 2) && %regexp_pristine(thisv, false)) {
+    thisv.lastIndex = 0;
+    return %regexp_match_all(thisv, S, 0, 0, undefined);
+  }
+  const flags = `${thisv.flags}`;
+  if (%string_search(flags, "g", 0, 0) < 0) {
+    return %Routine("regexp_exec", thisv, S);
+  }
+  const fullUnicode = %Routine("regexp_full_unicode", flags);
+  thisv.lastIndex = 0;
+  const A = [];
+  let n = 0;
+  for (;;) {
+    const result = %Routine("regexp_exec", thisv, S);
+    if (result === null) {
+      return n === 0 ? null : A;
+    }
+    const matchStr = `${result[0]}`;
+    %CreateDataPropertyOrThrow(A, n, matchStr);
+    if (matchStr === "") {
+      %Routine("regexp_skip_empty", thisv, S, fullUnicode);
+    }
+    n = n + 1;
+  }
+}
+
+// RegExp.prototype[@@matchAll] (clause 22.2.6.9).
+function builtin_regexp_symbol_match_all(thisv, newTarget, callee, data, args, string) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const S = `${string}`;
+  const C = %Routine("species_constructor", thisv, %Get("%RegExp%"));
+  const flags = `${thisv.flags}`;
+  const matcher = new C(thisv, flags);
+  matcher.lastIndex = %ToLength(thisv.lastIndex);
+  const global = %string_search(flags, "g", 0, 0) >= 0;
+  const fullUnicode = %Routine("regexp_full_unicode", flags);
+  const iterator = {};
+  %InternalMethod("SetPrototypeOf", iterator, %Get("%RegExpStringIteratorPrototype%"));
+  %SetSlot(iterator, 7, 46, [matcher, S, global, fullUnicode, false]);
+  return iterator;
+}
+
+// %RegExpStringIteratorPrototype%.next (clause 22.2.9.2.1).
+function builtin_regexp_string_iterator_next(thisv) {
+  const state = thisv !== null && typeof thisv === "object" ? %GetSlot(thisv, 7, 46) : undefined;
+  if (state === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (state[4]) {
+    return { value: undefined, done: true };
+  }
+  const match = %Routine("regexp_exec", state[0], state[1]);
+  if (match === null) {
+    state[4] = true;
+    return { value: undefined, done: true };
+  }
+  if (state[2]) {
+    if (`${match[0]}` === "") {
+      %Routine("regexp_skip_empty", state[0], state[1], state[3]);
+    }
+  } else {
+    state[4] = true;
+  }
+  return { value: match, done: false };
+}
+
+// GetSubstitution (clause 22.1.3.19.1), its pieces appended to `parts` from place `n`; the new count is answered. The captures are
+// strings or undefined, and the named captures undefined or an object.
+function _routine_regexp_substitution(parts, n, matched, str, position, captures, namedCaptures, template) {
+  const length = template.length;
+  const m = captures.length;
+  let at = 0;
+  while (at < length) {
+    let dollar = %string_search(template, "$", at, 0);
+    if (dollar < 0) {
+      dollar = length;
+    }
+    if (dollar > at) {
+      %CreateDataPropertyOrThrow(parts, n, %string_substring(template, at, dollar));
+      n = n + 1;
+    }
+    if (dollar === length) {
+      break;
+    }
+    const next = dollar + 1 < length ? %string_unit_at(template, dollar + 1, 3) : undefined;
+    let used = 1;
+    let piece = "$";
+    if (next === "$") {
+      used = 2;
+    } else if (next === "&") {
+      used = 2;
+      piece = matched;
+    } else if (next === "`") {
+      used = 2;
+      piece = %string_substring(str, 0, position);
+    } else if (next === "'") {
+      used = 2;
+      const tail = position + matched.length;
+      piece = tail >= str.length ? "" : %string_substring(str, tail, str.length);
+    } else if (next !== undefined && next >= "0" && next <= "9") {
+      let digits = 1;
+      let index = +next;
+      const second = dollar + 2 < length ? %string_unit_at(template, dollar + 2, 3) : undefined;
+      if (second !== undefined && second >= "0" && second <= "9") {
+        const two = index * 10 + +second;
+        if (two >= 1 && two <= m) {
+          digits = 2;
+          index = two;
+        }
+      }
+      if (index >= 1 && index <= m) {
+        used = 1 + digits;
+        const capture = captures[index - 1];
+        piece = capture === undefined ? "" : capture;
+      }
+    } else if (next === "<" && namedCaptures !== undefined) {
+      const close = %string_search(template, ">", dollar + 2, 0);
+      if (close >= 0) {
+        used = close + 1 - dollar;
+        const capture = namedCaptures[%string_substring(template, dollar + 2, close)];
+        piece = capture === undefined ? "" : `${capture}`;
+      }
+    }
+    %CreateDataPropertyOrThrow(parts, n, piece);
+    n = n + 1;
+    at = dollar + used;
+  }
+  return n;
+}
+
+// RegExp.prototype[@@replace] (clause 22.2.6.11). Every result is collected before the first of them is used.
+function builtin_regexp_symbol_replace(thisv, newTarget, callee, data, args, string, replaceValue) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const S = `${string}`;
+  const lengthS = S.length;
+  const functional = typeof replaceValue === "function";
+  const template = functional ? undefined : `${replaceValue}`;
+  // Every result is collected before the first of them is used, so for a pristine object the matches can all be found first.
+  const whole = %regexp_flag(thisv, 2) && %regexp_pristine(thisv, false);
+  let global = whole;
+  let fullUnicode = false;
+  if (!whole) {
+    const flags = `${thisv.flags}`;
+    global = %string_search(flags, "g", 0, 0) >= 0;
+    if (global) {
+      fullUnicode = %Routine("regexp_full_unicode", flags);
+    }
+  }
+  if (global) {
+    thisv.lastIndex = 0;
+  }
+  const results = [];
+  let count = 0;
+  if (whole) {
+    const matches = %regexp_match_all(thisv, S, 1, 0, undefined);
+    while (count < matches.length) {
+      %CreateDataPropertyOrThrow(results, count, %regexp_build_result(matches[count]));
+      count = count + 1;
+    }
+  }
+  while (!whole) {
+    const result = %Routine("regexp_exec", thisv, S);
+    if (result === null) {
+      break;
+    }
+    %CreateDataPropertyOrThrow(results, count, result);
+    count = count + 1;
+    if (!global) {
+      break;
+    }
+    if (`${result[0]}` === "") {
+      %Routine("regexp_skip_empty", thisv, S, fullUnicode);
+    }
+  }
+  const parts = [];
+  let n = 0;
+  let nextSourcePosition = 0;
+  let units = 0;
+  const cap = %string_units_cap();
+  for (let r = 0; r < count; r = r + 1) {
+    const result = results[r];
+    const resultLength = %ToLength(result.length);
+    const nCaptures = resultLength > 1 ? resultLength - 1 : 0;
+    const matched = `${result[0]}`;
+    const place = +result.index;
+    let position = place !== place ? 0 : %math_trunc(place);
+    position = position > lengthS ? lengthS : position > 0 ? position : 0;
+    const captures = [];
+    for (let i = 1; i <= nCaptures; i = i + 1) {
+      let capture = result[i];
+      if (capture !== undefined) {
+        capture = `${capture}`;
+      }
+      %CreateDataPropertyOrThrow(captures, i - 1, capture);
+    }
+    let namedCaptures = result.groups;
+    // A match that begins before the last one ended gives nothing, though the function is still called and the template read.
+    // Otherwise the text between the two goes before what this one gives.
+    const keep = position >= nextSourcePosition;
+    const kept = n;
+    if (keep) {
+      %CreateDataPropertyOrThrow(parts, n, %string_substring(S, nextSourcePosition, position));
+      n = n + 1;
+    }
+    if (functional) {
+      const list = [matched];
+      for (let i = 0; i < nCaptures; i = i + 1) {
+        %CreateDataPropertyOrThrow(list, i + 1, captures[i]);
+      }
+      %CreateDataPropertyOrThrow(list, nCaptures + 1, position);
+      %CreateDataPropertyOrThrow(list, nCaptures + 2, S);
+      if (namedCaptures !== undefined) {
+        %CreateDataPropertyOrThrow(list, nCaptures + 3, namedCaptures);
+      }
+      const replacement = `${%CallList(replaceValue, undefined, %Routine("create_list_from_array_like", list))}`;
+      %CreateDataPropertyOrThrow(parts, n, replacement);
+      n = n + 1;
+    } else {
+      if (namedCaptures !== undefined) {
+        namedCaptures = %ToObject(namedCaptures);
+      }
+      n = %Routine("regexp_substitution", parts, n, matched, S, position, captures, namedCaptures, template);
+    }
+    if (keep) {
+      let i = kept;
+      while (i < n) {
+        units = units + parts[i].length;
+        i = i + 1;
+      }
+      if (units > cap) {
+        %Throw("STRING_LENGTH");
+      }
+      nextSourcePosition = position + matched.length;
+    } else {
+      n = kept;
+    }
+  }
+  if (nextSourcePosition < lengthS) {
+    %CreateDataPropertyOrThrow(parts, n, %string_substring(S, nextSourcePosition, lengthS));
+    n = n + 1;
+  }
+  parts.length = n;
+  return %array_join_copy(parts, "");
+}
+
+// RegExp.prototype[@@search] (clause 22.2.6.12).
+function builtin_regexp_symbol_search(thisv, newTarget, callee, data, args, string) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const S = `${string}`;
+  const previous = thisv.lastIndex;
+  if (!%Routine("same_value", previous, 0)) {
+    thisv.lastIndex = 0;
+  }
+  const result = %Routine("regexp_exec", thisv, S);
+  if (!%Routine("same_value", thisv.lastIndex, previous)) {
+    thisv.lastIndex = previous;
+  }
+  return result === null ? -1 : result.index;
+}
+
+// SameValue (clause 7.2.10).
+function _routine_same_value(a, b) {
+  if (a === b) {
+    return a !== 0 || 1 / a === 1 / b;
+  }
+  return a !== a && b !== b;
+}
+
+// RegExp.prototype[@@split] (clause 22.2.6.14).
+function builtin_regexp_symbol_split(thisv, newTarget, callee, data, args, string, limit) {
+  if (thisv === null || (typeof thisv !== "object" && typeof thisv !== "function")) {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const S = `${string}`;
+  // A pristine object's splitter is its own pattern with `y`; a limit that is an object is converted after the splitter is
+  // made, so it takes the long way, as an empty string does.
+  if (S.length !== 0 && (limit === undefined || typeof limit === "number") && %regexp_pristine(thisv, true)) {
+    const most = limit === undefined ? 4294967295 : limit >>> 0;
+    return most === 0 ? [] : %regexp_match_all(thisv, S, 2, most, undefined);
+  }
+  const C = %Routine("species_constructor", thisv, %Get("%RegExp%"));
+  const flags = `${thisv.flags}`;
+  const unicode = %Routine("regexp_full_unicode", flags);
+  const splitter = new C(thisv, %string_search(flags, "y", 0, 0) >= 0 ? flags : flags + "y");
+  const A = [];
+  let lengthA = 0;
+  const lim = limit === undefined ? 4294967295 : limit >>> 0;
+  if (lim === 0) {
+    return A;
+  }
+  const size = S.length;
+  if (size === 0) {
+    if (%Routine("regexp_exec", splitter, S) === null) {
+      %CreateDataPropertyOrThrow(A, 0, S);
+    }
+    return A;
+  }
+  let p = 0;
+  let q = 0;
+  while (q < size) {
+    splitter.lastIndex = q;
+    const z = %Routine("regexp_exec", splitter, S);
+    if (z === null) {
+      q = %Routine("regexp_advance", S, q, unicode);
+    } else {
+      let e = %ToLength(splitter.lastIndex);
+      e = e < size ? e : size;
+      if (e === p) {
+        q = %Routine("regexp_advance", S, q, unicode);
+      } else {
+        %CreateDataPropertyOrThrow(A, lengthA, %string_substring(S, p, q));
+        lengthA = lengthA + 1;
+        if (lengthA === lim) {
+          return A;
+        }
+        p = e;
+        const count = %ToLength(z.length);
+        for (let i = 1; i < count; i = i + 1) {
+          %CreateDataPropertyOrThrow(A, lengthA, z[i]);
+          lengthA = lengthA + 1;
+          if (lengthA === lim) {
+            return A;
+          }
+        }
+        q = p;
+      }
+    }
+  }
+  %CreateDataPropertyOrThrow(A, lengthA, %string_substring(S, p, size));
+  return A;
+}
+
+// The legacy static accessors of %RegExp%, for this realm's %RegExp% alone. `data` is which one.
+function builtin_regexp_static(thisv, newTarget, callee, data) {
+  if (thisv !== %Get("%RegExp%")) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  return %regexp_static(data, undefined);
+}
+
+function builtin_regexp_set_input(thisv, newTarget, callee, data, args, value) {
+  if (thisv !== %Get("%RegExp%")) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  %regexp_static(0, `${value}`);
+}
+
+// RegExp.escape (clause 22.2.5.1).
+function builtin_regexp_escape(thisv, newTarget, callee, data, args, S) {
+  if (typeof S !== "string") {
+    %Throw("CODEC_STRING");
+  }
+  return %regexp_escape(S);
 }

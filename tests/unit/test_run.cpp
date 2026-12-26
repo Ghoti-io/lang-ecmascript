@@ -515,7 +515,10 @@ TEST(Run, TheErrorCodeTableIsConsistent) {
   EXPECT_EQ(glecma_error_code_of_name(107), static_cast<uint32_t>(GLECMA_ERROR_CODE_JSON_RAW_TEXT));
   EXPECT_EQ(glecma_error_code_of_name(108), static_cast<uint32_t>(GLECMA_ERROR_CODE_JSON_BIGINT));
   EXPECT_EQ(glecma_error_code_of_name(109), static_cast<uint32_t>(GLECMA_ERROR_CODE_JSON_CYCLIC));
-  EXPECT_EQ(glecma_error_code_of_name(110), 0u);
+  EXPECT_EQ(glecma_error_code_of_name(110), static_cast<uint32_t>(GLECMA_ERROR_CODE_NOT_A_REGEXP));
+  EXPECT_EQ(glecma_error_code_of_name(111), static_cast<uint32_t>(GLECMA_ERROR_CODE_REGEXP_COMPILE_FLAGS));
+  EXPECT_EQ(glecma_error_code_of_name(112), static_cast<uint32_t>(GLECMA_ERROR_CODE_REGEXP_EXEC_RESULT));
+  EXPECT_EQ(glecma_error_code_of_name(113), 0u);
 }
 
 // IsIdentifierRef (clause 8.4.4) of a target in parentheses is false, so it names no function (clause 13.15.2, and
@@ -1097,11 +1100,16 @@ TEST(Run, AModuleThatNeedsLinkingIsRefused) {
   }
 }
 
-TEST(Run, AnUnbuiltConstructEndsTheRunAsUnsupported) {
-  Machine m;
-  Ran r = m.Run("/a/;");
-  EXPECT_NE(r.result, GRCORE_OK);
-  EXPECT_EQ(r.reason, GLECMA_REASON_UNSUPPORTED);
+// What no story has built is refused as it is compiled. (A function compiled at its first call meets the refusal while it runs,
+// which the lazy suite has.)
+TEST(Run, AnUnbuiltConstructIsRefusedByTheCompiler) {
+  Parsed p = Parse("import('a');", false);
+  ASSERT_EQ(p.result, GLECMA_OK);
+  GLECMA_Unit * unit = nullptr;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  EXPECT_EQ(glecma_test_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_ERR_LIMIT);
+  EXPECT_EQ(unit, nullptr);
+  EXPECT_STREQ(failure.message, "import()");
 }
 
 

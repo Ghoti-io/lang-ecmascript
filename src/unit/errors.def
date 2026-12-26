@@ -130,3 +130,6 @@ GLECMA_ERROR(SHARED_BUFFER_SPECIES, "TypeError", "the species constructor's buff
 GLECMA_ERROR(JSON_RAW_TEXT, "SyntaxError", "raw JSON text is a string, a number, true, false or null, with nothing around it")
 GLECMA_ERROR(JSON_BIGINT, "TypeError", "JSON has no form for a BigInt")
 GLECMA_ERROR(JSON_CYCLIC, "TypeError", "the structure is cyclic, so it has no JSON text")
+GLECMA_ERROR(NOT_A_REGEXP, "TypeError", "a RegExp object is required")
+GLECMA_ERROR(REGEXP_COMPILE_FLAGS, "TypeError", "flags cannot be given with a RegExp pattern")
+GLECMA_ERROR(REGEXP_EXEC_RESULT, "TypeError", "exec must answer an object or null")

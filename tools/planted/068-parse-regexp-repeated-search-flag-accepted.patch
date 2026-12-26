@@ -1,11 +1,11 @@
---- a/src/parse/regexp.c
-+++ b/src/parse/regexp.c
-@@ -203,7 +203,7 @@
-   GRX_Error error;
-   grx_error_clear(&error);
-   GRX_Result r = GRX_OK;
--  if (flags.seen_g > 1 || flags.seen_y > 1) {
-+  if (0 && (flags.seen_g > 1 || flags.seen_y > 1)) {
-     r = GRX_ERR_SYNTAX;
-   } else {
-     r = grx_options_parse(GRX_SYNTAX_ECMASCRIPT, (const char *)flags.bytes, &options,
+--- a/src/regexp/program.c
++++ b/src/regexp/program.c
+@@ -39,7 +39,7 @@
+   }
+   const uint32_t with = *bits | bit;
+   const uint32_t unicode = GLECMA_REGEXP_UNICODE | GLECMA_REGEXP_UNICODE_SETS;
+-  if (bit == 0 || (*bits & bit) != 0 || (with & unicode) == unicode) {
++  if (bit == 0 || ((*bits & bit) != 0 && bit != GLECMA_REGEXP_GLOBAL && bit != GLECMA_REGEXP_STICKY) || (with & unicode) == unicode) {
+     return false;
+   }
+   *bits = with;

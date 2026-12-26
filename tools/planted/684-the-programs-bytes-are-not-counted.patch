@@ -1,0 +1,10 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -235,7 +235,6 @@
+   glecma_store(agent, made, &made->names, word_of(call, names));
+   const uint64_t bytes = 64u * (uint64_t)grx_regex_program_size(regex) + 8u * (uint64_t)length;
+   glecma_external_pressure(agent, bytes);
+-  glecma_external_added(agent, bytes);
+   return GLECMA_KSTATUS_DONE;
+ }
+ 

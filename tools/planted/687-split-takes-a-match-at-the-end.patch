@@ -1,0 +1,20 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -1256,7 +1256,7 @@
+   uint32_t count = all_number(call, state, ALL_COUNT), piece = all_number(call, state, ALL_PIECE), next = end;
+   GLECMA_Result r = GLECMA_OK;
+   if (mode == MATCH_ALL_SPLIT) {
+-    if (start >= length) {
++    if (start > length) {
+       *over = true; // the clauses try no place at the end
+       return GLECMA_KSTATUS_DONE;
+     }
+@@ -1381,7 +1381,7 @@
+     if (!searching) {
+       const uint32_t at = all_number(call, state, ALL_AT), length = glecma_string_value_length(call_subject(call));
+       const bool split = (uint32_t)glecma_number_value(operand(call, 2)) == MATCH_ALL_SPLIT;
+-      over = at > length || (split && at >= length);
++      over = at > length || (split && at > length);
+       if (!over) {
+         m->begin = at;
+         m->charged = 0;

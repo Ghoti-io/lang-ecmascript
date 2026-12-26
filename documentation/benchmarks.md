@@ -1376,3 +1376,27 @@ on a host whose load stayed between 2.6 and 3.7; nothing gates them.
 | property-read | 28,650 | 16,702 | 1,789 | 876 |
 | property-write | 29,909 | 17,274 | 1,844 | 923 |
 | string-method | 64,880 | 42,797 | 4,355 | 2,673 |
+
+## RegExp (M4 story 10)
+
+`bench/builtins.c --match regexp`, release build, GCC 14.2 on a shared x86-64 host (calibration 1.16 ns a step); medians in
+nanoseconds. A figure of a pattern run at the top level holds the loop's 4,000 ns, so read the differences.
+
+| `/(b)c/` on `'aaaabc'` | short cut | general path |
+| --- | --- | --- |
+| `exec` | 6,912 | 10,045 |
+| `test` | 2,087 | 13,462 |
+
+`test` builds no result and `exec` does, which is most of what is left of it. The same `test` on a literal made at every turn is 4,170 ns
+and on `new RegExp('(b)c')` at every turn 13,039: a literal's program is compiled once, and about 9 µs is what compiling this pattern
+each time costs.
+
+| Over a long string, for each match or unit | ns |
+| --- | --- |
+| `replace` with a function, for each match | 23,525 |
+| `replace` by a string, for each match | 14,381 |
+| `match` with `g`, for each match | 1,336 |
+| `split` by a RegExp, for each unit | 49 |
+| `split` by a string, for each unit | 48 |
+
+`match` and `split` find their matches in one kernel. `replace` builds a result object for each match, as its clauses read them.

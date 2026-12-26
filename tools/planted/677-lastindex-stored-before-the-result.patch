@@ -1,0 +1,17 @@
+--- a/src/builtins/builtins.c
++++ b/src/builtins/builtins.c
+@@ -1210,6 +1210,14 @@
+       answer = GLECMA_TRUE;
+     }
+   }
++  if (stores) {
++    GLECMA_Handle early = GLECMA_NO_HANDLE;
++    bool set_early = false;
++    if (glecma_handle_new(agent, glecma_number((double)end), &early, NULL) == GLECMA_OK) {
++      const GLECMA_PropertyDescriptor set = {GLECMA_DESC_VALUE, false, false, false, early, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
++      (void)glecma_object_define_own_property(agent, this_value, key, &set, &set_early, NULL);
++    }
++  }
+   if (match != GLECMA_NO_HANDLE && !test) {
+     GLECMA_KernelCall call = {agent, &match, 1, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
+     const GLECMA_KernelStatus status = glecma_kernel_regexp_build_result(&call);

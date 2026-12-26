@@ -226,6 +226,7 @@ def read_built(root):
                "%TypedArray%.prototype": "Object.getPrototypeOf(Int8Array).prototype",
                "%IteratorHelperPrototype%": "Object.getPrototypeOf([][Symbol.iterator]().take(1))",
                "%WrapForValidIteratorPrototype%": "Object.getPrototypeOf(Iterator.from({next: 1}))",
+               "%RegExpStringIteratorPrototype%": "Object.getPrototypeOf(/a/[Symbol.matchAll](''))",
                "GeneratorFunction": "Object.getPrototypeOf(function* () {}).constructor",
                "GeneratorFunction.prototype": "Object.getPrototypeOf(function* () {})",
                "%GeneratorPrototype%": "Object.getPrototypeOf(function* () {}).prototype",

@@ -1,0 +1,11 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -7680,7 +7680,7 @@
+     thisv.lastIndex = 0;
+     return %regexp_match_all(thisv, S, 0, 0, undefined);
+   }
+-  const flags = `${thisv.flags}`;
++  const flags = %regexp_flag(thisv, 2) ? "g" : "";
+   if (%string_search(flags, "g", 0, 0) < 0) {
+     return %Routine("regexp_exec", thisv, S);
+   }

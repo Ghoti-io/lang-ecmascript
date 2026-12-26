@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -1563,7 +1563,6 @@
+       glecma_regexp_program_of(call->agent, operand(call, 2)) == NULL) {
+     return GLECMA_KSTATUS_NOT_APPLICABLE;
+   }
+-  const GLECMA_Result r = glecma_unit_record_keep_program(call->agent, call->args[0],
+-      (uint32_t)glecma_number_value(operand(call, 1)), call->args[2], NULL);
++  const GLECMA_Result r = GLECMA_OK;
+   return r == GLECMA_OK ? done(call, operand(call, 2)) : refused(call, r);
+ }

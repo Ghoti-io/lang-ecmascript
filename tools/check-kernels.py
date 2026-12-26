@@ -51,6 +51,8 @@ SHARED = {'kernel_array.c': {'array_work', 'seek', 'run_of', 'put'},
           'kernel_object.c': {'element_work'}, 'kernel_buffer.c': {'buffer_work', 'copy_bytes', 'conversion_run'}, 'kernel_typedarray.c': {'sort_put_back', 'sort_bytes', 'sort_passes'}, 'kernel_number.c': {'report_units'}, 'kernel_unicode.c': {'incremental'}, 'kernel_codec.c': {'incremental'}, 'kernel_atomics.c': {'incremental'},
           'kernel_collection.c': {'collection_work', 'keyed', 'weak_keyed', 'iterator_next'}, 'kernel_weak.c': {'weak_work', 'on_registry'},
           'kernel_json.c': {'json_work', 'incremental'}, 'reader.c': {'key_step', 'one_step', 'glecma_json_read'},
+          'kernel_regexp.c': {'compile_poll', 'compile_program', 'escape_source', 'incremental', 'substring_work', 'match_increment', 'escape_string',
+                             'result_group', 'search_step', 'match_all_increment', 'list_put_part', 'all_take', 'all_end'},
           'kernel_string.c': {'string_work', 'put', 'put_repeated', 'find_lone', 'search_work', 'search_next', 'split_append'}}
 UNITS = {'ELEMENTS', 'STRING_CODE_UNITS', 'BYTES', 'BITS', 'SOURCE_CODE_UNITS', 'NONE'}
 CLASSES = {'BOUNDED', 'POLLED', 'INCREMENTAL'}

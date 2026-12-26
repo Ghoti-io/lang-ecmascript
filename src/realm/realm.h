@@ -182,6 +182,12 @@ GLECMA_INTERNAL_API bool glecma_realm_has_feature(const GLECMA_Agent * agent, GL
  *  source of entropy is read. ::GLECMA_ERR_INVALID when no realm is current. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_random(GLECMA_Agent * agent, double * out);
 
+/** @brief The legacy RegExp statics of the current realm: the match of its last successful RegExpBuiltinExec, which forgets
+ *  what was assigned to `RegExp.input`; that assignment; and both, undefined where there is none. */
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_regexp_matched(GLECMA_Agent * agent, GLECMA_Value match);
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_regexp_set_input(GLECMA_Agent * agent, GLECMA_Value input);
+GLECMA_INTERNAL_API void glecma_realm_regexp_last(const GLECMA_Agent * agent, GLECMA_Value * match, GLECMA_Value * input);
+
 /** @brief Realms live now (host-held, and collectable not yet collected), and the
  *  host-held among them. */
 GLECMA_INTERNAL_API uint32_t glecma_realm_live_count(const GLECMA_Agent * agent);
@@ -244,6 +250,12 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_realm_typedarray_iterator_cell(GLECMA_A
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_map_iterator_cell(GLECMA_Agent * agent, GLECMA_Handle realm,
     GLECMA_Handle * out, GLECMA_Failure * failure);
 GLECMA_INTERNAL_API GLECMA_Result glecma_realm_set_iterator_cell(GLECMA_Agent * agent, GLECMA_Handle realm,
+    GLECMA_Handle * out, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_regexp_prototype_cell(GLECMA_Agent * agent, GLECMA_Handle realm,
+    GLECMA_Handle * out, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_regexp_species_cell(GLECMA_Agent * agent, GLECMA_Handle realm,
+    GLECMA_Handle * out, GLECMA_Failure * failure);
+GLECMA_INTERNAL_API GLECMA_Result glecma_realm_regexp_string_iterator_cell(GLECMA_Agent * agent, GLECMA_Handle realm,
     GLECMA_Handle * out, GLECMA_Failure * failure);
 
 /** @brief The realm's [[HostDefined]] word (undefined at first) and its

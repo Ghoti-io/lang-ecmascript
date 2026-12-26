@@ -2783,6 +2783,68 @@ static Flow operator_delegate(Run * r, const GLECMA_Instruction * in, uint32_t p
   return finish_op(r, in, pc, p, value, result, dst, refusals_before);
 }
 
+static GLECMA_Result realm_intrinsic(Run * r, GLECMA_Intrinsic which, GLECMA_Handle * out);
+
+/* RegExpLiteral (clause 13.2.7.3): a new object each time, from the program the site made before when the record still has it.
+ * The pattern and flags are the record's strings, so the same site gives the same words and the program is reused. The kernels
+ * are the ones the RegExp constructor runs; no script runs, and a refusal runs the instruction again from its start. */
+static Flow regexp_literal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
+  GLECMA_Agent * agent = r->agent;
+  const uint64_t refusals_before = grcore_context_memory_refusals(r->context);
+  GLECMA_Result s = glecma_scope_open(agent, NULL);
+  if (s != GLECMA_OK) {
+    return allocation_refused(r, s, refusals_before);
+  }
+  const uint32_t site = (uint32_t)in->operands[3];
+  GLECMA_Handle record = GLECMA_NO_HANDLE, pattern = GLECMA_NO_HANDLE, flags = GLECMA_NO_HANDLE, cached = GLECMA_NO_HANDLE,
+                program = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE, legacy = GLECMA_NO_HANDLE, value = GLECMA_NO_HANDLE,
+                ignored = GLECMA_NO_HANDLE;
+  const bool recorded = !glecma_value_is_undefined((GLECMA_Value)r->S[GLECMA_FRAME_UNIT_RECORD]);
+  s = glecma_handle_new(agent, r->S[GLECMA_FRAME_UNIT_RECORD], &record, NULL);
+  GLECMA_Handle * const strings[2] = {&pattern, &flags};
+  for (uint32_t i = 0; s == GLECMA_OK && i < 2; i++) {
+    const uint32_t k = (uint32_t)in->operands[1u + i];
+    s = recorded ? glecma_unit_record_string(agent, record, k, strings[i], NULL)
+                 : glecma_string_from_utf16(agent, r->unit->constants[k].u.string.units, r->unit->constants[k].u.string.length,
+                       strings[i], NULL);
+  }
+  if (s == GLECMA_OK) {
+    r->S = grcore_stack_slots(r->stack, r->frame);
+    s = glecma_handle_new(agent,
+        glecma_unit_record_program(agent, (GLECMA_Value)r->S[GLECMA_FRAME_UNIT_RECORD], site), &cached, NULL);
+  }
+  if (s == GLECMA_OK) {
+    s = glecma_handle_new(agent, GLECMA_TRUE, &legacy, NULL);
+  }
+  GLECMA_Result result = s;
+  Performed p = s == GLECMA_OK ? P_DONE : P_REFUSED;
+  GLECMA_KernelStatus status = GLECMA_KSTATUS_DONE;
+  if (p == P_DONE) {
+    GLECMA_Handle args[3] = {pattern, flags, cached};
+    p = kernel_perform(r, glecma_kernel_info(KERNEL_ID_regexp_compile), args, 3, &program, &result, &status);
+  }
+  if (p == P_DONE && recorded && held(r, program) != held(r, cached)) {
+    GLECMA_Handle args[3] = {record, GLECMA_NO_HANDLE, program};
+    result = glecma_handle_new(agent, glecma_number_from_int32((int32_t)site), &args[1], NULL);
+    p = result == GLECMA_OK
+        ? kernel_perform(r, glecma_kernel_info(KERNEL_ID_regexp_literal_keep), args, 3, &ignored, &result, &status) : P_REFUSED;
+  }
+  if (p == P_DONE) {
+    result = realm_intrinsic(r, GLECMA_INTRINSIC_REG_EXP_PROTOTYPE, &proto);
+    p = result == GLECMA_OK ? P_DONE : P_REFUSED;
+  }
+  if (p == P_DONE) {
+    GLECMA_Handle args[2] = {proto, legacy};
+    p = kernel_perform(r, glecma_kernel_info(KERNEL_ID_regexp_alloc), args, 2, &value, &result, &status);
+  }
+  if (p == P_DONE) {
+    GLECMA_Handle args[4] = {value, pattern, flags, program};
+    p = kernel_perform(r, glecma_kernel_info(KERNEL_ID_regexp_install), args, 4, &ignored, &result, &status);
+  }
+  r->S = grcore_stack_slots(r->stack, r->frame);
+  return finish_op(r, in, pc, p, value, result, (uint32_t)in->operands[0], refusals_before);
+}
+
 /* The index the routines of the image give an operator: its place among the operators of its family. */
 static uint32_t binary_index(uint32_t opcode) {
   switch (opcode) {
@@ -6557,6 +6619,8 @@ again:;
   }
   case GLECMA_OP_GetTemplateObject:
     return template_op(r, &in, pc);
+  case GLECMA_OP_RegExpLiteral:
+    return regexp_literal_op(r, &in, pc);
   case GLECMA_OP_CreateRestArray:
     return rest_op(r, &in, pc);
   case GLECMA_OP_IteratorStep: {

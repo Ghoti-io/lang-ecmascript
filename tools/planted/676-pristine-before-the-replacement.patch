@@ -1,0 +1,13 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -7816,9 +7816,9 @@
+   const S = `${string}`;
+   const lengthS = S.length;
+   const functional = typeof replaceValue === "function";
+-  const template = functional ? undefined : `${replaceValue}`;
+   // Every result is collected before the first of them is used, so for a pristine object the matches can all be found first.
+   const whole = %regexp_flag(thisv, 2) && %regexp_pristine(thisv, false);
++  const template = functional ? undefined : `${replaceValue}`;
+   let global = whole;
+   let fullUnicode = false;
+   if (!whole) {

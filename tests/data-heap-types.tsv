@@ -64,3 +64,5 @@ lang-ecmascript weak ref	WeakReferences.ATargetIsKeptForAJobAndNoLonger
 lang-ecmascript finalization registry	Registries.AgreesWithAModelWhileTargetsDie
 lang-ecmascript registry list	Registries.TheCallbacksComeInOrder
 lang-ecmascript json reader	JsonReader.EveryTextIsReadTheSameInStepsOfAnyLength
+lang-ecmascript regexp program	RegExpObjects.APatternCompiledTwiceIsTwoObjectsAndCollects
+lang-ecmascript regexp match	RegExpObjects.APatternCompiledTwiceIsTwoObjectsAndCollects

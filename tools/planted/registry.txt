@@ -774,3 +774,28 @@
 908|unit-names-are-not-kept|A unit record keeps none of its names, which are interned at every access|908-unit-names-are-not-kept.patch|check-perf
 909|unit-names-are-not-traced|A unit record does not trace the names it keeps|909-unit-names-are-not-traced.patch|test-quiet
 910|a-kept-name-is-read-for-another|The name a record keeps is read for the one after it|910-a-kept-name-is-read-for-another.patch|test-quiet
+673|lastindex-read-after-the-flags|lastIndex is read after the flags, so a valueOf of it that compiles is matched with the old flags|673-lastindex-read-after-the-flags.patch|test-quiet
+674|pristine-without-its-prototype|The short way is taken for an object of any prototype, so a subclass's exec is not called|674-pristine-without-its-prototype.patch|test-quiet
+675|pristine-with-an-own-exec|An object with an exec of its own is taken the short way, and its exec is not called|675-pristine-with-an-own-exec.patch|test-quiet
+676|pristine-before-the-replacement|Whether the object is pristine is asked before the replacement is made a string, which may change the object|676-pristine-before-the-replacement.patch|test-quiet
+677|lastindex-stored-before-the-result|The fast exec stores lastIndex before its result is made, so a refused result is searched for again from the new place|677-lastindex-stored-before-the-result.patch|test-quiet
+678|a-failed-run-is-stepped-again|A search whose run was refused memory keeps the failed run, which repeats its failure for ever|678-a-failed-run-is-stepped-again.patch|test-quiet
+679|a-searchs-work-charged-again|Each step of a search charges all the work of the search so far, so the fuel grows as the square of the text|679-a-searchs-work-charged-again.patch|test-quiet
+680|the-subjects-address-is-kept|A search keeps the address of its subject from its first step, and a relocated string is read where it was|680-the-subjects-address-is-kept.patch|arm-torture-0-testRegexp_objects-24
+682|an-image-holds-the-program|The snapshot of a program leaves the pointer to what regex built in the image|682-an-image-holds-the-program.patch|test-quiet
+683|a-restored-program-is-not-compiled|A program that came from an image is searched with no compile|683-a-restored-program-is-not-compiled.patch|test-quiet
+684|the-programs-bytes-are-not-counted|The bytes regex holds for a program are not counted, so they bring no collection|684-the-programs-bytes-are-not-counted.patch|test-quiet
+685|a-regex-cap-reported-as-memory|A pattern past a cap of regex is reported as memory that was refused|685-a-regex-cap-reported-as-memory.patch|test-quiet
+686|a-searchs-step-has-no-bound|A call of the search asks for all of it at once, so no poll comes between|686-a-searchs-step-has-no-bound.patch|test-quiet
+687|split-takes-a-match-at-the-end|Split takes an empty match that begins at the end of the string|687-split-takes-a-match-at-the-end.patch|test-quiet
+688|match-reads-the-slot-for-its-flags|@@match reads the flags the object was made with and not its flags property|688-match-reads-the-slot-for-its-flags.patch|test-quiet
+689|a-program-serves-other-options|A program is shared by objects whose flags change what it matches|689-a-program-serves-other-options.patch|test-quiet
+690|the-statics-are-every-realms|The last match is kept in the realm that matched first and read by every realm|690-the-statics-are-every-realms.patch|test-quiet
+691|a-subclass-match-leaves-the-statics|A match by a subclass's object is not the last match|691-a-subclass-match-leaves-the-statics.patch|test-quiet
+692|a-literals-program-is-not-kept|A literal's program is not kept by its unit, so a collection has it compiled again|692-a-literals-program-is-not-kept.patch|test-quiet
+693|a-regexp-is-an-object-to-tostring|Object.prototype.toString answers [object Object] for a RegExp|693-a-regexp-is-an-object-to-tostring.patch|test-quiet
+694|the-regexp-prototype-is-not-watched|A change to RegExp.prototype leaves its cell valid|694-the-regexp-prototype-is-not-watched.patch|test-quiet
+695|the-regexp-constructor-is-not-watched|A change to RegExp.prototype.constructor leaves the species cell valid|695-the-regexp-constructor-is-not-watched.patch|test-quiet
+696|the-regexp-string-iterator-is-not-watched|A change to the next of the RegExp String Iterator leaves its cell valid|696-the-regexp-string-iterator-is-not-watched.patch|test-quiet
+731|split-ignores-its-limit|Split goes on past its limit|731-split-ignores-its-limit.patch|test-quiet
+732|split-ignores-its-own-match|Split takes the short way for an object with an @@match of its own, whose getter the splitter's constructor would run|732-split-ignores-its-own-match.patch|test-quiet

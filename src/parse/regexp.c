@@ -27,10 +27,10 @@
  *
  * Only the front end runs: the pattern is parsed and released, never
  * compiled, so a literal costs what reading it costs and nothing at run time
- * depends on this check. The pattern is handed over as the UTF-8 of the
- * source's code points (a lone surrogate, which a UTF-16 source can hold and
- * a regular expression may contain, as WTF-8), and `g` and `y`, which are not
- * pattern options, are checked here and left out of what `regex` reads.
+ * depends on this check. The pattern is handed over as its UTF-16 code units,
+ * which is what ECMA-262 reads: the source's own when it is UTF-16, and a copy
+ * made from its bytes when it is UTF-8. The flags are checked by the function
+ * a compile at run time uses (regexp/program.h).
  *
  * The check does not read a node (builder.h): the pattern comes from the
  * source, so a literal inside a function body that the checking builder did
@@ -40,148 +40,43 @@
 #include <ghoti.io/lang-ecmascript/macros.h>
 
 #include "parse/parser.h"
+#include "regexp/program.h"
 
 #include <ghoti.io/regex/regex.h>
 
 #include <string.h>
 
-/**
- * The stack the regex front end may take, kept in reserve beyond what the
- * parser keeps for itself when a literal is validated: a base, and a share
- * for each level of nesting the pattern can have (an upper bound: its opening
- * parentheses and brackets). design.md says how it was measured.
- */
-#define REGEXP_STACK_BASE ((uint64_t)8 * 1024)
-#define REGEXP_STACK_PER_LEVEL ((uint64_t)1024)
-
-/** The deepest nesting a literal's pattern may have: groups, and the alternations and classes in them. */
-#define REGEXP_NESTING 256u
-
-// The UTF-8 (WTF-8 for a lone surrogate) bytes of a code point.
-static size_t encode_wtf8(uint32_t cp, uint8_t * out) {
-  if (cp < 0x80u) {
-    out[0] = (uint8_t)cp;
-    return 1;
-  }
-  if (cp < 0x800u) {
-    out[0] = (uint8_t)(0xC0u | (cp >> 6));
-    out[1] = (uint8_t)(0x80u | (cp & 0x3Fu));
-    return 2;
-  }
-  if (cp < 0x10000u) {
-    out[0] = (uint8_t)(0xE0u | (cp >> 12));
-    out[1] = (uint8_t)(0x80u | ((cp >> 6) & 0x3Fu));
-    out[2] = (uint8_t)(0x80u | (cp & 0x3Fu));
-    return 3;
-  }
-  out[0] = (uint8_t)(0xF0u | (cp >> 18));
-  out[1] = (uint8_t)(0x80u | ((cp >> 12) & 0x3Fu));
-  out[2] = (uint8_t)(0x80u | ((cp >> 6) & 0x3Fu));
-  out[3] = (uint8_t)(0x80u | (cp & 0x3Fu));
-  return 4;
-}
-
-// How a stretch of the source is handed to regex.
-#define ENC_FLAGS 0u    // UTF-8, with `g` and `y` left out and counted
-#define ENC_UNICODE 1u  // a pattern read as code points: WTF-8, as written
-#define ENC_LEGACY 2u   // a pattern read as code units (no `u`, no `v`)
-
-typedef struct Encoded {
-  uint8_t * bytes;
-  size_t length;
-  unsigned seen_g, seen_y;
-} Encoded;
-
-static void put_unit_escape(uint8_t * out, size_t * length, uint32_t unit) {
-  static const char digits[] = "0123456789ABCDEF";
-  out[(*length)++] = '\\';
-  out[(*length)++] = 'u';
-  for (int shift = 12; shift >= 0; shift -= 4) {
-    out[(*length)++] = (uint8_t)digits[(unit >> shift) & 0xFu];
-  }
-}
-
-// The source between two offsets as the bytes regex reads, in `out` (NULL to
-// only walk). A pattern without `u` or `v` is a sequence of code units in
-// ECMA-262, where regex reads code points: a surrogate half, whether a lone
-// one or half of an astral character written out, is handed over as its
-// `\uXXXX` escape, which regex reads as one unit, so that a class range over
-// the halves is ordered as the edition orders it and a lone surrogate (which
-// WTF-8 cannot carry without `u`) is the unit it is. An escaped surrogate (a
-// backslash before one, an identity escape) loses the backslash. When `stop`
-// is not SIZE_MAX the walk ends at the first code point whose bytes reach that
-// offset and `*at` is its source offset.
-static void encode(Parser * p, size_t from, size_t to, unsigned mode, uint8_t * out,
-    Encoded * result, size_t stop, size_t * at) {
+// The code points of the source between two offsets, as code units. `out` is
+// NULL to count. The walk ends before the code point that would pass `stop`
+// units; `*at` is its source offset.
+static size_t units_of(Parser * p, size_t from, size_t to, uint16_t * out, size_t stop, size_t * at) {
   size_t length = 0;
   size_t offset = from;
-  bool escaping = false; // the last byte written is a backslash that begins an escape
   while (offset < to) {
-    if (stop != SIZE_MAX && length >= stop) {
-      break;
-    }
     size_t step = 0;
-    uint32_t cp = glecma_lex_cp(&p->text, offset, &step);
+    const uint32_t cp = glecma_lex_cp(&p->text, offset, &step);
     if (cp == GLECMA_LEX_NONE || cp == GLECMA_LEX_BAD) {
       parser_fail_result(p, GLECMA_ERR_INTERNAL);
     }
-    if (mode == ENC_FLAGS && cp == 'g') {
-      result->seen_g++;
-    } else if (mode == ENC_FLAGS && cp == 'y') {
-      result->seen_y++;
-    } else if (mode == ENC_LEGACY && (cp >= 0x10000u || (cp >= 0xD800u && cp <= 0xDFFFu))) {
-      uint8_t scratch[12];
-      size_t width = 0;
-      if (escaping) {
-        escaping = false;
-        length--; // the backslash, which the escape written next replaces
-      }
-      if (cp >= 0x10000u) {
-        put_unit_escape(scratch, &width, 0xD800u + ((cp - 0x10000u) >> 10));
-        put_unit_escape(scratch, &width, 0xDC00u + ((cp - 0x10000u) & 0x3FFu));
-      } else {
-        put_unit_escape(scratch, &width, cp);
-      }
-      if (out != NULL) {
-        memcpy(out + length, scratch, width);
-      }
-      length += width;
-    } else {
-      uint8_t scratch[4];
-      size_t width = encode_wtf8(cp, scratch);
-      if (out != NULL) {
-        memcpy(out + length, scratch, width);
-      }
-      length += width;
-      escaping = cp == '\\' ? !escaping : false;
+    const size_t width = cp >= 0x10000u ? 2u : 1u;
+    if (length + width > stop) {
+      break;
     }
+    if (out != NULL) {
+      if (width == 2u) {
+        out[length] = (uint16_t)(0xD800u + ((cp - 0x10000u) >> 10));
+        out[length + 1u] = (uint16_t)(0xDC00u + ((cp - 0x10000u) & 0x3FFu));
+      } else {
+        out[length] = (uint16_t)cp;
+      }
+    }
+    length += width;
     offset += step;
   }
-  if (out != NULL) {
-    out[length] = 0;
-  }
-  result->length = length;
   if (at != NULL) {
     *at = offset;
   }
-}
-
-// The encoded source in a buffer the allocator owns: measured first, so that
-// the buffer is exactly as long as it must be and nothing is allocated while a
-// failure of the walk could still leave the parse.
-static Encoded encode_owned(Parser * p, size_t from, size_t to, unsigned mode) {
-  Encoded result = {NULL, 0, 0, 0};
-  encode(p, from, to, mode, NULL, &result, SIZE_MAX, NULL);
-  const size_t length = result.length;
-  result.bytes = (uint8_t *)p->allocator->malloc_fn(p->allocator->ctx, length + 1);
-  if (result.bytes == NULL) {
-    parser_fail_result(p, GLECMA_ERR_OOM);
-  }
-  const unsigned seen_g = result.seen_g, seen_y = result.seen_y;
-  encode(p, from, to, mode, result.bytes, &result, SIZE_MAX, NULL);
-  result.seen_g = seen_g; // counted once, by the first walk
-  result.seen_y = seen_y;
-  return result;
+  return length;
 }
 
 // An upper bound on the levels of nesting a pattern can have: its opening
@@ -194,7 +89,7 @@ static size_t nesting_bound(Parser * p, size_t from, size_t to) {
       count++;
     }
   }
-  return count < REGEXP_NESTING ? count : REGEXP_NESTING;
+  return count < GLECMA_REGEXP_NESTING ? count : GLECMA_REGEXP_NESTING;
 }
 
 static GLECMA_NORETURN void fail_at_offset(Parser * p, uint32_t rule, size_t offset) {
@@ -252,41 +147,32 @@ void parse_validate_regexp(Parser * p, const GLECMA_Token * literal) {
   // be there before anything is allocated.
   const size_t pattern_from = literal->start.offset + 1;
   const size_t pattern_to = literal->regexp_flags_offset - 1;
-  parser_check_stack_for(p, REGEXP_STACK_BASE +
-          REGEXP_STACK_PER_LEVEL * nesting_bound(p, pattern_from, pattern_to));
+  parser_check_stack_for(p, (uint64_t)GRX_COMPILE_STACK_BASE +
+          (uint64_t)GRX_COMPILE_STACK_PER_LEVEL * nesting_bound(p, pattern_from, pattern_to));
   const size_t flags_from = literal->regexp_flags_offset;
   const size_t flags_to = literal->end.offset;
 
-  // The flags: `g` and `y` here, the rest by regex, which knows the rest of
-  // the alphabet, a repeat and the two letters that exclude each other.
-  Encoded flags = encode_owned(p, flags_from, flags_to, ENC_FLAGS);
-  uint32_t options = 0;
-  GRX_Error error;
-  grx_error_clear(&error);
-  GRX_Result r = GRX_OK;
-  if (flags.seen_g > 1 || flags.seen_y > 1) {
-    r = GRX_ERR_SYNTAX;
-  } else {
-    r = grx_options_parse(GRX_SYNTAX_ECMASCRIPT, (const char *)flags.bytes, &options,
-        &error);
-  }
-  p->allocator->free_fn(p->allocator->ctx, flags.bytes);
-  if (r != GRX_OK) {
-    if (r == GRX_ERR_SYNTAX) {
+  uint32_t flags = 0;
+  for (size_t offset = flags_from; offset < flags_to; offset++) {
+    if (!glecma_regexp_flag_add(&flags, glecma_lex_unit(&p->text, offset))) {
       fail_at_offset(p, GLECMA_RULE_REGEXP_FLAG_SET, flags_from);
     }
-    parser_fail_result(p, r == GRX_ERR_OOM ? GLECMA_ERR_OOM : GLECMA_ERR_INTERNAL);
   }
 
-  // The pattern, read as code points under `u` and `v` (a lone surrogate is
-  // WTF-8, which regex reads under its option for it) and as code units
-  // without them.
-  const unsigned mode = (options & (GRX_OPT_UTF | GRX_OPT_UNICODE_SETS)) != 0
-      ? ENC_UNICODE : ENC_LEGACY;
-  Encoded pattern = encode_owned(p, pattern_from, pattern_to, mode);
-  const size_t pattern_bytes = pattern.length;
-  if ((options & GRX_OPT_UTF) != 0) {
-    options |= GRX_OPT_WTF8;
+  // The pattern's code units: the source's, or a copy made from its bytes.
+  GRX_TextView view = {NULL, 0, GRX_TEXT_UTF16};
+  uint16_t * copy = NULL;
+  if (p->text.u16 != NULL) {
+    view.data = p->text.u16 + pattern_from;
+    view.length = pattern_to - pattern_from;
+  } else {
+    view.length = units_of(p, pattern_from, pattern_to, NULL, SIZE_MAX, NULL);
+    copy = (uint16_t *)p->allocator->malloc_fn(p->allocator->ctx, (view.length + 1u) * sizeof(uint16_t));
+    if (copy == NULL) {
+      parser_fail_result(p, GLECMA_ERR_OOM);
+    }
+    (void)units_of(p, pattern_from, pattern_to, copy, SIZE_MAX, NULL);
+    view.data = copy;
   }
   GRX_Limits limits;
   grx_limits_unlimited(&limits);
@@ -294,12 +180,14 @@ void parse_validate_regexp(Parser * p, const GLECMA_Token * literal) {
   // means none, so the least it is given is one level), and its nodes against
   // the parse's node cap.
   const uint64_t levels_left = p->max_nesting > p->depth ? p->max_nesting - p->depth : 1;
-  limits.max_nesting_depth = levels_left < REGEXP_NESTING ? (size_t)levels_left
-                                                          : REGEXP_NESTING;
-  limits.max_pattern_length = pattern_bytes > 0 ? pattern_bytes : 1;
+  limits.max_nesting_depth = levels_left < GLECMA_REGEXP_NESTING ? (size_t)levels_left
+                                                          : GLECMA_REGEXP_NESTING;
+  limits.max_pattern_length = view.length > 0 ? view.length : 1;
   limits.max_nodes = p->max_nodes > p->nodes ? (size_t)(p->max_nodes - p->nodes) : 1;
   GRX_Pattern * parsed = NULL;
+  GRX_Error error;
   grx_error_clear(&error);
+  const GRX_DialectOptions dialect = {GLECMA_REGEXP_EDITION, 0};
   // regex is given an allocator that notes a refusal, because regex answers
   // "out of memory" when a node cap of exactly the size a pattern needs less
   // one is met, with no allocation refused: that is the cap (`nodes`), and not
@@ -307,9 +195,11 @@ void parse_validate_regexp(Parser * p, const GLECMA_Token * literal) {
   // second.
   WatchedAllocator watch;
   watch_init(&watch, p->allocator);
-  r = grx_pattern_parse_with_allocator((const char *)pattern.bytes, pattern_bytes,
-      GRX_SYNTAX_ECMASCRIPT, options, &limits, &watch.allocator, &error, &parsed);
-  p->allocator->free_fn(p->allocator->ctx, pattern.bytes);
+  const GRX_Result r = grx_pattern_parse_polled(&view, GRX_SYNTAX_ECMASCRIPT, glecma_regexp_options(flags), &dialect,
+      &limits, &watch.allocator, NULL, NULL, &error, &parsed);
+  if (copy != NULL) {
+    p->allocator->free_fn(p->allocator->ctx, copy);
+  }
   if (r == GRX_OK) {
     const size_t built = grx_pattern_node_count(parsed);
     grx_pattern_free(parsed);
@@ -322,10 +212,14 @@ void parse_validate_regexp(Parser * p, const GLECMA_Token * literal) {
   }
   switch (r) {
     case GRX_ERR_SYNTAX: {
+      // regex answers where in the pattern, in code units.
       size_t at = pattern_from;
       if (error.offset != GRX_NPOS) {
-        Encoded unused = {NULL, 0, 0, 0};
-        encode(p, pattern_from, pattern_to, mode, NULL, &unused, error.offset, &at);
+        if (p->text.u16 != NULL) {
+          at = pattern_from + error.offset;
+        } else {
+          (void)units_of(p, pattern_from, pattern_to, NULL, error.offset, &at);
+        }
       }
       fail_at_offset(p, GLECMA_RULE_REGEXP_PATTERN, at);
     }

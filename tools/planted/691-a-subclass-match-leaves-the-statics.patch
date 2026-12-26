@@ -1,0 +1,13 @@
+--- a/src/builtins/routines.js
++++ b/src/builtins/routines.js
+@@ -7610,7 +7610,9 @@
+   if (global || sticky) {
+     R.lastIndex = %regexp_end(match);
+   }
+-  %regexp_matched(match);
++  if (%regexp_may_compile(R)) {
++    %regexp_matched(match);
++  }
+   return %regexp_build_result(match);
+ }
+ 

@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -640,7 +640,7 @@
+   }
+   if (r == GLECMA_OK) {
+     pristine = glecma_cell_value_valid(agent, word_of(call, cell)) && proto != GLECMA_NO_HANDLE &&
+-        word_of(call, proto) == word_of(call, initial);
++        word_of(call, initial) != GLECMA_UNDEFINED;
+   }
+   if (r == GLECMA_OK && pristine && operand(call, 1) == GLECMA_TRUE) {
+     r = glecma_realm_regexp_species_cell(agent, realm, &cell, NULL);

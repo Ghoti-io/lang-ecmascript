@@ -36,7 +36,7 @@ check() { # tree
     esac
     patches="$patches$file "
     # A gate is a target of the Makefile, or one torture arm, whose target the Makefile makes from the suite's name.
-    if printf '%s\n' "$gate" | grep -Eq '^arm-((torture|mark)-(0|16384|65536)|weak)-test[A-Z][a-z0-9]*-[0-9]+$'; then
+    if printf '%s\n' "$gate" | grep -Eq '^arm-((torture|mark)-(0|16384|65536)|weak)-test[A-Z][a-z0-9_]*-[0-9]+$'; then
       suite=${gate%-*}
       suite=$(printf '%s' "${suite##*-test}" | tr 'A-Z' 'a-z')
       [ -f "$tree/tests/unit/test_$suite.cpp" ] || say "row $id: $gate is an arm of no suite"

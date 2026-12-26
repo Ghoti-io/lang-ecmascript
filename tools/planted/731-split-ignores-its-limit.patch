@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -1293,7 +1293,7 @@
+       if (status != GLECMA_KSTATUS_DONE) {
+         return status;
+       }
+-      *over = count >= limit;
++      *over = false;
+       piece = end;
+     }
+   } else {

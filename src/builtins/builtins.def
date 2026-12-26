@@ -1453,3 +1453,99 @@ GLECMA_FUNCTION(JSON_PARSE, J, DATA, UNIT, JSON, "parse", "parse", 2, WC, builti
 GLECMA_FUNCTION(JSON_RAW_JSON, J, DATA, UNIT, JSON, "rawJSON", "rawJSON", 1, WC, builtin_json_raw_json, NONE, 0, NONE, NO, NULL, NULL)
 GLECMA_FUNCTION(JSON_STRINGIFY, J, DATA, UNIT, JSON, "stringify", "stringify", 3, WC, builtin_json_stringify, NONE, 0, NONE, NO, NULL, NULL)
 GLECMA_VALUE(J, JSON, "@@toStringTag", C, STRING("JSON"), NULL, NULL)
+/* ---- RegExp (clause 22.2, annex B.2.4) ------------------------------------------------------------------------ */
+GLECMA_OBJECT(RX, REG_EXP, FUNCTION, FUNCTION_PROTOTYPE)
+GLECMA_OBJECT(RX, REG_EXP_PROTOTYPE, ORDINARY, OBJECT_PROTOTYPE)
+GLECMA_FUNCTION(REG_EXP, RX, DATA, CTOR, GLOBAL, "RegExp", "RegExp", 2, WC,
+    builtin_regexp, REG_EXP, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(RX, REG_EXP, "prototype", NONE, INTRINSIC(REG_EXP_PROTOTYPE), NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_ESCAPE, RX, DATA, UNIT, REG_EXP, "escape", "escape", 1, WC,
+    builtin_regexp_escape, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_GET_SPECIES, RX, GETTER, UNIT, REG_EXP, "@@species", "get [Symbol.species]", 0, C,
+    builtin_array_get_species, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_VALUE(RX, REG_EXP_PROTOTYPE, "constructor", WC, INTRINSIC(REG_EXP), NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_COMPILE, RX, DATA, UNIT, REG_EXP_PROTOTYPE, "compile", "compile", 2, WC,
+    builtin_regexp_compile, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_DOT_ALL, RX, GETTER, UNIT, REG_EXP_PROTOTYPE, "dotAll", "get dotAll", 0, C,
+    builtin_regexp_has_flag, NONE, 16, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_FLAGS, RX, GETTER, UNIT, REG_EXP_PROTOTYPE, "flags", "get flags", 0, C,
+    builtin_regexp_flags, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_GLOBAL, RX, GETTER, UNIT, REG_EXP_PROTOTYPE, "global", "get global", 0, C,
+    builtin_regexp_has_flag, NONE, 2, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_HAS_INDICES, RX, GETTER, UNIT, REG_EXP_PROTOTYPE, "hasIndices", "get hasIndices", 0, C,
+    builtin_regexp_has_flag, NONE, 1, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_IGNORE_CASE, RX, GETTER, UNIT, REG_EXP_PROTOTYPE, "ignoreCase", "get ignoreCase", 0, C,
+    builtin_regexp_has_flag, NONE, 4, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_MULTILINE, RX, GETTER, UNIT, REG_EXP_PROTOTYPE, "multiline", "get multiline", 0, C,
+    builtin_regexp_has_flag, NONE, 8, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_SOURCE, RX, GETTER, UNIT, REG_EXP_PROTOTYPE, "source", "get source", 0, C,
+    builtin_regexp_source, NONE, 0, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_STICKY, RX, GETTER, UNIT, REG_EXP_PROTOTYPE, "sticky", "get sticky", 0, C,
+    builtin_regexp_has_flag, NONE, 128, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_UNICODE, RX, GETTER, UNIT, REG_EXP_PROTOTYPE, "unicode", "get unicode", 0, C,
+    builtin_regexp_has_flag, NONE, 32, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_UNICODE_SETS, RX, GETTER, UNIT, REG_EXP_PROTOTYPE, "unicodeSets", "get unicodeSets", 0, C,
+    builtin_regexp_has_flag, NONE, 64, NONE, YES, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_TO_STRING, RX, DATA, UNIT, REG_EXP_PROTOTYPE, "toString", "toString", 0, WC,
+    builtin_regexp_to_string, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_EXEC, RX, DATA, UNIT, REG_EXP_PROTOTYPE, "exec", "exec", 1, WC,
+    builtin_regexp_exec, NONE, 0, fast_regexp_exec, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_TEST, RX, DATA, UNIT, REG_EXP_PROTOTYPE, "test", "test", 1, WC,
+    builtin_regexp_test, NONE, 0, fast_regexp_test, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_SYMBOL_MATCH, RX, DATA, UNIT, REG_EXP_PROTOTYPE, "@@match", "[Symbol.match]", 1, WC,
+    builtin_regexp_symbol_match, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_SYMBOL_MATCH_ALL, RX, DATA, UNIT, REG_EXP_PROTOTYPE, "@@matchAll", "[Symbol.matchAll]", 1, WC,
+    builtin_regexp_symbol_match_all, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_SYMBOL_REPLACE, RX, DATA, UNIT, REG_EXP_PROTOTYPE, "@@replace", "[Symbol.replace]", 2, WC,
+    builtin_regexp_symbol_replace, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_SYMBOL_SEARCH, RX, DATA, UNIT, REG_EXP_PROTOTYPE, "@@search", "[Symbol.search]", 1, WC,
+    builtin_regexp_symbol_search, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_PROTOTYPE_SYMBOL_SPLIT, RX, DATA, UNIT, REG_EXP_PROTOTYPE, "@@split", "[Symbol.split]", 2, WC,
+    builtin_regexp_symbol_split, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_OBJECT(RX, REG_EXP_STRING_ITERATOR_PROTOTYPE, ORDINARY, ITERATOR_PROTOTYPE)
+GLECMA_FUNCTION(REG_EXP_STRING_ITERATOR_PROTOTYPE_NEXT, RX, DATA, UNIT, REG_EXP_STRING_ITERATOR_PROTOTYPE, "next", "next", 0, WC,
+    builtin_regexp_string_iterator_next, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_VALUE(RX, REG_EXP_STRING_ITERATOR_PROTOTYPE, "@@toStringTag", C, STRING("RegExp String Iterator"), NULL, NULL)
+/* The legacy static properties: not installed in a realm made with the extension off. */
+GLECMA_FUNCTION(REG_EXP_STATIC_INPUT, RX, GETTER, UNIT, REG_EXP, "input", "get input", 0, C,
+    builtin_regexp_static, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_SET_INPUT, RX, SETTER, UNIT, REG_EXP, "input", "set input", 1, C,
+    builtin_regexp_set_input, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_UNDERSCORE, RX, GETTER, UNIT, REG_EXP, "$_", "get $_", 0, C,
+    builtin_regexp_static, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_SET_DOLLAR_UNDERSCORE, RX, SETTER, UNIT, REG_EXP, "$_", "set $_", 1, C,
+    builtin_regexp_set_input, NONE, 0, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_LAST_MATCH, RX, GETTER, UNIT, REG_EXP, "lastMatch", "get lastMatch", 0, C,
+    builtin_regexp_static, NONE, 1, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_AMPERSAND, RX, GETTER, UNIT, REG_EXP, "$&", "get $&", 0, C,
+    builtin_regexp_static, NONE, 1, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_LAST_PAREN, RX, GETTER, UNIT, REG_EXP, "lastParen", "get lastParen", 0, C,
+    builtin_regexp_static, NONE, 2, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_PLUS, RX, GETTER, UNIT, REG_EXP, "$+", "get $+", 0, C,
+    builtin_regexp_static, NONE, 2, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_LEFT_CONTEXT, RX, GETTER, UNIT, REG_EXP, "leftContext", "get leftContext", 0, C,
+    builtin_regexp_static, NONE, 3, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_BACKQUOTE, RX, GETTER, UNIT, REG_EXP, "$`", "get $`", 0, C,
+    builtin_regexp_static, NONE, 3, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_RIGHT_CONTEXT, RX, GETTER, UNIT, REG_EXP, "rightContext", "get rightContext", 0, C,
+    builtin_regexp_static, NONE, 4, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_QUOTE, RX, GETTER, UNIT, REG_EXP, "$'", "get $'", 0, C,
+    builtin_regexp_static, NONE, 4, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_1, RX, GETTER, UNIT, REG_EXP, "$1", "get $1", 0, C,
+    builtin_regexp_static, NONE, 5, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_2, RX, GETTER, UNIT, REG_EXP, "$2", "get $2", 0, C,
+    builtin_regexp_static, NONE, 6, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_3, RX, GETTER, UNIT, REG_EXP, "$3", "get $3", 0, C,
+    builtin_regexp_static, NONE, 7, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_4, RX, GETTER, UNIT, REG_EXP, "$4", "get $4", 0, C,
+    builtin_regexp_static, NONE, 8, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_5, RX, GETTER, UNIT, REG_EXP, "$5", "get $5", 0, C,
+    builtin_regexp_static, NONE, 9, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_6, RX, GETTER, UNIT, REG_EXP, "$6", "get $6", 0, C,
+    builtin_regexp_static, NONE, 10, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_7, RX, GETTER, UNIT, REG_EXP, "$7", "get $7", 0, C,
+    builtin_regexp_static, NONE, 11, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_8, RX, GETTER, UNIT, REG_EXP, "$8", "get $8", 0, C,
+    builtin_regexp_static, NONE, 12, NONE, NO, NULL, NULL)
+GLECMA_FUNCTION(REG_EXP_STATIC_DOLLAR_9, RX, GETTER, UNIT, REG_EXP, "$9", "get $9", 0, C,
+    builtin_regexp_static, NONE, 13, NONE, NO, NULL, NULL)

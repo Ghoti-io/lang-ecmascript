@@ -274,6 +274,9 @@ TEST(IteratorBrands, EachObjectCarriesItsRowOfBrandsDef) {
       {"new WeakRef({})", "WEAK_REF"},
       {"new FinalizationRegistry(function () {})", "FINALIZATION_REGISTRY"},
       {"Object.create(Map.prototype)", ""},
+      {"/a/", "REGEXP"},
+      {"Object.create(RegExp.prototype)", ""},
+      {"'a'.matchAll(/a/g)", "REGEXP_STRING_ITERATOR"},
       {"Object.setPrototypeOf((function* () {})(), Object.getPrototypeOf(Iterator.concat()))", "GENERATOR"},
       {"Object.create(Object.getPrototypeOf(Iterator.concat()))", ""},
   };

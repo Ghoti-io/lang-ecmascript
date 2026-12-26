@@ -99,10 +99,15 @@ typedef struct {
   GLECMA_Value typedarray_iterator_cell;
   GLECMA_Value map_iterator_cell;
   GLECMA_Value set_iterator_cell;
+  GLECMA_Value regexp_prototype_cell;
+  GLECMA_Value regexp_species_cell;
+  GLECMA_Value regexp_string_iterator_cell;
+  GLECMA_Value regexp_last_match; // the match cell the legacy statics read, or undefined before the first match
+  GLECMA_Value regexp_last_input; // what was assigned to `RegExp.input` since that match, or undefined
   GLECMA_Value host_defined;
 } RealmCell;
 
-#define REALM_WORDS 19u
+#define REALM_WORDS 24u
 
 static void realm_trace(GRHEAP_Tracer * tracer, void * payload) {
   RealmCell * c = payload;
@@ -561,6 +566,12 @@ static const NamedRow named_rows[] = {
     {GLECMA_WELL_KNOWN_ITERATOR, GLECMA_WELL_KNOWN_COUNT}},
   {GLECMA_CELL_SET_ITERATOR_INITIAL, GLECMA_INTRINSIC_SET_ITERATOR_PROTOTYPE, {"next", NULL},
     {GLECMA_WELL_KNOWN_COUNT, GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_REGEXP_PROTOTYPE_INITIAL, GLECMA_INTRINSIC_REG_EXP_PROTOTYPE, {NULL}, {GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_REGEXP_SPECIES, GLECMA_INTRINSIC_REG_EXP, {NULL}, {GLECMA_WELL_KNOWN_SPECIES, GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_REGEXP_SPECIES, GLECMA_INTRINSIC_REG_EXP_PROTOTYPE, {"constructor", NULL},
+    {GLECMA_WELL_KNOWN_COUNT, GLECMA_WELL_KNOWN_COUNT}},
+  {GLECMA_CELL_REGEXP_STRING_ITERATOR_INITIAL, GLECMA_INTRINSIC_REG_EXP_STRING_ITERATOR_PROTOTYPE, {"next", NULL},
+    {GLECMA_WELL_KNOWN_COUNT, GLECMA_WELL_KNOWN_COUNT}},
 };
 #undef ITERATION
 
@@ -654,9 +665,18 @@ static GLECMA_Result bind_named_cells(GLECMA_Agent * agent, GLECMA_Handle realm,
   if (r == GLECMA_OK) {
     r = bind_named_cell(agent, realm, GLECMA_CELL_MAP_ITERATOR_INITIAL, offsetof(RealmCell, map_iterator_cell), failure);
   }
-  return r == GLECMA_OK
-      ? bind_named_cell(agent, realm, GLECMA_CELL_SET_ITERATOR_INITIAL, offsetof(RealmCell, set_iterator_cell), failure)
-      : r;
+  if (r == GLECMA_OK) {
+    r = bind_named_cell(agent, realm, GLECMA_CELL_SET_ITERATOR_INITIAL, offsetof(RealmCell, set_iterator_cell), failure);
+  }
+  if (r == GLECMA_OK) {
+    r = bind_named_cell(agent, realm, GLECMA_CELL_REGEXP_PROTOTYPE_INITIAL, offsetof(RealmCell, regexp_prototype_cell), failure);
+  }
+  if (r == GLECMA_OK) {
+    r = bind_named_cell(agent, realm, GLECMA_CELL_REGEXP_SPECIES, offsetof(RealmCell, regexp_species_cell), failure);
+  }
+  return r == GLECMA_OK ? bind_named_cell(agent, realm, GLECMA_CELL_REGEXP_STRING_ITERATOR_INITIAL,
+                              offsetof(RealmCell, regexp_string_iterator_cell), failure)
+                        : r;
 }
 
 static GLECMA_Result build(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Failure * failure) {
@@ -895,6 +915,31 @@ static uint64_t rotate_left(uint64_t x, unsigned k) {
   return (x << k) | (x >> (64u - k));
 }
 
+GLECMA_Result glecma_realm_regexp_matched(GLECMA_Agent * agent, GLECMA_Value match) {
+  RealmCell * rc = realm_ptr(agent, glecma_realm_current_word(agent));
+  if (rc == NULL) {
+    return GLECMA_ERR_INVALID;
+  }
+  glecma_store(agent, rc, &rc->regexp_last_match, match);
+  glecma_store(agent, rc, &rc->regexp_last_input, GLECMA_UNDEFINED);
+  return GLECMA_OK;
+}
+
+GLECMA_Result glecma_realm_regexp_set_input(GLECMA_Agent * agent, GLECMA_Value input) {
+  RealmCell * rc = realm_ptr(agent, glecma_realm_current_word(agent));
+  if (rc == NULL) {
+    return GLECMA_ERR_INVALID;
+  }
+  glecma_store(agent, rc, &rc->regexp_last_input, input);
+  return GLECMA_OK;
+}
+
+void glecma_realm_regexp_last(const GLECMA_Agent * agent, GLECMA_Value * match, GLECMA_Value * input) {
+  const RealmCell * rc = realm_ptr(agent, glecma_realm_current_word(agent));
+  *match = rc != NULL ? rc->regexp_last_match : GLECMA_UNDEFINED;
+  *input = rc != NULL ? rc->regexp_last_input : GLECMA_UNDEFINED;
+}
+
 GLECMA_Result glecma_realm_random(GLECMA_Agent * agent, double * out) {
   RealmCell * rc = realm_ptr(agent, glecma_realm_current_word(agent));
   if (rc == NULL) {
@@ -1000,6 +1045,9 @@ REALM_WORD_ACCESSOR(typedarray_species_cell, typedarray_species_cell)
 REALM_WORD_ACCESSOR(typedarray_iterator_cell, typedarray_iterator_cell)
 REALM_WORD_ACCESSOR(map_iterator_cell, map_iterator_cell)
 REALM_WORD_ACCESSOR(set_iterator_cell, set_iterator_cell)
+REALM_WORD_ACCESSOR(regexp_prototype_cell, regexp_prototype_cell)
+REALM_WORD_ACCESSOR(regexp_species_cell, regexp_species_cell)
+REALM_WORD_ACCESSOR(regexp_string_iterator_cell, regexp_string_iterator_cell)
 REALM_WORD_ACCESSOR(host_defined, host_defined)
 
 GLECMA_Result glecma_realm_set_host_defined(GLECMA_Agent * agent, GLECMA_Handle realm, GLECMA_Handle value,

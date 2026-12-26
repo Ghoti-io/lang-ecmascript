@@ -73,6 +73,25 @@ struct Machine {
     EXPECT_EQ(glecma_realm_create(w.agent, GLECMA_REALM_HOST_HELD, nullptr, &realm, nullptr), GLECMA_OK);
     EXPECT_EQ(glecma_realm_set_current(w.agent, realm, nullptr), GLECMA_OK);
   }
+  // A world made from an image: the realm is the one the taker left in the persistent table, made current. The world's
+  // config is one that does not attach an agent of its own.
+  Machine(const GRHEAP_Image * image, GRHEAP_TypeResolver resolve, const WorldConfig & c)
+      : w(c), scope((restore(w, image, resolve), w.agent)) {
+    realm = hold(w.agent, glecma_agent_root(w.agent, GLECMA_ROOT_PERSISTENT_TABLE));
+    EXPECT_EQ(glecma_realm_set_current(w.agent, realm, nullptr), GLECMA_OK);
+  }
+  static void restore(World & w, const GRHEAP_Image * image, GRHEAP_TypeResolver resolve) {
+    GLECMA_Failure f = GLECMA_FAILURE_INIT;
+    ASSERT_EQ(glecma_agent_attach_for_restore(w.ctx, &f, &w.agent), GLECMA_OK);
+    GRHEAP_RestoreEnv env = GRHEAP_RESTORE_ENV_INIT(resolve, nullptr);
+    GRHEAP_Result r = grheap_image_instantiate(w.heap, image, &env);
+    if (r != GRHEAP_OK) {
+      GRHEAP_ImageFailure why{};
+      grheap_image_failure(w.heap, &why);
+      ADD_FAILURE() << r << " " << (why.type ? why.type : "") << " " << (why.reason ? why.reason : "");
+    }
+    ASSERT_EQ(glecma_agent_settle_restored(w.agent, GLECMA_SEED_REDRAW, &f), GLECMA_OK);
+  }
   ~Machine() {
     for (auto * u : units) {
       glecma_unit_release(u);

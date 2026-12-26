@@ -255,3 +255,14 @@ GLECMA_DELEGATE(ENUMERABLE_NAMES, "enumerable_names", 1, "image:_routine_json_in
 GLECMA_DELEGATE(JSON_PROPERTY, "json_property", 5, "image:builtin_json_stringify")
 GLECMA_DELEGATE(JSON_ARRAY, "json_array", 4, "image:_routine_json_property")
 GLECMA_DELEGATE(JSON_OBJECT, "json_object", 4, "image:_routine_json_property")
+
+/* What RegExp and compile share (clause 22.2.3.3). */
+GLECMA_DELEGATE(REGEXP_INITIALIZE, "regexp_initialize", 4, "image:builtin_regexp image:builtin_regexp_compile")
+GLECMA_DELEGATE(REGEXP_BUILTIN_EXEC, "regexp_builtin_exec", 2, "image:builtin_regexp_exec image:_routine_regexp_exec")
+GLECMA_DELEGATE(REGEXP_EXEC, "regexp_exec", 2, "image:builtin_regexp_test image:builtin_regexp_symbol_match")
+GLECMA_DELEGATE(REGEXP_CREATE, "regexp_create", 2, "image:builtin_string_match image:builtin_string_match_all")
+GLECMA_DELEGATE(REGEXP_ADVANCE, "regexp_advance", 3, "image:_routine_regexp_skip_empty image:builtin_regexp_symbol_split")
+GLECMA_DELEGATE(REGEXP_FULL_UNICODE, "regexp_full_unicode", 1, "image:builtin_regexp_symbol_match")
+GLECMA_DELEGATE(REGEXP_SKIP_EMPTY, "regexp_skip_empty", 3, "image:builtin_regexp_symbol_match")
+GLECMA_DELEGATE(REGEXP_SUBSTITUTION, "regexp_substitution", 8, "image:builtin_regexp_symbol_replace")
+GLECMA_DELEGATE(SAME_VALUE, "same_value", 2, "image:builtin_regexp_symbol_search")

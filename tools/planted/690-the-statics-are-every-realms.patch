@@ -1,0 +1,31 @@
+--- a/src/realm/realm.c
++++ b/src/realm/realm.c
+@@ -915,8 +915,18 @@
+   return (x << k) | (x >> (64u - k));
+ }
+ 
++static RealmCell * statics_home(const GLECMA_Agent * agent) {
++  static const GLECMA_Agent * of;
++  static RealmCell * home;
++  if (of != agent) {
++    of = agent;
++    home = realm_ptr(agent, glecma_realm_current_word(agent));
++  }
++  return home;
++}
++
+ GLECMA_Result glecma_realm_regexp_matched(GLECMA_Agent * agent, GLECMA_Value match) {
+-  RealmCell * rc = realm_ptr(agent, glecma_realm_current_word(agent));
++  RealmCell * rc = statics_home(agent);
+   if (rc == NULL) {
+     return GLECMA_ERR_INVALID;
+   }
+@@ -935,7 +945,7 @@
+ }
+ 
+ void glecma_realm_regexp_last(const GLECMA_Agent * agent, GLECMA_Value * match, GLECMA_Value * input) {
+-  const RealmCell * rc = realm_ptr(agent, glecma_realm_current_word(agent));
++  const RealmCell * rc = statics_home(agent);
+   *match = rc != NULL ? rc->regexp_last_match : GLECMA_UNDEFINED;
+   *input = rc != NULL ? rc->regexp_last_input : GLECMA_UNDEFINED;
+ }

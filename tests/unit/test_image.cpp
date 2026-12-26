@@ -57,6 +57,7 @@
 #include "object/view_object.h"
 #include "object/host.h"
 #include "realm/realm.h"
+#include "regexp/program.h"
 #include "env/env.h"
 #include "object/private.h"
 #include "string/str.h"
@@ -337,7 +338,8 @@ enum Anchor : uint32_t {
   A_ENV_MODULE, A_ENV_OBJECT, A_ENV_GLOBAL, A_PRIVATE_ENV, A_ERROR, A_NATIVE, A_HOST_PLAIN, A_HOST_FINAL, A_REALM_HELD,
   A_OBJECT, A_CHILD, A_ACCESSORS, A_ELEMENTS, A_DICT, A_STORE, A_MAP, A_UNIT_RECORD, A_EVALUATION, A_SCRIPT_FUNCTION, A_ARGUMENTS, A_COROUTINE, A_PROXY, A_NAMESPACE, A_PROGRESS, A_VIEW, A_PART,
   A_BUFFER, A_BUFFER_EMPTY, A_BUFFER_RESIZABLE, A_BUFFER_DETACHED, A_BUFFER_LARGE, A_VIEW_FIXED, A_VIEW_TRACKING, A_DATA_VIEW,
-  A_MAP_TABLE, A_WEAK_KEYS, A_WEAK_TABLE, A_WEAK_REF, A_WEAK_REF_DEAD, A_REGISTRY, A_JSON_READER, A_COUNT
+  A_MAP_TABLE, A_WEAK_KEYS, A_WEAK_TABLE, A_WEAK_REF, A_WEAK_REF_DEAD, A_REGISTRY, A_JSON_READER,
+  A_REGEXP_PROGRAM, A_REGEXP_MATCH, A_COUNT
 };
 
 // A Map's table with a key of every kind that is hashed in its own way, the second of them removed; each value is the
@@ -695,6 +697,24 @@ void build_everything(World & w, Registered * reg, GLECMA_Handle * out_anchor) {
   ASSERT_EQ(glecma_json_reader_new(a, true, 100, &h, nullptr), GLECMA_OK);
   put_at(A_JSON_READER, h);
   EXPECT_EQ(read_json(a, h), GLECMA_OK) << "a reader part of the way through its text";
+  // A program nothing has compiled and a match of it: the two cells a RegExp makes beside its object.
+  void * cell = nullptr;
+  ASSERT_EQ(glecma_alloc(a, glecma_regexp_program_type(), sizeof(GLECMA_RegexpProgram), &cell, nullptr), GLECMA_OK);
+  auto * program = static_cast<GLECMA_RegexpProgram *>(cell);
+  ASSERT_EQ(glecma_handle_new(a, glecma_value_from_cell(GLECMA_TAG_OBJECT, program), &h, nullptr), GLECMA_OK);
+  glecma_store(a, program, &program->source, get(a, slot_at(a, table, A_LATIN1)));
+  glecma_store(a, program, &program->names, GLECMA_UNDEFINED);
+  put_at(A_REGEXP_PROGRAM, h);
+  ASSERT_EQ(glecma_alloc(a, glecma_regexp_match_type(), glecma_regexp_match_size(1), &cell, nullptr), GLECMA_OK);
+  auto * match = static_cast<GLECMA_RegexpMatch *>(cell);
+  GLECMA_Handle made;
+  ASSERT_EQ(glecma_handle_new(a, glecma_value_from_cell(GLECMA_TAG_OBJECT, match), &made, nullptr), GLECMA_OK);
+  match->begin = 2;
+  match->groups = 1;
+  glecma_regexp_match_span(match)[3] = 7;
+  glecma_store(a, match, &match->program, get(a, h));
+  glecma_store(a, match, &match->subject, get(a, slot_at(a, table, A_LATIN1)));
+  put_at(A_REGEXP_MATCH, made);
   GLECMA_Outcome detached = GLECMA_OUTCOME_INIT;
   ASSERT_EQ(glecma_buffer_detach(a, slot_at(a, table, A_BUFFER_DETACHED), nullptr, &detached, nullptr), GLECMA_OK);
   *out_anchor = table;
@@ -893,6 +913,17 @@ TEST(HeapImage, AHeapHoldingEveryTypeNamesEachInItsImageAndRestoresWithItsConten
   ASSERT_TRUE(glecma_value_is_json_reader(a, get(a, at(A_JSON_READER))));
   ASSERT_EQ(glecma_realm_set_current(a, at(A_REALM_HELD), nullptr), GLECMA_OK);
   EXPECT_EQ(read_json(a, at(A_JSON_READER)), GLECMA_ERR_INVALID) << "a reader out of an image reads no more";
+  const GLECMA_RegexpProgram * program = glecma_regexp_program_of(a, get(a, at(A_REGEXP_PROGRAM)));
+  ASSERT_NE(program, nullptr);
+  EXPECT_EQ(program->regex, nullptr);
+  EXPECT_EQ(program->idle, nullptr);
+  EXPECT_EQ(program->source, get(a, at(A_LATIN1)));
+  const GLECMA_RegexpMatch * match = glecma_regexp_match_of(a, get(a, at(A_REGEXP_MATCH)));
+  ASSERT_NE(match, nullptr);
+  EXPECT_EQ(match->run, nullptr);
+  EXPECT_EQ(match->begin, 2u);
+  EXPECT_EQ(match->program, get(a, at(A_REGEXP_PROGRAM)));
+  EXPECT_EQ(glecma_regexp_match_span(match)[3], 7u);
   // The restored heap goes on: it allocates, collects and keeps what it holds.
   GLECMA_Handle more = new_object(a, at(A_CHILD));
   EXPECT_TRUE(put(a, more, name_key(a, "z"), 9));

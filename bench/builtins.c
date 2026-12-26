@@ -451,6 +451,20 @@ int main(int argc, char ** argv) {
       least, most);
   report_sweep("substring(1) until nothing is left", "function f() { var s = 'x'.repeat(N ), i = 0; while (s.length) { s = s.substring(1); i++; }"
                " return i; } f();", least, most);
+  /* RegExp: exec and test of an untouched object with the short cut and without; a literal made at every turn; and the methods
+   * that call a pattern once a match or once a place, over a string of N letters, for each match. */
+  report_two("regexp", "exec", "var r = /(b)c/;", "r.exec('aaaabc')", n);
+  report_two("regexp", "test", "var r = /(b)c/;", "r.test('aaaabc')", n);
+  report_one("regexp", "a literal at every turn", "", "/(b)c/.test('aaaabc')", n);
+  report_one("regexp", "new RegExp at every turn", "", "new RegExp('(b)c').test('aaaabc')", smoke ? 200 : 20000);
+  const int64_t places = smoke ? 1000 : 100000;
+  report_in("regexp: replace with a function, for each match", "function f() { var s = 'ab'.repeat(N ); return s.replace(/b/g, function (m) {"
+            " return m; }).length / 2; } f();", places);
+  report_in("regexp: replace by a string, for each match", "function f() { var s = 'ab'.repeat(N ); return s.replace(/b/g, 'c').length / 2; } f();",
+      places);
+  report_in("regexp: match with g, for each match", "function f() { var s = 'ab'.repeat(N ); return s.match(/b/g).length; } f();", places);
+  report_in("regexp: split, for each unit", "function f() { var s = 'a'.repeat(N ); return s.split(/,/).length + N - 1; } f();", places);
+  report_in("regexp: split by a string, for each unit", "function f() { var s = 'a'.repeat(N ); return s.split(',').length + N - 1; } f();", places);
   /* BigInts of 1,000 and 1,000,000 bits, in increments the run polls between. */
   const int64_t few = smoke ? 2 : 20;
   report_in("multiply of BigInts of 1,000 bits", "function f() { var a = (1n << 1000n) / 7n, s; for (var i = 0; i < N; i++) { s = a * a; }"

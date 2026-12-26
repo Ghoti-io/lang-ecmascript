@@ -43,6 +43,7 @@
 #include "object/object_internal.h"
 #include "object/string_object.h"
 #include "realm/realm.h"
+#include "regexp/program.h"
 #include "string/str.h"
 #include "value/equal.h"
 
@@ -96,6 +97,10 @@ static GLECMA_Result fast_parse_float(GLECMA_Agent * agent, GLECMA_Handle this_v
 static GLECMA_Result fast_parse_int(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 
+static GLECMA_Result fast_regexp_exec(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
+static GLECMA_Result fast_regexp_test(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 static GLECMA_Result fast_string_char_code_at(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
     GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure);
 static GLECMA_Result fast_string_code_point_at(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
@@ -193,6 +198,8 @@ NUMBER_KERNELS(X)
 #define FASTPTR_fast_parse_float fast_parse_float
 #define FASTPTR_fast_parse_int fast_parse_int
 #define FASTPTR_fast_string_char_code_at fast_string_char_code_at
+#define FASTPTR_fast_regexp_exec fast_regexp_exec
+#define FASTPTR_fast_regexp_test fast_regexp_test
 #define FASTPTR_fast_string_code_point_at fast_string_code_point_at
 #define FASTPTR_fast_string_char_at fast_string_char_at
 #define FASTPTR_fast_string_index_of fast_string_index_of
@@ -1121,6 +1128,133 @@ static GLECMA_Result fast_string_part(GLECMA_Agent * agent, GLECMA_Value text, d
                                         : GLECMA_OK;
 }
 
+/* ---- RegExp: exec and test of an object nothing has touched (documentation/design.md, "Regular expressions") --------- */
+
+// Whether RegExpExec of the object would run the realm's own `exec`: no `exec` of its own, the realm's RegExp.prototype as
+// its prototype, and that object as it was made.
+static bool regexp_exec_is_initial(GLECMA_Agent * agent, GLECMA_Handle object) {
+  GLECMA_Handle realm = GLECMA_NO_HANDLE, cell = GLECMA_NO_HANDLE, initial = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE,
+      key = GLECMA_NO_HANDLE;
+  GLECMA_Value word = GLECMA_UNDEFINED, expected = GLECMA_UNDEFINED, actual = GLECMA_NULL;
+  bool own = true;
+  GLECMA_PropertyDescriptor d = {0};
+  if (glecma_realm_current(agent, &realm, NULL) != GLECMA_OK ||
+      glecma_realm_regexp_prototype_cell(agent, realm, &cell, NULL) != GLECMA_OK ||
+      glecma_handle_get(agent, cell, &word) != GLECMA_OK || !glecma_cell_value_valid(agent, word) ||
+      glecma_realm_intrinsic(agent, realm, GLECMA_INTRINSIC_REG_EXP_PROTOTYPE, &initial, NULL, NULL) != GLECMA_OK ||
+      glecma_object_get_prototype(agent, object, &proto, NULL) != GLECMA_OK ||
+      glecma_handle_get(agent, initial, &expected) != GLECMA_OK ||
+      (proto != GLECMA_NO_HANDLE && glecma_handle_get(agent, proto, &actual) != GLECMA_OK)) {
+    return false;
+  }
+  return actual == expected && glecma_key_from_latin1(agent, (const uint8_t *)"exec", 4, &key, NULL) == GLECMA_OK &&
+      glecma_object_get_own_property(agent, object, key, &own, &d, NULL) == GLECMA_OK && !own;
+}
+
+// RegExpBuiltinExec when nothing it reads can run script and one step of the search decides it: `taken` false otherwise,
+// with nothing changed that a program can see, and the general path does the whole of it again. The fuel of a step that did
+// not decide is spent all the same, or a pattern made for it would have that much free at each call.
+static GLECMA_Result fast_regexp(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments, GLECMA_Outcome * out,
+    bool * taken, GLECMA_Failure * failure, bool test) {
+  GLECMA_Value record = GLECMA_UNDEFINED, object = GLECMA_UNDEFINED;
+  if (!glecma_value_is_string(argument_word(agent, arguments, 0)) ||
+      glecma_handle_get(agent, this_value, &object) != GLECMA_OK || !glecma_value_is_object(object) ||
+      !glecma_islot_get(agent, object, GLECMA_ISLOT_REGEXP_DATA, &record) || glecma_value_is_undefined(record)) {
+    return GLECMA_OK;
+  }
+  uint32_t count = 0;
+  const GLECMA_Value * fields = glecma_slots_value_words(record, &count);
+  if (count != GLECMA_REGEXP_WORDS) {
+    return GLECMA_OK;
+  }
+  const uint32_t bits = (uint32_t)glecma_number_value(fields[GLECMA_REGEXP_BITS]);
+  const bool stores = (bits & (GLECMA_REGEXP_GLOBAL | GLECMA_REGEXP_STICKY)) != 0;
+  GLECMA_Handle key = GLECMA_NO_HANDLE;
+  bool found = false;
+  GLECMA_PropertyDescriptor d = {0};
+  GLECMA_Value last = GLECMA_UNDEFINED;
+  if (glecma_key_from_latin1(agent, (const uint8_t *)"lastIndex", 9, &key, NULL) != GLECMA_OK ||
+      glecma_object_get_own_property(agent, this_value, key, &found, &d, NULL) != GLECMA_OK || !found ||
+      (d.fields & GLECMA_DESC_VALUE) == 0 || (stores && !d.writable) ||
+      glecma_handle_get(agent, d.value, &last) != GLECMA_OK || !glecma_value_is_number(last)) {
+    return GLECMA_OK;
+  }
+  const double at = glecma_number_value(last);
+  if (!(at >= 0.0 && at <= (double)INT32_MAX && at == (double)(uint32_t)at) || signbit(at) ||
+      (test && !regexp_exec_is_initial(agent, this_value))) {
+    return GLECMA_OK;
+  }
+  const double start = stores ? at : 0.0;
+  GLECMA_Handle match = GLECMA_NO_HANDLE, built = GLECMA_NO_HANDLE;
+  GLECMA_Value answer = test ? GLECMA_FALSE : GLECMA_NULL;
+  uint32_t end = 0;
+  if (start <= (double)glecma_string_value_length(argument_word(agent, arguments, 0))) {
+    GLECMA_Handle operands[4] = {this_value, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+    if (glecma_handle_new(agent, argument_word(agent, arguments, 0), &operands[1], NULL) != GLECMA_OK ||
+        glecma_handle_new(agent, glecma_number(start), &operands[2], NULL) != GLECMA_OK ||
+        glecma_handle_new(agent, GLECMA_UNDEFINED, &operands[3], NULL) != GLECMA_OK) {
+      return GLECMA_OK;
+    }
+    GLECMA_KernelCall call = {agent, operands, 4, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
+    const GLECMA_KernelStatus status = glecma_kernel_regexp_match(&call);
+    if (status == GLECMA_KSTATUS_UNWIND) {
+      *taken = true;
+      return GLECMA_ERR_LIMIT;
+    }
+    GLECMA_Value word = GLECMA_UNDEFINED;
+    if (status != GLECMA_KSTATUS_DONE || glecma_handle_get(agent, call.result, &word) != GLECMA_OK) {
+      return GLECMA_OK; // not decided in one step, or refused: the general path meets it
+    }
+    if (word != GLECMA_NULL) {
+      match = call.result;
+      end = glecma_regexp_match_span(glecma_regexp_match_of(agent, word))[1];
+      answer = GLECMA_TRUE;
+    }
+  }
+  if (match != GLECMA_NO_HANDLE && !test) {
+    GLECMA_KernelCall call = {agent, &match, 1, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
+    const GLECMA_KernelStatus status = glecma_kernel_regexp_build_result(&call);
+    if (status == GLECMA_KSTATUS_UNWIND) {
+      *taken = true;
+      return GLECMA_ERR_LIMIT;
+    }
+    if (status != GLECMA_KSTATUS_DONE) {
+      return GLECMA_OK;
+    }
+    built = call.result;
+  }
+  // From here the call has happened.
+  *taken = true;
+  GLECMA_Result r = GLECMA_OK;
+  if (stores) {
+    GLECMA_Handle value = GLECMA_NO_HANDLE;
+    bool ok = false;
+    r = glecma_handle_new(agent, glecma_number((double)end), &value, failure);
+    if (r == GLECMA_OK) {
+      const GLECMA_PropertyDescriptor set = {GLECMA_DESC_VALUE, false, false, false, value, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+      r = glecma_object_define_own_property(agent, this_value, key, &set, &ok, failure);
+    }
+  }
+  if (r == GLECMA_OK && match != GLECMA_NO_HANDLE) {
+    GLECMA_KernelCall call = {agent, &match, 1, GLECMA_NO_HANDLE, GLECMA_OK, 0, 0};
+    r = glecma_kernel_regexp_matched(&call) == GLECMA_KSTATUS_DONE ? GLECMA_OK : GLECMA_ERR_INTERNAL;
+  }
+  if (r == GLECMA_OK && built != GLECMA_NO_HANDLE) {
+    r = glecma_handle_get(agent, built, &answer);
+  }
+  return r == GLECMA_OK ? glecma_done_value(agent, out, answer, failure) : r;
+}
+
+static GLECMA_Result fast_regexp_exec(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  return fast_regexp(agent, this_value, arguments, out, taken, failure, false);
+}
+
+static GLECMA_Result fast_regexp_test(GLECMA_Agent * agent, GLECMA_Handle this_value, GLECMA_Handle arguments,
+    GLECMA_Outcome * out, bool * taken, GLECMA_Failure * failure) {
+  return fast_regexp(agent, this_value, arguments, out, taken, failure, true);
+}
+
 // A position in a string of `length` units: the integer of `at`, no less than 0 and no more than the length. A negative one
 // counts from the end when `relative`.
 static double clamped(double at, double length, bool relative) {
@@ -1285,6 +1419,12 @@ static bool is_stack_row(const GLECMA_PropertyRow * row) {
       (strcmp(row->key, "captureStackTrace") == 0 || strcmp(row->key, "stackTraceLimit") == 0);
 }
 
+// The rows of the legacy RegExp extension: the static accessors of %RegExp%.
+static bool is_regexp_legacy_row(const GLECMA_PropertyRow * row) {
+  return row->owner == GLECMA_INTRINSIC_REG_EXP && (row->role == GLECMA_ROLE_GETTER || row->role == GLECMA_ROLE_SETTER) &&
+      row->key[0] != '@';
+}
+
 static bool row_active(const GLECMA_Agent * agent, GLECMA_Handle realm, const GLECMA_PropertyRow * row,
     const char * const * options) {
   if (row->build_option != NULL && !option_in(options, row->build_option)) {
@@ -1293,6 +1433,9 @@ static bool row_active(const GLECMA_Agent * agent, GLECMA_Handle realm, const GL
   // An extension is read from the realm's option by the code that knows its rows, not stated as a condition of them.
   if (is_stack_row(row)) {
     return glecma_realm_extension_enabled(agent, realm, GLECMA_EXTENSION_STACK);
+  }
+  if (is_regexp_legacy_row(row)) {
+    return glecma_realm_extension_enabled(agent, realm, GLECMA_EXTENSION_REGEXP_LEGACY_STATICS);
   }
   if (row->feature != NULL && !glecma_realm_has_feature(agent, realm, row->feature)) {
     return false;

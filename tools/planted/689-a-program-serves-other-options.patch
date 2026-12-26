@@ -1,0 +1,11 @@
+--- a/src/interp/kernel_regexp.c
++++ b/src/interp/kernel_regexp.c
+@@ -289,7 +289,7 @@
+     from = field(record, GLECMA_REGEXP_PROGRAM);
+   }
+   const GLECMA_RegexpProgram * p = glecma_regexp_program_of(call->agent, from);
+-  if (p != NULL && p->options == options && p->source == operand(call, 0)) {
++  if (p != NULL && p->source == operand(call, 0)) {
+     return done(call, from);
+   }
+   GLECMA_Handle program;
