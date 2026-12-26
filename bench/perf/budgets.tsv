@@ -1,0 +1,20 @@
+# What each case of bench/perf/ costs over N operations (tools/check-perf.py; --update rewrites this).
+# ir is callgrind's instructions an operation; the other columns are exact counts over all N.
+# built: Linux x86_64, GCC 16.2.0, -O2
+# case	ir	instructions	delegates	allocations	stores
+array-append	24364	160000	0	1	1067313
+array-length	15927	240000	0	0	640000
+array-read	15925	260000	0	0	660000
+array-write	16656	200000	0	0	740000
+call-builtin	26996	280000	0	20000	1080000
+call	21616	300000	0	20000	740000
+for-of	103030	1602880	40100	200581	3148233
+global-let-read	8162	200000	0	0	280000
+global-let-write	8090	160000	0	0	300000
+global-read	11846	200000	0	0	460000
+global-write	12324	160000	0	0	520000
+local-arithmetic	9109	540000	0	0	180000
+loop	2425	140000	0	0	40000
+property-read	28650	300000	0	0	1240000
+property-write	29909	220000	0	0	1400000
+string-method	64880	280000	0	80093	3220664

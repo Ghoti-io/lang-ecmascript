@@ -309,7 +309,7 @@ LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-buffers check-storage check-calls check-aliasing check-stamps check-fp-contract check-arch-flags check-labels check-edges check-libm check-number-locale check-bench check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-host check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-ucd-strings check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-refusals check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-buffers check-storage check-calls check-aliasing check-stamps check-fp-contract check-arch-flags check-labels check-edges check-libm check-number-locale check-bench check-perf check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-host check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-builtin-pause check-ucd-strings check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-refusals check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
 # What `make test-full` runs beyond `make test`: the collector's torture gates, whose arms are most of the time.
 TORTURE_GATES := test-torture test-mark-torture test-weak-poison
 
@@ -1079,12 +1079,35 @@ $(APP_DIR)/bench/%$(EXE_EXTENSION): bench/%.c $(APP_DIR)/$(STATIC_TARGET) $(FLAG
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDE) -MMD -MP -MF $(@D)/$(*F).d -o $@ $< $(ECMALIBRARY) $(LDFLAGS)
 
-bench: $(BENCH_EXECUTABLES) ## Run the benchmark harness (prints a calibration result first)
+# The speed gate (tools/check-perf.py): each script of bench/perf/ run by glecma-perf-run, its instructions and the
+# engine's counters an operation held to bench/perf/budgets.tsv.
+PERF_RUNNER := $(APP_DIR)/glecma-perf-run$(EXE_EXTENSION)
+$(PERF_RUNNER): tools/perf_run.c $(APP_DIR)/$(STATIC_TARGET) $(FLAGS_STAMP) | $(LIBVER_GEN)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INCLUDE) -MMD -MP -MF $@.d -o $@ tools/perf_run.c $(ECMALIBRARY) $(LDFLAGS)
+-include $(PERF_RUNNER).d
+
+# What the budgets are of: the compiler's own first line and the optimization level.
+PERF_COMPILER = $(shell $(CC) --version | head -1 | sed 's/^[^(]*(\([^)]*\)) /\1 /'), $(OPT_CFLAGS)
+
+check-perf: $(PERF_RUNNER) ## Fail if a case of bench/perf/ costs more than its budget, or 20% less, or its counters differ
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-perf.py --runner $(PERF_RUNNER) --compiler "$(PERF_COMPILER)"
+
+perf-budgets: $(PERF_RUNNER) ## Rewrite bench/perf/budgets.tsv from a run (in the pinned build image)
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" python3 tools/check-perf.py --runner $(PERF_RUNNER) --compiler "$(PERF_COMPILER)" --update
+
+bench: $(BENCH_EXECUTABLES) $(PERF_RUNNER) ## Run the benchmark harness (prints a calibration result first)
 	@if [ -z "$(strip $(BENCH_EXECUTABLES))" ]; then \
 		printf 'bench: no benchmark sources under bench/, so this measures nothing\n' >&2; exit 1; \
 	fi
 	@for b in $(BENCH_EXECUTABLES); do \
 		LD_LIBRARY_PATH="$(TEST_LD_PATH)" $$b || exit 1; \
+	done
+	@printf '\nbench/perf, wall time; load %s\n' "$$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo unknown)"
+	@for c in bench/perf/*.js; do \
+		n=$$(sed -n '1s/^\/\/ n: //p' $$c); \
+		printf '%-24s ' "$$(basename $$c .js)"; \
+		LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(PERF_RUNNER) --time --n $$((n * 10)) $$c | tail -1 || exit 1; \
 	done
 
 check-bench: $(BENCH_EXECUTABLES) ## Fail if bench/ is empty; build and smoke-run the harness

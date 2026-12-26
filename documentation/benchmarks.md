@@ -67,10 +67,33 @@ machines or compilers.
 
 ## Budgets
 
-None is asserted. A budget needs a first measurement of its case, taken and
-recorded here; until a case has a row in the history below, nothing may
-claim it is fast or slow. From this story on, every story that adds a
-capability runs the set before and after and appends the figures.
+No time is budgeted. A wall-clock budget needs a quiet machine and a first
+measurement of its case, taken and recorded here; until a case has a row in the
+history below, nothing may claim it is fast or slow. From this story on, every
+story that adds a capability runs the set before and after and appends the
+figures.
+
+What is budgeted is work, which a busy machine does not change: see "The speed
+gate".
+
+## The speed gate
+
+`make check-perf`, part of `make test`, runs each script of `bench/perf/`
+under `glecma-perf-run` (`tools/perf_run.c`) with N and with 2N operations and
+takes the difference, so that start-up is gone. `tools/check-perf.py` holds two
+things to `bench/perf/budgets.tsv`:
+
+- callgrind's instructions an operation. More than 5% over the budget fails;
+  more than 20% under fails too, and asks for the budget to be lowered.
+- the engine's counters over the N operations, exactly: bytecodes executed,
+  calls into the built-in dialect, heap allocations and barrier stores.
+
+The budget file names the system, processor architecture, compiler and
+optimization level it was measured with. Anywhere else, and without Valgrind,
+the gate prints what it can measure and reports itself skipped. `make
+perf-budgets` rewrites the file; a change that does so says in its commit why
+the figures moved. `make bench` also prints the wall time of each case, with
+the machine's load beside it, which nothing gates.
 
 ## History
 
