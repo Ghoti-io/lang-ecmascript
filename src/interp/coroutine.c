@@ -124,7 +124,7 @@ GLECMA_Coroutine * glecma_coroutine_of(const GLECMA_Agent * agent, GLECMA_Value 
     return NULL;
   }
   void * cell = glecma_value_cell(v);
-  return grheap_type_of(agent->heap, cell) == &coroutine_type ? cell : NULL;
+  return glecma_type_of(agent, cell) == &coroutine_type ? cell : NULL;
 }
 
 void glecma_coroutine_save(GLECMA_Agent * agent, GLECMA_Coroutine * cell, const uint64_t * slots, uint32_t state) {

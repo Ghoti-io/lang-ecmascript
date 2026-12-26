@@ -283,12 +283,12 @@ static NativeTail * native_tail(GLECMA_Value function) {
 
 bool glecma_value_is_native_function(const GLECMA_Agent * agent, GLECMA_Value v) {
   return agent != NULL && glecma_value_is_object(v) &&
-         grheap_type_of(agent->heap, glecma_value_cell(v)) == &native_function_type;
+         glecma_type_of(agent, glecma_value_cell(v)) == &native_function_type;
 }
 
 bool glecma_value_is_script_function(const GLECMA_Agent * agent, GLECMA_Value v) {
   return agent != NULL && glecma_value_is_object(v) &&
-         grheap_type_of(agent->heap, glecma_value_cell(v)) == &script_function_type;
+         glecma_type_of(agent, glecma_value_cell(v)) == &script_function_type;
 }
 
 GLECMA_Value glecma_function_realm_word(const GLECMA_Agent * agent, GLECMA_Value function) {
@@ -512,7 +512,7 @@ GLECMA_Result glecma_script_function_new(GLECMA_Agent * agent, GLECMA_Handle eva
   }
   GLECMA_Value e = GLECMA_UNDEFINED;
   if (agent == NULL || out_function == NULL || glecma_handle_get(agent, evaluation, &e) != GLECMA_OK ||
-      !glecma_value_is_object(e) || grheap_type_of(agent->heap, glecma_value_cell(e)) != glecma_evaluation_type()) {
+      !glecma_value_is_object(e) || glecma_type_of(agent, glecma_value_cell(e)) != glecma_evaluation_type()) {
     return glecma_object_invalid(failure, "A NULL agent or output, or not an evaluation record");
   }
   GLECMA_Result r = type_of(agent, &agent->script_function_type, &script_identity, glecma_ordinary_methods(),
@@ -543,7 +543,7 @@ GLECMA_Result glecma_script_function_set_captures(GLECMA_Agent * agent, GLECMA_H
     GLECMA_Handle environment, GLECMA_Handle this_value, GLECMA_Handle new_target) {
   GLECMA_Value f = GLECMA_UNDEFINED;
   if (agent == NULL || glecma_handle_get(agent, function, &f) != GLECMA_OK || !glecma_value_is_object(f) ||
-      grheap_type_of(agent->heap, glecma_value_cell(f)) != &script_function_type) {
+      glecma_type_of(agent, glecma_value_cell(f)) != &script_function_type) {
     return GLECMA_ERR_INVALID;
   }
   GLECMA_Object * o = glecma_cell_of(f);
@@ -567,7 +567,7 @@ GLECMA_Result glecma_script_function_set_captures(GLECMA_Agent * agent, GLECMA_H
 GLECMA_Result glecma_script_function_captures(GLECMA_Agent * agent, GLECMA_Value function,
     GLECMA_Value * out_environment, GLECMA_Value * out_this, GLECMA_Value * out_new_target) {
   if (agent == NULL || !glecma_value_is_object(function) ||
-      grheap_type_of(agent->heap, glecma_value_cell(function)) != &script_function_type) {
+      glecma_type_of(agent, glecma_value_cell(function)) != &script_function_type) {
     return GLECMA_ERR_INVALID;
   }
   const ScriptTail * t = glecma_object_tail(glecma_cell_of(function));
@@ -581,7 +581,7 @@ GLECMA_Result glecma_script_function_set_home(GLECMA_Agent * agent, GLECMA_Handl
     GLECMA_Handle outer) {
   GLECMA_Value f = GLECMA_UNDEFINED, h = GLECMA_UNDEFINED, ou = GLECMA_UNDEFINED;
   if (agent == NULL || glecma_handle_get(agent, function, &f) != GLECMA_OK || !glecma_value_is_object(f) ||
-      grheap_type_of(agent->heap, glecma_value_cell(f)) != &script_function_type) {
+      glecma_type_of(agent, glecma_value_cell(f)) != &script_function_type) {
     return GLECMA_ERR_INVALID;
   }
   if (home != GLECMA_NO_HANDLE) {
@@ -600,7 +600,7 @@ GLECMA_Result glecma_script_function_set_home(GLECMA_Agent * agent, GLECMA_Handl
 GLECMA_Result glecma_script_function_home(GLECMA_Agent * agent, GLECMA_Value function, GLECMA_Value * out_home,
     GLECMA_Value * out_outer) {
   if (agent == NULL || !glecma_value_is_object(function) ||
-      grheap_type_of(agent->heap, glecma_value_cell(function)) != &script_function_type) {
+      glecma_type_of(agent, glecma_value_cell(function)) != &script_function_type) {
     return GLECMA_ERR_INVALID;
   }
   const ScriptTail * t = glecma_object_tail(glecma_cell_of(function));
@@ -613,7 +613,7 @@ GLECMA_Result glecma_script_function_set_origin(GLECMA_Agent * agent, GLECMA_Han
     uint32_t index) {
   GLECMA_Value f = GLECMA_UNDEFINED, v = GLECMA_UNDEFINED;
   if (agent == NULL || glecma_handle_get(agent, function, &f) != GLECMA_OK || !glecma_value_is_object(f) ||
-      grheap_type_of(agent->heap, glecma_value_cell(f)) != &script_function_type) {
+      glecma_type_of(agent, glecma_value_cell(f)) != &script_function_type) {
     return GLECMA_ERR_INVALID;
   }
   if (record != GLECMA_NO_HANDLE) {
@@ -630,7 +630,7 @@ GLECMA_Result glecma_script_function_origin(GLECMA_Agent * agent, GLECMA_Handle 
     uint32_t * out_index) {
   GLECMA_Value f = GLECMA_UNDEFINED;
   if (agent == NULL || out_record == NULL || out_index == NULL || glecma_handle_get(agent, function, &f) != GLECMA_OK ||
-      !glecma_value_is_object(f) || grheap_type_of(agent->heap, glecma_value_cell(f)) != &script_function_type) {
+      !glecma_value_is_object(f) || glecma_type_of(agent, glecma_value_cell(f)) != &script_function_type) {
     return GLECMA_ERR_INVALID;
   }
   const ScriptTail * t = glecma_object_tail(glecma_cell_of(f));
@@ -647,7 +647,7 @@ GLECMA_Result glecma_script_function_info(GLECMA_Agent * agent, GLECMA_Handle fu
   GLECMA_Value f = GLECMA_UNDEFINED;
   if (agent == NULL || out_evaluation == NULL || out_ordinal == NULL ||
       glecma_handle_get(agent, function, &f) != GLECMA_OK || !glecma_value_is_object(f) ||
-      grheap_type_of(agent->heap, glecma_value_cell(f)) != &script_function_type) {
+      glecma_type_of(agent, glecma_value_cell(f)) != &script_function_type) {
     return glecma_object_invalid(failure, "Not a script function, or a NULL output");
   }
   const ScriptTail * t = glecma_object_tail(glecma_cell_of(f));
@@ -703,7 +703,7 @@ GLECMA_Result glecma_native_cell(GLECMA_Agent * agent, GLECMA_Handle function, G
 /* ---- Errors -------------------------------------------------------------------------------------- */
 
 bool glecma_error_kind(const GLECMA_Agent * agent, GLECMA_Value v, GLECMA_ErrorKind * out_kind) {
-  if (agent == NULL || !glecma_value_is_object(v) || grheap_type_of(agent->heap, glecma_value_cell(v)) != &error_type) {
+  if (agent == NULL || !glecma_value_is_object(v) || glecma_type_of(agent, glecma_value_cell(v)) != &error_type) {
     return false;
   }
   if (out_kind != NULL) {
@@ -759,7 +759,7 @@ uint32_t glecma_error_code_of_name(uint32_t index) {
 }
 
 uint32_t glecma_error_code(const GLECMA_Agent * agent, GLECMA_Value v) {
-  if (agent == NULL || !glecma_value_is_object(v) || grheap_type_of(agent->heap, glecma_value_cell(v)) != &error_type) {
+  if (agent == NULL || !glecma_value_is_object(v) || glecma_type_of(agent, glecma_value_cell(v)) != &error_type) {
     return 0;
   }
   const ErrorTail * t = glecma_object_tail(glecma_cell_of(v));
@@ -769,7 +769,7 @@ uint32_t glecma_error_code(const GLECMA_Agent * agent, GLECMA_Value v) {
 GLECMA_Result glecma_error_set_code(GLECMA_Agent * agent, GLECMA_Handle error, uint32_t code) {
   GLECMA_Value v = GLECMA_UNDEFINED;
   if (agent == NULL || glecma_handle_get(agent, error, &v) != GLECMA_OK || !glecma_value_is_object(v) ||
-      grheap_type_of(agent->heap, glecma_value_cell(v)) != &error_type) {
+      glecma_type_of(agent, glecma_value_cell(v)) != &error_type) {
     return GLECMA_ERR_INVALID;
   }
   ErrorTail * t = glecma_object_tail(glecma_cell_of(v));
@@ -802,7 +802,7 @@ GLECMA_Result glecma_error_create(GLECMA_Agent * agent, GLECMA_ErrorKind kind, G
 void glecma_error_set_trace(GLECMA_Agent * agent, GLECMA_Handle error, GLECMA_Handle trace) {
   GLECMA_Value v = GLECMA_UNDEFINED, t = GLECMA_UNDEFINED;
   if (glecma_handle_get(agent, error, &v) != GLECMA_OK || glecma_handle_get(agent, trace, &t) != GLECMA_OK ||
-      !glecma_value_is_object(v) || grheap_type_of(agent->heap, glecma_value_cell(v)) != &error_type) {
+      !glecma_value_is_object(v) || glecma_type_of(agent, glecma_value_cell(v)) != &error_type) {
     return;
   }
   ErrorTail * tail = glecma_object_tail(glecma_cell_of(v));
@@ -814,7 +814,7 @@ GLECMA_Result glecma_error_trace(GLECMA_Agent * agent, GLECMA_Handle error, GLEC
   *out = GLECMA_NO_HANDLE;
   GLECMA_Value v = GLECMA_UNDEFINED;
   if (glecma_handle_get(agent, error, &v) != GLECMA_OK || !glecma_value_is_object(v) ||
-      grheap_type_of(agent->heap, glecma_value_cell(v)) != &error_type) {
+      glecma_type_of(agent, glecma_value_cell(v)) != &error_type) {
     return glecma_object_ok(failure);
   }
   const ErrorTail * t = glecma_object_tail(glecma_cell_of(v));

@@ -318,7 +318,7 @@ bool glecma_is_constructor(const GLECMA_Agent * agent, GLECMA_Value v) {
 // has prepared. A thread that does not own the agent is left to the entry,
 // which refuses it.
 #define FAST_ENTRY(agent, table, entry) \
-  ((table)->entry == glecma_ordinary_##entry && grcore_context_is_owner((agent)->context))
+  ((table)->entry == glecma_ordinary_##entry && glecma_owner_ok(agent))
 
 // The checks every dispatcher makes, then the outcome prepared; `*out_table`
 // is the object's table.

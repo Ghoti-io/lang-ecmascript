@@ -189,7 +189,7 @@ void * glecma_string_cell(const GLECMA_Agent * agent, GLECMA_Value value) {
     return NULL;
   }
   void * cell = glecma_value_cell(value);
-  const GRHEAP_Type * type = grheap_type_of(agent->heap, cell);
+  const GRHEAP_Type * type = glecma_type_of(agent, cell);
   return type == &string_type || type == &view_type ? cell : NULL;
 }
 

@@ -2276,8 +2276,19 @@ in bits 0 to 15. Zero is no handle.
   growth the budget refuses is `GLECMA_ERR_LIMIT` naming `memory`, and one the
   allocator refuses is `GLECMA_ERR_OOM`; either changes nothing. The stack may
   move when it grows, which is why a handle is an index and never an address.
-- A write to a handle slot or an agent root slot goes through the heap's store
-  entry, with no holder, as every reference store does.
+- A write to a handle slot inside a run is the heap's inline root-slot store
+  (`grheap_store_root_word`), which calls the checked store whenever the heap
+  has a barrier to apply; an agent root slot, and every write outside a run,
+  goes through the checked store, with no holder.
+- **Inside a run the thread's claim is remembered, not asked for again.** The
+  run entries (`glecma_agent_entry`, `glecma_agent_pump`) check that the calling
+  thread owns the context and keep the agent in a thread-local until they
+  return; a context cannot change hands while it runs, so an operation on that
+  agent on that thread compares two words. Another thread, another agent, and
+  any call outside a run ask the context as before. The same test gates reading
+  an object's type from its header (`glecma_type_of`): only inside the run and
+  with no instrument of the heap on; otherwise the heap searches for the object,
+  so that a stale reference is refused under torture and verify.
 
 ## The engine options
 

@@ -90,9 +90,7 @@ static GLECMA_Result invalid(GLECMA_Failure * failure, const char * message) {
   return GLECMA_ERR_INVALID;
 }
 
-static bool owner_ok(const GLECMA_Agent * agent) {
-  return agent != NULL && grcore_context_is_owner(agent->context);
-}
+GLECMA_THREAD_LOCAL const GLECMA_Agent * glecma_running_agent;
 
 /* A cap of the handles, as the agent was given it: a handle fault puts zero in the option's place while it is armed. */
 static uint64_t cap_of(const GLECMA_Agent * agent, GLECMA_Option option) {
@@ -137,7 +135,7 @@ GLECMA_Result glecma_scope_open(GLECMA_Agent * agent, GLECMA_Failure * failure) 
   if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
     return GLECMA_ERR_INVALID;
   }
-  if (!owner_ok(agent)) {
+  if (!glecma_owner_ok(agent)) {
     return invalid(failure, "A NULL agent, or a thread that does not own it");
   }
   if ((uint64_t)agent->depth >= agent->options[GLECMA_OPTION_HANDLE_SCOPE_DEPTH]) {
@@ -186,37 +184,36 @@ uint32_t glecma_scope_depth(const GLECMA_Agent * agent) {
   return agent == NULL ? 0 : agent->depth;
 }
 
-// The open scope a handle names, or NULL. Every use of a handle comes here.
-static const GLECMA_Scope * scope_of(const GLECMA_Agent * agent, GLECMA_Handle handle) {
+// The open scope a handle names, or NULL, when it is not the top one: the open
+// scopes' serials rise from the bottom of the stack to the top, so a search of
+// the others finds it.
+static const GLECMA_Scope * scope_below(const GLECMA_Agent * agent, uint64_t serial) {
+  uint32_t lo = 0;
+  uint32_t hi = agent->depth - 1;
+  while (lo < hi) {
+    uint32_t mid = lo + (hi - lo) / 2u;
+    if (agent->scopes[mid].serial < serial) {
+      lo = mid + 1u;
+    } else {
+      hi = mid;
+    }
+  }
+  return agent->scopes[lo].serial == serial ? &agent->scopes[lo] : NULL;
+}
+
+// The open scope a handle names, or NULL. Every use of a handle comes here, and
+// nearly all of them name the top scope, so that case is read in place.
+static inline const GLECMA_Scope * scope_of(const GLECMA_Agent * agent, GLECMA_Handle handle) {
   if (agent == NULL || handle == GLECMA_NO_HANDLE || agent->depth == 0) {
     return NULL;
   }
-  uint64_t serial = handle >> GLECMA_HANDLE_INDEX_BITS;
-  uint32_t index = (uint32_t)(handle & ((UINT64_C(1) << GLECMA_HANDLE_INDEX_BITS) - 1u));
-  const GLECMA_Scope * found = NULL;
-  const GLECMA_Scope * top = &agent->scopes[agent->depth - 1];
-  if (top->serial == serial) {
-    found = top;
-  } else {
-    // The open scopes' serials rise from the bottom of the stack to the top.
-    uint32_t lo = 0;
-    uint32_t hi = agent->depth - 1;
-    while (lo < hi) {
-      uint32_t mid = lo + (hi - lo) / 2u;
-      if (agent->scopes[mid].serial < serial) {
-        lo = mid + 1u;
-      } else {
-        hi = mid;
-      }
-    }
-    if (agent->scopes[lo].serial == serial) {
-      found = &agent->scopes[lo];
-    }
+  const uint64_t serial = handle >> GLECMA_HANDLE_INDEX_BITS;
+  const uint32_t index = (uint32_t)(handle & ((UINT64_C(1) << GLECMA_HANDLE_INDEX_BITS) - 1u));
+  const GLECMA_Scope * found = &agent->scopes[agent->depth - 1];
+  if (__builtin_expect(found->serial != serial, 0)) {
+    found = scope_below(agent, serial);
   }
-  if (found == NULL || index >= found->count) {
-    return NULL;
-  }
-  return found;
+  return found != NULL && index < found->count ? found : NULL;
 }
 
 static size_t slot_of(const GLECMA_Scope * scope, GLECMA_Handle handle) {
@@ -228,7 +225,7 @@ GLECMA_Result glecma_handle_new(GLECMA_Agent * agent, GLECMA_Value value,
   if (failure != NULL && failure->size < GLECMA_FAILURE_HEADER_SIZE) {
     return GLECMA_ERR_INVALID;
   }
-  if (!owner_ok(agent) || out_handle == NULL) {
+  if (!glecma_owner_ok(agent) || out_handle == NULL) {
     return invalid(failure, "A NULL agent or output, or a thread that does not own the agent");
   }
   if (agent->depth == 0) {
@@ -258,7 +255,7 @@ GLECMA_Result glecma_handle_new(GLECMA_Agent * agent, GLECMA_Value value,
   // A handle slot is a root, not a slot of a heap object: the store names no
   // holder.
   agent->slots[agent->slot_top] = GLECMA_UNDEFINED;
-  (void)grheap_store_word(agent->heap, NULL, &agent->slots[agent->slot_top], value);
+  grheap_store_root_word(agent->heap, &agent->slots[agent->slot_top], value);
   agent->slot_top++;
   *out_handle = make_handle(scope->serial, scope->count);
   scope->count++;
@@ -281,12 +278,10 @@ GLECMA_Result glecma_handle_get(const GLECMA_Agent * agent, GLECMA_Handle handle
 
 GLECMA_Result glecma_handle_set(GLECMA_Agent * agent, GLECMA_Handle handle, GLECMA_Value value) {
   const GLECMA_Scope * scope = scope_of(agent, handle);
-  if (scope == NULL) {
+  if (scope == NULL || !glecma_owner_ok(agent)) {
     return GLECMA_ERR_INVALID;
   }
-  if (grheap_store_word(agent->heap, NULL, &agent->slots[slot_of(scope, handle)], value) != GRHEAP_OK) {
-    return GLECMA_ERR_INVALID;
-  }
+  grheap_store_root_word(agent->heap, &agent->slots[slot_of(scope, handle)], value);
   return GLECMA_OK;
 }
 

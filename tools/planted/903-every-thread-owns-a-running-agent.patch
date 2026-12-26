@@ -1,0 +1,15 @@
+--- a/src/agent/agent_internal.h
++++ b/src/agent/agent_internal.h
+@@ -295,11 +295,7 @@
+  */
+ /* The initial-exec model reads the pointer at a fixed offset from the thread pointer. glibc keeps room for it in a
+  * library loaded by dlopen; other C libraries may refuse to load such a library, so they take the default model. */
+-#if defined(__GLIBC__)
+-#define GLECMA_THREAD_LOCAL __thread __attribute__((tls_model("initial-exec")))
+-#else
+-#define GLECMA_THREAD_LOCAL __thread
+-#endif
++#define GLECMA_THREAD_LOCAL
+ extern GLECMA_THREAD_LOCAL const GLECMA_Agent * glecma_running_agent;
+ 
+ /** @brief Whether this thread is inside a run of `agent`. @param agent An agent, not NULL. */

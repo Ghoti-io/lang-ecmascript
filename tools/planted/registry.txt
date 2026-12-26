@@ -766,3 +766,8 @@
 900|unary-fast-increments-past-int32|The unary fast path increments the largest int32 in int32|900-unary-fast-increments-past-int32.patch|test-quiet
 901|unary-fast-negates-zero-to-zero|The unary fast path negates the int32 zero to zero, not to -0|901-unary-fast-negates-zero-to-zero.patch|test-quiet
 902|unary-fast-path-is-off|The unary operators over a number take the handle scope again|902-unary-fast-path-is-off.patch|check-perf
+903|every-thread-owns-a-running-agent|The agent a run is inside is remembered for every thread, so another thread is taken for the owner while the run goes on|903-every-thread-owns-a-running-agent.patch|test-quiet
+904|handle-stores-take-the-checked-entry|A handle write inside a run calls the heap's checked store|904-handle-stores-take-the-checked-entry.patch|check-perf
+905|types-are-searched-for|An object's type inside a run is searched for in the heap's spans|905-types-are-searched-for.patch|check-perf
+906|the-owner-is-asked-inside-a-run|The agent of a run is not remembered, so every operation inside it asks the context for its owner|906-the-owner-is-asked-inside-a-run.patch|check-perf
+907|types-are-read-under-an-instrument|An object's header is read in place with an instrument of the heap on|907-types-are-read-under-an-instrument.patch|test-quiet

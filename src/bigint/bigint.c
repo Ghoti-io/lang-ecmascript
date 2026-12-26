@@ -87,7 +87,7 @@ void * glecma_bigint_cell(const GLECMA_Agent * agent, GLECMA_Value value) {
     return NULL;
   }
   void * cell = glecma_value_cell(value);
-  return grheap_type_of(agent->heap, cell) == &bigint_type ? cell : NULL;
+  return glecma_type_of(agent, cell) == &bigint_type ? cell : NULL;
 }
 
 static const BigIntCell * cell_of(GLECMA_Value v) {

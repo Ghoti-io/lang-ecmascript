@@ -1,0 +1,11 @@
+--- a/src/agent/agent_internal.h
++++ b/src/agent/agent_internal.h
+@@ -318,7 +318,7 @@
+   if (cell != NULL && glecma_on_run_thread(agent) && !grheap_instrumented(agent->heap)) {
+     return grheap_live_type(cell);
+   }
+-  return grheap_type_of(agent->heap, cell);
++  return cell != NULL && glecma_on_run_thread(agent) ? grheap_live_type(cell) : grheap_type_of(agent->heap, cell);
+ }
+ 
+ /** @brief Takes back the handle just made at the top of the top scope, so

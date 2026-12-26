@@ -138,7 +138,7 @@ static void * cell_of(const GLECMA_Agent * agent, GLECMA_Value v, const GRHEAP_T
     return NULL;
   }
   void * cell = glecma_value_cell(v);
-  return grheap_type_of(agent->heap, cell) == type ? cell : NULL;
+  return glecma_type_of(agent, cell) == type ? cell : NULL;
 }
 
 GLECMA_WeakTable * glecma_weak_table_of(const GLECMA_Agent * agent, GLECMA_Value v) {

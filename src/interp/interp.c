@@ -3341,6 +3341,7 @@ static inline void refresh(Run * r) {
 }
 
 /* The atom of a name of the unit. */
+/* The atom of a name of the unit. */
 static GLECMA_Result name_atom(Run * r, uint32_t name, GLECMA_Handle * out) {
   const GLECMA_UString * n = &r->unit->names[name];
   return glecma_atom_from_utf16(r->agent, n->units, n->length, out, NULL);
@@ -6722,8 +6723,25 @@ static GRCORE_Step end_entry(Run * r, Flow f) {
   }
 }
 
+/* The thread is inside `agent`'s run from here to run_thread_leave (agent_internal.h, glecma_running_agent), if it owns
+ * the context. The value it returns is what was there before, a run of another agent around this one, which the
+ * entry holds in a variable whose cleanup is run_thread_leave: every return of the entry puts it back. */
+static const GLECMA_Agent * run_thread_enter(const GLECMA_Agent * agent, const GRCORE_Context * context) {
+  const GLECMA_Agent * outer = glecma_running_agent;
+  glecma_running_agent = grcore_context_is_owner(context) && context == agent->context ? agent : NULL;
+  return outer;
+}
+
+static void run_thread_leave(const GLECMA_Agent ** outer) {
+  glecma_running_agent = *outer;
+}
+
+#define RUN_THREAD(agent, context)                                                                          \
+  const GLECMA_Agent * outer_run __attribute__((cleanup(run_thread_leave))) = run_thread_enter(agent, context)
+
 GRCORE_Step glecma_agent_entry(GRCORE_Context * context, void * state) {
   GLECMA_Agent * agent = state;
+  RUN_THREAD(agent, context);
   Run r;
   run_init(&r, agent);
   r.context = context;
@@ -6750,6 +6768,7 @@ GLECMA_Result glecma_pump_prepare(GLECMA_Agent * agent, GLECMA_Failure * failure
 
 GRCORE_Step glecma_agent_pump(GRCORE_Context * context, void * state) {
   GLECMA_Pump * pump = state;
+  RUN_THREAD(pump->agent, context);
   Run r;
   run_init(&r, pump->agent);
   r.context = context;

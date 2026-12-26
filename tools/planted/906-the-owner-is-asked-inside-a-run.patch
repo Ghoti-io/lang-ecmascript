@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -6727,7 +6727,7 @@
+  * this one. */
+ static const GLECMA_Agent * run_thread_enter(const GLECMA_Agent * agent, const GRCORE_Context * context) {
+   const GLECMA_Agent * outer = glecma_running_agent;
+-  glecma_running_agent = grcore_context_is_owner(context) && context == agent->context ? agent : NULL;
++  glecma_running_agent = grcore_context_is_owner(context) && context == agent->context ? NULL : agent;
+   return outer;
+ }
+ 

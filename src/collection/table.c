@@ -127,7 +127,7 @@ GLECMA_MapTable * glecma_map_table_of(const GLECMA_Agent * agent, GLECMA_Value v
     return NULL;
   }
   void * cell = glecma_value_cell(v);
-  return grheap_type_of(agent->heap, cell) == &table_type ? cell : NULL;
+  return glecma_type_of(agent, cell) == &table_type ? cell : NULL;
 }
 
 /* The table in a handle, where it is now. */

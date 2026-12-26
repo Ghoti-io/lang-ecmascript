@@ -167,7 +167,7 @@ static EnvCell * env_ptr(const GLECMA_Agent * agent, GLECMA_Value v, GLECMA_EnvK
     return NULL;
   }
   void * cell = glecma_value_cell(v);
-  const GRHEAP_Type * t = grheap_type_of(agent->heap, cell);
+  const GRHEAP_Type * t = glecma_type_of(agent, cell);
   for (unsigned k = 0; k < GLECMA_ENV_KIND_COUNT; k++) {
     if (t == kind_types[k]) {
       if (out_kind != NULL) {
@@ -196,7 +196,7 @@ static PrivateEnvCell * private_ptr(const GLECMA_Agent * agent, GLECMA_Value v) 
     return NULL;
   }
   void * cell = glecma_value_cell(v);
-  return grheap_type_of(agent->heap, cell) == &private_type ? cell : NULL;
+  return glecma_type_of(agent, cell) == &private_type ? cell : NULL;
 }
 
 bool glecma_value_is_private_env(const GLECMA_Agent * agent, GLECMA_Value v) {

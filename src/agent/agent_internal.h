@@ -31,11 +31,15 @@
 #include <ghoti.io/lang-ecmascript/limits.h>
 #include <ghoti.io/lang-ecmascript/macros.h>
 
+#include <stdint.h> // defines __GLIBC__ where it is glibc
+
 #include "agent/agent.h"
 #include "object/object.h"
 
 #include <ghoti.io/runtime-core/allocator.h>
+#include <ghoti.io/runtime-core/b/context.h>
 #include <ghoti.io/runtime-core/b/request.h>
+#include <ghoti.io/runtime-heap/inline.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -281,6 +285,45 @@ struct GLECMA_Agent {
   uint64_t reported_agent_slots;
   uint64_t reported_handle_slots;
 };
+
+/**
+ * The agent whose run this thread is inside, or NULL. The run entries (::glecma_agent_entry, ::glecma_agent_pump) set it,
+ * once they have seen that the calling thread owns the context, and put the previous value back as they return. A
+ * context cannot be released or acquired while it runs, so for this agent the question "does this thread own it" is
+ * answered for the length of the run: an operation inside it compares two words where it would call into runtime-core.
+ * Outside a run, on another thread, or for another agent, every operation asks the context as before.
+ */
+/* The initial-exec model reads the pointer at a fixed offset from the thread pointer. glibc keeps room for it in a
+ * library loaded by dlopen; other C libraries may refuse to load such a library, so they take the default model. */
+#if defined(__GLIBC__)
+#define GLECMA_THREAD_LOCAL __thread __attribute__((tls_model("initial-exec")))
+#else
+#define GLECMA_THREAD_LOCAL __thread
+#endif
+extern GLECMA_THREAD_LOCAL const GLECMA_Agent * glecma_running_agent;
+
+/** @brief Whether this thread is inside a run of `agent`. @param agent An agent, not NULL. */
+static inline bool glecma_on_run_thread(const GLECMA_Agent * agent) {
+  return glecma_running_agent == agent;
+}
+
+/** @brief Whether the calling thread may use `agent`: false for NULL. */
+static inline bool glecma_owner_ok(const GLECMA_Agent * agent) {
+  return agent != NULL && (glecma_on_run_thread(agent) || grcore_context_is_owner(agent->context));
+}
+
+/**
+ * The heap type of a cell, or NULL for NULL. Inside the agent's run, with no instrument of the heap on, the header is
+ * read: the engine holds a cell pointer only for a live object, taken from a value of the object, string, symbol or
+ * BigInt tag. Anywhere else, and under any instrument, grheap_type_of searches the heap for it, so that a stale
+ * reference is refused under torture and another thread is refused as before.
+ */
+static inline const GRHEAP_Type * glecma_type_of(const GLECMA_Agent * agent, const void * cell) {
+  if (cell != NULL && glecma_on_run_thread(agent) && !grheap_instrumented(agent->heap)) {
+    return grheap_live_type(cell);
+  }
+  return grheap_type_of(agent->heap, cell);
+}
 
 /** @brief Takes back the handle just made at the top of the top scope, so
  *  that a refusal after it leaves the scope as it was. */

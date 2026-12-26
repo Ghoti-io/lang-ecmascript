@@ -114,7 +114,7 @@ const GRHEAP_Type * glecma_json_reader_type(void) {
 }
 
 bool glecma_value_is_json_reader(const GLECMA_Agent * agent, GLECMA_Value v) {
-  return glecma_value_is_object(v) && grheap_type_of(agent->heap, glecma_value_cell(v)) == &reader_type;
+  return glecma_value_is_object(v) && glecma_type_of(agent, glecma_value_cell(v)) == &reader_type;
 }
 
 GLECMA_Result glecma_json_reader_new(GLECMA_Agent * agent, bool records, uint64_t nesting, GLECMA_Handle * out_reader,

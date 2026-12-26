@@ -145,11 +145,11 @@ GLECMA_Result glecma_buffer_type_register(GLECMA_Agent * agent, GLECMA_Failure *
 /* ---- The object ------------------------------------------------------------------------------------------------------ */
 
 bool glecma_value_is_array_buffer(const GLECMA_Agent * agent, GLECMA_Value v) {
-  return glecma_value_is_object(v) && grheap_type_of(agent->heap, glecma_value_cell(v)) == &array_buffer_type;
+  return glecma_value_is_object(v) && glecma_type_of(agent, glecma_value_cell(v)) == &array_buffer_type;
 }
 
 bool glecma_value_is_shared_buffer(const GLECMA_Agent * agent, GLECMA_Value v) {
-  return glecma_value_is_object(v) && grheap_type_of(agent->heap, glecma_value_cell(v)) == &shared_buffer_type;
+  return glecma_value_is_object(v) && glecma_type_of(agent, glecma_value_cell(v)) == &shared_buffer_type;
 }
 
 static BufferTail * tail_of(const GLECMA_Agent * agent, GLECMA_Value v) {

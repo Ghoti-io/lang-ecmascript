@@ -237,7 +237,7 @@ static RealmCell * realm_ptr(const GLECMA_Agent * agent, GLECMA_Value v) {
     return NULL;
   }
   void * cell = glecma_value_cell(v);
-  return grheap_type_of(agent->heap, cell) == &realm_type ? cell : NULL;
+  return glecma_type_of(agent, cell) == &realm_type ? cell : NULL;
 }
 
 static RealmCell * realm_h(const GLECMA_Agent * agent, GLECMA_Handle h) {

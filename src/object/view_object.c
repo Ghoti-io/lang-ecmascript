@@ -86,11 +86,11 @@ const GRHEAP_Type * glecma_data_view_heap_type(void) {
 /* ---- What a view is -------------------------------------------------------------------------------------------------- */
 
 bool glecma_value_is_typed_array(const GLECMA_Agent * agent, GLECMA_Value v) {
-  return glecma_value_is_object(v) && grheap_type_of(agent->heap, glecma_value_cell(v)) == &typed_array_type;
+  return glecma_value_is_object(v) && glecma_type_of(agent, glecma_value_cell(v)) == &typed_array_type;
 }
 
 bool glecma_value_is_data_view(const GLECMA_Agent * agent, GLECMA_Value v) {
-  return glecma_value_is_object(v) && grheap_type_of(agent->heap, glecma_value_cell(v)) == &data_view_type;
+  return glecma_value_is_object(v) && glecma_type_of(agent, glecma_value_cell(v)) == &data_view_type;
 }
 
 static const ViewTail * tail_of(const GLECMA_Agent * agent, GLECMA_Value v) {

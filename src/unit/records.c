@@ -168,7 +168,7 @@ static void * cell_of_type(const GLECMA_Agent * agent, GLECMA_Handle handle, con
     return NULL;
   }
   void * cell = glecma_value_cell(v);
-  return grheap_type_of(agent->heap, cell) == type ? cell : NULL;
+  return glecma_type_of(agent, cell) == type ? cell : NULL;
 }
 
 static GLECMA_Result invalid(GLECMA_Failure * failure, const char * message) {
@@ -508,7 +508,7 @@ GLECMA_Result glecma_unit_record_view(const GLECMA_Agent * agent, GLECMA_Handle 
 }
 
 const GLECMA_Unit * glecma_unit_record_unit(const GLECMA_Agent * agent, GLECMA_Value record) {
-  if (!glecma_value_is_object(record) || grheap_type_of(agent->heap, glecma_value_cell(record)) != &record_type) {
+  if (!glecma_value_is_object(record) || glecma_type_of(agent, glecma_value_cell(record)) != &record_type) {
     return NULL;
   }
   return ((const UnitRecord *)glecma_value_cell(record))->unit;
@@ -518,7 +518,7 @@ const uint8_t * glecma_unit_record_stream(const GLECMA_Agent * agent, GLECMA_Val
   if (glecma_value_is_object(record)) {
     const UnitRecord * r = glecma_value_cell(record);
     // A frame of a unit the record has since replaced reads that unit's own bytes, never the new one's.
-    if (grheap_type_of(agent->heap, r) == &record_type && r->instructions != NULL && r->unit == unit) {
+    if (glecma_type_of(agent, r) == &record_type && r->instructions != NULL && r->unit == unit) {
       return r->instructions;
     }
   }
@@ -606,7 +606,7 @@ GLECMA_Result glecma_evaluation_new(GLECMA_Agent * agent, GLECMA_Handle realm,
   GLECMA_Value realm_value;
   if (agent == NULL || identity == NULL || out == NULL ||
       glecma_handle_get(agent, realm, &realm_value) != GLECMA_OK || !glecma_value_is_object(realm_value) ||
-      grheap_type_of(agent->heap, glecma_value_cell(realm_value)) != glecma_realm_type()) {
+      glecma_type_of(agent, glecma_value_cell(realm_value)) != glecma_realm_type()) {
     return invalid(failure, "Not a realm, or a NULL argument");
   }
   void * cell = NULL;
@@ -623,7 +623,7 @@ GLECMA_Result glecma_evaluation_new(GLECMA_Agent * agent, GLECMA_Handle realm,
 
 GLECMA_Value glecma_evaluation_realm_word(const GLECMA_Agent * agent, GLECMA_Value evaluation) {
   if (!glecma_value_is_object(evaluation) ||
-      grheap_type_of(agent->heap, glecma_value_cell(evaluation)) != &evaluation_type) {
+      glecma_type_of(agent, glecma_value_cell(evaluation)) != &evaluation_type) {
     return GLECMA_UNDEFINED;
   }
   return ((const Evaluation *)glecma_cell_of(evaluation))->realm;

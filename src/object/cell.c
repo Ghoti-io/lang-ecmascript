@@ -165,7 +165,7 @@ static GLECMA_ValidityCell * cell_cell(const GLECMA_Agent * agent, GLECMA_Value 
     return NULL;
   }
   void * cell = glecma_value_cell(v);
-  return grheap_type_of(agent->heap, cell) == &validity_cell_type ? cell : NULL;
+  return glecma_type_of(agent, cell) == &validity_cell_type ? cell : NULL;
 }
 
 bool glecma_cell_value_valid(const GLECMA_Agent * agent, GLECMA_Value cell) {

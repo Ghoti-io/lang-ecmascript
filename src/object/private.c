@@ -75,7 +75,7 @@ const GRHEAP_Type * glecma_private_name_heap_type(void) {
 
 bool glecma_value_is_private_name(const GLECMA_Agent * agent, GLECMA_Value v) {
   return agent != NULL && glecma_value_is_object(v) &&
-         grheap_type_of(agent->heap, glecma_value_cell(v)) == &private_name_type;
+         glecma_type_of(agent, glecma_value_cell(v)) == &private_name_type;
 }
 
 GLECMA_Value glecma_private_name_description(const GLECMA_Agent * agent, GLECMA_Value name) {

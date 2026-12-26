@@ -163,7 +163,7 @@ static SlotArray * array_of(const GLECMA_Agent * agent, GLECMA_Handle handle) {
     return NULL;
   }
   void * cell = glecma_value_cell(v);
-  if (grheap_type_of(agent->heap, cell) != &slots_type) {
+  if (glecma_type_of(agent, cell) != &slots_type) {
     return NULL;
   }
   return cell;
@@ -281,7 +281,7 @@ void * glecma_slots_cell(const GLECMA_Agent * agent, GLECMA_Value value) {
     return NULL;
   }
   void * cell = glecma_value_cell(value);
-  return grheap_type_of(agent->heap, cell) == &slots_type ? cell : NULL;
+  return glecma_type_of(agent, cell) == &slots_type ? cell : NULL;
 }
 
 GLECMA_Value * glecma_slots_value_words(GLECMA_Value value, uint32_t * out_length) {

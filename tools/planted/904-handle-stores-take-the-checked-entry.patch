@@ -1,0 +1,11 @@
+--- a/src/agent/handles.c
++++ b/src/agent/handles.c
+@@ -255,7 +255,7 @@
+   // A handle slot is a root, not a slot of a heap object: the store names no
+   // holder.
+   agent->slots[agent->slot_top] = GLECMA_UNDEFINED;
+-  grheap_store_root_word(agent->heap, &agent->slots[agent->slot_top], value);
++  (void)grheap_store_word(agent->heap, NULL, &agent->slots[agent->slot_top], value);
+   agent->slot_top++;
+   *out_handle = make_handle(scope->serial, scope->count);
+   scope->count++;

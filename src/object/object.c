@@ -143,7 +143,7 @@ bool glecma_heap_type_is_object(const GRHEAP_Type * type) {
 
 bool glecma_value_is_ordinary_object(const GLECMA_Agent * agent, GLECMA_Value v) {
   return agent != NULL && glecma_value_is_object(v) &&
-         glecma_heap_type_is_object(grheap_type_of(agent->heap, glecma_value_cell(v)));
+         glecma_heap_type_is_object(glecma_type_of(agent, glecma_value_cell(v)));
 }
 
 /* ---- The method table of an object ------------------------------------------------- */
@@ -1372,7 +1372,7 @@ GLECMA_Result glecma_object_has_property(GLECMA_Agent * agent, GLECMA_Handle obj
     return r;
   }
   // A thread that does not own the agent takes the slow path, which refuses it.
-  if (grcore_context_is_owner(agent->context) &&
+  if (glecma_owner_ok(agent) &&
       glecma_object_fast_has(agent, glecma_hv(agent, object), glecma_hv(agent, key), out_has)) {
     return glecma_object_ok(failure);
   }
@@ -1411,7 +1411,7 @@ GLECMA_Result glecma_object_get(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
   }
   GLECMA_Handle result;
   GLECMA_Value found = GLECMA_UNDEFINED;
-  if (grcore_context_is_owner(agent->context) &&
+  if (glecma_owner_ok(agent) &&
       glecma_object_fast_get(agent, glecma_hv(agent, object), glecma_hv(agent, key), &found)) {
     r = glecma_handle_new(agent, found, &result, failure);
     if (r != GLECMA_OK) {
@@ -1471,7 +1471,7 @@ GLECMA_Result glecma_object_set(GLECMA_Agent * agent, GLECMA_Handle object, GLEC
   if (glecma_handle_get(agent, value, &scratch) != GLECMA_OK || glecma_handle_get(agent, receiver, &scratch) != GLECMA_OK) {
     return glecma_object_invalid(failure, "A value or receiver handle that is not valid");
   }
-  if (grcore_context_is_owner(agent->context) &&
+  if (glecma_owner_ok(agent) &&
       glecma_object_fast_set(agent, glecma_hv(agent, object), glecma_hv(agent, key), glecma_hv(agent, value),
           glecma_hv(agent, receiver))) {
     out->setter = false;
@@ -2522,7 +2522,7 @@ GLECMA_Result glecma_ordinary_has_property(GLECMA_Agent * agent, GLECMA_Handle o
     return r;
   }
   bool has = false;
-  if (grcore_context_is_owner(agent->context) &&
+  if (glecma_owner_ok(agent) &&
       glecma_object_fast_has(agent, glecma_hv(agent, object), glecma_hv(agent, key), &has)) {
     return glecma_done_boolean(out, has, failure);
   }
@@ -2591,7 +2591,7 @@ GLECMA_Result glecma_ordinary_get(GLECMA_Agent * agent, GLECMA_Handle object, GL
     return glecma_object_invalid(failure, "A receiver handle that is not valid");
   }
   GLECMA_Value fast = GLECMA_UNDEFINED;
-  if (grcore_context_is_owner(agent->context) &&
+  if (glecma_owner_ok(agent) &&
       glecma_object_fast_get(agent, glecma_hv(agent, object), glecma_hv(agent, key), &fast)) {
     return glecma_done_value(agent, out, fast, failure);
   }
@@ -2768,7 +2768,7 @@ GLECMA_Result glecma_ordinary_set(GLECMA_Agent * agent, GLECMA_Handle object, GL
   if (glecma_handle_get(agent, value, &scratch) != GLECMA_OK || glecma_handle_get(agent, receiver, &scratch) != GLECMA_OK) {
     return glecma_object_invalid(failure, "A value or receiver handle that is not valid");
   }
-  if (grcore_context_is_owner(agent->context) &&
+  if (glecma_owner_ok(agent) &&
       glecma_object_fast_set(agent, glecma_hv(agent, object), glecma_hv(agent, key), glecma_hv(agent, value),
           glecma_hv(agent, receiver))) {
     return glecma_done_boolean(out, true, failure);

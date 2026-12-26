@@ -200,7 +200,7 @@ GLECMA_Result glecma_proxy_create(GLECMA_Agent * agent, GLECMA_Handle target, GL
 }
 
 bool glecma_value_is_proxy(const GLECMA_Agent * agent, GLECMA_Value v) {
-  return glecma_value_is_object(v) && grheap_type_of(agent->heap, glecma_value_cell(v)) == &proxy_type;
+  return glecma_value_is_object(v) && glecma_type_of(agent, glecma_value_cell(v)) == &proxy_type;
 }
 
 static ProxyTail * tail_of(GLECMA_Value proxy) {

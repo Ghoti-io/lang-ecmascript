@@ -160,7 +160,7 @@ GLECMA_Registry * glecma_registry_of(const GLECMA_Agent * agent, GLECMA_Value v)
     return NULL;
   }
   void * cell = glecma_value_cell(v);
-  return grheap_type_of(agent->heap, cell) == &registry_type ? cell : NULL;
+  return glecma_type_of(agent, cell) == &registry_type ? cell : NULL;
 }
 
 static GLECMA_Registry * at(const GLECMA_Agent * agent, GLECMA_Handle table) {

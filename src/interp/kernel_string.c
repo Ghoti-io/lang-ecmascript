@@ -389,7 +389,7 @@ GLECMA_KernelStatus glecma_kernel_string_from_units(GLECMA_KernelCall * call) {
   }
   if (!glecma_value_is_number(source)) {
     if (!glecma_value_is_object(source) ||
-        grheap_type_of(call->agent->heap, glecma_value_cell(source)) != glecma_slots_type()) {
+        glecma_type_of(call->agent, glecma_value_cell(source)) != glecma_slots_type()) {
       return GLECMA_KSTATUS_NOT_APPLICABLE;
     }
     (void)glecma_slots_value_words(source, &count);

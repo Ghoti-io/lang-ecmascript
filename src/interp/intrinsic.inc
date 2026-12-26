@@ -66,7 +66,7 @@ static bool has_brand(const GLECMA_Agent * agent, GLECMA_Value v, uint32_t brand
   if (!glecma_value_is_object(v)) {
     return false;
   }
-  const GRHEAP_Type * t = grheap_type_of(agent->heap, glecma_value_cell(v));
+  const GRHEAP_Type * t = glecma_type_of(agent, glecma_value_cell(v));
   switch (brand) {
   case 1: return t == glecma_native_function_heap_type();
   case 2: return t == glecma_error_heap_type();

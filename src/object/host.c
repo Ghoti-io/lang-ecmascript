@@ -176,7 +176,7 @@ GLECMA_Result glecma_host_type_register(GLECMA_Agent * agent, GRCORE_HostType * 
 
 static HostTail * host_tail(const GLECMA_Agent * agent, GLECMA_Value v) {
   if (agent == NULL || !glecma_value_is_object(v) ||
-      grheap_type_of(agent->heap, glecma_value_cell(v)) != &host_object_type) {
+      glecma_type_of(agent, glecma_value_cell(v)) != &host_object_type) {
     return NULL;
   }
   return glecma_object_tail(glecma_cell_of(v));
@@ -319,7 +319,7 @@ static bool foreign_type(const GRHEAP_Type * type) {
 
 static GLECMA_ForeignRef * foreign_of(const GLECMA_Agent * agent, GLECMA_Value v, const GRHEAP_Type * type) {
   if (agent == NULL || !foreign_type(type) || !glecma_value_is_object(v) ||
-      grheap_type_of(agent->heap, glecma_value_cell(v)) != type) {
+      glecma_type_of(agent, glecma_value_cell(v)) != type) {
     return NULL;
   }
   return glecma_value_cell(v);

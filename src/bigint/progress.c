@@ -102,7 +102,7 @@ GLECMA_Progress * glecma_progress_of(const GLECMA_Agent * agent, GLECMA_Value v)
     return NULL;
   }
   void * cell = glecma_value_cell(v);
-  return grheap_type_of(agent->heap, cell) == &progress_type ? cell : NULL;
+  return glecma_type_of(agent, cell) == &progress_type ? cell : NULL;
 }
 
 void glecma_progress_set_out(GLECMA_Agent * agent, GLECMA_Progress * p, GLECMA_Value v) {

@@ -1,0 +1,11 @@
+--- a/src/agent/agent_internal.h
++++ b/src/agent/agent_internal.h
+@@ -316,7 +316,7 @@
+  */
+ static inline const GRHEAP_Type * glecma_type_of(const GLECMA_Agent * agent, const void * cell) {
+   if (cell != NULL && glecma_on_run_thread(agent) && !grheap_instrumented(agent->heap)) {
+-    return grheap_live_type(cell);
++    return grheap_type_of(agent->heap, cell);
+   }
+   return grheap_type_of(agent->heap, cell);
+ }

@@ -30,6 +30,7 @@
 #include "../driver.h"
 #include "../script_machine.h"
 
+#include "agent/agent_internal.h"
 #include "object/elements.h"
 
 #include <functional>
@@ -611,6 +612,103 @@ TEST(FastPaths, UnaryOperatorsAgreeAtTheEdges) {
   EXPECT_EQ(lines[5], "-2147483647 -2147483648 2147483647 2147483648 2147483646 false true");   // INT32_MAX
   EXPECT_EQ(lines[7], "2147483648 2147483647 -2147483648 -2147483647 -2147483649 false true");  // INT32_MIN
   EXPECT_EQ(lines[24], "11 -11 -12 false");
+}
+
+// Inside its own run a thread is taken for the owner without asking the context.
+// That holds for that thread alone: another one, while the run goes on, is
+// refused by every operation whose check the run shortens.
+namespace {
+
+struct Probe {
+  GLECMA_Handle object, key, value;
+  std::vector<GLECMA_Result> results;
+  bool owner_accepted = false;
+};
+Probe * probe;
+
+GLECMA_Result probing_native(GLECMA_Agent * a, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle, GLECMA_Outcome * out,
+    GLECMA_Failure * f) {
+  std::thread other([&] {
+    GLECMA_Handle made = GLECMA_NO_HANDLE;
+    GLECMA_GetResult g{};
+    GLECMA_SetResult s{};
+    bool h = false;
+    probe->results = {
+        glecma_scope_open(a, nullptr),
+        glecma_handle_new(a, GLECMA_UNDEFINED, &made, nullptr),
+        glecma_handle_set(a, probe->value, GLECMA_UNDEFINED),
+        glecma_object_get(a, probe->object, probe->key, probe->object, &g, nullptr),
+        glecma_object_set(a, probe->object, probe->key, probe->value, probe->object, &s, nullptr),
+        glecma_object_has_property(a, probe->object, probe->key, &h, nullptr),
+    };
+  });
+  other.join();
+  GLECMA_Handle made = GLECMA_NO_HANDLE;
+  probe->owner_accepted = glecma_handle_new(a, GLECMA_UNDEFINED, &made, nullptr) == GLECMA_OK;
+  return glecma_done_value(a, out, GLECMA_UNDEFINED, f);
+}
+
+}  // namespace
+
+TEST(FastPaths, AnotherThreadIsRefusedWhileTheOwnerRuns) {
+  Machine m;
+  GLECMA_Agent * a = m.w.agent;
+  Probe p;
+  probe = &p;
+  GLECMA_Handle global = GLECMA_NO_HANDLE, prototype = GLECMA_NO_HANDLE, native = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_realm_global_object(a, m.realm, &global, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_realm_intrinsic(a, m.realm, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &prototype, nullptr, nullptr),
+      GLECMA_OK);
+  static const GLECMA_Native entry = {sizeof(GLECMA_Native), 0, "probe", probing_native};
+  ASSERT_EQ(glecma_native_function_new(a, &entry, prototype, &native, nullptr), GLECMA_OK);
+  p.object = new_object(a);
+  p.key = name_key(a, "x");
+  p.value = num(a, 2);
+  ASSERT_TRUE(put(a, p.object, p.key, 1));
+  ASSERT_TRUE(define(a, global, name_key(a, "probe"), data_desc(native)));
+  (void)Eval(m, "probe();");
+  EXPECT_TRUE(p.owner_accepted);
+  ASSERT_EQ(p.results.size(), 6u);
+  for (size_t i = 0; i < p.results.size(); i++) {
+    EXPECT_EQ(p.results[i], GLECMA_ERR_INVALID) << i;
+  }
+}
+
+// The header is read in place only while no instrument of the heap is on: under
+// one, a pointer that is not the start of a live object is searched for and
+// refused, as a stale reference has to be.
+namespace {
+
+const void * probed_cell;
+const GRHEAP_Type * probed_type;
+const GRHEAP_Type * probed_inside;
+
+GLECMA_Result type_native(GLECMA_Agent * a, GLECMA_Handle, GLECMA_Handle, GLECMA_Handle, GLECMA_Outcome * out,
+    GLECMA_Failure * f) {
+  GLECMA_Handle o = new_object(a);
+  probed_cell = glecma_value_cell(get(a, o));
+  probed_type = glecma_type_of(a, probed_cell);
+  probed_inside = glecma_type_of(a, static_cast<const char *>(probed_cell) + 16);
+  return glecma_done_value(a, out, GLECMA_UNDEFINED, f);
+}
+
+}  // namespace
+
+TEST(FastPaths, AnInstrumentedHeapSearchesForTheType) {
+  WorldConfig config = steady();
+  config.verify = 1;
+  Machine m(config);
+  GLECMA_Agent * a = m.w.agent;
+  GLECMA_Handle global = GLECMA_NO_HANDLE, prototype = GLECMA_NO_HANDLE, native = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_realm_global_object(a, m.realm, &global, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_realm_intrinsic(a, m.realm, GLECMA_INTRINSIC_FUNCTION_PROTOTYPE, &prototype, nullptr, nullptr),
+      GLECMA_OK);
+  static const GLECMA_Native entry = {sizeof(GLECMA_Native), 0, "types", type_native};
+  ASSERT_EQ(glecma_native_function_new(a, &entry, prototype, &native, nullptr), GLECMA_OK);
+  ASSERT_TRUE(define(a, global, name_key(a, "types"), data_desc(native)));
+  (void)Eval(m, "types();");
+  EXPECT_NE(probed_type, nullptr);
+  EXPECT_EQ(probed_inside, nullptr);
 }
 
 int main(int argc, char ** argv) {
