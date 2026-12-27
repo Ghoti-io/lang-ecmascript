@@ -45,21 +45,21 @@
 #define LOCAL_LIMIT (GLECMA_TIME_MAX + GLECMA_MS_PER_DAY)
 
 double glecma_date_integer(double x) {
-  if (isnan(x)) {
+  if (__builtin_isnan(x)) {
     return 0.0;
   }
   return trunc(x) + 0.0; // -0 becomes +0
 }
 
 double glecma_date_clip(double time) {
-  if (!isfinite(time) || fabs(time) > GLECMA_TIME_MAX) {
+  if (!__builtin_isfinite(time) || fabs(time) > GLECMA_TIME_MAX) {
     return (double)NAN;
   }
   return glecma_date_integer(time);
 }
 
 double glecma_date_make_time(double hour, double minute, double second, double millisecond) {
-  if (!isfinite(hour) || !isfinite(minute) || !isfinite(second) || !isfinite(millisecond)) {
+  if (!__builtin_isfinite(hour) || !__builtin_isfinite(minute) || !__builtin_isfinite(second) || !__builtin_isfinite(millisecond)) {
     return (double)NAN;
   }
   return ((glecma_date_integer(hour) * 3600000.0 + glecma_date_integer(minute) * 60000.0) +
@@ -68,7 +68,7 @@ double glecma_date_make_time(double hour, double minute, double second, double m
 }
 
 double glecma_date_make_day(double year, double month, double date) {
-  if (!isfinite(year) || !isfinite(month) || !isfinite(date)) {
+  if (!__builtin_isfinite(year) || !__builtin_isfinite(month) || !__builtin_isfinite(date)) {
     return (double)NAN;
   }
   const double y = glecma_date_integer(year);
@@ -90,15 +90,15 @@ double glecma_date_make_day(double year, double month, double date) {
 }
 
 double glecma_date_make_date(double day, double time) {
-  if (!isfinite(day) || !isfinite(time)) {
+  if (!__builtin_isfinite(day) || !__builtin_isfinite(time)) {
     return (double)NAN;
   }
   const double value = day * GLECMA_MS_PER_DAY + time;
-  return isfinite(value) ? value : (double)NAN;
+  return __builtin_isfinite(value) ? value : (double)NAN;
 }
 
 double glecma_date_full_year(double year) {
-  if (isnan(year)) {
+  if (__builtin_isnan(year)) {
     return year;
   }
   const double truncated = glecma_date_integer(year);
@@ -187,7 +187,7 @@ double glecma_date_local_time(GLECMA_LocalZone local, double time) {
 }
 
 double glecma_date_utc(GLECMA_LocalZone local, double time) {
-  if (!isfinite(time) || fabs(time) > LOCAL_LIMIT) {
+  if (!__builtin_isfinite(time) || fabs(time) > LOCAL_LIMIT) {
     return (double)NAN;
   }
   if (local.zone == NULL) {

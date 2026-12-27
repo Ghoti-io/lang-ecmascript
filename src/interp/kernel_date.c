@@ -123,7 +123,7 @@ static GLECMA_KernelStatus date_get(GLECMA_KernelCall * call, Field field, bool 
   if (!date_value(call, operand(call, 0), &t)) {
     return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INCOMPATIBLE_RECEIVER, NULL);
   }
-  if (field == GET_TIME || isnan(t)) {
+  if (field == GET_TIME || __builtin_isnan(t)) {
     return done_number(call, t);
   }
   const double local = utc ? t : glecma_date_local_time(glecma_realm_current_local_zone(call->agent), t);
@@ -284,7 +284,7 @@ static bool date_new_value(const GLECMA_KernelCall * call, uint32_t setter, doub
   if (!utc) {
     local = glecma_realm_current_local_zone(call->agent);
   }
-  if (isnan(t)) {
+  if (__builtin_isnan(t)) {
     if (field != SET_FULL_YEAR && field != SET_YEAR) {
       return false;
     }
@@ -456,7 +456,7 @@ GLECMA_KernelStatus glecma_kernel_date_write(GLECMA_KernelCall * call) {
   const Form form = (Form)(uint32_t)number(call, 1);
   char text[GCHRON_ECMASCRIPT_STRING_MAX];
   size_t length = 0;
-  if (isnan(t)) {
+  if (__builtin_isnan(t)) {
     if (form == WRITE_ISO) {
       return glecma_kernel_throw(call, GLECMA_ERROR_CODE_INVALID_TIME, NULL);
     }
@@ -487,7 +487,7 @@ GLECMA_KernelStatus glecma_kernel_date_format_pattern(GLECMA_KernelCall * call) 
   GLECMA_Agent * agent = call->agent;
   const double t = number(call, 0);
   const uint32_t kind = (uint32_t)number(call, 1);
-  if (isnan(t)) {
+  if (__builtin_isnan(t)) {
     const GLECMA_Result r =
         glecma_string_from_latin1(agent, (const uint8_t *)"Invalid Date", 12u, &call->result, NULL);
     return r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);

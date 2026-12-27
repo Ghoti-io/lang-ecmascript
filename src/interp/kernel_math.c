@@ -111,7 +111,7 @@ static double greater(double x, double y) {
     return (double)NAN;
   }
   if (x == 0.0 && y == 0.0) {
-    return signbit(x) ? y : x;
+    return __builtin_signbit(x) ? y : x;
   }
   return x > y ? x : y;
 }
@@ -121,7 +121,7 @@ static double lesser(double x, double y) {
     return (double)NAN;
   }
   if (x == 0.0 && y == 0.0) {
-    return signbit(x) ? x : y;
+    return __builtin_signbit(x) ? x : y;
   }
   return x < y ? x : y;
 }

@@ -113,8 +113,9 @@ int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
   check(glecma_string_from_utf16(agent, units, n, &sixteen, NULL) == GLECMA_OK);
   glecma_string_set_latin1_form(true);
   const double t = parse(agent, narrow), other = parse(agent, sixteen);
-  check(isnan(t) ? isnan(other) : t == other);
-  if (!isnan(t)) {
+  // The builtin, not the macro: mingw's isnan() converts to float.
+  check(__builtin_isnan(t) ? __builtin_isnan(other) : t == other);
+  if (!__builtin_isnan(t)) {
     const double second = floor(t / 1000.0) * 1000.0;
     check(parse(agent, write_form(agent, t, 4)) == t);      // toISOString
     check(parse(agent, write_form(agent, t, 0)) == second); // toString

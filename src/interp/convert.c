@@ -54,12 +54,12 @@ double glecma_number_exponentiate(double base, double exponent) {
 
 size_t glecma_number_text(double d, char text[GLECMA_NUMBER_TEXT_MAX]) {
   size_t n = 0;
-  if (isnan(d)) {
+  if (__builtin_isnan(d)) {
     memcpy(text, "NaN", 3);
     n = 3;
   } else if (d == 0.0) {
     text[n++] = '0';
-  } else if (isinf(d)) {
+  } else if (__builtin_isinf(d)) {
     if (d < 0) {
       text[n++] = '-';
     }
@@ -585,7 +585,7 @@ static bool to_bool(const GLECMA_Agent * agent, GLECMA_Value v) {
   }
   if (glecma_value_is_number(v)) {
     double d = glecma_number_value(v);
-    return !(d == 0 || isnan(d));
+    return !(d == 0 || __builtin_isnan(d));
   }
   if (glecma_value_is_string(v)) {
     return glecma_string_value_length(v) != 0;

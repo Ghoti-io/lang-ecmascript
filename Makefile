@@ -493,6 +493,14 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: all install test test-full test-units test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: fuzz fuzz-campaign fuzz-clean fuzz-replay fuzz-replay-asan help
 
+# clang accepts -Wstrict-aliasing and implements nothing, so under clang the
+# probe can never be reported and the gate would fail for a reason that says
+# nothing about the code. It is skipped there, by name, and only there: the gcc
+# build is the instrument, and gcc without the warning armed still fails below.
+ifneq ($(findstring clang,$(shell $(CC) --version 2>/dev/null)),)
+check-aliasing: ## Skipped under clang, which does not implement -Wstrict-aliasing
+	@printf 'check-aliasing: skipped under clang, which does not implement -Wstrict-aliasing; the gcc build is the gate\n'
+else
 check-aliasing: ## Fail if -Wstrict-aliasing is not armed at level 1
 	@mkdir -p $(BUILD_DIR)
 	@printf 'int glecma_alias_probe(float * f);\nint glecma_alias_probe(float * f) { int * i = (int *)f; *i = 7; return *i; }\n' > $(BUILD_DIR)/alias_probe.c
@@ -521,6 +529,7 @@ check-aliasing: ## Fail if -Wstrict-aliasing is not armed at level 1
 		printf 'check-aliasing: CFLAGS resolves to -Wstrict-aliasing=%s; only level 1 reports this probe.\n' "$$level" >&2; \
 	fi; \
 	exit 1
+endif
 
 check-stamps: ## Fail if a compile rule names no flags stamp, a stamp omits a variable, or two makes at once cannot write one
 	@python3 tools/check-stamps.py

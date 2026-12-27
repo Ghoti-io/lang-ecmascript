@@ -470,7 +470,7 @@ TEST(Torture, AResizeWhileMarkingInterleavesKeepsWhatTheOldArrayHeld) {
     }
     ASSERT_EQ(glecma_slots_set(w.agent, head, 0, get(w.agent, parent)), GLECMA_OK);
   }
-  auto check = [&w, &head, parents, children]() {
+  auto check = [&w, &head]() {
     Scope inner(w.agent);
     GLECMA_Handle cur;
     GLECMA_Value v;

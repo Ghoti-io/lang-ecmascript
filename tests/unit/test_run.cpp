@@ -1644,7 +1644,8 @@ TEST(Run, RunTimeTextIsCompiledInTheNativeStackTheContextLeaves) {
   // Arrays nested to the parser's nesting cap, less what Function and the script around them take.
   const std::string deep = std::string(250, '[') + "1" + std::string(250, ']');
   const std::string call = "var t = '" + deep + "'; (0, eval)(t).length + Function('return ' + t)().length;";
-  Machine wide(world(512u * 1024u));
+  // The default grant: the parse of this text takes near half of it, and how near depends on the compiler's frames.
+  Machine wide(world(1024u * 1024u));
   EXPECT_EQ(Eval(wide, call), "2");
   Machine narrow(world(16u * 1024u));
   expect_cap(narrow, call, GLECMA_ERROR_CODE_CAP_NATIVE_STACK);

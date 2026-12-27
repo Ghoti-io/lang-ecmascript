@@ -431,7 +431,7 @@ static bool plain_value(Plain * p, GLECMA_Value v, uint32_t depth) {
   }
   if (glecma_value_is_number(v)) {
     const double d = glecma_number_value(v);
-    return isfinite(d) ? plain_text(p, text, glecma_number_text(d, text)) : plain_text(p, "null", 4);
+    return __builtin_isfinite(d) ? plain_text(p, text, glecma_number_text(d, text)) : plain_text(p, "null", 4);
   }
   if (v == GLECMA_NULL) {
     return plain_text(p, "null", 4);

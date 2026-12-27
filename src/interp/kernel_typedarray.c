@@ -183,7 +183,7 @@ static bool needle_of(GLECMA_ElementKind kind, GLECMA_Value v, SearchMode mode, 
     return lossless;
   }
   const double d = glecma_number_value(v);
-  if (isnan(d)) {
+  if (__builtin_isnan(d)) {
     out->nan = true;
     return mode == SEARCH_INCLUDES && sign_of(kind) != 0;
   }

@@ -256,7 +256,11 @@ TEST(Number, ToLocaleStringIsTheRootLocalesDecimalForm) {
 // Nothing here reads the C locale: under one whose decimal separator is a comma every answer is the same.
 TEST(Number, CommaDecimalLocaleChangesNothing) {
   const bool required = std::getenv("GLECMA_REQUIRE_COMMA_LOCALE") != nullptr;
+#if defined(_WIN32)
+  const char * set = std::setlocale(LC_ALL, "German_Germany.1252");
+#else
   const char * set = std::setlocale(LC_ALL, "de_DE.UTF-8");
+#endif
   if (set == nullptr || std::string(std::localeconv()->decimal_point) != ",") {
     std::setlocale(LC_ALL, "C");
     ASSERT_FALSE(required) << "no comma-decimal locale to be had";

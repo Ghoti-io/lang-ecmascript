@@ -903,6 +903,26 @@ done:
   world_close(&w);
 }
 
+// getline() is POSIX and Windows lacks it. Reads one line, its newline kept, into a buffer it grows; 0 at the end of
+// the input or when the buffer cannot grow.
+static size_t read_line(char ** line, size_t * capacity, FILE * in) {
+  size_t length = 0;
+  for (int c = 0; c != '\n' && (c = getc(in)) != EOF;) {
+    if (length + 2 > *capacity) {
+      const size_t wider = *capacity == 0 ? 256 : *capacity * 2;
+      char * grown = realloc(*line, wider);
+      if (grown == NULL) {
+        return 0;
+      }
+      *line = grown;
+      *capacity = wider;
+    }
+    (*line)[length++] = (char)c;
+    (*line)[length] = '\0';
+  }
+  return length;
+}
+
 int main(int argc, char ** argv) {
   const char * every = getenv("GLECMA_TEST_PAUSE_EVERY");
   pause_every = every != NULL ? strtoull(every, NULL, 10) : 0;
@@ -934,8 +954,8 @@ int main(int argc, char ** argv) {
   }
   char * line = NULL;
   size_t capacity = 0;
-  ssize_t got;
-  while ((got = getline(&line, &capacity, stdin)) > 0) {
+  size_t got;
+  while ((got = read_line(&line, &capacity, stdin)) > 0) {
     if (line[got - 1] == '\n') {
       line[got - 1] = '\0';
     }

@@ -386,10 +386,6 @@ static void gc_point(GLECMA_Agent * agent, GRHEAP_GcPointKind kind) {
 
 /* ---- Frames --------------------------------------------------------------------------------- */
 
-static inline uint64_t * frame_slots(GRCORE_Stack * stack, GRCORE_FrameRef frame) {
-  return grcore_stack_slots(stack, frame);
-}
-
 static inline GLECMA_Unit * frame_unit(const uint64_t * S) {
   return (GLECMA_Unit *)(uintptr_t)S[GLECMA_FRAME_UNIT];
 }
@@ -1268,7 +1264,7 @@ static Flow allocation_refused(Run * r, GLECMA_Result result, uint64_t refusals_
 /* ---- Numbers ---------------------------------------------------------------------------------- */
 
 static int32_t to_int32(double d) {
-  if (!isfinite(d)) {
+  if (!__builtin_isfinite(d)) {
     return 0;
   }
   double m = fmod(trunc(d), 4294967296.0);
@@ -1290,7 +1286,7 @@ static bool truthy(const GLECMA_Agent * agent, GLECMA_Value v, bool * known) {
   }
   if (glecma_value_is_number(v)) {
     double d = glecma_number_value(v);
-    return !(d == 0 || isnan(d));
+    return !(d == 0 || __builtin_isnan(d));
   }
   if (glecma_value_is_string(v)) {
     return glecma_string_value_length(v) != 0;
@@ -4532,7 +4528,7 @@ static GLECMA_Value number_binary(uint32_t opcode, double x, double y) {
   case GLECMA_OP_Div: z = x / y; break;
   case GLECMA_OP_Mod:
     // The sign of the dividend; fmod is exact and IEEE-defined (an infinite divisor leaves the dividend).
-    z = (isinf(y) && !isinf(x)) ? x : fmod(x, y);
+    z = (__builtin_isinf(y) && !__builtin_isinf(x)) ? x : fmod(x, y);
     break;
   case GLECMA_OP_Exp:
     z = glecma_number_exponentiate(x, y);

@@ -125,7 +125,7 @@ static inline uint32_t glecma_double_to_uint32(double d) {
   if (d > -9007199254740992.0 && d < 9007199254740992.0) {
     return (uint32_t)(uint64_t)(int64_t)d;
   }
-  if (!isfinite(d)) {
+  if (!__builtin_isfinite(d)) {
     return 0;
   }
   return (uint32_t)(uint64_t)(int64_t)fmod(d, 4294967296.0);

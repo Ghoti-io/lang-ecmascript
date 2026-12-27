@@ -379,7 +379,8 @@ TEST(CompileEntry, TheRecursionIsBoundedByNativeStackBytesAtTheBoundAndOneLevelP
   parse_limits.nodes = uint64_t(1) << 30;
   Parsed shallow = Parse(Nested(200), false, 0, &parse_limits);
   Parsed deep = Parse(Nested(201), false, 0, &parse_limits);
-  Parsed deeper = Parse(Nested(1200), false, 0, &parse_limits);
+  // The parse runs on this thread, whose stack is 2 MiB on Windows: 600 levels fit it.
+  Parsed deeper = Parse(Nested(600), false, 0, &parse_limits);
   ASSERT_EQ(shallow.result, GLECMA_OK);
   ASSERT_EQ(deep.result, GLECMA_OK);
   ASSERT_EQ(deeper.result, GLECMA_OK);
@@ -402,8 +403,8 @@ TEST(CompileEntry, TheRecursionIsBoundedByNativeStackBytesAtTheBoundAndOneLevelP
   EXPECT_EQ(unit, nullptr);
   ASSERT_NE(failure.limit, nullptr);
   EXPECT_STREQ(failure.limit, "native_stack_bytes");
-  double per_level = double(far - at) / 1000.0;
-  printf("compile stack: %.1f bytes per level of array nesting (bound %llu at 200 levels, %llu at 1200)\n", per_level,
+  double per_level = double(far - at) / 400.0;
+  printf("compile stack: %.1f bytes per level of array nesting (bound %llu at 200 levels, %llu at 600)\n", per_level,
       (unsigned long long)at, (unsigned long long)far);
   EXPECT_GT(per_level, 0.0);
 }

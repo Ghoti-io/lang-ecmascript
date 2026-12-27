@@ -37,8 +37,11 @@ MANIFEST=src/builtins/image.manifest
 
 "$TOOL" --dialect "$DIALECT" --manifest "$MANIFEST" --out "$D/one.c" || fail "the tool failed on the dialect"
 mkdir "$D/elsewhere"
-(umask 077; cd "$D/elsewhere" && env -i LC_ALL=C TZ=Asia/Tokyo LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" "$TOOL" --dialect "$ROOT/$DIALECT" \
-  --manifest "$ROOT/$MANIFEST" --out "$D/two.c") || fail "the tool failed from another directory"
+# What the loader needs to find the tool and its libraries is kept: PATH (where Windows looks for a DLL), and a
+# Windows emulator's own variables where the gate runs under one. None of it is an input of the image.
+(umask 077; cd "$D/elsewhere" && env -i LC_ALL=C TZ=Asia/Tokyo PATH="$PATH" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
+  ${HOME:+HOME="$HOME"} ${WINEPATH:+WINEPATH="$WINEPATH"} ${WINEPREFIX:+WINEPREFIX="$WINEPREFIX"} \
+  "$TOOL" --dialect "$ROOT/$DIALECT" --manifest "$ROOT/$MANIFEST" --out "$D/two.c") || fail "the tool failed from another directory"
 cmp -s "$D/one.c" "$D/two.c" || fail "two runs of the tool wrote different bytes: the image depends on the run"
 cmp -s "$D/one.c" "$BUILT" || fail "the image the build embedded is not what the tool writes from the sources now"
 grep -q 'Copyright (C) 2026' "$D/one.c" || fail "the generated source carries no license notice"

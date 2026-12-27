@@ -1206,30 +1206,31 @@ depths and takes the slope):
 
 | Shape | Bytes per level | Shape | Bytes per level |
 | --- | --- | --- | --- |
-| `(((x)))` | 2,144 | `{{{}}}` | 288 |
-| `[[[x]]]` | 1,888 | `function f(){function f(){...}}` | 880 |
-| `({a:({a:x})})` | 2,016 | `class A{m(){class A{m(){...}}}}` | 1,520 |
-| `() => () => x` | 1,808 | `if (a) if (a) x;` | 928 |
-| `f(f(f(x)))` | 1,296 | `a = a = x` | 352 |
-| `` `${`${x}`}` `` | 1,888 | `a ? b : a ? b : x` | 400 |
-| `[[[x]]] = y` | 1,888 | `!!!x` | 176 |
-| `(a = (a = x) => 0) => 0` | 1,248 | `a ** a ** x`, `new new x` | 256, 304 |
-| `l0: l1: x` | 848 | `async function f() { await ...` | 1,104 |
+| `(((x)))` | 2,208 | `{{{}}}` | 288 |
+| `[[[x]]]` | 1,952 | `function f(){function f(){...}}` | 896 |
+| `({a:({a:x})})` | 2,080 | `class A{m(){class A{m(){...}}}}` | 1,536 |
+| `() => () => x` | 1,856 | `if (a) if (a) x;` | 944 |
+| `f(f(f(x)))` | 1,344 | `a = a = x` | 352 |
+| `` `${`${x}`}` `` | 1,936 | `a ? b : a ? b : x` | 400 |
+| `[[[x]]] = y` | 1,952 | `!!!x` | 176 |
+| `(a = (a = x) => 0) => 0` | 1,280 | `a ** a ** x`, `new new x` | 256, 304 |
+| `l0: l1: x` | 864 | `async function f() { await ...` | 1,120 |
 
-The worst is 2,144 bytes per level (a parenthesized group, which holds a
+The worst is 2,208 bytes per level (a parenthesized group, which holds a
 snapshot of the parser to return to; the snapshot grew when story 5 gave the
 parser the stacks of its early errors to cut back, from 1,920), the commonest
 real nesting is a function or a block at 288 to 880. An address-sanitized build takes about 4.4
 KiB for the same input. The frames that hold a snapshot, and the other large
 frames on the recursive path, are marked not to be inlined, because inlining
 them into the path moved the worst case from 1.9 to 2.4 KiB per level on the
-compiler measured; a parenthesized group that is arrow parameters returns to
+compiler measured (clang 19 at `-O2` lays the same frames out at 2,144 bytes
+worst); a parenthesized group that is arrow parameters returns to
 its caller before the arrow function is parsed, so that its frame is not under
 every level of nested arrow bodies.
 
 *Decision.* The default `nesting` is 256 and the default `native_stack_bytes`
-1 MiB. At 256 levels the worst shape takes 549 KB, so the deepest input the
-default nesting admits parses in under half of the default grant, with the
+1 MiB. At 256 levels the worst shape takes 552 KiB, so the deepest input the
+default nesting admits parses in little more than half of the default grant, with the
 reserve to spare, on a thread that has 1 MiB: a test finds, for each of nineteen
 shapes, the deepest input the default admits and parses it with the default
 limits on a thread whose entire stack is 1 MiB. 256 levels is almost five times the
@@ -1256,7 +1257,7 @@ frames, not bytes, and the bytes are what a stack holds).
 The same tool, run under emulation at the milestone's close, gives the worst
 shape per level on the other targets: **32-bit x86 1,232 bytes** (the
 parenthesized group again), **AArch64 2,368**, **s390x (big-endian) 2,824**, against
-x86-64's 2,144. At 256 levels the worst is then 316 KB, 606 KB and 723 KB: the
+x86-64's 2,144 at that time. At 256 levels the worst is then 316 KB, 606 KB and 723 KB: the
 deepest input the default nesting admits fits under the default 1 MiB grant on
 every one of them, with the reserve to spare, and the unit test that parses the
 deepest input of nineteen shapes on a 1 MiB thread ran on each. The figures
@@ -1287,7 +1288,7 @@ frame: a script recurses to the depth cap on a 128 KiB thread
 with the stack, for its own source through the limits it parses with and for
 run-time text with `glecma_engine_set_run_time_limits`; without that, deeper
 text is refused by naming the stack, never a fault. *Rejected:* supporting the
-default `nesting` on a 512 KiB thread (the worst shape alone takes 549 KB on
+default `nesting` on a 512 KiB thread (the worst shape alone takes 552 KiB on
 x86-64), and lowering the default cap for it (the cap bounds what a program may
 say, and no host should lose it to the smallest one).
 

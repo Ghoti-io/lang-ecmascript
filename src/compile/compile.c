@@ -1449,7 +1449,7 @@ static uint32_t current_mark(const Fn * f) {
 }
 
 static void load_number(Fn * f, uint32_t dst, double d) {
-  if (d == floor(d) && fabs(d) <= 2147483647.0 && !(d == 0.0 && signbit(d))) {
+  if (d == floor(d) && fabs(d) <= 2147483647.0 && !(d == 0.0 && __builtin_signbit(d))) {
     emit2(f, GLECMA_OP_LoadInt, dst, (int64_t)d);
   } else {
     emit2(f, GLECMA_OP_LoadConst, dst, add_number(f, d));
@@ -1532,7 +1532,7 @@ static bool int32_literal(const Compiler * c, const GLECMA_Node * n, int64_t * o
   if (!number_value((Compiler *)c, n, &d)) {
     return false;
   }
-  if (d == floor(d) && fabs(d) <= 2147483647.0 && !(d == 0.0 && signbit(d))) {
+  if (d == floor(d) && fabs(d) <= 2147483647.0 && !(d == 0.0 && __builtin_signbit(d))) {
     *out = (int64_t)d;
     return true;
   }

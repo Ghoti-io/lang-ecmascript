@@ -355,6 +355,9 @@ bool dense() { return set_in("GLECMA_TEST_DENSE"); }
 Copies<Rig> rigs() {
   WorldConfig config;
   config.reserve = 0;
+  // Where a step is a machine of its own (no fork), every step must still draw the same Math.random numbers.
+  config.master_seeded = true;
+  config.master_seed = 1;
   return Copies<Rig>([config] { return std::make_unique<Rig>(config); });
 }
 

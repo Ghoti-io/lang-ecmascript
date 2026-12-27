@@ -79,7 +79,7 @@ double fmod(double, double);
 double f(double x) { return fmod(x, 3.0); }
 C
   cat > "$dir/fmt/a.c" <<'C'
-int snprintf(char *, unsigned long, const char *, ...);
+int snprintf(char *, __SIZE_TYPE__, const char *, ...);
 int f(char * b, double d) { return snprintf(b, 32, "%.17g", d); }
 C
   cp "$dir/fmt/a.c" "$dir/fmt/src/a.c"

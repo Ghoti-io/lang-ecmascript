@@ -83,9 +83,9 @@ extern "C" {
  * or one pattern inside another. The deepest of 1,187 real files measured (the
  * packages of a Node.js installation, minified and not) nests 53 levels; 256
  * admits that almost five times over, and is
- * the depth at which the worst shape measured (a chain of nested parenthesized
- * arrow functions, at about 1.9 KiB of native stack per level on x86-64) still
- * fits in half of the default ::GLECMA_Limits::native_stack_bytes.
+ * the depth at which the worst shape measured (a parenthesized group, at about
+ * 2.2 KiB of native stack per level on x86-64) takes a little over half of the
+ * default ::GLECMA_Limits::native_stack_bytes.
  * design.md ("Limits" and "Recursive descent and the stack") gives the
  * measurements.
  */

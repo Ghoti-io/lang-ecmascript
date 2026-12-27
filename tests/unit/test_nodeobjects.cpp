@@ -36,9 +36,6 @@ using namespace glecma_objdiff;
 
 namespace {
 
-const char * const key_js[KEYS] = {"'a'", "'b'", "'c'", "'constructor'", "'length'", "'x'", "'0'", "'1'", "'2'", "'3'",
-    "'7'", "'100'", "'4294967294'", "'4294967295'", "'9007199254740991'", "SYM"};
-
 struct Program {
   std::string js;
   std::vector<std::string> expected;

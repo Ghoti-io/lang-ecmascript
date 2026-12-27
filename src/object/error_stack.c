@@ -136,7 +136,7 @@ static GLECMA_Result trace_limit(GLECMA_Agent * agent, GLECMA_Handle realm, bool
   if (r == GLECMA_OK && found && glecma_value_is_number(v)) {
     const double d = glecma_number_value(v);
     *out_has = true;
-    *out_limit = isnan(d) || d < 1.0 ? 0u : d >= (double)UINT32_MAX ? UINT32_MAX : (uint32_t)d;
+    *out_limit = __builtin_isnan(d) || d < 1.0 ? 0u : d >= (double)UINT32_MAX ? UINT32_MAX : (uint32_t)d;
   }
   return r;
 }

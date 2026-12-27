@@ -1390,7 +1390,7 @@ static GLECMA_Result fast_regexp(GLECMA_Agent * agent, GLECMA_Handle this_value,
     return GLECMA_OK;
   }
   const double at = glecma_number_value(last);
-  if (!(at >= 0.0 && at <= (double)INT32_MAX && at == (double)(uint32_t)at) || signbit(at) ||
+  if (!(at >= 0.0 && at <= (double)INT32_MAX && at == (double)(uint32_t)at) || __builtin_signbit(at) ||
       (test && !regexp_exec_is_initial(agent, this_value))) {
     return GLECMA_OK;
   }

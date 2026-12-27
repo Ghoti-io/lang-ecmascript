@@ -139,7 +139,11 @@ struct PoisonAllocator {
     vtable.free_fn = [](void * c, void * p) {
       if (p == nullptr) return;
       auto * self = static_cast<PoisonAllocator *>(c);
+      #if defined(_WIN32)
+      std::memset(p, 0xDD, _msize(p));
+#else
       std::memset(p, 0xDD, malloc_usable_size(p));
+#endif
       self->poisoned++;
       self->live--;
       std::free(p);

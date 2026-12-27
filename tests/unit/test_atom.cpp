@@ -704,7 +704,7 @@ TEST(AtomSeed, ACollisionSetForOneSeedDoesNotCollideUnderAnother) {
   EXPECT_LE(worst, 3) << "32 names that share a bucket under one seed share few under another";
   // And the table itself: interned under seed b, the set probes as any 32 names.
   WorldConfig c;
-  c.engine_options = [b](GRCORE_Options * o) { ASSERT_EQ(glecma_options_set_hash_seed(o, b), GLECMA_OK); };
+  c.engine_options = [](GRCORE_Options * o) { ASSERT_EQ(glecma_options_set_hash_seed(o, b), GLECMA_OK); };
   World w(c);
   Scope scope(w.agent);
   std::set<GLECMA_Value> atoms;

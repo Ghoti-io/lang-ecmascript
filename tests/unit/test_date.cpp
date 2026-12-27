@@ -290,11 +290,19 @@ TEST(Date, TooLittleNativeStackIsARangeError) {
   EXPECT_EQ(d("return new Date(NaN).toLocaleString() + new Date(0).toISOString().length;"), "Invalid Date24");
 }
 
+#if defined(_WIN32)
+static int SetTz(const char * value) { return _putenv_s("TZ", value); }
+static void ClearTz() { (void)_putenv_s("TZ", ""); } // an empty value removes it
+#else
+static int SetTz(const char * value) { return setenv("TZ", value, 1); }
+static void ClearTz() { (void)unsetenv("TZ"); }
+#endif
+
 /* The machine's own zone is not looked at: a realm given none is in UTC whatever TZ says. */
 TEST(Date, ARealmGivenNoZoneIsInUTCWhateverTheEnvironmentSays) {
   const char * before = std::getenv("TZ");
   const std::string held = before == nullptr ? "" : before;
-  ASSERT_EQ(setenv("TZ", "Asia/Tokyo", 1), 0);
+  ASSERT_EQ(SetTz("Asia/Tokyo"), 0);
   tzset();
   const Case cases[] = {
       {"return new Date(0).getHours() + ' ' + new Date(0).getTimezoneOffset() + ' ' + Date.parse('1970-01-01T00:00');", "0 0 0"},
@@ -302,10 +310,10 @@ TEST(Date, ARealmGivenNoZoneIsInUTCWhateverTheEnvironmentSays) {
   };
   check(nullptr, cases);
   if (before == nullptr) {
-    unsetenv("TZ");
+    ClearTz();
   }
   else {
-    setenv("TZ", held.c_str(), 1);
+    SetTz(held.c_str());
   }
   tzset();
 }
