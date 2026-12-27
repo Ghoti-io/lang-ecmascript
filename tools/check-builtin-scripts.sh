@@ -13,6 +13,7 @@
 set -eu
 if [ "${1:-}" = --one ]; then # --one <t262_exec> <root> <mode> <file> <flags> <every>: one run, for xargs below
   said=$(printf '%s\t%s/%s\t-\t%s\t-\n' "$4" "$3" "$5" "$6" | GLECMA_TEST_PAUSE_EVERY=$7 "$2") || said="$said (exit $?)"
+  said=$(printf '%s' "$said" | tr -d '\r') # a Windows build ends its lines with CR LF
   [ "$said" != PASS ] || exit 0
   printf 'check-builtin-scripts: %s [%s, paused every %s]: %s\n' "$5" "$4" "$7" "$said" >&2
   exit 1

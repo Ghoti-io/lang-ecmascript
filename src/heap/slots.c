@@ -33,9 +33,11 @@
 #include "heap/heap.h"
 
 #include <ghoti.io/runtime-core/b/budget.h>
+#include <ghoti.io/runtime-core/b/charge.h>
 #include <ghoti.io/runtime-heap/heap.h>
 
 #include <stddef.h>
+#include <stdint.h>
 
 typedef struct {
   uint64_t length;      ///< Plain data: the number of words.
@@ -101,12 +103,28 @@ GLECMA_Result glecma_alloc_fault_refuse(GLECMA_Agent * agent, GLECMA_FaultKind k
   }
   uint64_t refusals = grcore_context_memory_refusals(context);
   uint64_t past = grcore_context_memory_limit(context) + grcore_context_memory_reserve(context) + 1u;
+  uint64_t held = 0;
+  if (past > SIZE_MAX) {
+    // Where size_t is 32 bits no one request is larger than a budget of 4 GiB
+    // or more, so the room left in the budget is taken first, as bytes held
+    // elsewhere, and the probe asks for more than the reserve.
+    uint64_t in_use = grcore_context_memory_in_use(context);
+    uint64_t room = grcore_context_memory_limit(context);
+    room = room > in_use ? room - in_use : 0;
+    if (grcore_context_charge_external(context, room) == GRCORE_OK) {
+      held = room;
+    }
+    past = grcore_context_memory_reserve(context) + 1u;
+  }
   void * probe = gcu_allocator_malloc(agent->allocator, past < SIZE_MAX ? (size_t)past : SIZE_MAX);
   if (limit == GRCORE_UNLIMITED) {
     (void)grcore_context_set_memory_bytes(context, limit);
   }
   if (probe != NULL) {
     gcu_allocator_free(agent->allocator, probe);
+  }
+  if (held != 0) {
+    (void)grcore_context_release_external(context, held);
   }
   return glecma_agent_alloc_failed(context, refusals, failure);
 }

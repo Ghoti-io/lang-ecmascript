@@ -76,8 +76,9 @@ TEST(Atomics, WhatIsTakenAndInWhatOrder) {
       {"Atomics.add(i32, '1', 0) + Atomics.add(i32, 1.9, 0) + Atomics.add(i32, undefined, 0) + Atomics.add(i32, -0.9, 0)", "0"},
       {"Atomics.add(b64, 0, 1)", "TypeError"}, {"Atomics.add(i32, 0, 1n)", "TypeError"}, {"Atomics.store(b64, 0, 1)", "TypeError"}, {"Atomics.store(b64, 0, 2n ** 64n + 3n) + '/' + b64[0]", "18446744073709551619/3"},
       {"Object.is(Atomics.store(i32, 0, -0), 0) + '' + Atomics.store(i32, 0, NaN) + Atomics.store(i32, 0, Infinity) + i32[0] + Atomics.store(i32, 0, 2 ** 32 + 5) + '/' + i32[0]", "true0Infinity04294967301/5"},
-      // An expected value is compared as an element would hold it.
-      {"[Atomics.compareExchange(i8, 0, 256, 7), i8[0], Atomics.compareExchange(b64, 0, 2n ** 64n + 7n, -1n), b64[0], Atomics.load(u64, 0)].join()", "0,7,7,-1,18446744073709551615"},
+      // An expected value is compared as an element would hold it. (The arrays share their bytes, and which of
+      // them is the low byte of a BigInt element is the host's, so the element is written before it is compared.)
+      {"[Atomics.compareExchange(i8, 0, 256, 7), i8[0], (b64[0] = 7n, Atomics.compareExchange(b64, 0, 2n ** 64n + 7n, -1n)), b64[0], Atomics.load(u64, 0)].join()", "0,7,7,-1,18446744073709551615"},
       {"Atomics[Symbol.toStringTag] + typeof Atomics + Object.prototype.toString.call(Atomics)", "Atomicsobject[object Atomics]"}, {"new Atomics.add(i32, 0, 0)", "TypeError"}, {"Atomics()", "TypeError"},
   };
   check(cases);

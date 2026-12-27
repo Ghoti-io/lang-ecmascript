@@ -21,6 +21,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <thread>
@@ -119,7 +120,10 @@ TEST(Blocks, ANewBlockIsZeroAndItsContextPaysForItOnce) {
 TEST(Blocks, AResizableBlockHasWholeGranulesAndNotItsMaximum) {
   World w;
   size_t granule = test_page_granule();
-  GLECMA_DataBlock * b = make(w, 10, UINT64_C(1) << 40);
+  // A maximum far past what is touched; where size_t is 32 bits, the largest there is.
+  const uint64_t far = std::min(UINT64_C(1) << 40, GLECMA_BLOCK_IMPOSSIBLE_BYTES - 1);
+  GLECMA_DataBlock * b = make(w, 10, far);
+  ASSERT_NE(b, nullptr);
   expect_sound(b);
   EXPECT_EQ(b->capacity, granule);
   glecma_block_let_go(b);
