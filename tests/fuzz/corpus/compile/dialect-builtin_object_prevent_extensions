@@ -1,0 +1,10 @@
+"use strict";
+function builtin_object_prevent_extensions(thisv, newTarget, callee, data, args, O) {
+  if (O === null || (typeof O !== "object" && typeof O !== "function")) {
+    return O;
+  }
+  if (!%InternalMethod("PreventExtensions", O)) {
+    %Throw("PREVENT_EXTENSIONS_FAILED");
+  }
+  return O;
+}

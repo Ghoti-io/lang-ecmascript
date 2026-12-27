@@ -1269,6 +1269,193 @@ INSTANTIATE_TEST_SUITE_P(Programs, SuspendingRefusals,
 class RunRefusals : public ::testing::TestWithParam<GLECMA_FaultKind> {};
 INSTANTIATE_TEST_SUITE_P(Kinds, RunRefusals, ::testing::Values(GLECMA_FAULT_BUDGET, GLECMA_FAULT_OOM));
 
+// The mapped arguments object of a function with more parameters than the interpreter keeps flags for in its own frame:
+// every one is mapped, a repeated name is not, and a refusal of the longer list is the run's.
+TEST(Run, AMappedArgumentsObjectOfManyParametersMapsThemAll) {
+  Machine m;
+  std::string params, values;
+  for (int i = 0; i < 600; i++) {
+    params += std::string(i != 0 ? "," : "") + "p" + std::to_string(i);
+    values += std::string(i != 0 ? "," : "") + std::to_string(i);
+  }
+  const std::string source = "function f(" + params + ", p0) { arguments[599] = 'a'; p300 = 'b'; arguments[0] = 'c';"
+                             " return [arguments.length, p599, arguments[300], p0, arguments[600], p598].join(); }"
+                             " f(" + values + ",'last');";
+  EXPECT_EQ(Eval(m, source), "601,a,b,last,last,598");
+}
+
+// Lists a program can make long, each built by a loop of the engine: none may run out of the handles of one scope.
+TEST(Run, LongListsOfEveryKindRun) {
+  if (under_torture()) {
+    GTEST_SKIP() << "thousands of items under a collection at every point take hours; what is held is the handle cap";
+  }
+  const int n = 3000;
+  std::string names, numbers, keys, holes, subs, fields, lets, sum, cases, pattern;
+  for (int i = 0; i < n; i++) {
+    const std::string k = std::to_string(i);
+    const char * const c = i != 0 ? "," : "";
+    names += c + ("p" + k);
+    numbers += c + k;
+    keys += c + ("k" + k + ":" + k);
+    subs += "${" + k + "}|";
+    fields += "f" + k + " = " + k + "; ";
+    lets += "let v" + k + " = " + k + "; ";
+    sum += c + ("v" + k);
+    cases += "case " + k + ": return " + k + "; ";
+  }
+  const std::string total = std::to_string(n);
+  const std::pair<std::string, std::string> programs[] = {
+      {"(function () { 'use strict'; return arguments.length; })(" + numbers + ")", total},
+      {"(function () { return arguments[2999]; })(" + numbers + ")", "2999"},
+      {"(function (a) { a = 'x'; return arguments[0]; })(" + numbers + ")", "x"},
+      {"(function (" + names + ") { return p2999; })(" + numbers + ")", "2999"},
+      {"(function (...r) { return r.length; })(" + numbers + ")", total},
+      {"(function () { return arguments.length; }).apply(null, new Array(3000))", total},
+      {"(function () { return arguments.length; }).bind(null, " + numbers + ")()", total},
+      {"new Function('" + names + "', 'return p2999')(" + numbers + ")", "2999"},
+      {"Math.max(..." "[" + numbers + "])", "2999"},
+      {"[" + numbers + "].length", total},
+      {"Object.keys({" + keys + "}).length", total},
+      {"(function (t) { return t.length; })`" + subs + "`", std::to_string(n + 1)},
+      {"`" + subs + "`.length > 9000", "true"},
+      {"var [" + names + "] = [" + numbers + "]; p2999", "2999"},
+      {"var {" + keys.substr(0, 0) + "...rest} = {" + keys + "}; Object.keys(rest).length", total},
+      {"class C { " + fields + "} new C().f2999", "2999"},
+      {lets + "[" + sum + "].reduce((a, b) => a + b)", std::to_string((long long)n * (n - 1) / 2)},
+      {"(function () { " + lets + "return (function () { return [" + sum + "].reduce((a, b) => a + b); })(); })()",
+          std::to_string((long long)n * (n - 1) / 2)},
+      {"(function (x) { switch (x) { " + cases + "} })(2999)", "2999"},
+      {"class B { constructor() { this.n = arguments.length; } } class D extends B {} new D(" + numbers + ").n", total},
+      {"Reflect.construct(function () { this.n = arguments.length; }, new Array(3000)).n", total},
+      {"var re = new RegExp(Array.from({length: 3000}, (_, i) => '(?<g' + i + '>a?)').join('')); Object.keys(re.exec('a').groups).length", total},
+      {"var re = new RegExp('(a)?'.repeat(3000), 'gd'); re.exec('aaa').indices.length", std::to_string(n + 1)},
+      {"'a'.replace(new RegExp('(b)?'.repeat(3000) + 'a'), (...m) => m.length)", std::to_string(n + 3)},
+      {"'xax'.split(new RegExp('(b)?'.repeat(3000) + 'a')).length", std::to_string(n + 2)},
+      {"var s = ''; for (var i = 0; i < 3000; i++) s += 'm' + i + '(){} static #p' + i + ' = 1; #q' + i + '; '; eval('(class { ' + s + '})').name", ""},
+      {"var s = ''; for (var i = 0; i < 3000; i++) s += 'yield ' + i + ';'; [...new Function('return function* () {' + s + '}')()()].length", total},
+      {"Object.keys(Object.fromEntries(Object.entries({" + keys + "}))).length", total},
+      {"var done = 0; Promise.all([" + numbers + "]).then(v => done = v.length); Promise.allSettled([" + numbers + "]).then(v => done += v.length); 1", "1"},
+      {"Reflect.ownKeys(Object.assign({}, {" + keys + "}, 'abc'.repeat(3000))).length > 9000", "true"},
+      {"var o = {" + keys + "}; var c = 0; for (var k in o) c++; c", total},
+      {"var t = new Int8Array([" + numbers + "]); Object.keys(t).length + t.toSorted().length", std::to_string(2 * n)},
+      {"Object.getOwnPropertyNames(new Proxy(Object.freeze([" + numbers + "]), {})).length", std::to_string(n + 1)},
+      {"var a = new Array(9000).fill(1); var p = new Proxy(a, {}); Object.freeze(p); Object.isFrozen(p)", "true"},
+      {"var a = new Array(9000).fill(1); Object.freeze(a); Object.isFrozen(a)", "true"},
+      {"var o = {" + keys + "}; Object.seal(o); Object.isSealed(o)", "true"},
+      {"'x'.repeat(9000).split(/(y)?x/).length", "18001"},
+      {"var m = /" + std::string("()(y)?") + "/g; 'x'.repeat(9000).replace(/(y)?x/g, '$1').length", "0"},
+      {"JSON.parse(JSON.stringify([" + numbers + "], null, 1)).length", total},
+      {"JSON.parse(JSON.stringify({" + keys + "}), (k, v) => v).k2999", "2999"},
+      {"Error.stackTraceLimit = 9000; (function f(n) { return n ? f(n - 1) : new Error().stack.split('\\n').length; })(3000) > 3000", "true"},
+      {"eval('" + lets + "'); v2999 = 1", "1"},
+      {"eval('var " + names + "'); typeof p2999", "undefined"},
+      {"(function () { eval('var " + names + "'); return typeof p2999; })()", "undefined"},
+      {"var fs = []; for (let " + names + ", i = 0; i < 2; i++) { fs.push(() => i + String(p2999)); } fs[1]()", "1undefined"},
+      {"var p = new Proxy({}, {ownKeys: () => Object.keys({" + keys + "}), getOwnPropertyDescriptor: () => ({value: 1, enumerable: true, configurable: true})}); Object.keys(p).length", total},
+      {"Object.keys(Object.defineProperties({}, Object.getOwnPropertyDescriptors({" + keys + "}))).length", total},
+      {"Array.from(new Set([" + numbers + "])).concat([" + numbers + "]).sort().join().length > 9000", "true"},
+      {"[].splice.call([], 0, 0, " + numbers + "); String.fromCharCode(" + numbers + ").length", total},
+  };
+  for (const auto & program : programs) {
+    Machine m;
+    SCOPED_TRACE(program.first.substr(0, 60));
+    EXPECT_EQ(Eval(m, program.first), program.second);
+  }
+}
+
+// ---- Clauses the inventory names this file for ------------------------------------------------
+
+// Clause 10.2.4.1: one %ThrowTypeError% a realm, frozen, with a length of 0 and an empty name, and it is what every
+// poisoned accessor is.
+TEST(Run, TheThrowTypeErrorFunctionIsOneFrozenFunction) {
+  Machine m;
+  EXPECT_EQ(Eval(m,
+      "var P = Function.prototype;\n"
+      "var c = Object.getOwnPropertyDescriptor(P, 'caller'), a = Object.getOwnPropertyDescriptor(P, 'arguments');\n"
+      "var u = Object.getOwnPropertyDescriptor((function () { 'use strict'; return arguments; })(), 'callee');\n"
+      "var t = u.get; var thrown = 0; try { t(); } catch (e) { thrown = e instanceof TypeError ? 1 : 2; }\n"
+      "[c.get === t, c.set === t, a.get === t, a.set === t, u.set === t, t.length, t.name === '',\n"
+      " Object.isFrozen(t), Object.isExtensible(t), Object.getPrototypeOf(t) === P, thrown].join()"),
+      "true,true,true,true,true,0,true,true,false,true,1");
+}
+
+// Clause 10.4.4: what unlinks an index of a mapped arguments object from its parameter, and what does not.
+TEST(Run, TheMappingOfAnArgumentsObjectEndsWhereTheClausesEndIt) {
+  const std::pair<const char *, const char *> programs[] = {
+      {"(function (a) { arguments[0] = 2; var x = a; a = 3; return [x, arguments[0]].join(); })(1)", "2,3"},
+      {"(function (a) { delete arguments[0]; arguments[0] = 2; return [a, arguments[0]].join(); })(1)", "1,2"},
+      {"(function (a) { Object.defineProperty(arguments, 0, {value: 5}); var x = a; a = 7;"
+       " return [x, arguments[0]].join(); })(1)", "5,7"},
+      {"(function (a) { Object.defineProperty(arguments, 0, {writable: false}); a = 7; return [a, arguments[0]].join(); })(1)",
+          "7,1"},
+      {"(function (a) { Object.defineProperty(arguments, 0, {value: 4, writable: false}); var x = a; a = 7;"
+       " return [x, arguments[0]].join(); })(1)", "4,4"},
+      {"(function (a) { Object.defineProperty(arguments, 0, {get() { return 9; }, configurable: true}); a = 7;"
+       " return [a, arguments[0]].join(); })(1)", "7,9"},
+      {"(function (a) { Object.defineProperty(arguments, 0, {enumerable: false}); a = 7; return [arguments[0],"
+       " Object.keys(arguments).length].join(); })(1)", "7,0"},
+      {"(function (a) { Object.freeze(arguments); a = 7; return [a, arguments[0]].join(); })(1)", "7,1"},
+      {"(function (a, b) { b = 7; return [arguments.length, arguments[1]].join(); })(1)", "1,"},
+  };
+  for (const auto & program : programs) {
+    Machine m;
+    SCOPED_TRACE(program.first);
+    EXPECT_EQ(Eval(m, program.first), program.second);
+  }
+}
+
+// Clause 10.4.7: Object.prototype takes no prototype but the null it has.
+TEST(Run, ObjectPrototypeIsAnImmutablePrototypeObject) {
+  Machine m;
+  EXPECT_EQ(Eval(m,
+      "var P = Object.prototype, kinds = [];\n"
+      "try { Object.setPrototypeOf(P, {}); } catch (e) { kinds.push(e instanceof TypeError); }\n"
+      "try { P.__proto__ = {}; } catch (e) { kinds.push(e instanceof TypeError); }\n"
+      "[Reflect.setPrototypeOf(P, {}), Reflect.setPrototypeOf(P, null), Object.getPrototypeOf(P), kinds.join(),"
+      " Object.isExtensible(P)].join(';')"),
+      "false;true;;true,true;true");
+}
+
+// Clause B.3.5: a var in a for-in head of sloppy code may have an initializer, evaluated once before the object.
+TEST(Run, AForInInitializerOfAnnexBRunsOnceBeforeTheObject) {
+  Machine m;
+  EXPECT_EQ(Eval(m,
+      "var log = [];\n"
+      "for (var k = (log.push('init'), 'i') in (log.push('object:' + k), {a: 1, b: 2})) log.push(k);\n"
+      "for (var z = (log.push('empty'), 'kept') in {}) {}\n"
+      "log.push(z); log.join()"),
+      "init,object:i,a,b,empty,kept");
+}
+
+// Clause B.3.9 (web compatibility): a call as an assignment target in sloppy code is made, and then a ReferenceError,
+// before the right-hand side is evaluated.
+TEST(Run, ACallAsAnAssignmentTargetIsAReferenceErrorAfterTheCall) {
+  const char * const targets[] = {"f() = g()", "f() += g()", "f()++", "++f()", "for (f() in {a: 1}) g()",
+      "for (f() of [1]) g()"};
+  for (const char * target : targets) {
+    Machine m;
+    SCOPED_TRACE(target);
+    EXPECT_EQ(Eval(m, std::string("var log = [], n = 'none'; function f() { log.push('f'); } function g() { log.push('g'); }"
+        " try { ") + target + "; } catch (e) { n = e.constructor.name; } log.join() + ';' + n"),
+        "f;ReferenceError");
+  }
+}
+
+// Clause B.2: the additional properties of the built-ins, one use of each family (escape and unescape at length are in
+// test_global.cpp, the Date methods in test_date.cpp).
+TEST(Run, TheAdditionalBuiltInPropertiesOfAnnexB) {
+  Machine m;
+  EXPECT_EQ(Eval(m,
+      "var o = {}, p = {x: 1};\n"
+      "o.__proto__ = p; var proto = Object.getPrototypeOf(o) === p && o.__proto__ === p;\n"
+      "o.__defineGetter__('g', function () { return this.x + 1; });\n"
+      "var seen; o.__defineSetter__('s', function (v) { seen = v; }); o.s = 4;\n"
+      "[proto, o.g, seen, typeof o.__lookupGetter__('g'), typeof o.__lookupSetter__('s'), o.__lookupGetter__('s'),\n"
+      " 'abcdef'.substr(-3, 2), 'a'.anchor('\"'), 'a'.bold(), 'a'.link('u'), 'ab'.trimLeft === 'ab'.trimStart,\n"
+      " 'ab'.trimRight === String.prototype.trimEnd, escape('a b\\u0100'), unescape('%u0100%20').length].join()"),
+      "true,2,4,function,function,,de,<a name=\"&quot;\">a</a>,<b>a</b>,<a href=\"u\">a</a>,true,true,a%20b%u0100,2");
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

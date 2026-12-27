@@ -1,0 +1,11 @@
+--- a/documentation/adversarial-matrix.tsv
++++ b/documentation/adversarial-matrix.tsv
+@@ -85,7 +85,7 @@
+ Recursion	J	tested	tests/unit/test_json.cpp::Json.TheCaps,tests/unit/test_json.cpp::Json.WhatIsLargeOrDeep
+ Recursion	P	tested	tests/unit/test_proxy.cpp::Proxy.AChainIsBoundedByTheGuestDepthAlone
+ Recursion	F	tested	tests/unit/test_function.cpp::Functions.AChainOfBindsIsOneStep
+-Recursion	PR	tested	tests/unit/test_matrix.cpp::Matrix.ADeepChainOfThenablesIsRunAsJobs
++Recursion	P	tested	tests/unit/test_matrix.cpp::Matrix.ADeepChainOfThenablesIsRunAsJobs
+ Recursion	G,O,B,S,E,R,NS,N,I,M,T,IT,GN,AG,AF,MP,ST,WM,WR,RX,AB,TA,DV,D,SB,AT	n/a	no built-in of the group walks a guest structure or re-enters itself
+ Native recursion in a kernel	J	tested	tests/unit/test_jsonreader.cpp::JsonReader.TheCapOnNesting
+ Native recursion in a kernel	RX	tested	tests/unit/test_regexp.cpp::RegexpLiterals.APatternDeeperThanTheFrontEndAllowsIsALimitAndNeverAFault,tests/unit/test_regexp_objects.cpp::RegExpObjects.APatternPastACapIsARangeError

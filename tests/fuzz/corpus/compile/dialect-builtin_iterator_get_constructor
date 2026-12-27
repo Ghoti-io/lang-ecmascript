@@ -1,0 +1,4 @@
+"use strict";
+function builtin_iterator_get_constructor(thisv, newTarget, callee, data, args) {
+  return %Get("%Iterator%");
+}

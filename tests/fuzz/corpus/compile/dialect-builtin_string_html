@@ -1,0 +1,6 @@
+"use strict";
+function builtin_string_html(thisv, newTarget, callee, data, args, value) {
+  const S = typeof thisv === "string" ? thisv : %Routine("string_receiver", thisv);
+  const attribute = data === 0 || data === 5 || data === 6 || data === 8;
+  return %string_html(S, data, attribute ? `${value}` : "");
+}

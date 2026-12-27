@@ -1,0 +1,7 @@
+"use strict";
+function builtin_regexp_static(thisv, newTarget, callee, data) {
+  if (thisv !== %Get("%RegExp%")) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  return %regexp_static(data, undefined);
+}

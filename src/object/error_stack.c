@@ -452,51 +452,67 @@ static double field_number(GLECMA_Agent * agent, GLECMA_Handle trace, uint32_t f
 /* The default layout: the header, and one "    at function (source:line:column)" line a frame. */
 static GLECMA_Result default_layout(GLECMA_Agent * agent, GLECMA_Handle header, GLECMA_Handle trace,
     GLECMA_Handle * out_string, GLECMA_Failure * failure) {
-  GLECMA_Handle text = header;
-  GLECMA_Result r = GLECMA_OK;
+  // The text so far, in a handle of this scope: each frame's line is built in a scope of its own, for a host may ask
+  // for more frames than one scope holds handles.
+  GLECMA_Handle so_far = GLECMA_NO_HANDLE;
+  GLECMA_Value word = GLECMA_UNDEFINED;
+  (void)glecma_handle_get(agent, header, &word);
+  GLECMA_Result r = glecma_handle_new(agent, word, &so_far, failure);
   const uint32_t frames = glecma_trace_frame_count(agent, trace);
   for (uint32_t i = 0; r == GLECMA_OK && i < frames; i++) {
-    const uint32_t flags = (uint32_t)field_number(agent, trace, i, GLECMA_TRACE_FLAGS);
-    const bool native = (flags & GLECMA_TRACE_NATIVE) != 0;
-    GLECMA_Handle name, url;
-    r = glecma_trace_field(agent, trace, i, GLECMA_TRACE_FUNCTION_NAME, &name, failure);
-    if (r == GLECMA_OK) {
-      r = glecma_trace_field(agent, trace, i, GLECMA_TRACE_SCRIPT_URL, &url, failure);
-    }
+    r = glecma_scope_open(agent, failure);
     if (r != GLECMA_OK) {
       break;
     }
-    const bool named = length_of(agent, name) != 0;
-    r = append(agent, &text, "\n    at ", failure);
-    if (r == GLECMA_OK && named && (flags & GLECMA_TRACE_CONSTRUCTOR) != 0) {
-      r = append(agent, &text, "new ", failure);
-    }
-    if (r == GLECMA_OK && named) {
-      r = append_string(agent, &text, name, failure);
+    do {
+      GLECMA_Handle text = so_far;
+      const uint32_t flags = (uint32_t)field_number(agent, trace, i, GLECMA_TRACE_FLAGS);
+      const bool native = (flags & GLECMA_TRACE_NATIVE) != 0;
+      GLECMA_Handle name, url;
+      r = glecma_trace_field(agent, trace, i, GLECMA_TRACE_FUNCTION_NAME, &name, failure);
       if (r == GLECMA_OK) {
-        r = append(agent, &text, " (", failure);
+        r = glecma_trace_field(agent, trace, i, GLECMA_TRACE_SCRIPT_URL, &url, failure);
       }
-    }
-    if (r == GLECMA_OK && native) {
-      r = append(agent, &text, "native", failure);
-    } else if (r == GLECMA_OK) {
-      r = length_of(agent, url) != 0 ? append_string(agent, &text, url, failure)
-                                     : append(agent, &text, "<anonymous>", failure);
-      char where[64];
-      // A line and a column are 32-bit counts held as Numbers.
-      snprintf(where, sizeof(where), ":%" PRIu32 ":%" PRIu32,
-          (uint32_t)field_number(agent, trace, i, GLECMA_TRACE_LINE),
-          (uint32_t)field_number(agent, trace, i, GLECMA_TRACE_COLUMN));
+      if (r != GLECMA_OK) {
+        break;
+      }
+      const bool named = length_of(agent, name) != 0;
+      r = append(agent, &text, "\n    at ", failure);
+      if (r == GLECMA_OK && named && (flags & GLECMA_TRACE_CONSTRUCTOR) != 0) {
+        r = append(agent, &text, "new ", failure);
+      }
+      if (r == GLECMA_OK && named) {
+        r = append_string(agent, &text, name, failure);
+        if (r == GLECMA_OK) {
+          r = append(agent, &text, " (", failure);
+        }
+      }
+      if (r == GLECMA_OK && native) {
+        r = append(agent, &text, "native", failure);
+      } else if (r == GLECMA_OK) {
+        r = length_of(agent, url) != 0 ? append_string(agent, &text, url, failure)
+                                       : append(agent, &text, "<anonymous>", failure);
+        char where[64];
+        // A line and a column are 32-bit counts held as Numbers.
+        snprintf(where, sizeof(where), ":%" PRIu32 ":%" PRIu32,
+            (uint32_t)field_number(agent, trace, i, GLECMA_TRACE_LINE),
+            (uint32_t)field_number(agent, trace, i, GLECMA_TRACE_COLUMN));
+        if (r == GLECMA_OK) {
+          r = append(agent, &text, where, failure);
+        }
+      }
+      if (r == GLECMA_OK && named) {
+        r = append(agent, &text, ")", failure);
+      }
       if (r == GLECMA_OK) {
-        r = append(agent, &text, where, failure);
+        (void)glecma_handle_get(agent, text, &word);
+        r = glecma_handle_set(agent, so_far, word);
       }
-    }
-    if (r == GLECMA_OK && named) {
-      r = append(agent, &text, ")", failure);
-    }
+    } while (0);
+    (void)glecma_scope_close(agent);
   }
   if (r == GLECMA_OK) {
-    *out_string = text;
+    *out_string = so_far;
   }
   return r;
 }

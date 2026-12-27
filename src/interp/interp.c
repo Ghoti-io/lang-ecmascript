@@ -1403,9 +1403,8 @@ static Flow throw_current(Run * r) {
     uint32_t pc = cur_pc(r);
     const GLECMA_Handler * h = glecma_unit_handler(r->unit, pc);
     if (h != NULL && h->kind != GLECMA_HANDLER_CATCH && h->kind != GLECMA_HANDLER_FINALLY) {
-      // An iterator-close handler needs the iteration protocol's statements (story 5); the nearest enclosing catch
-      // may still catch.
-      return engine_limit(r, GLECMA_REASON_UNSUPPORTED);
+      // The compiler emits no handler of another kind: iteration closes through the routines it calls.
+      return engine_limit(r, GLECMA_REASON_INTERNAL);
     }
     if (h != NULL) {
       // A catch handler takes the exception for good; a finally handler only holds it while its block runs, and its
@@ -1710,7 +1709,7 @@ static Performed follow_call(Run * r, GLECMA_Handle callee, GLECMA_Handle this_v
         }
       }
       if (unit == NULL) {
-        *out_result = GLECMA_ERR_UNSUPPORTED;
+        *out_result = GLECMA_ERR_INTERNAL; // every routine an operation delegates to is in the built-in image
         return P_REFUSED;
       }
       r->in->stats.delegates++;
@@ -2534,17 +2533,9 @@ static Flow leave_frame(Run * r, GLECMA_Value value) {
   return deliver(r, GRCORE_CALLEE_RETURNED, value);
 }
 
-static Flow unsupported(Run * r) {
-  // Where a run ended with the unsupported reason: the gates and the tests name the instruction that declined.
-  GLECMA_Instruction at;
-  r->in->stats.unsupported_opcode = UINT32_MAX;
-  r->in->unsupported_what = "an operation of the interpreter that is not built";
-  if (r->unit != NULL && glecma_decode(r->unit->bytes, r->unit->code_size, cur_pc(r), &at)) {
-    r->in->stats.unsupported_opcode = at.opcode;
-    r->in->unsupported_what = glecma_op_info(at.opcode) != NULL ? glecma_op_info(at.opcode)->name : r->in->unsupported_what;
-    r->in->stats.unsupported_offset = cur_pc(r);
-  }
-  return engine_limit(r, GLECMA_REASON_UNSUPPORTED);
+/* A step the compiler and the built-in image never make: the library's own invariant failed. */
+static Flow invariant_failed(Run * r) {
+  return engine_limit(r, GLECMA_REASON_INTERNAL);
 }
 
 static GLECMA_Value number_binary(uint32_t opcode, double x, double y);
@@ -2615,7 +2606,7 @@ general:
 
 static Performed throw_row(Run * r, uint32_t code, const char * detail, GLECMA_Result * result);
 static Performed throw_expr(Run * r, uint32_t code, GLECMA_Result * result);
-static Flow decline(Run * r);
+static Flow broken_step(Run * r);
 
 /* The host operations of hooks.def by number, and how many operands each takes. */
 #define GLECMA_HOOK(id, number, arity, operation) GLECMA_HOOK_##id = (number),
@@ -3139,10 +3130,6 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       primitive = h1;
       // A read needs no wrapper (primitive_get); a write sets on one, with the primitive as the receiver.
       s = get ? GLECMA_OK : glecma_to_object_value(agent, primitive, &h1, NULL);
-      if (s == GLECMA_ERR_UNSUPPORTED) {
-        (void)glecma_scope_close(agent);
-        return unsupported(r); // a String's wrapper
-      }
     }
     if (s == GLECMA_OK) {
       s = name_atom(r, name, &key);
@@ -3372,7 +3359,7 @@ static Flow object_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
           p = throw_expr(r, GLECMA_ERROR_CODE_NOT_CONSTRUCTOR, &result);
           goto constructed;
         }
-        return decline(r); // classes
+        return broken_step(r); // a class is constructed by the branch above
       }
       GLECMA_Handle proto = GLECMA_NO_HANDLE, key, made;
       GLECMA_Outcome go = GLECMA_OUTCOME_INIT;
@@ -3459,18 +3446,17 @@ constructed:
   }
   default:
     (void)glecma_scope_close(agent);
-    return unsupported(r);
+    return invariant_failed(r);
   }
   return finish_op(r, in, pc, p, value, result, dst, refusals_before);
 }
 
 /* ---- Milestone 3 story 3: scopes, bindings, globals, closures, constructors and the operators ------------- */
 
-/* A construct the run has no routine for yet: the run ends with the internal unsupported reason (never public,
- * never catchable, never a pass). The scope the instruction opened is closed. */
-static Flow decline(Run * r) {
+/* The same inside an instruction that opened a scope: the scope is closed. */
+static Flow broken_step(Run * r) {
   (void)glecma_scope_close(r->agent);
-  return unsupported(r);
+  return invariant_failed(r);
 }
 
 static inline void refresh(Run * r) {
@@ -3706,42 +3692,50 @@ static Performed push_scope(Run * r, const GLECMA_UnitScope * s, GLECMA_Result *
     count += s->bindings[j].home == GLECMA_HOME_ENVIRONMENT ? 1u : 0u;
   }
   for (uint32_t k = 0; k < count && t == GLECMA_OK; k++) {
-    const GLECMA_Binding * b = scope_slot_binding(s, k);
-    if (b == NULL) {
-      t = GLECMA_ERR_INTERNAL;
-      break;
-    }
-    GLECMA_Handle name;
-    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-    t = name_atom(r, b->name, &name);
-    if (t == GLECMA_OK) {
-      t = glecma_outcome_prepare(agent, &o, NULL);
-    }
+    // A scope for each: the list may be longer than one scope holds handles.
+    t = glecma_scope_open(agent, NULL);
     if (t != GLECMA_OK) {
       break;
     }
-    bool lexical = b->kind == GLECMA_BKIND_LET || b->kind == GLECMA_BKIND_CONST || b->kind == GLECMA_BKIND_CLASS;
-    if (b->kind == GLECMA_BKIND_CONST) {
-      t = glecma_env_create_immutable_binding(agent, env, name, true, &o, NULL);
-    } else if (b->kind == GLECMA_BKIND_FUNCTION_NAME) {
-      t = glecma_env_create_immutable_binding(agent, env, name, false, &o, NULL);
-    } else {
-      t = glecma_env_create_mutable_binding(agent, env, name, false, &o, NULL);
-    }
-    if (t == GLECMA_OK && lexical) {
-      glecma_env_mark_lexical(agent, env, name);
-    }
-    if (t == GLECMA_OK && !lexical && b->kind != GLECMA_BKIND_FUNCTION_NAME) {
-      GLECMA_Handle undef;
-      GLECMA_Outcome io = GLECMA_OUTCOME_INIT;
-      t = glecma_handle_new(agent, GLECMA_UNDEFINED, &undef, NULL);
-      if (t == GLECMA_OK) {
-        t = glecma_outcome_prepare(agent, &io, NULL);
+    do {
+      const GLECMA_Binding * b = scope_slot_binding(s, k);
+      if (b == NULL) {
+        t = GLECMA_ERR_INTERNAL;
+        break;
       }
+      GLECMA_Handle name;
+      GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+      t = name_atom(r, b->name, &name);
       if (t == GLECMA_OK) {
-        t = glecma_env_initialize_binding(agent, env, name, undef, &io, NULL);
+        t = glecma_outcome_prepare(agent, &o, NULL);
       }
-    }
+      if (t != GLECMA_OK) {
+        break;
+      }
+      bool lexical = b->kind == GLECMA_BKIND_LET || b->kind == GLECMA_BKIND_CONST || b->kind == GLECMA_BKIND_CLASS;
+      if (b->kind == GLECMA_BKIND_CONST) {
+        t = glecma_env_create_immutable_binding(agent, env, name, true, &o, NULL);
+      } else if (b->kind == GLECMA_BKIND_FUNCTION_NAME) {
+        t = glecma_env_create_immutable_binding(agent, env, name, false, &o, NULL);
+      } else {
+        t = glecma_env_create_mutable_binding(agent, env, name, false, &o, NULL);
+      }
+      if (t == GLECMA_OK && lexical) {
+        glecma_env_mark_lexical(agent, env, name);
+      }
+      if (t == GLECMA_OK && !lexical && b->kind != GLECMA_BKIND_FUNCTION_NAME) {
+        GLECMA_Handle undef;
+        GLECMA_Outcome io = GLECMA_OUTCOME_INIT;
+        t = glecma_handle_new(agent, GLECMA_UNDEFINED, &undef, NULL);
+        if (t == GLECMA_OK) {
+          t = glecma_outcome_prepare(agent, &io, NULL);
+        }
+        if (t == GLECMA_OK) {
+          t = glecma_env_initialize_binding(agent, env, name, undef, &io, NULL);
+        }
+      }
+    } while (0);
+    (void)glecma_scope_close(agent);
   }
   if (t != GLECMA_OK) {
     *result = t;
@@ -3768,36 +3762,44 @@ static Performed copy_scope(Run * r, GLECMA_Result * result) {
   }
   uint32_t count = t == GLECMA_OK ? glecma_env_binding_count(agent, cur) : 0;
   for (uint32_t k = 0; k < count && t == GLECMA_OK; k++) {
-    GLECMA_Handle name;
-    bool initialized = false;
-    uint32_t flags = 0;
-    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-    t = glecma_env_slot_name(agent, cur, k, &name, NULL);
-    if (t == GLECMA_OK) {
-      t = glecma_outcome_prepare(agent, &o, NULL);
-    }
+    // A scope for each: the list may be longer than one scope holds handles.
+    t = glecma_scope_open(agent, NULL);
     if (t != GLECMA_OK) {
       break;
     }
-    (void)glecma_env_slot_info(agent, cur, k, &initialized, &flags);
-    if ((flags & GLECMA_BINDING_MUTABLE) != 0) {
-      t = glecma_env_create_mutable_binding(agent, env, name, false, &o, NULL);
-    } else {
-      t = glecma_env_create_immutable_binding(agent, env, name, (flags & GLECMA_BINDING_STRICT) != 0, &o, NULL);
-    }
-    if (t == GLECMA_OK && initialized) {
-      GLECMA_Outcome go = GLECMA_OUTCOME_INIT, io = GLECMA_OUTCOME_INIT;
-      t = glecma_outcome_prepare(agent, &go, NULL);
+    do {
+      GLECMA_Handle name;
+      bool initialized = false;
+      uint32_t flags = 0;
+      GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+      t = glecma_env_slot_name(agent, cur, k, &name, NULL);
       if (t == GLECMA_OK) {
-        t = glecma_outcome_prepare(agent, &io, NULL);
+        t = glecma_outcome_prepare(agent, &o, NULL);
       }
-      if (t == GLECMA_OK) {
-        t = glecma_env_slot_get(agent, cur, k, &go, NULL);
+      if (t != GLECMA_OK) {
+        break;
       }
-      if (t == GLECMA_OK) {
-        t = glecma_env_initialize_binding(agent, env, name, go.value, &io, NULL);
+      (void)glecma_env_slot_info(agent, cur, k, &initialized, &flags);
+      if ((flags & GLECMA_BINDING_MUTABLE) != 0) {
+        t = glecma_env_create_mutable_binding(agent, env, name, false, &o, NULL);
+      } else {
+        t = glecma_env_create_immutable_binding(agent, env, name, (flags & GLECMA_BINDING_STRICT) != 0, &o, NULL);
       }
-    }
+      if (t == GLECMA_OK && initialized) {
+        GLECMA_Outcome go = GLECMA_OUTCOME_INIT, io = GLECMA_OUTCOME_INIT;
+        t = glecma_outcome_prepare(agent, &go, NULL);
+        if (t == GLECMA_OK) {
+          t = glecma_outcome_prepare(agent, &io, NULL);
+        }
+        if (t == GLECMA_OK) {
+          t = glecma_env_slot_get(agent, cur, k, &go, NULL);
+        }
+        if (t == GLECMA_OK) {
+          t = glecma_env_initialize_binding(agent, env, name, go.value, &io, NULL);
+        }
+      }
+    } while (0);
+    (void)glecma_scope_close(agent);
   }
   if (t != GLECMA_OK) {
     *result = t;
@@ -4920,7 +4922,7 @@ static Flow unary_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     bool known;
     bool t = truthy(agent, a, &known);
     if (!known) {
-      return decline(r);
+      return broken_step(r);
     }
     s = glecma_handle_new(agent, glecma_value_from_bool(!t), &value, NULL);
     break;
@@ -5062,7 +5064,7 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     }
     if (!receiver_object(bv)) {
       if (op == GLECMA_OP_DefineKeyed && !glecma_value_is_undefined(bv) && !glecma_value_is_null(bv)) {
-        return decline(r); // no program defines a property on a primitive
+        return broken_step(r); // no program defines a property on a primitive
       }
       if (glecma_value_is_undefined(bv) || glecma_value_is_null(bv)) {
         p = throw_row(r, GLECMA_ERROR_CODE_NULL_TO_OBJECT, NULL, &result);
@@ -5081,9 +5083,6 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       // Clause 6.2.5.5: the property is looked up on the wrapper object with the primitive as the receiver.
       primitive = base;
       s = op == GLECMA_OP_GetKeyed ? GLECMA_OK : glecma_to_object_value(agent, primitive, &base, NULL);
-      if (s == GLECMA_ERR_UNSUPPORTED) {
-        return decline(r);
-      }
     }
     if (s == GLECMA_OK) {
       (void)glecma_handle_get(agent, hk, &kv);
@@ -5152,7 +5151,7 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       break;
     }
     if (!receiver_object(bv) && !del) {
-      return decline(r); // no program defines a property on a primitive
+      return broken_step(r); // no program defines a property on a primitive
     }
     s = glecma_handle_new(agent, bv, &base, NULL);
     if (s == GLECMA_OK && !receiver_object(bv)) {
@@ -5269,7 +5268,7 @@ static Flow property_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     return operator_delegate(r, in, pc, GLECMA_ROUTINE_COPY_DATA_PROPERTIES, av, 3, UINT32_MAX, refusals_before);
   }
   default:
-    return decline(r);
+    return broken_step(r);
   }
   return finish_op(r, in, pc, p, value, result, dst, refusals_before);
 }
@@ -5353,7 +5352,7 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
       s = glecma_fast_to_property_key(agent, SLOT(r, in->operands[1]), &key, &st, NULL);
     }
     if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
-      return decline(r);
+      return broken_step(r);
     }
     if (s == GLECMA_OK) {
       const uint64_t prefix = in->operands[2]; // 1 getter, 2 setter (a private accessor's function)
@@ -5376,7 +5375,7 @@ static Flow function_property_op(Run * r, const GLECMA_Instruction * in, uint32_
       s = glecma_fast_to_property_key(agent, SLOT(r, in->operands[1]), &key, &st, NULL);
     }
     if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
-      return decline(r);
+      return broken_step(r);
     }
     if (s == GLECMA_OK) {
       s = function_name_from_key(r, key, kind == 1 ? "get " : kind == 2 ? "set " : NULL, &name, &failure, &p, &result);
@@ -5824,7 +5823,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     bool declined = false;
     p = declare_eval(r, &r->unit->scopes[in->operands[0]], &result, &declined);
     if (declined) {
-      return decline(r);
+      return broken_step(r);
     }
     break;
   }
@@ -5852,7 +5851,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     bool declined = false;
     p = declare_globals(r, &r->unit->scopes[in->operands[0]], pc, &result, &declined);
     if (declined) {
-      return decline(r);
+      return broken_step(r);
     }
     break;
   }
@@ -5891,7 +5890,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
             s = glecma_env_get_binding_value(agent, env, atom, false, &o, NULL);
           }
         } else if (s == GLECMA_OK) {
-          return decline(r);
+          return broken_step(r);
         }
       } else if (in->opcode == GLECMA_OP_LoadGlobal) {
         // GetValue of an unresolvable reference is a ReferenceError in sloppy code too: the binding value is read
@@ -5915,7 +5914,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
           dst = (uint32_t)in->operands[0];
           break;
         } else if (s == GLECMA_OK) {
-          return decline(r);
+          return broken_step(r);
         }
       } else if (in->opcode == GLECMA_OP_StoreGlobal) {
         s = glecma_env_set_mutable_binding(agent, env, atom, v, strict, &o, NULL);
@@ -5941,7 +5940,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     dst = (uint32_t)in->operands[0];
     p = create_closure(r, (uint32_t)in->operands[1], &value, &result, &declined);
     if (declined) {
-      return decline(r);
+      return broken_step(r);
     }
     break;
   }
@@ -5952,7 +5951,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     dst = (uint32_t)in->operands[0];
     p = create_closure(r, (uint32_t)in->operands[1], &value, &result, &declined);
     if (declined) {
-      return decline(r);
+      return broken_step(r);
     }
     if (p != P_DONE) {
       break;
@@ -5982,7 +5981,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       s = glecma_fast_to_property_key(agent, SLOT(r, base + 2u), &key, &st, NULL);
     }
     if (s == GLECMA_OK && st != GLECMA_CONV_DONE) {
-      return decline(r);
+      return broken_step(r);
     }
     if (s == GLECMA_OK) {
       s = function_name_from_key(r, key, NULL, &name, &failure, &p, &result);
@@ -6030,7 +6029,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       s = glecma_bigint_from_limbs(agent, c->u.bigint.negative != 0, c->u.bigint.words, c->u.bigint.count, &value,
           NULL);
     } else {
-      return decline(r);
+      return broken_step(r);
     }
     if (s != GLECMA_OK) {
       result = s;
@@ -6047,36 +6046,57 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     bool mapped_object = in->opcode == GLECMA_OP_CreateMappedArguments;
     uint32_t count = glecma_frame_argument_count(r->S[GLECMA_FRAME_ARGUMENTS]);
     uint32_t mapped_count = count < r->unit->param_count ? count : r->unit->param_count;
-    bool mapped[256];
+    bool few[256];
+    bool * mapped = few;
     GLECMA_Handle object_proto, obj, num;
     dst = (uint32_t)in->operands[0];
     if (mapped_object && mapped_count > 256) {
-      return decline(r); // a function with more than 256 parameters: the map's flags are a fixed array
+      mapped = gcu_allocator_malloc(agent->allocator, mapped_count * sizeof(*mapped));
+      if (mapped == NULL) {
+        (void)glecma_scope_close(agent);
+        return end_out_of_memory(r);
+      }
     }
     s = realm_intrinsic(r, GLECMA_INTRINSIC_OBJECT_PROTOTYPE, &object_proto);
     if (s == GLECMA_OK && mapped_object) {
       GLECMA_Handle fenv;
       s = env_at(r, 0, &fenv);
       for (uint32_t i = 0; i < mapped_count && s == GLECMA_OK; i++) {
-        // A parameter name repeated later in the list names an earlier position that is not mapped; the
-        // compiler gave that position a hidden name, which begins with a zero unit.
-        GLECMA_Handle name;
-        GLECMA_Value nv = GLECMA_UNDEFINED;
-        s = glecma_env_slot_name(agent, fenv, i, &name, NULL);
-        if (s == GLECMA_OK) {
-          (void)glecma_handle_get(agent, name, &nv);
-          mapped[i] = !(glecma_string_value_length(nv) > 0 && glecma_string_value_unit_at(nv, 0) == 0);
+        // A scope for each: the list may be longer than one scope holds handles.
+        s = glecma_scope_open(agent, NULL);
+        if (s != GLECMA_OK) {
+          break;
         }
+        do {
+          // A parameter name repeated later in the list names an earlier position that is not mapped; the
+          // compiler gave that position a hidden name, which begins with a zero unit.
+          GLECMA_Handle name;
+          GLECMA_Value nv = GLECMA_UNDEFINED;
+          s = glecma_env_slot_name(agent, fenv, i, &name, NULL);
+          if (s == GLECMA_OK) {
+            (void)glecma_handle_get(agent, name, &nv);
+            mapped[i] = !(glecma_string_value_length(nv) > 0 && glecma_string_value_unit_at(nv, 0) == 0);
+          }
+        } while (0);
+        (void)glecma_scope_close(agent);
       }
       if (s == GLECMA_OK) {
         s = glecma_mapped_arguments_new(agent, fenv, mapped_count, mapped, object_proto, &obj, NULL);
+      }
+      if (mapped != few) {
+        gcu_allocator_free(agent->allocator, mapped);
       }
     } else if (s == GLECMA_OK) {
       s = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, object_proto, &obj, NULL);
     }
     for (uint32_t i = 0; i < count && s == GLECMA_OK; i++) {
+      // A scope for each argument: a call may give far more arguments than one scope holds handles.
       GLECMA_Handle key, element;
       uint32_t have = 0;
+      s = glecma_scope_open(agent, NULL);
+      if (s != GLECMA_OK) {
+        break;
+      }
       refresh(r);
       const GLECMA_Value * words = glecma_slots_value_words(SLOT(r, r->unit->param_count), &have);
       s = glecma_key_from_uint64(agent, i, &key, NULL);
@@ -6086,6 +6106,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       if (s == GLECMA_OK) {
         s = define_data(r, obj, key, element, true, true, true);
       }
+      (void)glecma_scope_close(agent);
     }
     if (s == GLECMA_OK) {
       s = glecma_handle_new(agent, glecma_number((double)count), &num, NULL);
@@ -6141,7 +6162,7 @@ static Flow story3_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     break;
   }
   default:
-    return decline(r);
+    return broken_step(r);
   }
   if (p == P_REFUSED && result == GLECMA_OK) {
     result = s != GLECMA_OK ? s : GLECMA_ERR_INTERNAL;
@@ -6519,7 +6540,7 @@ again:;
     bool known;
     bool t = truthy(r->agent, SLOT(r, in.operands[0]), &known);
     if (!known) {
-      return unsupported(r);
+      return invariant_failed(r);
     }
     if (t == (in.opcode == GLECMA_OP_JumpIfTrue)) {
       next = (uint32_t)((int64_t)pc + in.operands[2]);
@@ -6777,13 +6798,10 @@ again:;
         in.opcode == GLECMA_OP_IntrinsicTypeOf || in.opcode == GLECMA_OP_IntrinsicIsArray) {
       return intrinsic_op(r, &in, pc);
     }
-    if (in.opcode == GLECMA_OP_IntrinsicUnsupported) {
-      return unsupported(r);
-    }
     if (in.opcode == GLECMA_OP_IntrinsicInternalMethod || in.opcode == GLECMA_OP_IntrinsicOrdinary) {
       return internal_op(r, &in, pc);
     }
-    return unsupported(r);
+    return invariant_failed(r);
   }
   r->fuel += info->cost;
   r->instr++;

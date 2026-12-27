@@ -1,0 +1,1 @@
+var x; { let y; () => y; } with (x) { y = 1; } eval('1'); (function () { return arguments[0]; })

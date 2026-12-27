@@ -1,0 +1,29 @@
+"use strict";
+function _routine_json_array(state, value, stepBack, outer) {
+  const open = %json_enter(outer, value);
+  if (open === undefined) {
+    %Throw("JSON_CYCLIC");
+  }
+  const gap = state[2];
+  const indent = gap === "" ? "" : stepBack + gap;
+  const len = %ToLength(value.length);
+  let text = "";
+  for (let i = 0; i < len; i++) {
+    const part = %Routine("json_property", state, i, value, indent, open);
+    if (gap === "") {
+      text += i === 0 ? "[" : ",";
+    } else {
+      text += i === 0 ? "[\n" : ",\n";
+      text += indent;
+    }
+    text += part === undefined ? "null" : part;
+  }
+  if (len === 0) {
+    return "[]";
+  }
+  if (gap !== "") {
+    text += "\n";
+    text += stepBack;
+  }
+  return text + "]";
+}

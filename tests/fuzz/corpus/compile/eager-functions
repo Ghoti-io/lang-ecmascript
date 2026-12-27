@@ -1,0 +1,1 @@
+function f(a, b = 2, ...c) { return () => a + b + c.length; } f(1);

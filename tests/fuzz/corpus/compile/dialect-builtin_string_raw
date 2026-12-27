@@ -1,0 +1,17 @@
+"use strict";
+function builtin_string_raw(thisv, newTarget, callee, data, args, template) {
+  const cooked = %ToObject(template);
+  const literals = %ToObject(cooked.raw);
+  const literalCount = %ToLength(literals.length);
+  const last = %Ordinary("ListLength", args) - 1; // the substitutions follow the template
+  let R = "";
+  let nextIndex = 0;
+  while (nextIndex < literalCount) {
+    R = R + `${literals[nextIndex]}`;
+    nextIndex = nextIndex + 1;
+    if (nextIndex < literalCount && nextIndex <= last) {
+      R = R + `${%Ordinary("ListGet", args, nextIndex)}`;
+    }
+  }
+  return R;
+}

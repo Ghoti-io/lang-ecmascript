@@ -1,0 +1,8 @@
+"use strict";
+function builtin_reflect_get_own_property_descriptor(thisv, newTarget, callee, data, args, target, propertyKey) {
+  if ((typeof target !== "object" || target === null) && typeof target !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  const key = %ToPropertyKey(propertyKey);
+  return %Routine("from_property_descriptor", %InternalMethod("GetOwnProperty", target, key));
+}

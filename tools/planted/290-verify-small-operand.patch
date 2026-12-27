@@ -4,8 +4,8 @@
        case GLECMA_OPERAND_FLAGS:
        case GLECMA_OPERAND_ID:
          rule = GLECMA_VERIFY_SMALL_OPERAND;
--        ok = x <= small_limit(in->opcode, i);
-+        ok = x <= small_limit(in->opcode, i) + 1;
+-        ok = x <= glecma_unit_small_limit(in->opcode, i);
++        ok = x <= glecma_unit_small_limit(in->opcode, i) + 1;
          break;
        case GLECMA_OPERAND_ERRCODE:
          rule = GLECMA_VERIFY_SMALL_OPERAND;

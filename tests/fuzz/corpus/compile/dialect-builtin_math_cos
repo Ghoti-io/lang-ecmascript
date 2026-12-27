@@ -1,0 +1,4 @@
+"use strict";
+function builtin_math_cos(thisv, newTarget, callee, data, args, x) {
+  return %math_cos(+x);
+}

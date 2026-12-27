@@ -1,0 +1,6 @@
+"use strict";
+function _routine_regexp_create(P, F) {
+  const rx = %regexp_alloc(%Get("%RegExp.prototype%"), true);
+  %Routine("regexp_initialize", rx, P, F, undefined);
+  return rx;
+}

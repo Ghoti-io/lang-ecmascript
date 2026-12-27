@@ -1,0 +1,11 @@
+"use strict";
+function _routine_typed_array_validate(O) {
+  const len = %typedarray_length(O);
+  if (len === undefined) {
+    %Throw("INCOMPATIBLE_RECEIVER");
+  }
+  if (len < 0) {
+    %Throw("VIEW_OUT_OF_BOUNDS");
+  }
+  return len;
+}

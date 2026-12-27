@@ -26,7 +26,7 @@ ROOT="${1:?usage: check-unsupported.sh <root>}"
 cd "$ROOT"
 
 # file: why it may say GLECMA_ERR_UNSUPPORTED
-allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/source/stream.c src/agent/agent.c src/agent/agent.h src/engine/engine.c src/engine/engine.h src/interp/interp.c src/unit/verify.c src/unit/serial.c src/compile/compile.c src/compile/compile.h src/object/wrapper.c src/interp/kernel_function.c src/realm/realm.c src/realm/realm.h"
+allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/source/stream.c src/agent/agent.c src/agent/agent.h src/engine/engine.c src/engine/engine.h src/interp/interp.c src/unit/verify.c src/unit/serial.c src/compile/compile.c src/compile/compile.h src/interp/kernel_function.c src/realm/realm.c src/realm/realm.h"
 # (interp.c: also a unit whose
 #  features its realm lacks, and a module that needs linking, which is not built until modules are linked.
 # core.c: the name of the result and the conversion of runtime-core's own;
@@ -39,10 +39,7 @@ allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/s
 #  container floor asks. interp.c: a call of a function whose unit is not yet
 #  compiled, a feature this build lacks until the function story. compile.c and compile.h: the compile entry
 #  takes a feature set and refuses one that names a feature the build lacks, before any work.
-#  builtins.c: a built-in function whose C steps meet a case the dialect cannot yet express (an array-like with an
-#  accessor, for Function.prototype.apply): the run ends with the internal unsupported reason, never a result a script
-#  can see, until the construct it waits for is built. wrapper.c: ToObject of a primitive whose wrapper object is not
-#  built (a String's), which ends the run the same way. kernel_function.c: dynamic code (eval, the Function
+#  kernel_function.c: dynamic code (eval, the Function
 #  constructor) that meets a construct the compiler has not built ends the run the same way, the construct named.
 #  realm.c: the settle of a heap image whose realm has a time zone the host's zone database does not have, which is
 #  data the image needs and this host lacks; realm.h says so of the function.)

@@ -1,0 +1,21 @@
+"use strict";
+function builtin_typed_array_filter(thisv, newTarget, callee, data, args, callback, thisArg) {
+  const len = %Routine("typed_array_validate", thisv);
+  if (typeof callback !== "function") {
+    %Throw("NOT_CALLABLE");
+  }
+  const kept = [];
+  let captured = 0;
+  for (let k = 0; k < len; k++) {
+    const kValue = thisv[k];
+    if (%Call(callback, thisArg, kValue, k, thisv)) {
+      %CreateDataPropertyOrThrow(kept, captured, kValue);
+      captured = captured + 1;
+    }
+  }
+  const A = %Routine("typed_array_species_create", thisv, captured);
+  for (let n = 0; n < captured; n++) {
+    A[n] = kept[n];
+  }
+  return A;
+}

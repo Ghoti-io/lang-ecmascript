@@ -703,15 +703,8 @@ TEST(Adversarial, ATerminateDuringALongBuiltInStopsTheRunAndTheHeapVerifies) {
   }
 }
 
-TEST(Adversarial, WithTheReadPropertiesReplacedByThrowingAccessorsEveryBuiltInStillAnswers) {
-  // The replacement is made before each call; the call is reached through a bound function taken before it.
-  const std::string tamper =
-      "var __go = Function.prototype.call.bind(Function.prototype.call);"
-      " var __protos = [Object.prototype, Function.prototype, Array.prototype, String.prototype, Error.prototype,"
-      " Promise.prototype, Number.prototype, Boolean.prototype];"
-      " var __keys = ['constructor', 'toString', 'valueOf', 'push', 'join', 'then', 'call', 'apply', 'bind', 'name', 'message'];"
-      " for (var i = 0; i < __protos.length; i++) for (var j = 0; j < __keys.length; j++)"
-      " Object.defineProperty(__protos[i], __keys[j], {get: function () { throw 'tampered'; }, configurable: true});";
+// Runs every function row, after `tamper` has been applied, over a few receivers.
+static void UnderTampering(const std::string & tamper, const char * what) {
   size_t calls = 0, places = 0, index = 0;
   for (const GLECMA_PropertyRow * row : function_rows()) {
     const size_t phase = index++;
@@ -741,7 +734,42 @@ TEST(Adversarial, WithTheReadPropertiesReplacedByThrowingAccessorsEveryBuiltInSt
     }
   }
   EXPECT_GT(calls, under_torture() ? 0u : 200u);
-  report_places("tampered", calls, places);
+  report_places(what, calls, places);
+}
+
+TEST(Adversarial, WithTheReadPropertiesReplacedByThrowingAccessorsEveryBuiltInStillAnswers) {
+  // The replacement is made before each call; the call is reached through a bound function taken before it.
+  const std::string tamper =
+      "var __go = Function.prototype.call.bind(Function.prototype.call);"
+      " var __protos = [Object.prototype, Function.prototype, Array.prototype, String.prototype, Error.prototype,"
+      " Promise.prototype, Number.prototype, Boolean.prototype];"
+      " var __keys = ['constructor', 'toString', 'valueOf', 'push', 'join', 'then', 'call', 'apply', 'bind', 'name', 'message'];"
+      " for (var i = 0; i < __protos.length; i++) for (var j = 0; j < __keys.length; j++)"
+      " Object.defineProperty(__protos[i], __keys[j], {get: function () { throw 'tampered'; }, configurable: true});";
+  UnderTampering(tamper, "tampered");
+}
+
+// The same with the properties a built-in may read deleted, or replaced with a value of the wrong kind.
+static std::string tamper_each(const std::string & change) {
+  return "var __go = Function.prototype.call.bind(Function.prototype.call);"
+      " var __protos = [Object.prototype, Function.prototype, Array.prototype, String.prototype, Error.prototype,"
+      " Promise.prototype, Number.prototype, Boolean.prototype, RegExp.prototype, Map.prototype, Set.prototype,"
+      " WeakMap.prototype, Date.prototype, Array, Promise, RegExp, Object.getPrototypeOf([].values()),"
+      " Object.getPrototypeOf(Object.getPrototypeOf([].values())), Object.getPrototypeOf(Uint8Array.prototype)];"
+      " var __keys = ['constructor', 'toString', 'valueOf', 'push', 'join', 'then', 'call', 'apply', 'bind', 'name', 'message',"
+      " 'exec', 'flags', 'size', 'has', 'keys', 'add', 'set', 'get', 'next', 'return', 'resolve', 'values', 'toISOString',"
+      " Symbol.iterator, Symbol.species, Symbol.toPrimitive, Symbol.toStringTag, Symbol.match, Symbol.replace, Symbol.split];"
+      " for (var i = 0; i < __protos.length; i++) for (var j = 0; j < __keys.length; j++) { var __d = Object.getOwnPropertyDescriptor("
+      "__protos[i], __keys[j]); if (__d && __d.configurable) " + change + "; }";
+}
+
+TEST(Adversarial, WithTheReadPropertiesDeletedEveryBuiltInStillAnswers) {
+  UnderTampering(tamper_each("delete __protos[i][__keys[j]]"), "deleted");
+}
+
+TEST(Adversarial, WithTheReadPropertiesReplacedByValuesOfTheWrongKindEveryBuiltInStillAnswers) {
+  UnderTampering(tamper_each("Object.defineProperty(__protos[i], __keys[j], {value: 7, writable: true, configurable: true})"),
+      "replaced");
 }
 
 int main(int argc, char ** argv) {

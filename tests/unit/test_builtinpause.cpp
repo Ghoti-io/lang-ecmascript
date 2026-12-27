@@ -183,6 +183,25 @@ const char * const programs[] = {
     // the operations in steps, each of several: what one step leaves is taken up after a pause
     "var a = 'e\\u0301'.repeat(5000), s = '\\u0391\\u03a3' + '\\u0301'.repeat(9000), n = a.normalize(), l = s.toLowerCase();"
     " [n.length, n === '\\u00e9'.repeat(5000), a.localeCompare(n), a.localeCompare(n + 'x'), escape(l[1]), '\\u00df'.repeat(9000).toUpperCase().length].join();",
+    // Symbol, BigInt, Number, Math and the meta objects, with conversions that are script
+    "var log = []; function v(x) { return {valueOf() { log.push(x); return x; }, toString() { log.push('s' + x); return String(x); }}; }"
+    " var r = [Symbol(v('d')).description, Symbol.for(v('k')).toString(), BigInt.asIntN(v(8), v(255n)).toString(), BigInt(v(7)).toString(v(2)),"
+    " (1234.5).toFixed(v(2)), (0.5).toExponential(v(3)), Math.max(v(1), v(9), v(4)), Math.sumPrecise([1, 2, 3]), Math.hypot(v(3), v(4)),"
+    " Number.parseFloat(v(2.5)), Reflect.ownKeys({a: 1, b: 2}).join(''), Reflect.get({get g() { log.push('g'); return 5; }}, v('g'))];"
+    " r.join() + '/' + log.join();",
+    // binary data: buffers, a typed array and a DataView, with conversions, a species and a comparator that are script
+    "var log = []; function v(x) { return {valueOf() { log.push(x); return x; }}; } var b = new ArrayBuffer(v(32), {maxByteLength: v(64)});"
+    " var d = new DataView(b, v(4)); d.setUint16(v(2), v(515)); var t = new Uint8Array(b); t.set({length: 3, get 0() { log.push('g0'); return 9; }, 1: v(8), 2: 7});"
+    " b.resize(v(40)); var s = b.slice(v(0), v(8)); var m = t.slice(0, 8).map(x => x + 1); m.sort((x, y) => { log.push('c'); return x - y; });"
+    " var u = new Int32Array(new ArrayBuffer(v(16))); Atomics.store(u, v(1), v(6)); Atomics.add(u, v(1), v(1));"
+    " [d.getUint16(2), m.join(''), s.byteLength, Atomics.load(u, v(1)), new ArrayBuffer(4).slice(v(1)).byteLength, log.join()].join('/');",
+    // Date: the arguments of a setter and the constructor's are converted once each and in order
+    "var log = []; function v(x) { return {valueOf() { log.push(x); return x; }}; } var d = new Date(v(2000), v(1), v(2), v(3), v(4), v(5), v(6));"
+    " d.setUTCFullYear(v(2001), v(2), v(3)); d.setUTCHours(v(1), v(2), v(3), v(4)); [d.toISOString(), Date.UTC(v(1970), v(0)), log.join()].join('/');",
+    // modules of the language: an iterator that is script drained into a Map, a Set and Object.fromEntries
+    "var log = []; function it(n) { var i = 0; return {[Symbol.iterator]() { log.push('i'); return this; }, next() { log.push('n');"
+    " return i < n ? {done: false, value: [i++, i]} : {done: true}; }}; } var m = new Map(it(3)); var o = Object.fromEntries(it(2)); var s = new Set(it(2));"
+    " [m.size, Object.keys(o).join(''), s.size, log.join('')].join('/');",
 };
 
 // One program for each of the thirteen traps: the trap counts itself, logs what it was handed and forwards, so the

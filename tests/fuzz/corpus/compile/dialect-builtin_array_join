@@ -1,0 +1,58 @@
+"use strict";
+function builtin_array_join(thisv, newTarget, callee, data, args, separator) {
+  const O = %ToObject(thisv);
+  if (%array_join_enter(O)) {
+    return "";
+  }
+  const len = %ToLength(O.length);
+  const sep = data === 1 || separator === undefined ? "," : `${separator}`;
+  const width = sep.length;
+  const cap = %string_units_cap();
+  const parts = [];
+  let units = 0;
+  let n = 0;
+  let empty = 0;
+  let walk;
+  let k = 0;
+  while (k < len) {
+    const element = O[k];
+    k = k + 1;
+    if (element === undefined || element === null) {
+      empty = empty + 1;
+      if (element === undefined && k < len) {
+        if (walk === undefined) {
+          walk = %Ordinary("KeyList", 3);
+        }
+        const next = %array_next_index(O, k, len, walk);
+        empty = empty + (next - k);
+        k = next;
+      }
+    } else {
+      let S;
+      if (data === 1) {
+        const f = element.toLocaleString;
+        if (typeof f !== "function") {
+          %Throw("NOT_CALLABLE");
+        }
+        S = `${%Call(f, element)}`;
+      } else {
+        S = `${element}`;
+      }
+      if (empty !== 0) {
+        %CreateDataPropertyOrThrow(parts, n, empty);
+        n = n + 1;
+        empty = 0;
+      }
+      %CreateDataPropertyOrThrow(parts, n, S);
+      n = n + 1;
+      units = units + S.length;
+    }
+    if (units + (k - 1) * width > cap) {
+      %Throw("STRING_LENGTH");
+    }
+  }
+  if (empty !== 0) {
+    %CreateDataPropertyOrThrow(parts, n, empty);
+  }
+  return %array_join_copy(parts, sep);
+}

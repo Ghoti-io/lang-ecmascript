@@ -1,0 +1,156 @@
+# The adversarial matrix: each class of attack against each built-in group of builtins-catalog.tsv. `tested` names
+# what runs the attack; `n/a` says why the class cannot reach the group. Checked by tools/check-adversarial-matrix.py.
+# class	groups	verdict	evidence
+Species re-entrancy	A	tested	tests/unit/test_arraybuiltins.cpp::ArrayBuiltins.TheSpeciesMayAnswerAnything
+Species re-entrancy	TA	tested	tests/unit/test_typedarray.cpp::TypedArray.TheSpeciesOfASliceIsReadWhenItMayHaveChanged,test262:built-ins/TypedArray/prototype/map/speciesctor-get-species-custom-ctor-length-throws.js
+Species re-entrancy	AB	tested	tests/unit/test_arraybuffer.cpp::ArrayBufferBuiltins.SliceAndItsSpecies,test262:built-ins/ArrayBuffer/prototype/slice/species-returns-smaller-arraybuffer.js
+Species re-entrancy	SB	tested	tests/unit/test_sharedbuffer.cpp::SharedBuffers.SliceAndItsSpecies
+Species re-entrancy	RX	tested	test262:built-ins/RegExp/prototype/Symbol.split/species-ctor-ctor-undef.js (and the other species-ctor*.js)
+Species re-entrancy	PR	tested	test262:built-ins/Promise/prototype/then/ctor-custom.js
+Species re-entrancy	G,O,F,B,S,E,R,P,NS,N,I,M,T,IT,GN,AG,AF,J,MP,ST,WM,WR,DV,D,AT	n/a	no species constructor is read (String split/matchAll go through RX)
+Getter and conversion re-entrancy	A	tested	tests/unit/test_arraybuiltins.cpp::ArrayBuiltins.TheCallbackMayChangeTheArray,tests/unit/test_arraybuiltins.cpp::ArrayBuiltins.TheSpeciesMayAnswerAnything
+Getter and conversion re-entrancy	TA	tested	tests/unit/test_typedarray.cpp::TypedArray.FromABuffer,test262:built-ins/TypedArray/prototype/fill/coerced-value-start-end-resize.js
+Getter and conversion re-entrancy	AB,SB	tested	tests/unit/test_arraybuffer.cpp::ArrayBufferBuiltins.Resize,tests/unit/test_sharedbuffer.cpp::SharedBuffers.Grow,tests/unit/test_adversarial.cpp::Adversarial.EveryBuiltInUnderHostileOperandsEndsInAnAnswerOrTheLimitResult (grow operand, no crash only)
+Getter and conversion re-entrancy	DV	tested	tests/unit/test_dataview.cpp::DataView.WhatAnAccessorConvertsAndInWhatOrder
+Getter and conversion re-entrancy	D	tested	tests/unit/test_date.cpp::Date.TheSetters
+Getter and conversion re-entrancy	J	tested	tests/unit/test_json.cpp::Json.TheReviver
+Getter and conversion re-entrancy	MP	tested	test262:built-ins/Map/prototype/forEach/iterates-values-added-after-foreach-begins.js
+Getter and conversion re-entrancy	ST	tested	test262:built-ins/Set/prototype/union/set-like-class-mutation.js,test262:built-ins/Set/prototype/forEach/iterates-values-deleted-then-readded.js
+Getter and conversion re-entrancy	WM	tested	test262:built-ins/WeakMap/prototype/getOrInsertComputed/overwrites-mutation-from-callbackfn.js
+Getter and conversion re-entrancy	O	tested	test262:built-ins/Object/entries/getter-removing-future-key.js
+Getter and conversion re-entrancy	RX	tested	test262:built-ins/RegExp/prototype/Symbol.replace/coerce-lastindex.js
+Getter and conversion re-entrancy	AT	tested	tests/unit/test_atomics.cpp::Atomics.ThePlaceIsValidatedAgainAfterTheConversions
+Getter and conversion re-entrancy	IT	tested	tests/unit/test_iterator.cpp::IteratorHelpers.NextIsReadOnceAndItsAnswerIsAskedEachTime
+Getter and conversion re-entrancy	P	tested	tests/unit/test_proxy.cpp::Proxy.ATrapThatRevokesItsOwnProxyFinishesItsOperation
+Getter and conversion re-entrancy	F,R	tested	tests/unit/test_matrix.cpp::Matrix.AnArgumentListThatShrinksWhileItIsRead
+Getter and conversion re-entrancy	G,B,S,E,NS,N,I,M,T,GN,AG,PR,AF,WR	n/a	receiver and arguments are immutable, or no length/index/shape is relied on across the conversion
+Detach mid-operation	TA	tested	tests/unit/test_typedarray.cpp::TypedArray.FromABuffer,tests/unit/test_codec.cpp::Codec.TheMethods,test262:built-ins/TypedArray (DETACHBUFFER files)
+Detach mid-operation	DV	tested	tests/unit/test_dataview.cpp::DataView.WhatAnAccessorConvertsAndInWhatOrder,test262:built-ins/DataView/prototype/setInt8/detached-buffer.js
+Detach mid-operation	AB	tested	tests/unit/test_arraybuffer.cpp::ArrayBufferBuiltins.SliceAndItsSpecies,tests/unit/test_arraybuffer.cpp::ArrayBufferBuiltins.Resize
+Detach mid-operation	AT	tested	tests/unit/test_atomics.cpp::Atomics.ThePlaceIsValidatedAgainAfterTheConversions
+Detach mid-operation	G,O,F,B,S,E,R,P,NS,N,I,M,T,A,IT,GN,AG,PR,AF,J,MP,ST,WM,WR,RX,D,SB	n/a	holds no detachable buffer across script (a SharedArrayBuffer cannot detach)
+Resize mid-operation	TA	tested	test262:built-ins/TypedArray/prototype/at/coerced-index-resize.js,test262:built-ins/TypedArray/prototype/fill/coerced-value-start-end-resize.js
+Resize mid-operation	DV	tested	tests/unit/test_dataview.cpp::DataView.WhatAnAccessorConvertsAndInWhatOrder,tests/unit/test_dataview.cpp::DataView.TheObjects
+Resize mid-operation	AB	tested	test262:built-ins/ArrayBuffer/prototype/resize/coerced-new-length-detach.js,tests/unit/test_arraybuffer.cpp::ArrayBufferBuiltins.SliceAndItsSpecies
+Resize mid-operation	SB	tested	tests/unit/test_sharedviews.cpp::SharedViewsPart.TheOrderEachOperationReadsTheLengthIn,tests/unit/test_sharedbuffer.cpp::SharedBuffers.SliceAndItsSpecies
+Resize mid-operation	AT	tested	tests/unit/test_atomics.cpp::Atomics.ThePlaceIsValidatedAgainAfterTheConversions
+Resize mid-operation	A	tested	test262:built-ins/Array/prototype/map/callbackfn-resize-arraybuffer.js,test262:built-ins/Array/prototype/map/resizable-buffer-grow-mid-iteration.js
+Resize mid-operation	F	tested	test262:built-ins/Function/prototype/apply/resizable-buffer.js
+Resize mid-operation	O	tested	test262:built-ins/Object (files using resize)
+Resize mid-operation	G,B,S,E,R,P,NS,N,I,M,T,IT,GN,AG,PR,AF,J,MP,ST,WM,WR,RX,D	n/a	holds no view or buffer length across script
+Huge lengths	A	tested	tests/unit/test_arraybuiltins.cpp::ArrayBuiltins.TheGreatestLengths,tests/unit/test_arraybuiltins.cpp::ArrayBuiltins.ASparseArrayCostsItsElements
+Huge lengths	TA	tested	tests/unit/test_typedarray.cpp::TypedArray.FromALength,tests/unit/test_typedarray.cpp::TypedArray.TheMethodsThatCallNothingBack
+Huge lengths	AB	tested	tests/unit/test_arraybuffer.cpp::ArrayBufferBuiltins.Resize,tests/unit/test_arraybuffer.cpp::ArrayBufferBuiltins.TheConstructor
+Huge lengths	SB	tested	tests/unit/test_sharedbuffer.cpp::SharedBuffers.TheCapOfTheHost
+Huge lengths	T	tested	tests/unit/test_stringbuiltins.cpp::StringBuiltins.ALengthPastTheLongestIsARangeError,tests/unit/test_stringbuiltins.cpp::StringBuiltins.ARefusalAtTheDefaultCapAllocatesNoText
+Huge lengths	I	tested	tests/unit/test_bignum.cpp::Bignum.TheCapIsMadeAndOnePastIsARangeError
+Huge lengths	DV	tested	tests/unit/test_dataview.cpp::DataView.TheObjects
+Huge lengths	AT	tested	test262:built-ins/Atomics/store (out-of-range index files)
+Huge lengths	IT	tested	tests/unit/test_iterator.cpp::IteratorHelpers.AnEndlessIteratorIsStoppedByTheFuelBudget
+Huge lengths	J	tested	tests/unit/test_json.cpp::Json.TheCaps
+Huge lengths	MP,ST	tested	tests/unit/test_mapset.cpp::MapSet.TheCapIsARangeErrorAndChangesNothing
+Huge lengths	RX	tested	tests/unit/test_regexp_objects.cpp::RegExpObjects.APatternPastACapIsARangeError
+Huge lengths	F,R	tested	tests/unit/test_matrix.cpp::Matrix.AHugeArgumentListIsARangeError
+Huge lengths	G,O,B,S,E,P,NS,N,M,GN,AG,PR,AF,WM,WR,D	n/a	takes no guest-claimed length or size
+Proxy invariants	P	tested	tests/unit/test_proxy.cpp::ProxyInvariant.*,tests/unit/test_proxy.cpp::Proxy.ARevokedProxyRefusesEveryOperation,tests/unit/test_proxy.cpp::ProxyTruthful.TrapsAreNeverRefusedAndChangeNothing
+Proxy invariants	O,F,R,A,TA,E,IT,PR	tested	tests/unit/test_proxy.cpp::Proxy.StandsAsAPrototypeAReceiverAnIterableAndAnArrayLike,test262:built-ins/Object/keys/proxy-keys.js,test262:built-ins/Array/isArray/proxy.js
+Proxy invariants	J	tested	tests/unit/test_json.cpp::Json.TheReviver,tests/unit/test_json.cpp::Json.Stringify
+Proxy invariants	AB,SB	tested	tests/unit/test_arraybuffer.cpp::ArrayBufferBuiltins.Resize,tests/unit/test_sharedbuffer.cpp::SharedBuffers.TheConstructor
+Proxy invariants	NS	tested	tests/unit/test_namespace.cpp::ModuleNamespace.AProxyOverOneKeepsItsInvariants
+Proxy invariants	G,B,S,N,I,M,T,GN,AG,MP,ST,WM,WR,RX,DV,D,AT	tested	tests/unit/test_matrix.cpp::Matrix.AProxyIsNoObjectOfABrandAndIsReadWhereAnyObjectWillDo
+Proxy invariants	AF	n/a	AsyncFunction has no built-in that accepts an object
+Pause under a Proxy trap	ALL	tested	tests/unit/test_builtinpause.cpp::BuiltinPauseTrap.RunsOnceWhereverThePauseFalls (all thirteen traps, every Nth poll, both paths)
+Callback exits	A	tested	tests/unit/test_arraybuiltins.cpp::ArrayBuiltins.TheSpeciesMayAnswerAnything,test262:built-ins/Array/from/iter-map-fn-err.js
+Callback exits	IT	tested	tests/unit/test_iterator.cpp::IteratorHelpers.TheUnderlyingIteratorIsClosedExactlyOnce
+Callback exits	GN,AG,AF	tested	tests/unit/test_iterator.cpp::AsyncGenerators.AReturnOfARejectedPromiseReachesADelegateAsAThrow,test262:built-ins/GeneratorPrototype (throw files)
+Callback exits	MP,ST	tested	test262:built-ins/Map,test262:built-ins/Set
+Callback exits	WM	tested	tests/unit/test_weak.cpp::WeakCollections.TheConstructors
+Callback exits	WR	tested	tests/unit/test_weak.cpp::Registries.ACallbackMayThrow
+Callback exits	PR	tested	test262:built-ins/Promise/all/invoke-then-error-close.js
+Callback exits	O	tested	test262:built-ins/Object/fromEntries/iterator-closed-for-throwing-entry-key-accessor.js
+Callback exits	E	tested	test262:built-ins/AggregateError/errors-iterabletolist-failures.js
+Callback exits	M	tested	test262:built-ins/Math/sumPrecise/throws-on-non-number.js
+Callback exits	F	tested	tests/unit/test_function.cpp::Functions.ApplyReadsAnArrayLikeThatRunsScript
+Callback exits	J	tested	tests/unit/test_json.cpp::Json.TheReviver
+Callback exits	T,RX	tested	test262:built-ins/RegExp/prototype/Symbol.replace/exec-err.js,test262:built-ins/String/prototype (assert.throws files)
+Callback exits	TA,AB,SB	tested	test262:built-ins/TypedArray (assert.throws(Test262Error) files),tests/unit/test_arraybuffer.cpp::ArrayBufferBuiltins.SliceAndItsSpecies
+Callback exits	R,P	tested	test262:built-ins/Reflect,test262:built-ins/Proxy,tests/unit/test_proxy.cpp::ProxyInvariant.*
+Callback exits	G,B,S,NS,N,I,DV,D,AT	n/a	no callback or iterator position
+Iterator protocol abuse	IT	tested	tests/unit/test_iterator.cpp::IteratorHelpers.AnEndlessIteratorIsStoppedByTheFuelBudget,tests/unit/test_iterator.cpp::IteratorHelpers.NextIsReadOnceAndItsAnswerIsAskedEachTime
+Iterator protocol abuse	GN	tested	test262:built-ins/GeneratorPrototype/next/from-state-executing.js,test262:built-ins/GeneratorPrototype/return/from-state-executing.js
+Iterator protocol abuse	AG	tested	tests/unit/test_builtinpause.cpp::BuiltinPauseProgram.EveryNthPollLeavesTheAnswerAlone (requests queued while running, closed by return)
+Iterator protocol abuse	O,E,M,A,TA,PR,MP,ST,WM	tested	tests/unit/test_matrix.cpp::Matrix.AnEndlessIteratorIsStoppedByTheFuelBudgetInEveryConsumer
+Iterator protocol abuse	G,F,B,S,R,P,NS,N,I,T,AF,J,WR,RX,AB,DV,D,SB,AT	n/a	consumes no guest iterator
+Recursion	A	tested	tests/unit/test_arraybuiltins.cpp::ArrayBuiltins.ArraysNestedPastTheCallDepthAreARangeError,tests/unit/test_builtinpause.cpp::BuiltinPauseDepth.ABuiltInCallingACallbackStopsAtTheDepthCap
+Recursion	J	tested	tests/unit/test_json.cpp::Json.TheCaps,tests/unit/test_json.cpp::Json.WhatIsLargeOrDeep
+Recursion	P	tested	tests/unit/test_proxy.cpp::Proxy.AChainIsBoundedByTheGuestDepthAlone
+Recursion	F	tested	tests/unit/test_function.cpp::Functions.AChainOfBindsIsOneStep
+Recursion	PR	tested	tests/unit/test_matrix.cpp::Matrix.ADeepChainOfThenablesIsRunAsJobs
+Recursion	G,O,B,S,E,R,NS,N,I,M,T,IT,GN,AG,AF,MP,ST,WM,WR,RX,AB,TA,DV,D,SB,AT	n/a	no built-in of the group walks a guest structure or re-enters itself
+Native recursion in a kernel	J	tested	tests/unit/test_jsonreader.cpp::JsonReader.TheCapOnNesting
+Native recursion in a kernel	RX	tested	tests/unit/test_regexp.cpp::RegexpLiterals.APatternDeeperThanTheFrontEndAllowsIsALimitAndNeverAFault,tests/unit/test_regexp_objects.cpp::RegExpObjects.APatternPastACapIsARangeError
+Native recursion in a kernel	I	tested	tests/unit/test_bignum.cpp::Bignum.TheCapIsMadeAndOnePastIsARangeError
+Native recursion in a kernel	G,F	tested	tests/unit/test_run.cpp::Run.TheNestingCapIsCompiledAtRunTimeOnTheSmallestSupportedStack
+Native recursion in a kernel	O,B,S,E,R,P,NS,N,M,T,A,IT,GN,AG,PR,AF,MP,ST,WM,WR,AB,TA,DV,D,SB,AT	n/a	no kernel of the group recurses over guest structure
+Fuel in a kernel	G,O,F,B,S,E,P,N,I,M,T,A,J,MP,ST,WM,WR,RX,AB,TA,DV,D,SB,AT	tested	tests/unit/test_kernels.cpp::Part/KernelRows.EachGivesAVerdictUnderATinyFuelScope,tests/unit/test_kernels.cpp::Kernels.EveryKernelHasARowAndEveryRowAKernel (gate check-kernels)
+Fuel in a kernel	R,NS,IT,GN,AG,PR,AF	n/a	no kernel-list row for the group
+Memory in a kernel	G,O,F,B,S,E,P,N,I,M,T,A,J,MP,ST,WM,WR,RX,AB,TA,DV,D,SB,AT	tested	tests/unit/test_kernels.cpp::Part/KernelRows.EachGivesAVerdictUnderASmallMemoryBudget,tests/unit/test_adversarial.cpp::AdversarialSweep.EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAnswer
+Memory in a kernel	R,NS,IT,GN,AG,PR,AF	n/a	no kernel-list row for the group
+Terminate during one long built-in	T,A,TA,J,AB,SB,MP,ST,WM,WR	tested	tests/unit/test_builtinpause.cpp::LongTextPolls.ATerminateRequestEndsItInside,tests/unit/test_builtinpause.cpp::LongWalkPolls.ATerminateRequestEndsItInside,tests/unit/test_adversarial.cpp::Adversarial.ATerminateDuringALongBuiltInStopsTheRunAndTheHeapVerifies
+Terminate during one long built-in	RX	tested	tests/unit/test_regexp_objects.cpp::RegExpRun.ASearchWithoutEndIsTerminatedFromInside
+Terminate during one long built-in	G,O,F,B,S,E,R,P,NS,N,I,M,IT,GN,AG,PR,AF,DV,D,AT	n/a	not one of the long operations the class names (repeat, join, regex, sort, stringify and the walks)
+Pause inside a built-in	O,F,E,R,P,A,IT,GN,AG,PR,AF,J,MP,ST,WM,T	tested	tests/unit/test_builtinpause.cpp::BuiltinPauseProgram.EveryNthPollLeavesTheAnswerAlone,tests/unit/test_builtinpause.cpp::BuiltinPauseTrap.RunsOnceWhereverThePauseFalls
+Pause inside a built-in	G,S,N,I,M,RX,AB,TA,DV,D,SB,AT	tested	tests/unit/test_builtinpause.cpp::BuiltinPauseProgram.EveryNthPollLeavesTheAnswerAlone
+Pause inside a built-in	B,NS,WR	n/a	no callback, conversion or long loop to pause inside
+Invalidated validity cell	G	tested	tests/unit/test_cells.cpp::GlobalCells.*
+Invalidated validity cell	O	tested	tests/unit/test_cells.cpp::ProtoCells.EachMutationAtEachPositionInvalidatesExactlyTheCellsAtAndBelowIt,tests/unit/test_builtinfast.cpp::BuiltinFast.EveryProgramEndsTheSameOnBothPaths
+Invalidated validity cell	F	tested	tests/unit/test_cells.cpp::NativeFunctions.SwappingTheEntryInvalidatesTheCellAndReportsIt
+Invalidated validity cell	T	tested	tests/unit/test_cells.cpp::StringCells.*
+Invalidated validity cell	A	tested	tests/unit/test_cells.cpp::ArrayCells.*,tests/unit/test_cells.cpp::IndexedCells.*,tests/unit/test_builtinfast.cpp::BuiltinFast.EveryProgramEndsTheSameOnBothPaths
+Invalidated validity cell	IT	tested	tests/unit/test_cells.cpp::IteratorCells.*
+Invalidated validity cell	PR	tested	tests/unit/test_cells.cpp::PromiseCells.*
+Invalidated validity cell	RX	tested	tests/unit/test_cells.cpp::RegExpCells.*,tests/unit/test_builtinfast.cpp::BuiltinFastRegExp.EndsTheSameOnBothPaths
+Invalidated validity cell	AB,TA,DV,SB	tested	tests/unit/test_cells.cpp::ViewCells.*
+Invalidated validity cell	MP,ST,WM	tested	tests/unit/test_cells.cpp::CollectionCells.*
+Invalidated validity cell	B,S,E,R,P,NS,N,I,M,GN,AG,AF,J,WR,D,AT	n/a	no fast path or cache of the group holds a validity cell
+Watched shape	J	tested	tests/unit/test_json.cpp::Json.AWatchedValueIsReadStepByStep
+Watched shape	O,F,A,MP,ST,WM,PR,TA,RX	tested	tests/unit/test_watch.cpp::ReadWatch.ScriptReadsAreToldAlikeOnTheFastAndGeneralPaths
+Watched shape	G,B,S,E,R,P,NS,N,I,M,T,IT,GN,AG,AF,WR,AB,DV,D,SB,AT	n/a	no fast path or kernel that reads guest properties
+Weak slot read raw	WM,WR	tested	Makefile::test-weak-poison over testWeak/testWeaktable/testRegistry,tools/planted/registry.txt 651 (deref-by-a-plain-load)
+Weak slot read raw	G,O,F,B,S,E,R,P,NS,N,I,M,T,A,IT,GN,AG,PR,AF,J,MP,ST,RX,AB,TA,DV,D,SB,AT	n/a	holds no weak slot
+Unbuilt work	ALL	tested	Makefile::check-stubs (tools/check-stubs.py),Makefile::check-unsupported
+Fast path against general path	O,T,M,N,G,RX	tested	tests/unit/test_builtinfast.cpp::BuiltinFast.EveryProgramEndsTheSameOnBothPaths,tests/unit/test_builtinfast.cpp::BuiltinFastRegExp.EndsTheSameOnBothPaths
+Fast path against general path	F	tested	tests/unit/test_builtinpause.cpp::BuiltinPauseProgram.EveryNthPollLeavesTheAnswerAlone
+Fast path against general path	DV	tested	tests/unit/test_dataview.cpp::DataView.EveryElementIsItsBytesInTheOrderAsked
+Fast path against general path	MP,ST,WM	tested	tests/unit/test_mapset.cpp::MapSet.TheConstructors (each case on both paths)
+Fast path against general path	TA	tested	tests/unit/test_typedarray.cpp::TypedArray.FromAnyOtherObject
+Fast path against general path	PR	tested	tests/unit/test_promise.cpp::PromiseCase.LogsWhatTheEditionSays (both paths)
+Fast path against general path	A	tested	tests/unit/test_matrix.cpp::Matrix.AnAccessorAmongTheElementsIsReadOnce
+Fast path against general path	B,S,E,R,P,NS,I,IT,GN,AG,AF,J,WR,AB,D,SB,AT	n/a	no layer-1 fast path
+Tampered intrinsics	ALL	tested	tests/unit/test_adversarial.cpp::Adversarial.WithTheReadPropertiesDeletedEveryBuiltInStillAnswers,tests/unit/test_adversarial.cpp::Adversarial.WithTheReadPropertiesReplacedByValuesOfTheWrongKindEveryBuiltInStillAnswers,tests/unit/test_matrix.cpp::Matrix.OnlyTheReadsTheEditionNamesAreObserved
+GC torture	ALL	tested	Makefile::test-torture,Makefile::test-mark-torture (every heap-making suite, tools/torture-suites.sh),Makefile::check-test262-builtins-whole (torture sample)
+Allocation failure	G,O,F,B,S,E,R,P,N,I,M,T,A,GN,AG,PR,AF,J,MP,ST,WM,WR	tested	tests/unit/test_adversarial.cpp::AdversarialSweep.EveryAllocationFailingInTurnEndsInTheLimitResultAndTheAgentStillRuns,tests/unit/test_refusals.cpp::EveryRefusal.IsAPauseOrTheEndOfTheRun
+Allocation failure	RX	tested	tests/unit/test_regexp_objects.cpp::RegExpRefusals.NeverChangeAnAnswer
+Allocation failure	AB	tested	tests/unit/test_arraybuffer.cpp::ArrayBufferBuiltins.EveryAllocationRefusedInTurnLeavesTheAnswer,tests/unit/test_arraybuffer.cpp::ArrayBufferBuiltins.RefusedBytesAreARangeErrorAndChangeNothing
+Allocation failure	TA	tested	tests/unit/test_typedarray.cpp::TypedArrayRefusals.EveryAllocationRefusedInTurnLeavesTheAnswer
+Allocation failure	SB	tested	tests/unit/test_sharedbuffer.cpp::SharedBuffers.EveryAllocationRefusedInTurnLeavesTheAnswer
+Allocation failure	AT	tested	tests/unit/test_atomics.cpp::AtomicsRefused.NeverMakesAnOperationHappenTwice,tests/unit/test_waitasync.cpp::WaitAsyncRefused.LosesNoPromise
+Allocation failure	IT,DV,D	tested	tests/unit/test_refusals.cpp::Programs/EveryRefusal.IsAPauseOrTheEndOfTheRun
+Allocation failure	NS	n/a	no function row (type and internal methods only)
+Weak references	WR	tested	tests/unit/test_weak.cpp::Registries.ACallbackMayChangeItsRegistry,tests/unit/test_weak.cpp::Registries.TheCallbacksComeInOrder,tests/unit/test_weak.cpp::Registries.WhatIsUnregisteredOrUnreachableIsNotCalled (two layouts via TORTURE_GRANULES)
+Weak references	WM	tested	tests/unit/test_weak.cpp::WeakCollections.ACollectionLeavesTheLiving
+Weak references	G,O,F,B,S,E,R,P,NS,N,I,M,T,A,IT,GN,AG,PR,AF,J,MP,ST,RX,AB,TA,DV,D,SB,AT	n/a	holds no weak target
+Shared memory	AT	tested	tests/unit/test_atomics.cpp::Atomics.NoOperationIsLostBetweenAgents,tests/unit/test_wait.cpp::WaitTest.ATerminationTakesTheAgentOutOfTheQueue,tests/unit/test_wait.cpp::WaitTest.ANotifyDuringAPauseIsKept,tests/unit/test_wait.cpp::WaitTest.AnAgentThatEndsInAnInterruptedWait (TSan: Makefile::test-tsan)
+Shared memory	SB	tested	tests/unit/test_sharedviews.cpp::SharedViews.AGrowthSeenFromAnotherAgent,tests/unit/test_sharedviews.cpp::SharedViews.TwoGrowthsAreInOneOrder
+Shared memory	TA	tested	tests/unit/test_sharedviews.cpp::WholeElements.NoReaderSeesPartOfAWrite
+Shared memory	G,O,F,B,S,E,R,P,NS,N,I,M,T,A,IT,GN,AG,PR,AF,J,MP,ST,WM,WR,RX,AB,DV,D	n/a	no operation on shared memory
+Cross-realm	A	tested	tests/unit/test_arraybuiltins.cpp::ArrayBuiltins.AnotherRealmsArrays
+Cross-realm	F,P	tested	tests/unit/test_proxy.cpp::Realm.*,test262:built-ins/Function (createRealm files)
+Cross-realm	D	tested	tests/unit/test_date.cpp::Date.AMethodAnswersForItsOwnRealm
+Cross-realm	PR	tested	tests/unit/test_promise.cpp::PromiseHost.*
+Cross-realm	RX	tested	test262:built-ins/RegExp/prototype/source/cross-realm.js,tests/unit/test_regexp_objects.cpp::RegExpRun.TheStaticsOfOneRealmAreNotAnothers
+Cross-realm	E	tested	test262:built-ins/Error/isError/errors-other-realm.js,test262:built-ins/Error/proto-from-ctor-realm.js
+Cross-realm	T	tested	test262:built-ins/String/prototype/toString/non-generic-realm.js
+Cross-realm	B,S,N,I,WM,WR,GN,AG,AF	tested	test262:built-ins/WeakSet/proto-from-ctor-realm.js,test262:built-ins/WeakRef/proto-from-ctor-realm.js,tests/unit/test_realm.cpp::Realms.TwoRealmsOfOneAgentShareAtomsAndRegisteredSymbolsByContent
+Cross-realm	G,O,R,M,IT,J,MP,ST,AB,SB,DV,TA,AT	tested	tests/unit/test_matrix.cpp::Matrix.ABuiltInOfAnotherRealmMakesAndThrowsInItsOwn
+Cross-realm	NS	n/a	creates no object and throws nothing

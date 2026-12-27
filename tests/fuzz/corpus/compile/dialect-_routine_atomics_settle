@@ -1,0 +1,6 @@
+"use strict";
+function _routine_atomics_settle(promise, how) {
+  if (%GetSlot(promise, 7, 5) === 0) {
+    %Routine("promise_resolve", promise, how);
+  }
+}

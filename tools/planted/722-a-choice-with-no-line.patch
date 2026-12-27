@@ -1,0 +1,10 @@
+--- a/documentation/implementation-defined.tsv
++++ b/documentation/implementation-defined.tsv
+@@ -65,7 +65,6 @@
+ sec-array.prototype.tolocalestring	row: `Array.prototype.toLocaleString`
+ sec-hostresizearraybuffer	row: Resizing and growing a buffer
+ sec-hostgrowsharedarraybuffer	row: Resizing and growing a buffer
+-sec-dowait	row: The extra time `Atomics.wait`
+ sec-IsHTMLDDA-internal-slot	row: `[[IsHTMLDDA]]`
+ sec-host-defined-fields-summary	none: a summary of fields stated elsewhere
+ sec-host-defined-objects-summary	none: a summary of objects stated elsewhere

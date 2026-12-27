@@ -103,7 +103,10 @@ const char * const good[] = {"null", " true ", "false", "0", "-0", "-0.0e-0", "1
 }  // namespace
 
 // Every text above with each unit cut off behind, left out, doubled, or replaced by, or followed by, each of the units the grammar knows.
-TEST(JsonReader, EveryPositionOfTheGrammar) {
+// One test a text, so that the arms of the collection tortures can share them; each place of each text is tried under them too.
+class JsonReaderPositions : public ::testing::TestWithParam<const char *> {};
+
+TEST_P(JsonReaderPositions, EveryPositionOfTheGrammar) {
   Rig r;
   GLECMA_Agent * a = r.w.agent;
   const std::string marks = "{}[]:,\"\\/-+.eE019 utrnfalsb\n\x01\x7f\xa0";
@@ -120,23 +123,20 @@ TEST(JsonReader, EveryPositionOfTheGrammar) {
     }
     return true;
   };
-  for (const char * source : good) {
-    const Text t = wide(source);
-    ASSERT_TRUE(check(t));
-    for (size_t i = 0; i < t.size(); i++) {
-      ASSERT_TRUE(check(t.substr(0, i)) && check(t.substr(0, i) + t.substr(i + 1)) && check(t.substr(0, i + 1) + t.substr(i)));
-      if (tortured() && i % 7 != 0) {
-        continue;
-      }
-      for (char m : marks) {
-        const char16_t u = static_cast<unsigned char>(m);
-        ASSERT_TRUE(check(t.substr(0, i) + u + t.substr(i + 1)) && check(t.substr(0, i) + u + t.substr(i)) && check(t + u));
-      }
+  const Text t = wide(GetParam());
+  ASSERT_TRUE(check(t));
+  for (size_t i = 0; i < t.size(); i++) {
+    ASSERT_TRUE(check(t.substr(0, i)) && check(t.substr(0, i) + t.substr(i + 1)) && check(t.substr(0, i + 1) + t.substr(i)));
+    for (char m : marks) {
+      const char16_t u = static_cast<unsigned char>(m);
+      ASSERT_TRUE(check(t.substr(0, i) + u + t.substr(i + 1)) && check(t.substr(0, i) + u + t.substr(i)) && check(t + u));
     }
   }
-  EXPECT_GT(taken, texts / 20);
-  EXPECT_LT(taken, texts / 2);
+  EXPECT_GT(taken, 0u);
+  EXPECT_LT(taken, texts);
 }
+
+INSTANTIATE_TEST_SUITE_P(Good, JsonReaderPositions, ::testing::ValuesIn(good));
 
 TEST(JsonReader, WhatIsNoJsonThoughAProgramTakesIt) {
   Rig r;

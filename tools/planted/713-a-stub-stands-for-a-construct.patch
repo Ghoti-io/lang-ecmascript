@@ -1,0 +1,11 @@
+--- a/src/compile/compile.c
++++ b/src/compile/compile.c
+@@ -2489,7 +2489,7 @@
+     return (int32_t)to;
+   }
+   default:
+-    broken(f->c, "a unary operator");
++    unbuilt(f->c, "a unary operator");
+     return 0;
+   }
+ }

@@ -63,7 +63,7 @@ extern "C" {
  *  records only that a limit unwound the run). */
 typedef enum GLECMA_EngineReason {
   GLECMA_REASON_NONE = 0,
-  GLECMA_REASON_UNSUPPORTED, ///< Work not built yet: never public, never catchable.
+  GLECMA_REASON_UNSUPPORTED, ///< import() or import.meta, which arrive with module loading: never public, never catchable.
   GLECMA_REASON_INTERNAL,    ///< A host-level refusal that is not memory.
   GLECMA_REASON_COUNT
 } GLECMA_EngineReason;
@@ -89,8 +89,6 @@ typedef struct GLECMA_InterpStats {
   uint64_t function_compiles;   ///< Functions compiled on their first call (a refused or ended attempt counts).
   uint64_t compile_polls;       ///< Polls the compiles took: zero-work runtime polls at the compile interval.
   uint64_t loop_depth_max;      ///< The most loops running at once: 1 for a run, one more per nested re-entry.
-  uint32_t unsupported_opcode;  ///< The opcode at which the last run ended with the unsupported reason; UINT32_MAX if not known.
-  uint32_t unsupported_offset;  ///< Its offset in its unit.
 } GLECMA_InterpStats;
 
 /** @brief The kinds of poll the loop takes, the index of ::GLECMA_InterpStats::polls. */

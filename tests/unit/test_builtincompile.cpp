@@ -145,11 +145,32 @@ TEST(BuiltinCompile, TheDialectRefusesWhatARoutineHasNoFrameFor) {
       "function f(a) { return %Get(\"%No.such%\"); }",              // an intrinsic not in the list
       "function f(a) { return %Throw(\"NO_SUCH_ERROR\"); }",        // an error not in the list
       "function f(a) { return %Call(...a); }",                       // a spread
+      "function f() { return %ToObject; }",                          // an intrinsic name that is not called
+      "function f(a) { return a + %ToObject; }",
+      "function f(a) { return %ToObject.length; }",
+      "function f(a) { return new %ToObject(a); }",
+      "function f(a) { %ToObject = a; }",
+      "function f(a) { %ToObject++; }",
+      "function f(a) { [%ToObject] = a; }",
+      "function f(a) { return %ToObject`x`; }",
+      "function f(a) { return %GetSlot(a, 700, 0); }",               // an id past the instruction's range
+      "function f(a) { return %HasBrand(a, -1); }",
+      "function f(a) { return %ToPrimitive(a, 9); }",
+      "function f(a) { return typeof %ToObject; }",
+      "function f(a) { return delete %ToObject; }",
   };
   for (const char * source : refused) {
+    const std::string text = std::string("\"use strict\"; ") + source;
+    // What the dialect's grammar already refuses is a parse error, and never reaches the compiler.
+    Parsed p = Parse(text, false, GLECMA_PARSE_INTERNAL_BUILTIN);
+    if (p.result != GLECMA_OK) {
+      EXPECT_EQ(p.result, GLECMA_ERR_SYNTAX) << source;
+      continue;
+    }
     Built b;
-    Build(std::string("\"use strict\"; ") + source, b);
+    Build(text, b);
     EXPECT_NE(b.result, GLECMA_OK) << source;
+    EXPECT_NE(b.result, GLECMA_ERR_INTERNAL) << source; // a refusal of the source, not a fault of the compiler
   }
 }
 

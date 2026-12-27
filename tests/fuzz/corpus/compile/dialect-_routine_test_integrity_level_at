@@ -1,0 +1,16 @@
+"use strict";
+function _routine_test_integrity_level_at(O, level, keys, from) {
+  const n = %Ordinary("ListLength", keys);
+  for (let i = from; i < n; i++) {
+    const current = %InternalMethod("GetOwnProperty", O, %Ordinary("ListGet", keys, i));
+    if (current !== undefined) {
+      if (current.configurable) {
+        return false;
+      }
+      if (level === 2 && %HasProperty(current, "value") && current.writable) {
+        return false;
+      }
+    }
+  }
+  return true;
+}

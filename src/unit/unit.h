@@ -618,6 +618,9 @@ GLECMA_INTERNAL_API const GLECMA_Position * glecma_unit_position(const GLECMA_Un
 GLECMA_INTERNAL_API const GLECMA_Handler * glecma_unit_handler(const GLECMA_Unit * unit,
     uint32_t offset);
 
+/** @brief The greatest value the FLAGS or ID operand `operand` of `opcode` may have. */
+GLECMA_INTERNAL_API int64_t glecma_unit_small_limit(uint32_t opcode, uint32_t operand);
+
 /** @brief The verifier alone, as ::glecma_unit_seal runs it. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_unit_verify(GLECMA_Unit * unit,
     const GLECMA_SealOptions * options, GLECMA_Failure * failure);

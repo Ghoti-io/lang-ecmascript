@@ -156,6 +156,10 @@ KNOWN = (
      "throws RangeError; 4@0+16 | 00254a163b072c510000000000000000 | index;", "[false,'string','not-equal']; 4@0+16 | 00254a163b072c510000000000000000 | index;",
      "waitAsync, as wait, compares the index with the length it took first (clause 25.4.3.2), as SpiderMonkey 158 and"
      " JavaScriptCore 2.54 do; V8 takes the length after the conversion"),
+    ("__p(12, 20, function (b) { return [new Int16Array(b, 4), new Int16Array(b, 2, 2)]; }, [function (a, c) { a.set(c); return a; }], true)",
+     "view 0[5706,1851,16925,13070]; 4@4+8 2@2+4 | 00254a164a163b071d420e33 | ", "view 0[5706,5706,16925,13070]; 4@4+8 2@2+4 | 00254a164a164a161d420e33 | ",
+     "set copies the source first when both are over one shared block (clause 23.2.3.26.1), as SpiderMonkey 158 and"
+     " JavaScriptCore 2.54 do; V8 13.6 copies a growable shared buffer's overlap in place"),
 )
 
 
@@ -303,7 +307,10 @@ def program(rng):
                 at = rng.choice(("0", "2", "9", "undefined"))  # not a negative one with a length that changes (KNOWN)
             return name, "%s.with(%s, %s)" % (o, at, v)
         if name == "set":
-            return name, "%s.set(%s)" % (o, ", ".join([source(), p("offset")][:rng.randrange(1, 3)]))
+            args = [source(), p("offset")][:rng.randrange(1, 3)]
+            if shared and not fixed and args[0] in names:
+                args[0] = "Array.from(%s)" % args[0]  # V8 copies an overlap of a growable shared buffer in place (KNOWN)
+            return name, "%s.set(%s)" % (o, ", ".join(args))
         if name in ("reduce", "reduceRight"):
             return name, "%s.%s(%s%s)" % (o, name, callback("v", "m, v, k, x"), rng.choice(("", ", 0")))
         answer = {"map": "v", "filter": "k % 2", "every": "k < 2", "some": "k > 2", "forEach": "1"}.get(name, "k > 1")

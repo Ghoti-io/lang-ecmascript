@@ -1,0 +1,35 @@
+"use strict";
+function builtin_object_to_string(thisv) {
+  if (thisv === undefined) {
+    return "[object Undefined]";
+  }
+  if (thisv === null) {
+    return "[object Null]";
+  }
+  const O = %ToObject(thisv);
+  let tag = "Obj																								ect";
+  if (%IsArray(O)) {
+    tag = "Array";
+  } else if (typeof O === "function") {
+    tag = "Function";
+  } else if (%HasBrand(O, 2)) {
+    tag = "Error";
+  } else if (%HasBrand(O, 4) || %GetSlot(O, 7, 25) !== undefined) {
+    tag = "Arguments";
+  } else if (%GetSlot(O, 7, 0) !== undefined) {
+    tag = "Boolean";
+  } else if (%GetSlot(O, 7, 1) !== undefined) {
+    tag = "Number";
+  } else if (%GetSlot(O, 8, 2) !== undefined) {
+    tag = "String";
+  } else if (%GetSlot(O, 7, 45) !== undefined) {
+    tag = "RegExp";
+  } else if (%GetSlot(O, 7, 47) !== undefined) {
+    tag = "Date";
+  }
+  const custom = O[%WellKnown("Symbol.toStringTag")];
+  if (typeof custom === "string") {
+    tag = custom;
+  }
+  return "[object " + tag + "]";
+}

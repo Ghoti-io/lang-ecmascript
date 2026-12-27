@@ -1282,20 +1282,27 @@ static GLECMA_KernelStatus all_take(GLECMA_KernelCall * call, GLECMA_Handle stat
       GLECMA_KernelStatus status = list_put_part(call, state, count, piece, start);
       count += status == GLECMA_KSTATUS_DONE ? 1u : 0u;
       for (uint32_t i = 1; status == GLECMA_KSTATUS_DONE && i <= groups && count < limit; i++, count++) {
-        const uint32_t * span = glecma_regexp_match_span(glecma_regexp_match_of(agent, all_word(call, state, ALL_CURSOR)));
-        if (span[2u * i] != UINT32_MAX) {
-          status = list_put_part(call, state, count, span[2u * i], span[2u * i + 1u]);
-        } else {
-          GLECMA_Handle undefined;
-          r = glecma_handle_new(agent, GLECMA_UNDEFINED, &undefined, NULL);
-          if (r == GLECMA_OK) {
-            r = list_put(call, state, count, undefined);
+        // A scope for each group: a pattern may have more groups than one scope holds handles.
+        r = glecma_scope_open(agent, NULL);
+        if (r != GLECMA_OK) {
+          status = refused(call, r);
+          break;
+        }
+          const uint32_t * span = glecma_regexp_match_span(glecma_regexp_match_of(agent, all_word(call, state, ALL_CURSOR)));
+          if (span[2u * i] != UINT32_MAX) {
+            status = list_put_part(call, state, count, span[2u * i], span[2u * i + 1u]);
+          } else {
+            GLECMA_Handle undefined;
+            r = glecma_handle_new(agent, GLECMA_UNDEFINED, &undefined, NULL);
+            if (r == GLECMA_OK) {
+              r = list_put(call, state, count, undefined);
+            }
+            status = r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);
           }
-          status = r == GLECMA_OK ? GLECMA_KSTATUS_DONE : refused(call, r);
-        }
-        if (status == GLECMA_KSTATUS_DONE && !glecma_kernel_work(call, 1u)) {
-          status = GLECMA_KSTATUS_UNWIND;
-        }
+          if (status == GLECMA_KSTATUS_DONE && !glecma_kernel_work(call, 1u)) {
+            status = GLECMA_KSTATUS_UNWIND;
+          }
+        (void)glecma_scope_close(agent);
       }
       if (status != GLECMA_KSTATUS_DONE) {
         return status;

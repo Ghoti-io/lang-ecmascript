@@ -1,0 +1,30 @@
+"use strict";
+function _routine_for_in_prepare(value) {
+  const keys = [];
+  let object = value;
+  if (value !== undefined && value !== null) {
+    object = %ToObject(value);
+    const seen = %Ordinary("Descriptor", undefined, undefined, undefined, 0);
+    let n = 0;
+    let o = object;
+    while (o !== null) {
+      const own = %OwnKeys(o);
+      const count = %Ordinary("ListLength", own);
+      for (let i = 0; i < count; i++) {
+        const k = %Ordinary("ListGet", own, i);
+        if (typeof k !== "symbol") {
+          const desc = %InternalMethod("GetOwnProperty", o, k);
+          if (desc !== undefined && %InternalMethod("GetOwnProperty", seen, k) === undefined) {
+            %InternalMethod("DefineOwnProperty", seen, k, %Ordinary("Descriptor", true, undefined, undefined, 127));
+            if (desc.enumerable) {
+              %CreateDataPropertyOrThrow(keys, n, typeof k === "number" ? "" + k : k);
+              n = n + 1;
+            }
+          }
+        }
+      }
+      o = %InternalMethod("GetPrototypeOf", o);
+    }
+  }
+  return { object: object, keys: keys, index: 0 };
+}

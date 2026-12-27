@@ -1,0 +1,15 @@
+"use strict";
+function builtin_shared_array_buffer_slice(thisv, newTarget, callee, data, args, start, end) {
+  const len = %sharedarraybuffer_get_byte_length(thisv);
+  const first = %Routine("relative_index", start, len);
+  const final = end === undefined ? len : %Routine("relative_index", end, len);
+  const newLen = final > first ? final - first : 0;
+  const C = %Routine("species_constructor", thisv, %Get("%SharedArrayBuffer%"));
+  const made = %Construct(C, [newLen], C);
+  const room = %sharedarraybuffer_get_byte_length(made);
+  if (%buffer_same(made, thisv) || room < newLen) {
+    %Throw("SHARED_BUFFER_SPECIES");
+  }
+  %arraybuffer_copy(made, 0, thisv, first, newLen, 0);
+  return made;
+}

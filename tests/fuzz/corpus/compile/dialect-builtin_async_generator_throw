@@ -1,0 +1,20 @@
+"use strict";
+function builtin_async_generator_throw(thisv, newTarget, callee, data, args, exception) {
+  const promise = %Routine("promise_create", %Get("%Promise.prototype%"));
+  const state = %coroutine_state(thisv, 2);
+  if (state === -1) {
+    %Routine("async_generator_brand_failure", promise);
+    return promise;
+  }
+  const busy = %GetSlot(thisv, 7, 22) === 1;
+  if (!busy && state !== 1) {
+    %coroutine_close(thisv);
+    %Routine("promise_settle", promise, 2, exception);
+    return promise;
+  }
+  %Routine("async_generator_enqueue", thisv, 2, exception, promise);
+  if (!busy) {
+    %Routine("async_generator_step", thisv, 2, exception);
+  }
+  return promise;
+}

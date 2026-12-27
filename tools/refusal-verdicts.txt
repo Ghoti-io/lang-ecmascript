@@ -358,7 +358,6 @@ instruction ForInPrepare	last	a frame pushed, or the engine's cursor moved, is t
 instruction ForInNext	last	a frame pushed, or the engine's cursor moved, is the last act
 instruction InitialYield	last	the switch of frames is the last act
 instruction Yield	last	the switch of frames is the last act
-instruction YieldDelegate	last	the switch of frames is the last act
 instruction Await	last	the switch of frames is the last act
 instruction GeneratorReturn	last	the switch of frames is the last act
 instruction Debugger	pure	registers only, or one result
@@ -392,7 +391,6 @@ instruction IntrinsicWellKnown	pure	registers only, or one result
 instruction IntrinsicInternalMethod	see	the internal operations below
 instruction IntrinsicOrdinary	see	the internal operations below
 instruction IntrinsicRoutine	ends	the frame is replaced or pushed as the last act; as for Call once a native has been entered
-instruction IntrinsicUnsupported	pure	not built: the run ends as unsupported
 instruction CheckGlobalBinding	pure	registers only, or one result
 instruction DerivedReturn	last	one environment made, or one binding written, last
 instruction CheckHeritage	fresh	the object is the step's own

@@ -1,0 +1,15 @@
+"use strict";
+function builtin_string_match(thisv, newTarget, callee, data, args, regexp) {
+  if (thisv === undefined || thisv === null) {
+    %ToObject(thisv);
+  }
+  if (regexp !== null && (typeof regexp === "object" || typeof regexp === "function")) {
+    const method = data === 0 ? %GetMethod(regexp, %WellKnown("Symbol.match")) : %GetMethod(regexp, %WellKnown("Symbol.search"));
+    if (method !== undefined) {
+      return %Call(method, regexp, thisv);
+    }
+  }
+  const S = `${thisv}`;
+  const rx = %Routine("regexp_create", regexp, undefined);
+  return %Call(data === 0 ? rx[%WellKnown("Symbol.match")] : rx[%WellKnown("Symbol.search")], rx, S);
+}

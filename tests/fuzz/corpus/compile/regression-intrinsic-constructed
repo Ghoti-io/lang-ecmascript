@@ -1,0 +1,11 @@
+"use strict";
+function _routine_to_string(a) {
+  if (typeof a === "bigint") {
+    return %bigint_to_string(a, 10, undefined);
+  }
+  const x = %ToPrimitive(a, 4);
+  if (typeof x === "bigint") {
+    return %bigint_to_string(x, 10, undefined);
+  }
+  return "" + x;
+}

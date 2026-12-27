@@ -1,0 +1,30 @@
+"use strict";
+function _routine_to_primitive(input, hint) {
+  const exotic = %GetMethod(input, %WellKnown("Symbol.toPrimitive"));
+  if (exotic !== undefined) {
+    const name = hint === 0 ? "default" : hint === 1 ? "number" : "string";
+    const result = %Call(exotic, input, name);
+    if (result === null || (typeof result !== "object" && typeof result !== "function")) {
+      return result;
+    }
+    %Throw("CANNOT_CONVERT_TO_PRIMITIVE");
+  }
+  // OrdinaryToPrimitive (clause 7.1.1.1)
+  const first = hint === 2 ? "toString" : "valueOf";
+  const second = hint === 2 ? "valueOf" : "toString";
+  const a = input[first];
+  if (typeof a === "function") {
+    const result = %Call(a, input);
+    if (result === null || (typeof result !== "object" && typeof result !== "function")) {
+      return result;
+    }
+  }
+  const b = input[second];
+  if (typeof b === "function") {
+    const result = %Call(b, input);
+    if (result === null || (typeof result !== "object" && typeof result !== "function")) {
+      return result;
+    }
+  }
+  %Throw("CANNOT_CONVERT_TO_PRIMITIVE");
+}

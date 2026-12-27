@@ -1,0 +1,5 @@
+"use strict";
+function builtin_bigint_as_int_n(thisv, newTarget, callee, data, args, bits, bigint) {
+  const width = %Routine("to_index", bits);
+  return %bigint_as_int_n(width, %Routine("to_bigint", bigint));
+}

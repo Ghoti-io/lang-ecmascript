@@ -1,0 +1,12 @@
+"use strict";
+function _routine_typed_array_sort_into(target, source, len, comparator) {
+  const items = [];
+  for (let k = 0; k < len; k++) {
+    %CreateDataPropertyOrThrow(items, k, source[k]);
+  }
+  %Routine("merge_sort", items, len, comparator);
+  for (let k = 0; k < len; k++) {
+    target[k] = items[k];
+  }
+  return target;
+}

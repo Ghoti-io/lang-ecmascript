@@ -1,0 +1,11 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -2535,7 +2535,7 @@
+ 
+ /* A step the compiler and the built-in image never make: the library's own invariant failed. */
+ static Flow invariant_failed(Run * r) {
+-  return engine_limit(r, GLECMA_REASON_INTERNAL);
++  return engine_limit(r, GLECMA_REASON_UNSUPPORTED);
+ }
+ 
+ static GLECMA_Value number_binary(uint32_t opcode, double x, double y);

@@ -33,22 +33,30 @@ static GLECMA_Result template_list(Run * r, const GLECMA_UString * strings, cons
   GLECMA_Agent * agent = r->agent;
   GLECMA_Result s = glecma_array_create(agent, 0, proto, out, NULL);
   for (uint32_t i = 0; s == GLECMA_OK && i < count; i++) {
-    GLECMA_Handle h = GLECMA_NO_HANDLE;
-    if (present == NULL || present[i] != 0) {
-      s = glecma_string_from_utf16(agent, strings[i].units, strings[i].length, &h, NULL);
-    } else {
-      s = glecma_handle_new(agent, GLECMA_UNDEFINED, &h, NULL);
+    // A scope for each: the list may be longer than one scope holds handles.
+    s = glecma_scope_open(agent, NULL);
+    if (s != GLECMA_OK) {
+      break;
     }
-    GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
-    if (s == GLECMA_OK) {
-      s = glecma_outcome_prepare(agent, &o, NULL);
-    }
-    if (s == GLECMA_OK) {
-      s = glecma_array_append(agent, *out, h, false, &o, NULL);
-    }
-    if (s == GLECMA_OK && o.completion != GLECMA_DONE) {
-      s = GLECMA_ERR_INTERNAL;
-    }
+    do {
+      GLECMA_Handle h = GLECMA_NO_HANDLE;
+      if (present == NULL || present[i] != 0) {
+        s = glecma_string_from_utf16(agent, strings[i].units, strings[i].length, &h, NULL);
+      } else {
+        s = glecma_handle_new(agent, GLECMA_UNDEFINED, &h, NULL);
+      }
+      GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+      if (s == GLECMA_OK) {
+        s = glecma_outcome_prepare(agent, &o, NULL);
+      }
+      if (s == GLECMA_OK) {
+        s = glecma_array_append(agent, *out, h, false, &o, NULL);
+      }
+      if (s == GLECMA_OK && o.completion != GLECMA_DONE) {
+        s = GLECMA_ERR_INTERNAL;
+      }
+    } while (0);
+    (void)glecma_scope_close(agent);
   }
   return s;
 }

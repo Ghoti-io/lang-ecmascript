@@ -1,0 +1,16 @@
+"use strict";
+function builtin_object_set_proto(thisv, newTarget, callee, data, args, proto) {
+  if (thisv === undefined || thisv === null) {
+    %ToObject(thisv);
+  }
+  if (proto !== null && typeof proto !== "object" && typeof proto !== "function") {
+    return undefined;
+  }
+  if (typeof thisv !== "object" && typeof thisv !== "function") {
+    return undefined;
+  }
+  if (!%InternalMethod("SetPrototypeOf", thisv, proto)) {
+    %Throw("PROTOTYPE_SET_FAILED");
+  }
+  return undefined;
+}

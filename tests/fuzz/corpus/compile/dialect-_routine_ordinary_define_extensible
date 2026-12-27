@@ -1,0 +1,5 @@
+"use strict";
+function _routine_ordinary_define_extensible(O, P, Desc, Current) {
+  const extensible = %InternalMethod("IsExtensible", O);
+  return %Ordinary("ValidateAndApply", O, P, extensible, Desc, Current);
+}

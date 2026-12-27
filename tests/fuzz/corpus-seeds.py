@@ -21,6 +21,12 @@ import argparse
 import importlib.util
 import os
 import random
+import sys
+
+# The harnesses whose inputs no text of the corpus makes: they start from the committed seeds alone.
+COMMITTED_ONLY = ("unit", "regexp", "date", "json", "callseq")
+# The harnesses this file makes seeds for.
+MADE = ("parser", "goals", "tokenizer", "source", "alloc", "object", "compile")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("corpus", os.path.join(HERE, "..", "..", "tools", "corpus", "corpus.py"))
@@ -30,6 +36,8 @@ spec.loader.exec_module(corpus)
 
 def headers(harness, module, rng):
     """The bytes a harness reads before the text, for a Script (or a Module)."""
+    if harness == "compile":
+        return bytes([rng.choice([0x00, 0x00, 0x10, 0x02])])
     if harness == "parser":
         return bytes([rng.choice([0x00, 0x00, 0x02, 0x10])])
     if harness == "goals":
@@ -44,6 +52,14 @@ def headers(harness, module, rng):
 
 
 def main():
+    if sys.argv[1:2] == ["--known"]:
+        # Every harness there is has seeds made here or is said to start from the committed ones: a campaign of one
+        # that is neither would stop before it began.
+        unknown = [name for name in sys.argv[2:] if name not in COMMITTED_ONLY + MADE]
+        if unknown or not sys.argv[2:]:
+            raise SystemExit("corpus-seeds: no word on the seeds of: %s" % (" ".join(unknown) or "(no harness named)"))
+        print("corpus-seeds: %d harnesses, each with its seeds' source" % len(sys.argv[2:]))
+        return
     parser = argparse.ArgumentParser()
     parser.add_argument("harness")
     parser.add_argument("out")
@@ -53,7 +69,7 @@ def main():
     args = parser.parse_args()
     rng = random.Random(262)
     os.makedirs(args.out, exist_ok=True)
-    if args.harness in ("unit", "regexp", "date"):
+    if args.harness in COMMITTED_ONLY:
         print("corpus-seeds: none for %s, which starts from the committed seeds" % args.harness)
         return
     if args.harness == "object":

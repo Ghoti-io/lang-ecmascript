@@ -1,0 +1,1 @@
+a: for (const x of [1, 2]) { switch (x) { case 1: continue a; default: break a; } } try { throw 1; } catch { } finally { }

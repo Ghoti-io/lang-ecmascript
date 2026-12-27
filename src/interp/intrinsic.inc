@@ -137,7 +137,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       bool populated = false;
       s = glecma_realm_intrinsic(agent, realm, (GLECMA_Intrinsic)in->operands[1], &value, &populated, NULL);
       if (s == GLECMA_OK && !populated) {
-        return decline(r); // a built-in a later milestone fills: the dialect names it before it exists
+        return broken_step(r); // every intrinsic the dialect names is filled when the realm is made
       }
     } else if (s == GLECMA_OK && op == GLECMA_OP_IntrinsicFunctionRealm) {
       // GetFunctionRealm (clause 7.3.24).
@@ -262,9 +262,6 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
       s = glecma_handle_new(agent, v, &value, NULL);
       if (s == GLECMA_OK && !glecma_value_is_object(v)) {
         s = glecma_to_object_value(agent, value, &value, NULL);
-        if (s == GLECMA_ERR_UNSUPPORTED) {
-          return decline(r); // a String's wrapper
-        }
       }
     }
     break;
@@ -356,10 +353,6 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     if (s == GLECMA_OK && !glecma_value_is_object(ov)) {
       primitive = h1;
       s = glecma_to_object_value(agent, primitive, &h1, NULL);
-      if (s == GLECMA_ERR_UNSUPPORTED) {
-        (void)glecma_scope_close(agent);
-        return unsupported(r); // a String's wrapper
-      }
     }
     if (s == GLECMA_OK) {
       s = glecma_fast_to_property_key(agent, SLOT(r, k), &key, &st, NULL);
@@ -582,7 +575,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   default:
     (void)h3;
     (void)glecma_scope_close(agent);
-    return unsupported(r);
+    return invariant_failed(r);
   }
   if (s != GLECMA_OK && p == P_DONE) {
     result = s;

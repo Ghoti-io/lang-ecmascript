@@ -924,55 +924,64 @@ GLECMA_Result glecma_op_set_integrity_level_from(GLECMA_Agent * agent, GLECMA_Ha
   r = glecma_handle_new(agent, GLECMA_UNDEFINED, &key, failure);
   GLECMA_Value lv = glecma_number_from_int32((int32_t)level);
   bool finished = true;
-  for (uint32_t i = index; r == GLECMA_OK && i < n; i++, step = GLECMA_INTEGRITY_STEP_READ) {
-    GLECMA_Value k = GLECMA_UNDEFINED;
-    (void)glecma_slots_get(agent, keys, i, &k);
-    (void)glecma_handle_set(agent, key, k);
-    GLECMA_Handle hs[5] = {object, GLECMA_NO_HANDLE, keys, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
-    GLECMA_Value is[5] = {GLECMA_UNDEFINED, lv, GLECMA_UNDEFINED, glecma_number_from_int32((int32_t)i),
-        GLECMA_UNDEFINED};
-    GLECMA_PropertyDescriptor d = {GLECMA_DESC_CONFIGURABLE, false, false, false, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE,
-        GLECMA_NO_HANDLE};
-    if (level == GLECMA_INTEGRITY_FROZEN) {
-      if (step == GLECMA_INTEGRITY_STEP_READ) {
-        // Step 5.b.i: currentDesc.
-        GLECMA_Outcome sub = sub_outcome();
-        GLECMA_PropertyDescriptor current = {0, false, false, false, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE,
-            GLECMA_NO_HANDLE};
-        r = glecma_obj_get_own_property(agent, object, key, &current, &sub, failure);
-        if (r == GLECMA_OK && sub.completion != GLECMA_DONE) {
-          is[4] = glecma_number_from_int32((int32_t)GLECMA_INTEGRITY_STEP_READ);
-          r = pass_up(agent, &sub, out, GLECMA_ROUTINE_SET_INTEGRITY_LEVEL_AT, 5, hs, is, failure);
-          finished = false;
-          break;
-        }
-        if (r != GLECMA_OK || !sub.boolean) {
-          continue;
-        }
-        step = glecma_desc_is_accessor(&current) ? GLECMA_INTEGRITY_STEP_ACCESSOR : GLECMA_INTEGRITY_STEP_DATA;
-      }
-      if (step == GLECMA_INTEGRITY_STEP_DATA) {
-        d.fields |= GLECMA_DESC_WRITABLE;
-      }
-    }
-    // Steps 4.a and 5.b.ii.3: DefinePropertyOrThrow.
-    GLECMA_Outcome sub = sub_outcome();
-    r = glecma_obj_define_own_property(agent, object, key, &d, &sub, failure);
+  for (uint32_t i = index; r == GLECMA_OK && finished && i < n; i++, step = GLECMA_INTEGRITY_STEP_READ) {
+    // A scope for each key: an object may have more keys than one scope holds handles. What a step passes up is
+    // held by the outcome, not by a handle.
+    r = glecma_scope_open(agent, failure);
     if (r != GLECMA_OK) {
       break;
     }
-    if (sub.completion == GLECMA_DONE && !sub.boolean) {
-      r = glecma_throw_code(agent, out, GLECMA_ERROR_CODE_CANNOT_REDEFINE_PROPERTY, NULL, failure);
-      finished = false;
-      break;
-    }
-    if (sub.completion != GLECMA_DONE) {
-      is[4] = glecma_number_from_int32(
-          (int32_t)(level == GLECMA_INTEGRITY_FROZEN ? step : GLECMA_INTEGRITY_STEP_READ));
-      r = pass_up(agent, &sub, out, GLECMA_ROUTINE_SET_INTEGRITY_LEVEL_AT, 5, hs, is, failure);
-      finished = false;
-      break;
-    }
+    do {
+      GLECMA_Value k = GLECMA_UNDEFINED;
+      (void)glecma_slots_get(agent, keys, i, &k);
+      (void)glecma_handle_set(agent, key, k);
+      GLECMA_Handle hs[5] = {object, GLECMA_NO_HANDLE, keys, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+      GLECMA_Value is[5] = {GLECMA_UNDEFINED, lv, GLECMA_UNDEFINED, glecma_number_from_int32((int32_t)i),
+          GLECMA_UNDEFINED};
+      GLECMA_PropertyDescriptor d = {GLECMA_DESC_CONFIGURABLE, false, false, false, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE,
+          GLECMA_NO_HANDLE};
+      if (level == GLECMA_INTEGRITY_FROZEN) {
+        if (step == GLECMA_INTEGRITY_STEP_READ) {
+          // Step 5.b.i: currentDesc.
+          GLECMA_Outcome sub = sub_outcome();
+          GLECMA_PropertyDescriptor current = {0, false, false, false, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE,
+              GLECMA_NO_HANDLE};
+          r = glecma_obj_get_own_property(agent, object, key, &current, &sub, failure);
+          if (r == GLECMA_OK && sub.completion != GLECMA_DONE) {
+            is[4] = glecma_number_from_int32((int32_t)GLECMA_INTEGRITY_STEP_READ);
+            r = pass_up(agent, &sub, out, GLECMA_ROUTINE_SET_INTEGRITY_LEVEL_AT, 5, hs, is, failure);
+            finished = false;
+            break;
+          }
+          if (r != GLECMA_OK || !sub.boolean) {
+            continue;
+          }
+          step = glecma_desc_is_accessor(&current) ? GLECMA_INTEGRITY_STEP_ACCESSOR : GLECMA_INTEGRITY_STEP_DATA;
+        }
+        if (step == GLECMA_INTEGRITY_STEP_DATA) {
+          d.fields |= GLECMA_DESC_WRITABLE;
+        }
+      }
+      // Steps 4.a and 5.b.ii.3: DefinePropertyOrThrow.
+      GLECMA_Outcome sub = sub_outcome();
+      r = glecma_obj_define_own_property(agent, object, key, &d, &sub, failure);
+      if (r != GLECMA_OK) {
+        break;
+      }
+      if (sub.completion == GLECMA_DONE && !sub.boolean) {
+        r = glecma_throw_code(agent, out, GLECMA_ERROR_CODE_CANNOT_REDEFINE_PROPERTY, NULL, failure);
+        finished = false;
+        break;
+      }
+      if (sub.completion != GLECMA_DONE) {
+        is[4] = glecma_number_from_int32(
+            (int32_t)(level == GLECMA_INTEGRITY_FROZEN ? step : GLECMA_INTEGRITY_STEP_READ));
+        r = pass_up(agent, &sub, out, GLECMA_ROUTINE_SET_INTEGRITY_LEVEL_AT, 5, hs, is, failure);
+        finished = false;
+        break;
+      }
+    } while (0);
+    (void)glecma_scope_close(agent);
   }
   if (r == GLECMA_OK && finished) {
     r = glecma_done_boolean(out, true, failure); // step 6
@@ -1035,29 +1044,38 @@ GLECMA_Result glecma_op_test_integrity_level_from(GLECMA_Agent * agent, GLECMA_H
   GLECMA_Handle key;
   r = glecma_handle_new(agent, GLECMA_UNDEFINED, &key, failure);
   bool answer = true, finished = true;
-  for (uint32_t i = index; r == GLECMA_OK && i < n; i++) {
-    GLECMA_Value k = GLECMA_UNDEFINED;
-    (void)glecma_slots_get(agent, keys, i, &k);
-    (void)glecma_handle_set(agent, key, k);
-    GLECMA_Outcome sub = sub_outcome();
-    GLECMA_PropertyDescriptor current = {0, false, false, false, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
-    r = glecma_obj_get_own_property(agent, object, key, &current, &sub, failure); // step 4.a
+  for (uint32_t i = index; r == GLECMA_OK && finished && answer && i < n; i++) {
+    // A scope for each key: an object may have more keys than one scope holds handles. What a step passes up is
+    // held by the outcome, not by a handle.
+    r = glecma_scope_open(agent, failure);
     if (r != GLECMA_OK) {
       break;
     }
-    if (sub.completion != GLECMA_DONE) {
-      GLECMA_Handle hs[4] = {object, GLECMA_NO_HANDLE, keys, GLECMA_NO_HANDLE};
-      GLECMA_Value is[4] = {GLECMA_UNDEFINED, glecma_number_from_int32((int32_t)level),
-          GLECMA_UNDEFINED, glecma_number_from_int32((int32_t)i)};
-      r = pass_up(agent, &sub, out, GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_AT, 4, hs, is, failure);
-      finished = false;
-      break;
-    }
-    if (sub.boolean && (current.configurable || (level == GLECMA_INTEGRITY_FROZEN &&
-                                                  glecma_desc_is_data(&current) && current.writable))) {
-      answer = false; // steps 4.b.i and 4.b.ii
-      break;
-    }
+    do {
+      GLECMA_Value k = GLECMA_UNDEFINED;
+      (void)glecma_slots_get(agent, keys, i, &k);
+      (void)glecma_handle_set(agent, key, k);
+      GLECMA_Outcome sub = sub_outcome();
+      GLECMA_PropertyDescriptor current = {0, false, false, false, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE};
+      r = glecma_obj_get_own_property(agent, object, key, &current, &sub, failure); // step 4.a
+      if (r != GLECMA_OK) {
+        break;
+      }
+      if (sub.completion != GLECMA_DONE) {
+        GLECMA_Handle hs[4] = {object, GLECMA_NO_HANDLE, keys, GLECMA_NO_HANDLE};
+        GLECMA_Value is[4] = {GLECMA_UNDEFINED, glecma_number_from_int32((int32_t)level),
+            GLECMA_UNDEFINED, glecma_number_from_int32((int32_t)i)};
+        r = pass_up(agent, &sub, out, GLECMA_ROUTINE_TEST_INTEGRITY_LEVEL_AT, 4, hs, is, failure);
+        finished = false;
+        break;
+      }
+      if (sub.boolean && (current.configurable || (level == GLECMA_INTEGRITY_FROZEN &&
+                                                    glecma_desc_is_data(&current) && current.writable))) {
+        answer = false; // steps 4.b.i and 4.b.ii
+        break;
+      }
+    } while (0);
+    (void)glecma_scope_close(agent);
   }
   if (r == GLECMA_OK && finished) {
     r = glecma_done_boolean(out, answer, failure);

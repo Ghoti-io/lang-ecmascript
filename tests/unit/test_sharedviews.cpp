@@ -194,7 +194,8 @@ TEST_P(WholeElements, NoReaderSeesPartOfAWrite) {
     // Everything it copies starts as zeros, and so may the first copy be.
     EXPECT_EQ(Eval(w, prelude + "var both = 0, bad = 0, zero = low - low, private = new K(n), D = new DataView(S), big = typeof low === 'bigint';"
         " function look(p) { var l = 0, h = 0, i, e; for (i = 0; i < p.length; i++) { e = p[i]; if (e === low) l++; else if (e === high) h++; else if (e !== zero) bad++; } if (l && h) both++; }"
-        " for (var r = 0; (r < " + std::to_string(rounds) + " || both === 0) && r < 100000; r++) { private.set(a); look(private); look(a.slice()); look(new K(a)); look(a.toSorted()); look(a);"
+        " for (var r = 0; (r < " + std::to_string(rounds) + " || both === 0) && r < 100000; r++) { private.set(a); look(private); look(a.slice()); look(new K(a)); look(a.toSorted()); look(a.toReversed()); look(a.with(0, a[0])); look(a);" +
+        (tortured() ? "" : " a.join().split(',').forEach(function (t) { if (t !== String(low) && t !== String(high) && t !== '0') bad++; });") +
         " if (!big) look(new Float64Array(a)); } c[0] = 1; both > 0 && bad === 0 ? 'whole' : both + ' with both, bad ' + bad;"), "whole");
   });
 }

@@ -412,13 +412,19 @@ GLECMA_Result glecma_namespace_create(GLECMA_Agent * agent, uint32_t resolver, G
     r = glecma_slots_new(agent, count, &list, failure);
   }
   for (uint32_t i = 0; r == GLECMA_OK && i < count; i++) {
+    // A scope for each: a module may export more names than one scope holds handles.
     GLECMA_Handle key;
+    r = glecma_scope_open(agent, failure);
+    if (r != GLECMA_OK) {
+      break;
+    }
     r = glecma_key_from_string(agent, names[order[i]], &key, failure);
     if (r == GLECMA_OK) {
       GLECMA_Value k = GLECMA_UNDEFINED;
       (void)glecma_handle_get(agent, key, &k);
       r = glecma_slots_set(agent, list, i, k);
     }
+    (void)glecma_scope_close(agent);
   }
   free(order);
   if (r == GLECMA_OK) {

@@ -1,0 +1,13 @@
+"use strict";
+function builtin_array_copy_within(thisv, newTarget, callee, data, args, target, start, end) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const to = %Routine("relative_index", target, len);
+  const from = %Routine("relative_index", start, len);
+  const final = end === undefined ? len : %Routine("relative_index", end, len);
+  const count = final - from < len - to ? final - from : len - to;
+  if (count > 0) {
+    %Routine("array_move", O, from, to, count, from < to && to < from + count);
+  }
+  return O;
+}

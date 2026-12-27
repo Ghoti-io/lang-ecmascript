@@ -70,7 +70,7 @@ GLECMA_Result glecma_to_object_value(GLECMA_Agent * agent, GLECMA_Handle value, 
       GLECMA_Value pv = GLECMA_UNDEFINED;
       (void)glecma_handle_get(agent, proto, &pv);
       if (!glecma_value_is_object(pv)) {
-        return GLECMA_ERR_UNSUPPORTED; // the prototype is not built in this realm
+        return GLECMA_ERR_INTERNAL; // a realm has every intrinsic
       }
       r = glecma_string_object_create(agent, value, proto, &object, failure);
     }
@@ -79,7 +79,7 @@ GLECMA_Result glecma_to_object_value(GLECMA_Agent * agent, GLECMA_Handle value, 
     }
     return r;
   } else {
-    return GLECMA_ERR_UNSUPPORTED; // a value of no wrapper kind
+    return GLECMA_ERR_INTERNAL; // a value of no wrapper kind: the callers ask for a primitive
   }
   GLECMA_Handle realm, proto, object;
   GLECMA_Result r = glecma_realm_current(agent, &realm, failure);
@@ -90,7 +90,7 @@ GLECMA_Result glecma_to_object_value(GLECMA_Agent * agent, GLECMA_Handle value, 
     GLECMA_Value pv = GLECMA_UNDEFINED;
     (void)glecma_handle_get(agent, proto, &pv);
     if (!glecma_value_is_object(pv)) {
-      return GLECMA_ERR_UNSUPPORTED; // the wrapper's prototype is not built in this realm
+      return GLECMA_ERR_INTERNAL; // a realm has every intrinsic
     }
     r = glecma_object_new(agent, GLECMA_OBJECT_TYPE_ORDINARY, proto, &object, failure);
   }

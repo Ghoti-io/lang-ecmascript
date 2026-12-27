@@ -1,0 +1,7 @@
+"use strict";
+function builtin_uint8_array_to_base64(thisv, newTarget, callee, data, args, options) {
+  %Routine("uint8_array_validate", thisv);
+  const url = %Routine("base64_url", options);
+  const omit = options === undefined ? false : !!options.omitPadding;
+  return %uint8array_to_base64(thisv, url, omit, undefined);
+}

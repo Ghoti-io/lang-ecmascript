@@ -1,0 +1,19 @@
+"use strict";
+function builtin_array_unshift(thisv, newTarget, callee, data, args) {
+  const O = %ToObject(thisv);
+  const len = %ToLength(O.length);
+  const argCount = %Ordinary("ListLength", args);
+  if (argCount > 0) {
+    if (len + argCount > 9007199254740991) {
+      %Throw("LENGTH_OVERFLOW");
+    }
+    %Routine("array_move", O, 0, argCount, len, true);
+    let j = 0;
+    while (j < argCount) {
+      O[j] = %Ordinary("ListGet", args, j);
+      j = j + 1;
+    }
+  }
+  O.length = len + argCount;
+  return len + argCount;
+}

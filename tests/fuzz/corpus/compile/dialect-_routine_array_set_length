@@ -1,0 +1,22 @@
+"use strict";
+function _routine_array_set_length(A, Desc) {
+  const value = Desc.value;
+  const newLen = value >>> 0;
+  const numberLen = +value;
+  if (newLen !== numberLen) {
+    %Throw("INVALID_ARRAY_LENGTH");
+  }
+  const d = {};
+  %InternalMethod("SetPrototypeOf", d, null);
+  %CreateDataPropertyOrThrow(d, "value", newLen);
+  if (%HasProperty(Desc, "writable")) {
+    %CreateDataPropertyOrThrow(d, "writable", Desc.writable);
+  }
+  if (%HasProperty(Desc, "enumerable")) {
+    %CreateDataPropertyOrThrow(d, "enumerable", Desc.enumerable);
+  }
+  if (%HasProperty(Desc, "configurable")) {
+    %CreateDataPropertyOrThrow(d, "configurable", Desc.configurable);
+  }
+  return %InternalMethod("DefineOwnProperty", A, "length", d);
+}

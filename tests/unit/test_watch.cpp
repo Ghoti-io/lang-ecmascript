@@ -25,6 +25,7 @@
 // [[GetOwnProperty]] for a read.
 
 #include "../driver.h"
+#include "../script_machine.h"
 
 #include "object/elements.h"
 #include "object/object_internal.h"
@@ -267,6 +268,38 @@ TEST(ReadWatch, OncePerReadRouteAndNeverForAWrite) {
   EXPECT_TRUE(d.del(o, x).b);
   EXPECT_TRUE(watcher.take().empty()) << "a delete is no read";
   EXPECT_EQ(glecma_watch_count(a), 1u) << "the read watch ended with its property";
+}
+
+// A script's reads of a watched property, an element, what a Proxy reads of its target and a regular expression's
+// lastIndex, plain and through built-ins that have a fast path over a dense array or an unchanged intrinsic, are told
+// alike with the fast paths on and off: a watch ends the shape a fast path reads by.
+TEST(ReadWatch, ScriptReadsAreToldAlikeOnTheFastAndGeneralPaths) {
+  std::vector<std::vector<GLECMA_Value>> told;
+  for (bool general : {false, true}) {
+    glecma_test::Machine m;
+    GLECMA_Agent * a = m.w.agent;
+    glecma_agent_set_slow_paths_only(a, general);
+    Scope scope(a);
+    EXPECT_EQ(glecma_test::Eval(m, "var o = {a: 1}, x = [2, 3], t = [4], p = new Proxy(t, {}), re = /a/g;"
+        " function run() { var s = 0; for (var i = 0; i < 2; i++) { s += o.a + x[0] + p[0]; s += x.indexOf(2) + +x.includes(2);"
+        " x.join(); re.test('a'); re.lastIndex = 0; } return s; } run();"), "16");
+    GLECMA_Handle global = GLECMA_NO_HANDLE;
+    ASSERT_EQ(glecma_realm_global_object(a, m.realm, &global, nullptr), GLECMA_OK);
+    Watcher watcher;
+    watcher.install(a);
+    for (const auto & [name, key] : {std::pair<const char *, const char *>{"o", "a"}, {"x", "0"}, {"t", "0"}, {"re", "lastIndex"}}) {
+      const GLECMA_Handle object = hold(a, get_value(a, global, name_key(a, name)));
+      ASSERT_TRUE(watch(a, object, name_key(a, key), GLECMA_WATCH_READ)) << name;
+    }
+    EXPECT_EQ(glecma_test::Eval(m, "run();"), "16");
+    std::vector<GLECMA_Value> values;
+    for (const Seen & seen : watcher.take()) {
+      values.push_back(seen.before);
+    }
+    EXPECT_GE(values.size(), 14u) << general;
+    told.push_back(values);
+  }
+  EXPECT_EQ(told[0], told[1]);
 }
 
 // A type whose [[IsExtensible]] is its own but whose [[GetOwnProperty]] is

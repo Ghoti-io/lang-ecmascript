@@ -1,16 +1,9 @@
 # Design
 
-**Status:** Design, with the scaffolding, source text and tokenizer built. The
-library registers an ECMAScript engine with a runtime-core context, reports
-its version and target edition, takes source text (a validated, owned copy
-with exact locations, under a size cap) and reads it into tokens by the
-whole lexical grammar, and parses it into a checked tree. The object model's
-first layer is built: the value word, the agent attached to the context's
-heap with its one root source, handle scopes, the engine options and the
-first heap type, under both torture gates. It does not run script.
-Everything below the "What exists" section that is not marked built
-describes intended work, and each part moves into "What exists" in the commit
-that builds it.
+**Status:** the language of the 17th edition and its built-in objects run inside the library: source text, the
+tokenizer, the parser, the compiler and the interpreter over the collected heap. Modules are parsed and not yet loaded
+or linked, and there is no public interface that runs a script, so the only public surface is the parser and the engine's
+registration with a context. There is no compiled code (JIT) and no `Intl`.
 
 `lang-ecmascript` is an ECMAScript (JavaScript) engine for embedding: a
 library that a host program links to run script under budgets it sets. It
@@ -262,29 +255,15 @@ by hand, opcode by opcode, and the fuel the run charged must be the catalog's
 cost of exactly that path, however the run is cut. A native call adds one fixed
 unit through the charge-and-poll wrapper, which core counts.
 
-**A finish that allocates** must, when the first one exists (story 3a on),
-re-push a step-finish record carrying the delivered value before taking the
-allocation poll, or a retry would lose the value. No finish in the built subset
-allocates (story 3b read every case of `finish_at` again; see "Compiling a
-function on its first call"), so nothing tests it yet.
+**A finish that allocates** would have to re-push a step-finish record carrying the delivered value before taking the
+allocation poll, or a retry would lose the value. No finish allocates (see "Compiling a function on its first call").
 
-**Opcodes after this story.** Conversions and `[[Construct]]` belong to
-story 3 (and classes to 6); finally and the completion semantics of try to
-story 4; iterator closing in for-of to story 5; builtins, kernels and the
-routine table to 3a; compile-on-first-call to 3b; the break and step polls to
-story 9; proxy traps to M4 story 3.
+**What is not built.** `import()` and `import.meta`, which arrive with module loading. A run that reaches one ends with a
+limit unwind whose engine reason is `GLECMA_REASON_UNSUPPORTED`; it is never public and never catchable, and
+`check-stubs` holds the reason to those two.
 
-**Not yet built** (the places a later story fills): conversions and the
-non-number operand cases of the arithmetic and comparison instructions,
-`[[Construct]]`, finally and iterator-close handlers, scopes of the descriptor,
-the break and step polls (story 9), functions that are not yet compiled, and
-the remaining instructions. A run that reaches one ends with a limit unwind
-whose engine reason is `GLECMA_REASON_UNSUPPORTED`; it is never public and
-never catchable.
-
-**The anonymous-code placeholder** is `<anonymous>`: the descriptor's
-function-name callback answers it for every frame until the compiler story
-gives a unit a name.
+**The anonymous-code placeholder** is `<anonymous>`: the descriptor's function-name callback answers it for every
+frame, because a unit carries no name.
 
 ### The value-level paths
 
@@ -1756,6 +1735,21 @@ of the hostile values, each result replacing its receiver. `make fuzz-replay` ru
 
 The kernels' own adversarial rows are `tests/data-kernels.tsv`, checked by `make check-kernels`: a story that adds a
 kernel adds its row there. The built-ins built so far add no kernel.
+
+### The second oracle
+
+Where the pinned V8 is wrong, or a choice is the implementation's, or V8 lacks a built-in, behavior is checked against
+two more engines: **SpiderMonkey 158.0.1** and **JavaScriptCore 2.54.3**, each run as its own shell with no flags. They
+are asked about behavior only, never read. Every `v8-defect` row of the `data-node-*-differences.tsv` files names what
+they answered: both agree with this library on each (the early error for a call as an assignment target in strict code;
+a rejected `return` inside `yield*`; no close of an iterator whose `next` threw; one close by `Array.fromAsync` of an
+iterator that gave a rejected promise). The same two engines decide the differences the built-ins differentials leave
+out by name: V8 13.6 copies an overlapping `set` within a growable shared buffer in place, where the edition and both
+engines copy the source first; `RegExp.prototype[@@replace]` reads `flags`, as SpiderMonkey 158 and
+JavaScriptCore 2.54.3 do and V8 13.6 does not; and the engines read a string outside the Date Time String Format each in their own
+way (for `"1"`, two answer a day of 2001 and one a day of the year 1), so it is NaN here. The built-ins V8 13.6 lacks, which `tools/node-oracle/PIN` lists
+(`Math.sumPrecise`, `Iterator.concat`, the base64 and hex methods, `getOrInsert` and `getOrInsertComputed`), are held by
+test262 and by both engines, which answer as this library does. No built-in is without an oracle.
 
 ## test262
 
@@ -5101,6 +5095,80 @@ can be checked against ECMA-262 rather than against this library's habits:
   ECMAScript" is distinct from ill-formed text (`GLECMA_ERR_CORRUPT`) and from
   a caller's mistake (`GLECMA_ERR_INVALID`).
 
+## Decisions about the built-ins, and what was rejected
+
+The decisions the standard library rests on, one paragraph each, with the alternatives that were turned down. Where a
+section above or below describes the result, it is named.
+
+**Built-ins take three layers.** Engine code that can run script is bytecode, written in the internal dialect and compiled
+ahead of time; script-free work proportional to the data is in C kernels; a C fast path serves a common case that needs
+no script and either completes or declines before anything observable has happened. Engine code in C never runs script.
+All three are registered through declarative property tables that a gate compares with a fresh realm and with the
+catalog (see "The internal dialect", "Kernels", "The minimal intrinsics"). *Rejected:* a resumable state machine in C for
+every built-in (several hundred of them, each a place for a value in a C local to go stale); C that recurses into script
+(a C frame under a callback cannot pause, be saved or move); hand-written registration calls per property (nothing can
+check them, and creation order becomes accidental); a table generated from the edition's text (there is no form of it to
+generate from).
+
+**Every unspecified choice is in one table** ("Implementation-defined behavior"), and a gate requires a line for every
+clause that leaves one. A limit a script can meet is a catchable `RangeError` only when it is a static cap; a budget (fuel,
+memory, a request) is never catchable, so that a handler cannot spend it again.
+
+**`stack` is an own data property of an error, on by default, under a realm option.** It is formatted from a structured
+trace captured at construction, by a script-free formatter a host will be able to replace (see "Stack traces").
+*Rejected:* an accessor on `Error.prototype` (`captureStackTrace` needs an own property, and code that copies an error
+reads own properties); no `stack` (unusable for diagnosis); `captureStackTrace` under an option of its own (it is useless
+without `stack`); formatting inside the engine with no hook (a host could not map sources); deferring the string until it
+is read (it needs the frames kept alive, and the cost of building it has not been measured).
+
+**`Math` is correctly rounded.** Every function calls `math`; no number a script can see comes from the platform's C
+library, and a gate fails a reference to it. *Rejected:* the C library's functions (they differ by platform and version);
+reproducing another engine's approximations bit for bit.
+
+**Comparison and case mapping use the root locale.** `localeCompare` is root collation by the Unicode Collation Algorithm,
+with the table passed to `unicode`'s collator as an argument so that another locale changes no interface; the locale case
+methods are the mappings without a language. *Rejected:* code-point order of the normalized strings (it puts `Z` before
+`a`); code-unit order (not even aware of canonical equivalence); the Default Unicode Collation Element Table (a different
+order from every engine's root locale); a collator written here.
+
+**Jobs are frames the run's entry drains.** Reaction jobs, resolving functions, combinator element functions and the
+asynchronous built-ins are dialect closures, generators and async functions in one first-in, first-out queue for each
+agent; what a host replaces is the queue and its policy, never a C frame under a job. *Rejected:* a queue per realm; a
+second queue for `Atomics.waitAsync` or finalization; reaction jobs as C functions with captured state; one replaceable
+drain function.
+
+**One pattern engine, and the legacy statics as an extension.** `RegExp` compiles and matches only through `regex`, and a
+match is work charged in the context's fuel, so an exhausted budget ends the run and is not catchable. The legacy static
+properties that every browser has and old pages read are provided per realm, disabled for subclasses and other realms,
+with an option to turn them off (see "Regular expressions"). *Rejected:* omitting them; a version without those
+restrictions (a match would leak across realms); a second matcher here for anything `regex` lacks; a catchable exception
+for an exhausted budget; converting a subject to UTF-8 (lone surrogates and a code-unit `lastIndex` cannot be expressed).
+
+**Dates are read and written by `chron`, in UTC without a zone.** The host gives a realm its zone and clock; the library
+never reads the machine's. `Date.parse` reads the Date Time String Format, what `toString` and `toUTCString` write, and a
+fixed legacy grammar of the forms the browsers agree on (see "Date"). *Rejected:* defaulting to the machine's zone (the
+same script would answer differently by machine); a date parser here; accepting whatever another engine accepts.
+
+**Shared memory is one context group's.** A shared block is a region owned by the group, never traced and never moved;
+every access goes through `runtime-core`'s primitives, sequentially consistent for `Atomics` and word-wise for plain
+access; a wait parks the context, and a request or a terminate reaches it (see "Data blocks" and "Atomics"). *Rejected:*
+a shared collected heap between agents; private atomics or a private futex here; a mutex and condition variable for waits
+(a terminate could not reach a blocked agent).
+
+**Unbuilt work never passes a test.** A stub ends a run with the limit result and the engine reason `unsupported`, which
+no handler catches and the test host scores as pending. The only work not built is `import()` and `import.meta`, and a
+gate holds the reason to them. *Rejected:* a stub that throws an exception (a negative test would pass on it).
+
+**A capability the suite lacks is added to the sibling library that owns it.** No fallback, approximation or private copy
+stands in here: text, collation and case are `unicode`'s, numbers and digits `math`'s, dates and zones `chron`'s, locale
+data `locale`'s, base64 and hex `cutil`'s, waits and atomics `runtime-core`'s.
+
+**The `toLocale*` results are what ECMA-402 answers with no options**, not the fallback form the edition permits, so that
+an internationalization layer extends the methods and never changes what they return (see "Number, BigInt and Math",
+"Date"). Arrays join with `","`, as the browsers do. *Rejected:* returning the `toString` forms; formatting here from a
+copy of the patterns; reading a host's locale before there is a layer for it; building the root locale into `math`,
+`unicode` or `chron`, which would give a second entry point for every other locale.
+
 ## Implementation-defined behavior
 
 What the edition leaves to the implementation, and what this library chose.
@@ -5120,8 +5188,30 @@ What the edition leaves to the implementation, and what this library chose.
 | `Array.prototype.toLocaleString` | 23.1.3.32 | The separator is `","` with no space, in every locale, as the browsers have it; each element's `toLocaleString` is called with no argument |
 | An array inside its own `join`, `toString` or `toLocaleString` | 23.1.3.18 | The empty string, as every browser has it; the edition's steps would not end (see "Joining"). `flat(Infinity)` of an array that holds itself is a RangeError at the call depth, there and here |
 | `sort` of an object whose length is one or less | 23.1.3.30 | The object, with nothing asked of it but its length, as every browser has it and the draft of the next edition says; the 17th edition reads the element and writes it back (see "Sorting") |
-| The approximated functions of `Math` | 21.3.2 | Those of `math`, made to round correctly |
 | `Math.random` | 21.3.2.28 | xoshiro256++, one generator for each realm (see below) |
+| NaN payload bits, where code can see them (a NaN written to a buffer) | 6.1.6.1 | The canonical quiet NaN (`0x7FF8000000000000`, `0x7FC00000` as a binary32), whatever NaN was read or computed |
+| `**`, `Math.pow` and the approximated `Math` functions | 6.1.6.1.3, 21.3.2 | `math`'s functions, correctly rounded, so the bits are the same on every platform |
+| The byte order of a typed array's elements | 9.6 (agents), 25.1.3 | The platform's own, which `DataView` overrides as its argument says |
+| The global object and `this` at the top level | 9.3.1, 19 | An ordinary object whose [[Prototype]] is `%Object.prototype%`, with no property beyond the edition's and Annex B's; a host adds its own |
+| A host's own private names | 7.3.29 | HostEnsureCanAddPrivateElement allows every object (an internal seam; no public hook yet) |
+| Jobs: order and where they run | 9.5, 9.5.1, 9.5.5 | One first-in, first-out queue for each agent, drained by the run; the job callback hooks are internal and do nothing |
+| Agents and clusters | 9.6 | One agent to a `runtime-core` context; agents of one context group may share memory (see "Data blocks" and "Atomics") |
+| When a FinalizationRegistry's callbacks run, and in what order | 9.9.4.1, 9.12 | After the promise jobs, when the drain finds no other; the oldest registry first, its oldest dead record first (see "Weak references") |
+| Which early error a text with several is refused for | 11.1.6 | The first the parser meets, and only that one |
+| The `debugger` statement | 14.16.1 | With no debugger attached, nothing; with one, the pause it asks for |
+| `eval` and `Function` | 19.2.1.1 | Every string compiles: there is no host hook to refuse one yet |
+| The text of a built-in function | 20.2.3.5 | `function name() { [native code] }` |
+| Error messages and codes, and `stack` | 17 | Messages are this library's, each with a stable code; `stack` is described under "Stack traces". A syntax or early error is always a `SyntaxError`, and no host error stands in for one |
+| `for`-`in` order | 14.7.5 | The object's own keys first in [[OwnPropertyKeys]] order, then each prototype's that no earlier object had, symbols skipped; the list is made when the loop begins, and a key deleted before its turn is skipped |
+| `caller` and `arguments` of sloppy functions (the web's, not the edition's) | 17.1 | Own data properties read from the running stack, never a strict function (see "`caller` and `arguments`") |
+| Legacy `RegExp` statics (not the edition's) | 22.2 | On, per realm, with a realm option to turn them off (see "Regular expressions") |
+| The longest buffer | 25.1 | The engine option `buffer_bytes`; its default is the edition's own bound, so the memory budget is what refuses |
+| Resizing and growing a buffer | 25.1.3.8, 25.2.2.4 | The engine does it (HostResizeArrayBuffer and HostGrowSharedArrayBuffer are left unhandled) |
+| The extra time `Atomics.wait` adds to a timeout | 25.4.3.14 | None |
+| A front-end cap met at run time (`eval`, `Function`, `new RegExp`, `JSON.parse`) | 17 | A catchable `RangeError` with a stable code |
+| What a refused and repeated step costs | - | It is charged, and allocates, again; only an incremental kernel keeps its progress, so a comparison of fuel is made only where progress is kept |
+| The current time, the zone, the zone's name, `Date.parse`'s other grammar | 21.4.3.2, 21.4.4 | See "Date" |
+| `[[IsHTMLDDA]]` | B.3.6 | No object has it but the test host's `$262.IsHTMLDDA` |
 
 ## Number, BigInt and Math
 

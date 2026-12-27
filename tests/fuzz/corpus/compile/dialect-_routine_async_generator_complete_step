@@ -1,0 +1,16 @@
+"use strict";
+function _routine_async_generator_complete_step(gen, thrown, value, done) {
+  const queue = %GetSlot(gen, 7, 21);
+  const request = queue[0];
+  const length = %InternalMethod("Get", queue, "length", queue);
+  const rest = [];
+  for (let i = 1; i < length; i++) {
+    %CreateDataPropertyOrThrow(rest, i - 1, %InternalMethod("Get", queue, %ToPropertyKey(i), queue));
+  }
+  %SetSlot(gen, 7, 21, rest);
+  if (thrown) {
+    %Routine("promise_settle", request[2], 2, value);
+  } else {
+    %Routine("promise_resolve", request[2], {value: value, done: done});
+  }
+}

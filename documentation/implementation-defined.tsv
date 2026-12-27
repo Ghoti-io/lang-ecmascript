@@ -1,0 +1,72 @@
+# Every clause of the 17th edition whose own text says "implementation-defined", "implementation-approximated" or
+# "host-defined" (tools/check-implementation-defined.py finds them), with what answers it: `row: <start of an Item of the
+# table "Implementation-defined behavior" in design.md>`, or `none: <why there is no choice to record>`.
+# clause id	answered by
+sec-intro	none: the introduction states no requirement
+sec-conformance	none: what conformance allows, not one choice
+sec-hosts-and-implementations	none: defines host and implementation
+sec-terms-and-definitions-implementation-approximated	none: a definition
+sec-terms-and-definitions-implementation-defined	none: a definition
+sec-terms-and-definitions-host-defined	none: a definition
+sec-ecmascript-language-types-number-type	row: NaN payload bits
+sec-numeric-types-number-exponentiate	row: `**`, `Math.pow`
+sec-completion-record-specification-type	none: how a completion is represented is not observable
+sec-roundmvresult	row: Text of more than 20 significant digits
+sec-hostensurecanaddprivateelement	row: A host's own private names
+sec-initializehostdefinedrealm	row: The global object and `this`
+sec-jobs	row: Jobs: order
+sec-jobcallback-records	row: Jobs: order
+sec-hostenqueuepromisejob	row: Jobs: order
+sec-agents	row: Agents and clusters
+sec-host-cleanup-finalization-registry	row: When a FinalizationRegistry
+sec-builtincallorconstruct	none: a built-in needs no initialization of its context beyond the steps
+sec-parsetext	row: Which early error
+sec-non-ecmascript-functions	none: a host native of the public API, which does not exist yet; the internal seam makes a function of the current realm
+sec-debugger-statement-runtime-semantics-evaluation	row: The `debugger` statement
+sec-cyclic-module-records	none: modules are not linked or evaluated yet
+sec-HostLoadImportedModule	none: modules are not linked or loaded yet
+sec-error-handling-and-language-extensions	row: Error messages and codes
+sec-global-object	row: The global object and `this`
+sec-performeval	row: `eval` and `Function`
+sec-parseint-string-radix	row: Text of more than 20 significant digits
+sec-function.prototype.tostring	row: The text of a built-in function
+sec-number.prototype.tolocalestring	row: `Number.prototype.toLocaleString`
+sec-bigint.prototype.tolocalestring	row: `Number.prototype.toLocaleString`
+sec-math.acos	row: `**`, `Math.pow`
+sec-math.acosh	row: `**`, `Math.pow`
+sec-math.asin	row: `**`, `Math.pow`
+sec-math.asinh	row: `**`, `Math.pow`
+sec-math.atan	row: `**`, `Math.pow`
+sec-math.atanh	row: `**`, `Math.pow`
+sec-math.atan2	row: `**`, `Math.pow`
+sec-math.cbrt	row: `**`, `Math.pow`
+sec-math.cos	row: `**`, `Math.pow`
+sec-math.cosh	row: `**`, `Math.pow`
+sec-math.exp	row: `**`, `Math.pow`
+sec-math.expm1	row: `**`, `Math.pow`
+sec-math.hypot	row: `**`, `Math.pow`
+sec-math.log	row: `**`, `Math.pow`
+sec-math.log1p	row: `**`, `Math.pow`
+sec-math.log10	row: `**`, `Math.pow`
+sec-math.log2	row: `**`, `Math.pow`
+sec-math.random	row: `Math.random`
+sec-math.sin	row: `**`, `Math.pow`
+sec-math.sinh	row: `**`, `Math.pow`
+sec-math.tan	row: `**`, `Math.pow`
+sec-math.tanh	row: `**`, `Math.pow`
+sec-date.parse	row: The current time, the zone
+sec-date.prototype.tolocaledatestring	row: `toLocaleString`, `toLocaleDateString`
+sec-date.prototype.tolocalestring	row: `toLocaleString`, `toLocaleDateString`
+sec-date.prototype.tolocaletimestring	row: `toLocaleString`, `toLocaleDateString`
+sec-timezoneestring	row: The current time, the zone
+sec-string.prototype.localecompare	row: `String.prototype.localeCompare`
+sec-compilepattern	none: the only exception it names is running out of memory, which is the limit result
+sec-sortindexedproperties	row: The order in which `sort`
+sec-array.prototype.tolocalestring	row: `Array.prototype.toLocaleString`
+sec-hostresizearraybuffer	row: Resizing and growing a buffer
+sec-hostgrowsharedarraybuffer	row: Resizing and growing a buffer
+sec-dowait	row: The extra time `Atomics.wait`
+sec-IsHTMLDDA-internal-slot	row: `[[IsHTMLDDA]]`
+sec-host-defined-fields-summary	none: a summary of fields stated elsewhere
+sec-host-defined-objects-summary	none: a summary of objects stated elsewhere
+sec-corrections-and-clarifications-in-ecmascript-2015-with-possible-compatibility-impact	none: a note on an earlier edition

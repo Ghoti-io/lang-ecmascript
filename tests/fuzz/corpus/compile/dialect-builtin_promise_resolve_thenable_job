@@ -1,0 +1,15 @@
+"use strict";
+function builtin_promise_resolve_thenable_job(thisv, newTarget, callee, data, args) {
+  const callback = %GetSlot(callee, 7, 35);
+  const fns = %Routine("promise_resolving_functions", %GetSlot(callee, 7, 33));
+  %CallHook(1, callback[1]);
+  try {
+    %Call(callback[0], %GetSlot(callee, 7, 34), fns[0], fns[1]);
+  } catch (e) {
+    %CallHook(2, callback[1]);
+    %Call(fns[1], undefined, e);
+    return undefined;
+  }
+  %CallHook(2, callback[1]);
+  return undefined;
+}

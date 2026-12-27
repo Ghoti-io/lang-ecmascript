@@ -288,6 +288,11 @@ const Program programs[] = {
     {"var n = 0; function f(a, b) { var c = a + b; return n++ < 20 ? f(c, b) : c; } f(1, 2) + '/' + n;"},
     {"var a = [1, 2, 3]; var b = [...a, ...a, 0, ...[1, , 3]]; for (var i = 0; i < 4; i++) b = [...b, ...b]; b.length + '/' + b.indexOf(3) + b.includes(0);"},
     {"var a = []; for (var i = 0; i < 50; i++) a[i] = 65; String.fromCharCode.apply(null, a) + Math.max.apply(null, a);"},
+    // An iterator's helpers and consumers, a DataView over a buffer that resizes, and dates made and formatted.
+    {"var r = [1, 2, 3, 4].values().map((x) => x * 2).filter((x) => x > 2).flatMap((x) => [x, x]).drop(1).take(4).toArray(); Iterator.from({next() { return {done: true}; }}).toArray().length + '/' + r;"},
+    // (A refused block of a buffer is a RangeError the program may go on from, not the end of the run: try it again.)
+    {"function again(f) { try { return f(); } catch (e) { if (e.name !== 'RangeError') throw e; return f(); } } var b = again(() => new ArrayBuffer(16, {maxByteLength: 32})); var d = new DataView(b); d.setBigUint64(0, 2n ** 64n - 1n); d.setFloat32(8, 1.5); again(() => b.resize(24)); [d.getBigUint64(0), d.getFloat32(8), d.byteLength].join();"},
+    {"var d = new Date(Date.UTC(2000, 0, 1)); d.setUTCFullYear(102000); d.toISOString() + [new Date(0).getTime(), Date.parse('1970-01-01T00:00:00.004Z')].join();"},
 };
 
 // The machine of every program: the host's functions and objects, a watched property and a watched `length`.

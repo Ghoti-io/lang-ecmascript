@@ -1,0 +1,6 @@
+"use strict";
+function builtin_promise_catch_finally(thisv, newTarget, callee, data, args, reason) {
+  const result = %Call(%GetSlot(callee, 7, 33), undefined);
+  const p = %Routine("promise_resolve_with", %GetSlot(callee, 7, 34), result);
+  return %Call(p.then, p, %hidden_function("builtin_promise_thrower", reason, undefined, undefined, undefined));
+}

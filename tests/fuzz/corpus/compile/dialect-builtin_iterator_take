@@ -1,0 +1,7 @@
+"use strict";
+function builtin_iterator_take(thisv, newTarget, callee, data, args, limit) {
+  const n = %Routine("iterator_limit", thisv, limit);
+  const helper = %Routine("iterator_helper_take", thisv, %InternalMethod("Get", thisv, "next", thisv), n);
+  %SetSlot(helper, 7, 31, thisv);
+  return helper;
+}

@@ -1,0 +1,81 @@
+"use strict";
+function _routine_proxy_own_property_keys(O) {
+  const handler = %Ordinary("ProxyHandler", O);
+  if (handler === null) {
+    %Throw("PROXY_REVOKED");
+  }
+  const target = %Ordinary("ProxyTarget", O);
+  const trap = %GetMethod(handler, "ownKeys");
+  if (trap === undefined) {
+    return %InternalMethod("OwnPropertyKeys", target);
+  }
+  const answer = %Call(trap, handler, target);
+  if ((typeof answer !== "object" || answer === null) && typeof answer !== "function") {
+    %Throw("NOT_AN_OBJECT");
+  }
+  // CreateListFromArrayLike (clause 7.3.19) with the element types of a property key; `unseen` holds each key once,
+  // and a key is removed from it as the target's keys are accounted for.
+  const length = %ToLength(answer.length);
+  const keys = [];
+  const unseen = {};
+  %InternalMethod("SetPrototypeOf", unseen, null);
+  for (let i = 0; i < length; i++) {
+    const k = answer[i];
+    if (typeof k !== "string" && typeof k !== "symbol") {
+      %Throw("PROXY_OWNKEYS_ELEMENT");
+    }
+    %CreateDataPropertyOrThrow(keys, i, %ToPropertyKey(k));
+  }
+  for (let i = 0; i < length; i++) {
+    const k = keys[i];
+    if (%InternalMethod("GetOwnProperty", unseen, k) !== undefined) {
+      %Throw("PROXY_OWNKEYS_DUPLICATE");
+    }
+    %CreateDataPropertyOrThrow(unseen, k, true);
+  }
+  const extensible = %InternalMethod("IsExtensible", target);
+  const own = %InternalMethod("OwnPropertyKeys", target);
+  const count = %Ordinary("ListLength", own);
+  const free = [];
+  const fixed = [];
+  let nfree = 0;
+  let nfixed = 0;
+  for (let i = 0; i < count; i++) {
+    const k = %Ordinary("ListGet", own, i);
+    const current = %InternalMethod("GetOwnProperty", target, k);
+    if (current !== undefined && !current.configurable) {
+      %CreateDataPropertyOrThrow(fixed, nfixed, k);
+      nfixed = nfixed + 1;
+    } else {
+      %CreateDataPropertyOrThrow(free, nfree, k);
+      nfree = nfree + 1;
+    }
+  }
+  if (extensible && nfixed === 0) {
+    return %Routine("list_of_keys", keys, length);
+  }
+  let left = length;
+  for (let i = 0; i < nfixed; i++) {
+    const k = fixed[i];
+    if (%InternalM%thod("GetOwnProperty", unseen, k) === undefined) {
+      %Throw("PROXY_OWNKEYS_MISSING_NONCONFIGURABLE");
+    }
+    %InternalMethod("Delete", unseen, k);
+    left = left - 1;
+  }
+  if (extensible) {
+    return %Routine("list_of_keys", keys, length);
+  }
+  for (let i = 0; i < nfree; i++) {
+    const k = free[i];
+    if (%InternalMethod("GetOwnProperty", unseen, k) === undefined) {
+      %Throw("PROXY_OWNKEYS_MISSING");
+    }
+    %InternalMethod("Delete", unseen, k);
+    left = left - 1;
+  }
+  if (left !== 0) {
+    %Throw("PROXY_OWNKEYS_EXTRA");
+  }
+  return %Routine("list_of_keys", keys, length);
+}

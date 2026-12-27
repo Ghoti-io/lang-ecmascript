@@ -323,7 +323,7 @@ LIBOBJECTS := $(CORE_OBJECTS) $(OBJ_DIR)/builtins/image_data.o
 
 TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cflags gtest`
 
-TEST_GATES ?= check-symbols check-elements check-buffers check-storage check-calls check-aliasing check-stamps check-fp-contract check-arch-flags check-labels check-edges check-libm check-number-locale check-bench check-perf check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-host check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-fastinterp check-builtin-pause check-ucd-strings check-differential check-reparse check-corpus check-node-selftest check-unsupported check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-refusals check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
+TEST_GATES ?= check-symbols check-elements check-buffers check-storage check-calls check-aliasing check-stamps check-fp-contract check-arch-flags check-labels check-edges check-libm check-number-locale check-bench check-perf check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-test262 check-test262-host check-test262-exec check-test262-builtins check-builtin-scripts check-builtins check-builtin-fast check-fastinterp check-builtin-pause check-ucd-strings check-differential check-reparse check-corpus check-node-selftest check-unsupported check-stubs check-test-gates check-implementation-defined check-adversarial-matrix check-clauses check-clause-inventory check-edition-properties check-ci check-intrinsics check-catalog check-kernels check-image check-selfhost check-delegates check-reentry check-refusals check-result-mixing check-gtest-full check-planted-patches check-tsan-agents fuzz-replay check-sanitizer-build
 # What `make test-full` runs beyond `make test`: the collector's torture gates, whose arms are most of the time.
 TORTURE_GATES := test-torture test-mark-torture test-weak-poison
 
@@ -904,6 +904,21 @@ check-node-objects: $(APP_DIR)/testNodeobjects$(EXE_EXTENSION) ## Compare the ob
 check-unsupported: ## Fail if GLECMA_ERR_UNSUPPORTED is returned for anything but a feature the build lacks or a stream operation
 	@tools/check-unsupported.sh .
 
+check-stubs: ## Fail if a stub stands in for unbuilt work, or the reason `unsupported` is reachable but from import() and import.meta
+	@python3 tools/check-stubs.py --selftest
+	@python3 tools/check-stubs.py
+
+check-implementation-defined: ## Fail if a clause that leaves a choice to the implementation has no row in design.md's table and no reason
+	@python3 tools/check-implementation-defined.py --selftest
+	@python3 tools/check-implementation-defined.py
+
+check-adversarial-matrix: ## Fail if a class of attack has no verdict for a built-in group, or names a test that is not there
+	@python3 tools/check-adversarial-matrix.py --selftest
+	@python3 tools/check-adversarial-matrix.py . $(T262_ROOT)
+
+check-test-gates: ## Fail if a gate that holds the engine's structure is no longer part of make test
+	@python3 tools/check-test-gates.py
+
 check-planted: ## Apply each planted defect to a scratch tree; its gate must fail (slow; run before closing a change that adds a check)
 	@tools/check-planted.sh
 
@@ -1025,7 +1040,7 @@ TORTURE_SHARDS_testSharedviews := 8
 TORTURE_SHARDS_testAtomics := 8
 TORTURE_SHARDS_testWaitasync := 12
 TORTURE_SHARDS_testJson := 4
-TORTURE_SHARDS_testJsonreader := 4
+TORTURE_SHARDS_testJsonreader := 12
 TORTURE_SHARDS_testBuiltinfast := 16
 TORTURE_SHARDS_testRegexp_objects := 32
 # Its answers from Node make a machine each, some half a minute apiece when every allocation collects, and each point of
@@ -1349,6 +1364,7 @@ fuzz-replay: $(FUZZ_REPLAYS) ## Feed every corpus file once through each fuzz en
 	@if [ -z "$(strip $(FUZZ_REPLAYS))" ] || [ -z "$(strip $(FUZZ_INPUTS))" ]; then \
 		printf 'fuzz-replay: no fuzz harness or no corpus file, so this measures nothing\n' >&2; exit 1; \
 	fi
+	@python3 tests/fuzz/corpus-seeds.py --known $(sort $(FUZZERS))
 	@find tests/fuzz/corpus -type f | sort > $(APP_DIR)/fuzz/inputs.txt
 	@for r in $(FUZZ_REPLAYS); do \
 		printf '\n### Fuzz replay %s ###\n' "$$(basename $$r $(EXE_EXTENSION))"; \

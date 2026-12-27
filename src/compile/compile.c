@@ -285,15 +285,23 @@ static void fail_oom(Compiler * c) {
 
 #define NO_LABEL UINT32_MAX
 
-/* A construct no story has lowered yet. It is not GLECMA_ERR_UNSUPPORTED, which means a feature the build lacks and
- * never work not yet built: it ends the compile as the interpreter ends a run that meets work not yet built, with the
- * limit result and the reason `unsupported`, naming the construct in the message. An interim state: it goes away
- * as the stories that lower the constructs land. */
+/* The two constructs the compiler does not lower: import() and import.meta, which arrive with module loading. It is not
+ * GLECMA_ERR_UNSUPPORTED, which means a feature the build lacks: it ends the compile as the interpreter ends a run
+ * that meets work not yet built, with the limit result and the reason `unsupported`, naming the construct in the
+ * message. */
 static void unbuilt(Compiler * c, const char * what) {
   if (c->result == GLECMA_OK) {
     c->result = GLECMA_ERR_LIMIT;
     c->message = what;
     c->reason = "unsupported";
+  }
+}
+
+/* A tree the parser cannot make: a node of a kind that has no place where it was found. */
+static void broken(Compiler * c, const char * what) {
+  if (c->result == GLECMA_OK) {
+    c->result = GLECMA_ERR_INTERNAL;
+    c->message = what;
   }
 }
 
@@ -1692,7 +1700,7 @@ static bool property_name(Fn * f, const GLECMA_Node * member, uint32_t * name) {
   }
   const GLECMA_Node * p = glecma_node_child(member, 1);
   if (kind_of(p) != GLECMA_NODE_IDENTIFIER) {
-    unbuilt(f->c, "a private name");
+    broken(f->c, "a private name");
     return false;
   }
   *name = name_index_node(f, p);
@@ -1792,7 +1800,7 @@ static void ref_prepare(Fn * f, const GLECMA_Node * target, bool rhs_simple, boo
     return;
   }
   default:
-    unbuilt(f->c, "a destructuring assignment target");
+    broken(f->c, "a destructuring assignment target");
     return;
   }
 }
@@ -2209,7 +2217,7 @@ static int32_t binary_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
     return (int32_t)to;
   }
   if (opcode == 0) {
-    unbuilt(f->c, "a binary operator");
+    broken(f->c, "a binary operator");
     return 0;
   }
   int32_t a = expr(f, l, -1);
@@ -2283,7 +2291,7 @@ static int32_t assignment_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
     return (int32_t)to;
   }
   if (tk != GLECMA_NODE_IDENTIFIER && tk != GLECMA_NODE_MEMBER_EXPRESSION && tk != GLECMA_NODE_CALL_EXPRESSION) {
-    unbuilt(f->c, "a destructuring assignment");
+    broken(f->c, "a destructuring assignment");
     return 0;
   }
   Ref ref;
@@ -2336,7 +2344,7 @@ static int32_t assignment_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   }
   uint32_t opcode = binary_opcode(op);
   if (opcode == 0) {
-    unbuilt(f->c, "a compound assignment operator");
+    broken(f->c, "a compound assignment operator");
     return 0;
   }
   uint32_t to = temp_dst(f, dst);
@@ -2358,7 +2366,7 @@ static int32_t update_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
   const GLECMA_Node * target = glecma_node_child(n, 0);
   uint32_t tk = kind_of(target);
   if (tk != GLECMA_NODE_IDENTIFIER && tk != GLECMA_NODE_MEMBER_EXPRESSION && tk != GLECMA_NODE_CALL_EXPRESSION) {
-    unbuilt(f->c, "an update of a pattern");
+    broken(f->c, "an update of a pattern");
     return 0;
   }
   bool prefix = (glecma_node_flags(n) & GLECMA_NODEF_PREFIX) != 0;
@@ -2481,7 +2489,7 @@ static int32_t unary_value(Fn * f, const GLECMA_Node * n, int32_t dst) {
     return (int32_t)to;
   }
   default:
-    unbuilt(f->c, "a unary operator");
+    broken(f->c, "a unary operator");
     return 0;
   }
 }
@@ -2766,7 +2774,7 @@ static int32_t call_value(Fn * f, const GLECMA_Node * n, int32_t dst, bool is_ne
   uint32_t ck = kind_of(callee);
   if (ck == GLECMA_NODE_INTRINSIC_NAME || (is_new && kind_of(callee) == GLECMA_NODE_INTRINSIC_NAME)) {
     if (!c->builtin || is_new) {
-      fail(c, GLECMA_ERR_INTERNAL, "an intrinsic name outside the built-in mode");
+      fail(c, GLECMA_ERR_INVALID, is_new ? "an intrinsic is called, not constructed" : "an intrinsic name outside the built-in mode");
       return 0;
     }
     return intrinsic_call(f, n, dst);
@@ -3028,7 +3036,6 @@ static const IntrinsicForm intrinsic_forms[] = {
   {"EnqueueJob", GLECMA_OP_IntrinsicEnqueueJob, "-v*"},
   {"CallHook", GLECMA_OP_IntrinsicCallHook, "Wi*"},
   {"Throw", GLECMA_OP_IntrinsicThrow, "-i*"},
-  {"Unsupported", GLECMA_OP_IntrinsicUnsupported, "-"},
   {"CallHostOperation", GLECMA_OP_CallHostOperation, "Wiv*"},
   {"AddPrivateField", GLECMA_OP_IntrinsicAddPrivateField, "-vvv"},
   {"AddPrivateMethod", GLECMA_OP_IntrinsicAddPrivateMethod, "-vvv"},
@@ -3240,6 +3247,12 @@ static int32_t intrinsic_call(Fn * f, const GLECMA_Node * n, int32_t dst) {
       int64_t id;
       if (!int32_literal(c, a, &id) && !named_id(c, opcode, (uint32_t)i, a, &id)) {
         fail(c, GLECMA_ERR_INVALID, "an intrinsic's id is not a number or a name it knows");
+        return 0;
+      }
+      const uint8_t operand = glecma_op_info(opcode)->operands[count];
+      if ((operand == GLECMA_OPERAND_FLAGS || operand == GLECMA_OPERAND_ID) &&
+          (id < 0 || id > glecma_unit_small_limit(opcode, count))) {
+        fail(c, GLECMA_ERR_INVALID, "an intrinsic's id is out of its range");
         return 0;
       }
       ops[count++] = id;
@@ -3532,7 +3545,7 @@ static bool literal_key(Fn * f, const GLECMA_Node * key, uint32_t * name, int32_
     return true;
   }
   default:
-    unbuilt(f->c, "a property key");
+    broken(f->c, "a property key");
     return false;
   }
 }
@@ -3824,10 +3837,14 @@ static int32_t expr(Fn * f, const GLECMA_Node * n, int32_t dst) {
     unbuilt(f->c, "import()");
     return 0;
   case GLECMA_NODE_SUPER:
-    unbuilt(f->c, "super");
+    broken(f->c, "super");
+    return 0;
+  case GLECMA_NODE_INTRINSIC_NAME:
+    // Only the built-in dialect's parse makes one; a call of it is compiled by its caller.
+    fail(f->c, GLECMA_ERR_INVALID, "an intrinsic name is written only as a call");
     return 0;
   default:
-    unbuilt(f->c, "an expression form");
+    broken(f->c, "an expression form");
     return 0;
   }
   if (dst >= 0 && r != dst && !failed(f->c)) {
@@ -5192,7 +5209,7 @@ static void stmt_with_labels(Fn * f, const GLECMA_Node * n, const GLECMA_Node **
     break;
   }
   default:
-    unbuilt(c, "a statement form");
+    broken(c, "a statement form");
     break;
   }
   f->next_slot = mark;

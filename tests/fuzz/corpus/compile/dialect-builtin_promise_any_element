@@ -1,0 +1,10 @@
+"use strict";
+function builtin_promise_any_element(thisv, newTarget, callee, data, args, x) {
+  if (%GetSlot(callee, 7, 35) !== undefined) {
+    return undefined;
+  }
+  %SetSlot(callee, 7, 35, true);
+  const shared = %GetSlot(callee, 7, 33);
+  shared[0][%GetSlot(callee, 7, 34)] = x;
+  return %Routine("promise_combinator_step", shared, 2);
+}

@@ -124,8 +124,13 @@ Lang-ecmascript has not had its first release, so its API can still change.
 | --- | --- |
 | Parsing scripts, modules and `eval` code | Works, and is public |
 | Compiling and running the language | Works inside the library's own tests; no public way to use it |
-| Built-in objects | Partly done. For example, `String`, `Math` and `Promise` are in; `JSON`, `Map`, `RegExp` and `Date` are not |
+| Built-in objects | The language's own are in, from `Array` to `WeakRef`, and run inside the library's tests. `import` and `import.meta` are not |
 | Running scripts from C, debugging, compiling to machine code | Not started as a public interface |
+
+A script never reaches the computer by itself. The time and the time zone a
+`Date` reads, and when queued jobs such as a `Promise`'s callbacks run, are the
+program's to supply. The calls for that are not public yet; the
+[design](documentation/design.md) describes them.
 
 A browser's or Node's own functions, such as `document`, `fetch` and `require`,
 are not part of this library. Neither are `Intl` and `Temporal`.

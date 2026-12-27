@@ -1,0 +1,13 @@
+"use strict";
+function builtin_math_hypot(thisv, newTarget, callee, data, args, x, y) {
+  const n = %Ordinary("ListLength", args);
+  if (n <= 2) {
+    const a = n < 1 ? 0 : +x;
+    return %math_hypot(a, n < 2 ? 0 : +y);
+  }
+  let sum = undefined;
+  for (let i = 0; i < n; i++) {
+    sum = %math_hypot_step(sum, +%Ordinary("ListGet", args, i));
+  }
+  return %math_hypot_result(sum);
+}

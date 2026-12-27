@@ -1,0 +1,5 @@
+"use strict";
+function builtin_is_nan(thisv, newTarget, callee, data, args, number) {
+  const n = +number;
+  return n !== n;
+}

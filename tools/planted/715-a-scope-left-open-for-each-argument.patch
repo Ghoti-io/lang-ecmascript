@@ -1,0 +1,10 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -6106,7 +6106,6 @@
+       if (s == GLECMA_OK) {
+         s = define_data(r, obj, key, element, true, true, true);
+       }
+-      (void)glecma_scope_close(agent);
+     }
+     if (s == GLECMA_OK) {
+       s = glecma_handle_new(agent, glecma_number((double)count), &num, NULL);

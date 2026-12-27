@@ -15,6 +15,7 @@ Fails when
   * a row's story is not `M<n> s<k>` with n in 1..17, or its basis is not `unit` or `test262-only`;
   * a `unit` row names no test file, or one that does not exist (tests/unit/test_*.cpp);
   * a `test262-only` row names a test file (it would then not rest on test262 alone) or has no note;
+  * a clause built by a milestone that is closed (M1 to M4) rests on test262 alone.
 
 Usage: check-clause-inventory.py [--root DIR] [--selftest]
 """
@@ -24,6 +25,7 @@ import re
 import sys
 
 SET = re.compile(r"^(?:6|7|8|9|1[0-7]|[A-F])(?:\.\d+)?$")
+CLOSED = 4  # the last milestone whose clauses must each be held by a test of ours
 STORY = re.compile(r"^M(\d{1,2}) s(\d{1,2})$")
 
 
@@ -78,6 +80,8 @@ def check(ids, rows, exists):
         if basis == "unit":
             if test == "-" or not re.match(r"^tests/unit/test_[a-z0-9_]+\.cpp$", test) or not exists(test):
                 problems.append("line %d: %s: a unit row names a test file of the tree (%r)" % (number, clause, test))
+        elif basis == "test262-only" and m and int(m.group(1)) <= CLOSED:
+            problems.append("line %d: %s: built by %s, and held by no test of ours" % (number, clause, story))
         elif basis == "test262-only" and test != "-":
             problems.append("line %d: %s: a test262-only row names a test file (%s)" % (number, clause, test))
     for clause in sorted(required - set(seen), key=lambda c: [int(x) if x.isdigit() else x for x in re.split(r"\.", c)]):
@@ -87,18 +91,19 @@ def check(ids, rows, exists):
 
 def selftest():
     ids = {"6", "6.1", "6.1.1", "A", "9.8"}
-    good = [(1, "6", "M2 s2", "tests/unit/test_a.cpp", "unit", "n"), (2, "6.1", "M2 s4", "-", "test262-only", "n"),
-            (3, "A", "M1 s6", "tests/unit/test_a.cpp", "unit", "n"), (4, "9.8", "M4 s14", "-", "test262-only", "n"),
-            (5, "6.1.1", "M2 s4", "-", "test262-only", "deeper rows are allowed")]
+    good = [(1, "6", "M2 s2", "tests/unit/test_a.cpp", "unit", "n"), (2, "6.1", "M5 s4", "-", "test262-only", "n"),
+            (3, "A", "M1 s6", "tests/unit/test_a.cpp", "unit", "n"), (4, "9.8", "M5 s7", "-", "test262-only", "n"),
+            (5, "6.1.1", "M5 s4", "-", "test262-only", "deeper rows are allowed")]
     ex = lambda p: p == "tests/unit/test_a.cpp"
     assert check(ids, good, ex) == [], check(ids, good, ex)
+    assert any("held by no test" in p for p in check(ids, good[:1] + [(2, "6.1", "M4 s3", "-", "test262-only", "n")] + good[2:], ex))
     assert any("9.8 has no row" in p for p in check(ids, good[:3], ex))
     assert any("two rows" in p for p in check(ids, good + [(6, "6", "M2 s2", "-", "test262-only", "n")], ex))
     assert any("not a clause" in p for p in check(ids, good + [(6, "99.9", "M2 s2", "-", "test262-only", "n")], ex))
     assert any("story" in p for p in check(ids, [(1, "6", "later", "-", "test262-only", "n")] + good[1:], ex))
     assert any("unit row" in p for p in check(ids, [(1, "6", "M2 s2", "tests/unit/test_none.cpp", "unit", "n")] + good[1:], ex))
     assert any("unit row" in p for p in check(ids, [(1, "6", "M2 s2", "-", "unit", "n")] + good[1:], ex))
-    assert any("names a test file" in p for p in check(ids, [(1, "6", "M2 s2", "tests/unit/test_a.cpp", "test262-only", "n")] + good[1:], ex))
+    assert any("names a test file" in p for p in check(ids, [(1, "6", "M5 s2", "tests/unit/test_a.cpp", "test262-only", "n")] + good[1:], ex))
     assert any("no note" in p for p in check(ids, [(1, "6", "M2 s2", "tests/unit/test_a.cpp", "unit", " ")] + good[1:], ex))
     print("check-clause-inventory: selftest ok")
 

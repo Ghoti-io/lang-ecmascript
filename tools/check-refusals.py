@@ -40,6 +40,10 @@ def names(root):
             ("operation", "src/interp/internal-ops.def", r"^GLECMA_(?:IMETHOD|IORDINARY)\((\w+),"),
             ("hook", "src/interp/hooks.def", r"^GLECMA_HOOK\((\w+),")):
         found = re.findall(pattern, read(root, path), re.M)
+        if kind == "instruction":
+            # tools/opcodes.txt keeps the number of an instruction that was removed; the catalog no longer names it.
+            catalog = read(root, "src/unit/catalog.def")
+            found = [n for n in found if re.search(r"\b%s\b" % n, catalog)]
         if not found:
             raise Failure("%s names nothing: nothing was measured" % path)
         out += [(kind, n) for n in found]

@@ -838,3 +838,10 @@
 # The sample of the adversarial harness that every change runs registers 927 on.
 927|the-dense-run-samples|The dense run of the adversarial harness is not told to be dense, so it takes a spread of the places and passes|927-the-dense-run-samples.patch|test-adversarial-dense
 928|a-sample-misses-the-last-place|A sweep whose count of places is found by running it stops a stride short of the last|928-a-sample-misses-the-last-place.patch|check-adversarial
+713|a-stub-stands-for-a-construct|A construct the compiler should lower ends the run as work not built|713-a-stub-stands-for-a-construct.patch|check-stubs
+714|a-second-way-to-the-unsupported-reason|An invariant of the interpreter is reported as work not built, which the test host scores pending|714-a-second-way-to-the-unsupported-reason.patch|check-stubs
+722|a-choice-with-no-line|A clause that leaves a choice to the implementation has no line, so design.md may say nothing of it|722-a-choice-with-no-line.patch|check-implementation-defined
+715|a-scope-left-open-for-each-argument|The loop that builds an arguments object leaves each argument's handle scope open, so a long argument list meets the cap on nested scopes|715-a-scope-left-open-for-each-argument.patch|test-quiet
+720|a-clause-of-finished-work-held-by-no-test|A clause a finished milestone built is left to the execution score alone|720-a-clause-of-finished-work-held-by-no-test.patch|check-clause-inventory
+719|matrix-pair-with-no-verdict|a class of attack has no verdict for one built-in group|719-matrix-pair-with-no-verdict.patch|check-adversarial-matrix
+718|a-structural-gate-leaves-make-test|a gate that holds the engine's structure is dropped from TEST_GATES|718-a-structural-gate-leaves-make-test.patch|check-test-gates

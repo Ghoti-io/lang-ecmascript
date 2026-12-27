@@ -1,0 +1,11 @@
+--- a/documentation/clause-inventory.tsv
++++ b/documentation/clause-inventory.tsv
+@@ -40,7 +40,7 @@
+ 10.2	M3 s3	tests/unit/test_interp.cpp	unit	ECMAScript function objects: call, construct, FunctionDeclarationInstantiation; the arguments object of 10.4.4 rests on test262
+ 10.3	M4 s1	tests/unit/test_builtins.cpp	unit	built-in function objects, over every row of the property tables; %ThrowTypeError% is row 10.2.4.1
+ 10.4	M4 s6	tests/unit/test_arraybuiltins.cpp	unit	built-in exotic objects: String M4 s5, Array M4 s6, arguments M3 s7 (test262 only), integer-indexed M4 s11, module namespace M3 s10
+-10.5	M4 s3	tests/unit/test_proxy.cpp	unit	proxy objects
++10.5	M4 s3	-	test262-only	proxy objects
+ 11	M1 s4	tests/unit/test_lexer.cpp	unit	source text
+ 11.1	M1 s1	tests/unit/test_source.cpp	unit	source text
+ 11.2	M3 s10	tests/unit/test_run.cpp	unit	types of source code: strict mode code, global, eval, function and module code

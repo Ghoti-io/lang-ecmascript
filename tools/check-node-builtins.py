@@ -37,6 +37,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -79,12 +80,26 @@ def ends_by_throwing(text):
     return "/*__throws*/" in text
 
 
+# `Date()` as a function, `new Date()` and `Date.now()` read the clock, and the two engines run at different moments: a
+# time within an hour of this library's own clock, as a number or in the form of toString, is written as <now> in both
+# traces before they are compared. The comparison is made inside the run, where the trace's code units are still whole.
+MASK = r'''
+function __mask(trace) {
+  return trace.replace(/(^|[^0-9.])([0-9]{13})(?![0-9])/g, function (all, before, digits) {
+    return Math.abs(Number(digits) - Date.now()) < 3600000 ? before + "<now>" : all;
+  }).replace(/(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) [A-Z][a-z]{2} [0-9]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}/g, function (all) {
+    return Math.abs(Date.parse(all + " GMT") - Date.now()) < 86400000 ? "<now>" : all;
+  });
+}
+'''
+
+
 def ours_script(text, expected):
     """The program, then a check on the promise it ends with: the host's async test protocol carries the trace out."""
     body = text.rstrip("\n")
     last = body.rindex("\n")
-    return (PRELUDE + body[:last] + "\nvar __end = " + body[last + 1:].rstrip(";") + ";\n"
-            "__end.then(function (t) { if (t !== %s) $DONE(\"TRACE|\" + t); else $DONE(); }, $DONE);\n" % json.dumps(expected))
+    return (PRELUDE + MASK + body[:last] + "\nvar __end = " + body[last + 1:].rstrip(";") + ";\n"
+            "__end.then(function (t) { if (__mask(t) !== __mask(%s)) $DONE(\"TRACE|\" + t); else $DONE(); }, $DONE);\n" % json.dumps(expected))
 
 
 def run_throwing(driver, pairs, node):

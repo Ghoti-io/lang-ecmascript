@@ -1,0 +1,20 @@
+"use strict";
+function builtin_error(thisv, newTarget, callee, data, args, message, options) {
+  const target = newTarget === undefined ? callee : newTarget;
+  const proto = %Routine("proto_from_ctor", target, %Routine("error_default_proto", data));
+  const O = %error_create(proto, data);
+  // The trace is taken first, leaving out the frames down to the constructor's, and `stack` is the object's first
+  // property; its value is made last, once the message is there (documentation/design.md, "Stack traces").
+  const trace = %error_capture(target);
+  if (trace !== undefined) {
+    %DefinePropertyOrThrow(O, "stack", undefined, 61);
+  }
+  if (message !== undefined) {
+    %DefinePropertyOrThrow(O, "message", `${message}`, 61);
+  }
+  %Routine("install_cause", O, options);
+  if (trace !== undefined) {
+    %DefinePropertyOrThrow(O, "stack", %error_stack(O, trace), 61);
+  }
+  return O;
+}

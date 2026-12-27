@@ -385,7 +385,7 @@ static bool decode_all(V * v) {
 }
 
 /* The greatest value of a FLAGS or ID operand, per instruction. */
-static int64_t small_limit(uint32_t opcode, uint32_t operand) {
+int64_t glecma_unit_small_limit(uint32_t opcode, uint32_t operand) {
   switch (opcode) {
     case GLECMA_OP_DefineMethod:
       return 7; /* The method kind (method, get, set) and enumerable. */
@@ -461,7 +461,7 @@ static bool check_operands(V * v, const GLECMA_Instruction * in) {
       case GLECMA_OPERAND_FLAGS:
       case GLECMA_OPERAND_ID:
         rule = GLECMA_VERIFY_SMALL_OPERAND;
-        ok = x <= small_limit(in->opcode, i);
+        ok = x <= glecma_unit_small_limit(in->opcode, i);
         break;
       case GLECMA_OPERAND_ERRCODE:
         rule = GLECMA_VERIFY_SMALL_OPERAND;

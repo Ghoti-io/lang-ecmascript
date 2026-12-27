@@ -287,7 +287,16 @@ APPROXIMATE = frozenset(("acos", "acosh", "asin", "asinh", "atan", "atan2", "ata
 
 
 def result_of(owner, key, call):
+    if (owner, key) in NOT_BY_CHANCE:
+        return "0"  # the draws are made as for any other, so that the other programs stay as they are
     return "__near(%s)" % call if owner == "Math" and key in APPROXIMATE else call
+
+
+# Calls left out of the programs made by chance, each compared elsewhere. The other engine differs on them for a reason
+# that is not this comparison's: the strings Date.parse reads outside the Date Time String Format are each engine's own
+# grammar (check-node-date compares what they agree on), and V8 13.6 still reads `global` where
+# RegExp.prototype[@@replace] reads `flags` (clause 22.2.6.11; test262 holds it).
+NOT_BY_CHANCE = frozenset((("Date", "parse"), ("RegExp.prototype", "@@replace")))
 
 
 # How many arguments a function is given at most, where the rest are reserved for ECMA-402 (clauses 21.1.3.4, 22.1.3.12, 22.1.3.26
@@ -311,7 +320,9 @@ def program(rng, functions, data, pruned):
             this = rng.choice(OPERANDS)
             args = [rng.choice(OPERANDS) for _ in range(rng.randint(0, 3))][:MOST_ARGUMENTS.get(key)]
             if owner == "Global" or rng.random() < 0.15:
-                lines.append("__run(function () { return new (%s)(%s); });" % (expr, ", ".join(args)))
+                lines.append("__run(function () { return %s; });" %
+                             result_of(owner, key, "new (%s)(%s)" % (expr, ", ".join(args))) if (owner, key) in NOT_BY_CHANCE
+                             else "__run(function () { return new (%s)(%s); });" % (expr, ", ".join(args)))
             lines.append("__run(function () { return %s; });" %
                          result_of(owner, key, "(%s).call(%s)" % (expr, ", ".join([this] + args))))
         elif kind < 0.75:

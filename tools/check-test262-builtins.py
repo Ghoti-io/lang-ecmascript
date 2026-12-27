@@ -617,7 +617,7 @@ def selftest():
             (c.story_of_root("NoSuchThing"), None),
             (pending_cause(c, "test/built-ins/Array/prototype/map/a.js", "outside the table: Math.pow")[1], "M4 s4 (Math)"),
             (pending_cause(c, "test/built-ins/Array/prototype/map/a.js", "outside the table: arr.reduce")[1], "M4 s6 (Array)"),
-            (pending_cause(c, "test/built-ins/Array/prototype/map/a.js", "not built: IntrinsicUnsupported")[1], "M4 s6 (Array)"),
+            (pending_cause(c, "test/built-ins/Array/prototype/map/a.js", "not built: IntrinsicRoutine")[1], "M4 s6 (Array)"),
             (pending_cause(c, "test/built-ins/Array/a.js", "module resolution (M5)")[1], "M5 s3 (module loading and import())"),
             (c.in_commit_scope("test/built-ins/Array/a.js"), True),
             (c.in_commit_scope("test/built-ins/Math/a.js"), False),

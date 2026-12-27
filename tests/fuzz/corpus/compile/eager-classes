@@ -1,0 +1,1 @@
+class A { #p = 1; static s = 2; get p() { return this.#p; } static { A.s++; } } class B extends A {}

@@ -202,9 +202,7 @@ GRCORE_Result RunConversion(PrivRig & r, uint32_t opcode, int64_t hint, bool wit
   GRCORE_Outcome outcome;
   GRCORE_Result result = r.run(record, &outcome, object);
   if (result == GRCORE_ERR_LIMIT) {
-    GLECMA_InterpStats st = glecma_interp_stats(r.w.agent);
-    ADD_FAILURE() << "ended with reason " << glecma_interp_reason(r.w.agent) << " at opcode " << st.unsupported_opcode
-                  << " offset " << st.unsupported_offset;
+    ADD_FAILURE() << "ended with reason " << glecma_interp_reason(r.w.agent);
   }
   return result;
 }

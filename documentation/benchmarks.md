@@ -95,6 +95,33 @@ perf-budgets` rewrites the file; a change that does so says in its commit why
 the figures moved. `make bench` also prints the wall time of each case, with
 the machine's load beside it, which nothing gates.
 
+## Speed targets, met and missed
+
+Targets for instructions an operation, loop included, were set when the value-level paths and the layer-1 paths of the
+built-ins were planned, from the first measurement of the interpreter. They are estimates, not budgets: the budgets are
+what the gate holds. The measurement after that work (callgrind, GCC 16.2.0, `-O2`; a later change may have moved a figure,
+and `bench/perf/budgets.tsv` has the current ones):
+
+| Case | Before | After | Target | |
+| --- | ---: | ---: | ---: | --- |
+| one turn of a loop in a function | 1,275 | 1,312 | 1,000 | missed |
+| global read, write | 6,860 / 7,106 | 2,551 / 2,144 | 2,000 | missed |
+| two property reads | 16,690 | 4,715 | 3,000 | missed |
+| dense array read, write, append | 9,649 / 9,945 / 17,174 | 3,437 / 3,233 / 4,433 | 2,500 | missed |
+| JS call | 14,086 | 5,745 | 7,000 | met |
+| built-in call with a layer-1 path | 16,192 | 4,249 | 6,000 | met |
+| `charCodeAt` | 42,866 | 4,439 | 8,000 | met |
+| `for`-`of` element | 82,817 | 3,205 | 6,000 | met |
+
+Each missed case is one turn of the loop around one step, and is missed by about what the turn costs over its target:
+dispatch and the fuel account are what remains. `forEach` and `map` (about 15,500 and 20,700 an element) stay on the
+general path, because a fast path for them is a built-in that re-enters guest code and the measured gain did not justify
+one.
+
+**The missed targets are accepted as they are.** One measure that was planned for them is not built: a generated
+per-format operand decoder in place of the generic loop and table call (expected 10 to 20 percent on code bound by
+dispatch). It is deferred, with superinstructions and a new dispatch design, to the compiled tiers' work.
+
 ## History
 
 Compiler: GCC 16.2.0 (the suite's build image), `-O2`, release build.
