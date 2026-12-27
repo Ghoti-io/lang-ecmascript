@@ -835,3 +835,6 @@
 924|fast-for-of-takes-another-kind|The fast step of for-of takes a keys or entries iterator for a values one|924-fast-for-of-takes-another-kind.patch|check-fastinterp
 925|fast-search-includes-misses-nan|The fast includes compares as indexOf does|925-fast-search-includes-misses-nan.patch|check-fastinterp
 926|atom-index-keeps-dead-entries|An atom made again after its atom died adds an index entry beside the dead one|926-atom-index-keeps-dead-entries.patch|check-fastinterp
+# The sample of the adversarial harness that every change runs registers 927 on.
+927|the-dense-run-samples|The dense run of the adversarial harness is not told to be dense, so it takes a spread of the places and passes|927-the-dense-run-samples.patch|test-adversarial-dense
+928|a-sample-misses-the-last-place|A sweep whose count of places is found by running it stops a stride short of the last|928-a-sample-misses-the-last-place.patch|check-adversarial

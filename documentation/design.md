@@ -1713,7 +1713,8 @@ compares the operations of the object model, not functions of the inventory.
 
 ### The adversarial harness
 
-`tests/unit/test_adversarial.cpp` (`make check-adversarial`, also part of `make test`, and of both torture modes in `make test-full`) drives
+`tests/unit/test_adversarial.cpp` (`make check-adversarial`, also part of `make test`, and of both torture modes and
+`make test-adversarial-dense` in `make test-full`) drives
 every function row of the property tables, so a story that adds a row is attacked in the same commit. The hostile values
 are one list, `tests/adversarial_operands.h`, read also by the call-sequence fuzzer; a new class of value is added there.
 
@@ -1728,7 +1729,22 @@ are one list, `tests/adversarial_operands.h`, read also by the call-sequence fuz
   next run.
 * With the properties the built-ins read replaced by throwing accessors, every built-in still answers.
 
-Under collector torture the sweeps take a sample of the rows, operands and steps.
+A *place* of a sweep is one operand or one receiver of a row, or one refused room or failed allocation of a program.
+Taking them all is most of the time of the unit suites, so which are taken depends on the target:
+
+| Target | What the suite takes |
+|---|---|
+| `make test`, `test-quiet`, `check-adversarial`, `coverage` | every row and every program of every sweep; in each, the first place, the last and every sixth (operands, receivers) or ninth (rooms, allocations) between, the same ones each time |
+| `make test-adversarial-dense` (in `make test-full`) | every place |
+| `test-valgrind`, `test-asan`, `test-tsan`, `test-weak-poison` | every place |
+| `test-torture`, `test-mark-torture` (in `make test-full`) | every 23rd row, every operand of those (every seventh in the effect check), steps and allocations at longer strides |
+
+The first and last places of a sweep over operands or receivers are known beforehand. The last room that is refused and
+the last allocation that can fail are found by the run: it strides until a fault does not happen, and halves back to the
+last that did. Each sweep prints how many places it took of how many there are, and `tools/check-dense.py` fails the
+dense target unless the two are equal for every sweep, so that a dense run that samples does not pass. The terminate
+test has three places and takes them everywhere. Measured on a loaded 32-thread x86-64 host, the spread cut the time the
+suite's arms take, summed, from 10,800 s to 1,400 s; the dense target took 1,080 s at 12 jobs.
 
 The frames of a run that a poll's verdict ended (a terminate request, a budget) are dead: they are dropped by the next
 prepare, or by a run made without one. They are not dropped inside the run, because unwinding them there ends a fuel
@@ -5831,7 +5847,9 @@ from the specification.
   because nothing else in `make test` can see the agents sharing state.
 
 **The two forms of the gate.** `make test` is what every change passes: the build, the unit suites, the structural and
-table gates, test262 and the fuzz replay. `make test-full` is `make test` and the three gates that run the heap-making
+table gates, test262 and the fuzz replay. Two suites take only some of their places there (`testRefusals` and
+`testAdversarial`). `make test-full` is `make test`, those two suites dense (`test-refusals-dense`,
+`test-adversarial-dense`) and the three gates that run the heap-making
 suites again under the collector's instruments (`test-torture`, `test-mark-torture`, `test-weak-poison`), which are most of
 the time; it runs when a group of changes is finished, and before that whenever a change touches allocation, a barrier, a
 root or the layout of an object. It needs `RELOCATE_PREFIX`, as `test-torture` does. Nothing is in the short form only, and

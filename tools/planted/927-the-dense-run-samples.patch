@@ -1,0 +1,11 @@
+--- a/Makefile
++++ b/Makefile
+@@ -900,7 +900,7 @@
+ # The sweeps of tests/unit/test_adversarial.cpp through every place, where `make test` takes a spread of them.
+ # tools/check-dense.py fails a run that took fewer places than there are.
+ test-adversarial-dense: $(APP_DIR)/testAdversarial$(EXE_EXTENSION) ## Run every operand, refused step and failed allocation of the adversarial harness
+-	+@GLECMA_TEST_DENSE=1 $(MAKE) --no-print-directory -k $(TORTURE_PARALLEL) $(foreach i,$(call arm-shards,testAdversarial),arm-unit-testAdversarial-$(i)) ARM_RUN=$(ARM_RUN)-dense
++	+@$(MAKE) --no-print-directory -k $(TORTURE_PARALLEL) $(foreach i,$(call arm-shards,testAdversarial),arm-unit-testAdversarial-$(i)) ARM_RUN=$(ARM_RUN)-dense
+ 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-arms.sh $(BUILD_DIR)/arms/$(ARM_RUN)-dense unit $<
+ 	@python3 tools/check-dense.py $(BUILD_DIR)/arms/$(ARM_RUN)-dense testAdversarial
+ 

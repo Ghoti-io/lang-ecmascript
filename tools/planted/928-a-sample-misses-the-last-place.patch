@@ -1,0 +1,11 @@
+--- a/tests/unit/test_adversarial.cpp
++++ b/tests/unit/test_adversarial.cpp
+@@ -111,7 +111,7 @@
+     ran++;
+     from = to + 1;
+   }
+-  while (from < to && !::testing::Test::HasFailure()) {
++  while (from + every < to && !::testing::Test::HasFailure()) {
+     const size_t mid = from + (to - from) / 2;
+     if (run(mid)) {
+       ran++;

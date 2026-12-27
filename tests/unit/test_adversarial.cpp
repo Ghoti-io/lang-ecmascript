@@ -34,6 +34,11 @@
 //   * with every configurable property of the intrinsics the built-ins read replaced by an accessor that throws, every
 //     built-in still answers.
 //
+// The sweeps have many thousands of places (an operand, a receiver, a refused step, a failed allocation). A run takes a
+// spread of them: every program, and in each the first place, the last and every few between, the same ones each time.
+// GLECMA_TEST_DENSE=1 (`make test-adversarial-dense`, in `make test-full`) takes every place. Each sweep prints how many
+// places it took of how many there are, and the dense target fails unless the two are equal (tools/check-dense.py).
+//
 // The suite makes a heap, so `make test-torture` and `make test-mark-torture` run it in both torture modes.
 
 #include "../adversarial_operands.h"
@@ -48,7 +53,9 @@
 #include <ghoti.io/runtime-core/a/activation.h>
 #include <ghoti.io/runtime-core/b/run.h>
 
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <set>
 
@@ -64,6 +71,61 @@ bool under_torture() {
 
 size_t stride() {
   return under_torture() ? 23 : 1;
+}
+
+bool dense() {
+  const char * v = std::getenv("GLECMA_TEST_DENSE");
+  return v != nullptr && v[0] != '\0' && std::strcmp(v, "0") != 0;
+}
+
+// One place in how many a run takes of a sweep that is neither dense nor under torture. Torture has its own strides,
+// over the rows and the steps, and takes every operand of the rows it takes.
+constexpr size_t OPERAND_STRIDE = 6;
+constexpr size_t STEP_STRIDE = 9;
+constexpr size_t ALLOCATION_STRIDE = 9;
+
+size_t taken(size_t sample_stride) {
+  return dense() || under_torture() ? 1 : sample_stride;
+}
+
+// Whether a sweep over `count` places takes place `i`: the first, the last and each `every`th. `phase` moves the ones
+// between, so that programs swept alike do not all take the same places.
+bool takes(size_t i, size_t count, size_t every, size_t phase) {
+  return i == 0 || i + 1 == count || (i + phase) % every == 0;
+}
+
+// A sweep whose count of places is found by running it: `run(i)` runs place i and says whether there was one, which is
+// true of the places below the count and of none past it. It runs place 0, each `every`th and the last, which it finds
+// by halving between the last one taken and the first past the end. Returns the count; `ran` adds up the places run.
+template <class Run>
+size_t sweep_places(size_t every, size_t limit, size_t & ran, Run run) {
+  size_t from = 0, to = 0;  // every place below `from` is one, and `to` is not
+  for (;; to += every) {
+    if (to >= limit) {
+      to = limit;
+      break;
+    }
+    if (::testing::Test::HasFailure() || !run(to)) {
+      break;
+    }
+    ran++;
+    from = to + 1;
+  }
+  while (from < to && !::testing::Test::HasFailure()) {
+    const size_t mid = from + (to - from) / 2;
+    if (run(mid)) {
+      ran++;
+      from = mid + 1;
+    } else {
+      to = mid;
+    }
+  }
+  return from;
+}
+
+// What tools/check-dense.py reads: a dense run that says it took fewer places than there are fails.
+void report_places(const char * sweep, size_t ran, size_t count) {
+  std::printf("adversarial-places: %s %zu of %zu\n", sweep, ran, count);
 }
 
 const GLECMA_PropertyRow * row_at(size_t i) {
@@ -184,16 +246,54 @@ std::string label(const GLECMA_PropertyRow * row) {
 
 }  // namespace
 
+TEST(Adversarial, ASampleOfASweepTakesTheFirstPlaceAndTheLastAndOneInEachStride) {
+  for (size_t every : {size_t{1}, OPERAND_STRIDE, STEP_STRIDE}) {
+    for (size_t count = 0; count < 64; count++) {
+      std::set<size_t> found, known;
+      size_t ran = 0;
+      EXPECT_EQ(sweep_places(every, 1000, ran, [&](size_t i) {
+        if (i < count) {
+          found.insert(i);
+        }
+        return i < count;
+      }), count);
+      EXPECT_EQ(ran, found.size()) << "a place was run twice";
+      for (size_t i = 0; i < count; i++) {
+        if (takes(i, count, every, 5)) {
+          known.insert(i);
+        }
+      }
+      for (const std::set<size_t> * taken_places : {&found, &known}) {
+        if (count == 0) {
+          continue;
+        }
+        EXPECT_EQ(taken_places->count(0), 1u) << count << " by " << every;
+        EXPECT_EQ(taken_places->count(count - 1), 1u) << count << " by " << every;
+        size_t before = 0;
+        for (size_t i : *taken_places) {
+          EXPECT_LE(i - before, every) << count << " by " << every;
+          before = i;
+        }
+      }
+    }
+  }
+}
+
 TEST(Adversarial, EveryBuiltInUnderHostileOperandsEndsInAnAnswerOrTheLimitResult) {
   const std::vector<std::string> ops(
       glecma_adversarial_operands, glecma_adversarial_operands + GLECMA_ADVERSARIAL_OPERANDS);
-  size_t calls = 0, stopped = 0;
+  size_t calls = 0, stopped = 0, ran_places = 0, places = 0, index = 0;
   for (const GLECMA_PropertyRow * row : function_rows()) {
+    const size_t phase = index++;
     WorldConfig config;
     config.memory = 64u * 1024u * 1024u;
     std::unique_ptr<RowMachine> r;
     // Each operand as the receiver with two others as arguments, and each as the only argument of a plain receiver.
     for (size_t i = 0; i < ops.size(); i++) {
+      places += 2;
+      if (!takes(i, ops.size(), taken(OPERAND_STRIDE), phase)) {
+        continue;
+      }
       const std::string a = ops[(i * 7 + 3) % ops.size()], b = ops[(i * 11 + 5) % ops.size()];
       for (const std::string & program :
           {call_program(row, ops[i], a + ", " + b), call_program(row, "({length: 3, 0: 'a'})", ops[i])}) {
@@ -202,8 +302,10 @@ TEST(Adversarial, EveryBuiltInUnderHostileOperandsEndsInAnAnswerOrTheLimitResult
           r->m.resume_pauses = false;
         }
         if (!r->reachable) {
+          places -= 2;  // a row no program reaches has no places
           break;
         }
+        ran_places++;
         Ran ran;
         {
           Budget budget(r->m, 400000);
@@ -226,6 +328,7 @@ TEST(Adversarial, EveryBuiltInUnderHostileOperandsEndsInAnAnswerOrTheLimitResult
   }
   EXPECT_GT(calls, under_torture() ? 20u : 1000u);
   EXPECT_LT(stopped * 10, calls) << "most calls end in an answer";
+  report_places("operands", ran_places, places);
 }
 
 namespace {
@@ -318,12 +421,17 @@ bool writes_by_itself(const std::string & operand) {
 TEST(Adversarial, ARowMarkedEffectFreeWritesNothingToAnObjectThatExisted) {
   const std::vector<std::string> ops(
       glecma_adversarial_operands, glecma_adversarial_operands + GLECMA_ADVERSARIAL_OPERANDS);
-  size_t checked = 0;
+  size_t checked = 0, ran_places = 0, places = 0, index = 0;
   for (const GLECMA_PropertyRow * row : function_rows()) {
     if (row->effect_free != GLECMA_EFFECT_YES) {
       continue;
     }
+    const size_t phase = index++;
     for (size_t i = 0; i < ops.size(); i += under_torture() ? 7 : 1) {
+      places += writes_by_itself(ops[i]) ? 0 : 1;
+      if (!takes(i, ops.size(), taken(OPERAND_STRIDE), phase)) {
+        continue;
+      }
       // An operand whose own conversion writes (a valueOf that pushes, a getter that truncates) is left out: that write
       // is the script's, not the built-in's.
       if (writes_by_itself(ops[i])) {
@@ -333,8 +441,10 @@ TEST(Adversarial, ARowMarkedEffectFreeWritesNothingToAnObjectThatExisted) {
       config.memory = 64u * 1024u * 1024u;
       RowMachine r(row, config);
       if (!r.reachable) {
+        places--;
         break;
       }
+      ran_places++;
       r.m.resume_pauses = false;  // a call past the memory limit stays paused, and is not compared
       std::string a = ops[(i * 7 + 3) % ops.size()], b = ops[(i * 11 + 5) % ops.size()];
       for (std::string * arg : {&a, &b}) {
@@ -390,6 +500,7 @@ TEST(Adversarial, ARowMarkedEffectFreeWritesNothingToAnObjectThatExisted) {
     }
   }
   EXPECT_GT(checked, under_torture() ? 4u : 100u);
+  report_places("effect-free", ran_places, places);
 }
 
 namespace {
@@ -430,7 +541,7 @@ class AdversarialSweep : public ::testing::TestWithParam<size_t> {};
 // fit moves through the run one step at a time. A refused step pauses for memory; the host raises the budget, resumes and
 // compares. A refusal outside a step (nothing can be retried there) ends the run with the memory unwind, nothing left.
 TEST_P(AdversarialSweep, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAnswer) {
-  size_t paused = 0, retried = 0, swept = 0;
+  size_t paused = 0, retried = 0, swept = 0, ran_places = 0, places = 0;
   WorldConfig config;
   config.reserve = 0;  // nothing behind the budget, so its refusal is a refusal
   for (const GLECMA_PropertyRow * row : block_rows(GetParam())) {
@@ -444,8 +555,8 @@ TEST_P(AdversarialSweep, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAns
       }
       const std::string expected = answer(machines, program);
       swept++;
-      for (uint64_t room = 0; !HasFailure(); room += (room < 4096 ? 64 : room / 8) * (under_torture() ? 11 : 1)) {
-        ASSERT_LT(room, 64u * 1024u * 1024u) << label(row) << ": " << program;
+      // Runs the program with `room` past what it was prepared with, and says whether that was not enough.
+      auto refused_at = [&](uint64_t room) {
         const StepResult out = machines.step([&](RowMachine & r, StepResult & result) {
           r.m.room = room;
           Ran ran = r.m.Run(program);
@@ -463,20 +574,40 @@ TEST_P(AdversarialSweep, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAns
         });
         retried += out.n[0];
         paused += out.n[1];
-        if (out.n[2] != 0) {
-          break;
+        return out.n[2] == 0;
+      };
+      // The rooms of the dense sweep: every 64 bytes to 4 KiB, then an eighth more each time.
+      auto more = [](uint64_t room) { return room < 4096 ? uint64_t{64} : room / 8; };
+      if (under_torture()) {
+        for (uint64_t room = 0; !HasFailure(); room += more(room) * 11) {
+          ASSERT_LT(room, 64u * 1024u * 1024u) << label(row) << ": " << program;
+          if (!refused_at(room)) {
+            break;
+          }
         }
+        continue;
       }
+      std::vector<uint64_t> rooms;
+      for (uint64_t room = 0; room < 64u * 1024u * 1024u; room += more(room)) {
+        rooms.push_back(room);
+      }
+      const size_t count = sweep_places(taken(STEP_STRIDE), rooms.size(), ran_places,
+          [&](size_t i) { return refused_at(rooms[i]); });
+      ASSERT_LT(count, rooms.size()) << label(row) << ": " << program;
+      places += count;
     }
   }
   // A block of the torture arms' sample may hold no row a program reaches.
   EXPECT_TRUE(swept > 0 || under_torture());
-  EXPECT_GE(paused, swept == 0 ? 0u : under_torture() ? 1u : 100u);
-  EXPECT_GE(retried, swept == 0 ? 0u : under_torture() ? 1u : 100u);
+  EXPECT_GE(paused, swept == 0 ? 0u : under_torture() ? 1u : 100u / taken(STEP_STRIDE));
+  EXPECT_GE(retried, swept == 0 ? 0u : under_torture() ? 1u : 100u / taken(STEP_STRIDE));
+  if (!under_torture()) {
+    report_places("refused-steps", ran_places, places);
+  }
 }
 
 TEST_P(AdversarialSweep, EveryAllocationFailingInTurnEndsInTheLimitResultAndTheAgentStillRuns) {
-  size_t failures = 0, swept = 0;
+  size_t failures = 0, swept = 0, ran_places = 0, places = 0;
   for (const GLECMA_PropertyRow * row : block_rows(GetParam())) {
     const std::string program = sweep_programs(row)[0];
     Copies<RowMachine> machines = row_machines(row);
@@ -485,7 +616,8 @@ TEST_P(AdversarialSweep, EveryAllocationFailingInTurnEndsInTheLimitResultAndTheA
     }
     const std::string expected = answer(machines, program);
     swept++;
-    for (uint64_t at = 1; at < 4000 && !HasFailure(); at += under_torture() ? 101 : 1) {
+    // Fails the run's allocation `at`, and says whether the run made that many.
+    auto failed_at = [&](uint64_t at) {
       const StepResult out = machines.step([&](RowMachine & r, StepResult & result) {
         Ran ran = r.m.Run(program, false, GLECMA_FAULT_OOM, at);
         if (answer_of(ran) == expected && ran.reason == GLECMA_REASON_NONE) {
@@ -496,14 +628,25 @@ TEST_P(AdversarialSweep, EveryAllocationFailingInTurnEndsInTheLimitResultAndTheA
         EXPECT_EQ(grcore_context_unwind_reason(r.m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY) << label(row) << " at " << at;
         expect_usable(r.m, label(row));
       });
-      if (out.n[0] == 0) {
-        break;
+      failures += out.n[0];
+      return out.n[0] != 0;
+    };
+    constexpr uint64_t LAST = 4000;  // no program of the sweep makes this many
+    if (under_torture()) {
+      for (uint64_t at = 1; at < LAST && !HasFailure() && failed_at(at); at += 101) {
       }
-      failures++;
+      continue;
     }
+    const size_t count =
+        sweep_places(taken(ALLOCATION_STRIDE), LAST - 1, ran_places, [&](size_t i) { return failed_at(i + 1); });
+    EXPECT_LT(count, LAST - 1) << label(row) << ": " << program;
+    places += count;
   }
   EXPECT_TRUE(swept > 0 || under_torture());
-  EXPECT_GE(failures, swept == 0 ? 0u : under_torture() ? 1u : 100u);
+  EXPECT_GE(failures, swept == 0 ? 0u : under_torture() ? 1u : 100u / taken(ALLOCATION_STRIDE));
+  if (!under_torture()) {
+    report_places("failed-allocations", ran_places, places);
+  }
 }
 
 INSTANTIATE_TEST_SUITE_P(Rows, AdversarialSweep, ::testing::Range(size_t{0}, SWEEP_BLOCKS));
@@ -569,14 +712,21 @@ TEST(Adversarial, WithTheReadPropertiesReplacedByThrowingAccessorsEveryBuiltInSt
       " var __keys = ['constructor', 'toString', 'valueOf', 'push', 'join', 'then', 'call', 'apply', 'bind', 'name', 'message'];"
       " for (var i = 0; i < __protos.length; i++) for (var j = 0; j < __keys.length; j++)"
       " Object.defineProperty(__protos[i], __keys[j], {get: function () { throw 'tampered'; }, configurable: true});";
-  size_t calls = 0;
+  size_t calls = 0, places = 0, index = 0;
   for (const GLECMA_PropertyRow * row : function_rows()) {
+    const size_t phase = index++;
     const std::vector<std::string> receivers = under_torture()
         ? std::vector<std::string>{"[1, 2]"}
         : std::vector<std::string>{"[1, 2]", "'abc'", "({length: 1, 0: 'a'})", "undefined", "5"};
-    for (const std::string & thisv : receivers) {
+    for (size_t i = 0; i < receivers.size(); i++) {
+      const std::string & thisv = receivers[i];
+      places++;
+      if (!takes(i, receivers.size(), taken(OPERAND_STRIDE), phase)) {
+        continue;
+      }
       RowMachine r(row);  // the program takes what it needs before it tampers, so each tampering starts afresh
       if (!r.reachable) {
+        places--;
         break;
       }
       r.m.resume_pauses = false;
@@ -591,6 +741,7 @@ TEST(Adversarial, WithTheReadPropertiesReplacedByThrowingAccessorsEveryBuiltInSt
     }
   }
   EXPECT_GT(calls, under_torture() ? 0u : 200u);
+  report_places("tampered", calls, places);
 }
 
 int main(int argc, char ** argv) {

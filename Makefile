@@ -485,7 +485,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: check-edition-properties check-test262-host check-test262-exec check-test262-builtins check-test262-builtins-whole check-limit-names check-initialized check-options check-error-codes check-brands check-heap-types check-rule-codes check-data-versions check-differential check-reparse check-planted check-test262 check-clauses check-intrinsics gen-intrinsics fetch-test262 fetch-ecma262
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-refusals check-lazy check-result-mixing
 .PHONY: check-node-date check-node-builtins check-node-numbers check-node-strings check-node-arrays check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-fastinterp check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
-.PHONY: all install test test-full test-units test-quiet test-build test-refusals-dense test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
+.PHONY: all install test test-full test-units test-quiet test-build test-refusals-dense test-adversarial-dense test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
 .PHONY: check-exceptions check-tail-calls check-dynamic-code check-kernels check-image check-selfhost check-delegates check-reentry check-lazy check-result-mixing
 .PHONY: check-node-date check-node-builtins check-node-numbers check-node-strings check-node-regexp check-node-arrays check-node-buffers check-node-collections check-ucd-strings fetch-ucd check-number-locale check-coroutines check-builtin-scripts check-builtins check-builtin-fast check-fastinterp check-builtin-pause check-planted-patches check-tsan-agents check-unsupported fetch-corpus check-corpus check-node-selftest check-node-differential check-node-objects fetch-node-oracle check-node-behavior
 .PHONY: all install test test-full test-units test-quiet test-build test-asan test-tsan test-valgrind test-torture test-mark-torture test-weak-poison uninstall check-sanitizer-build
@@ -930,7 +930,14 @@ test-refusals-dense: $(APP_DIR)/testRefusals$(EXE_EXTENSION) ## Refuse the alloc
 	+@GLECMA_TEST_DENSE=1 $(MAKE) --no-print-directory -k $(TORTURE_PARALLEL) $(foreach i,$(call arm-shards,testRefusals),arm-unit-testRefusals-$(i)) ARM_RUN=$(ARM_RUN)-dense
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-arms.sh $(BUILD_DIR)/arms/$(ARM_RUN)-dense unit $<
 
-test-full: test $(TORTURE_GATES) test-refusals-dense ## Everything `make test` runs, and the torture gates (needs RELOCATE_PREFIX)
+# The sweeps of tests/unit/test_adversarial.cpp through every place, where `make test` takes a spread of them.
+# tools/check-dense.py fails a run that took fewer places than there are.
+test-adversarial-dense: $(APP_DIR)/testAdversarial$(EXE_EXTENSION) ## Run every operand, refused step and failed allocation of the adversarial harness
+	+@GLECMA_TEST_DENSE=1 $(MAKE) --no-print-directory -k $(TORTURE_PARALLEL) $(foreach i,$(call arm-shards,testAdversarial),arm-unit-testAdversarial-$(i)) ARM_RUN=$(ARM_RUN)-dense
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-arms.sh $(BUILD_DIR)/arms/$(ARM_RUN)-dense unit $<
+	@python3 tools/check-dense.py $(BUILD_DIR)/arms/$(ARM_RUN)-dense testAdversarial
+
+test-full: test $(TORTURE_GATES) test-refusals-dense test-adversarial-dense ## Everything `make test` runs, and the torture gates (needs RELOCATE_PREFIX)
 
 test-build: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TIMING_EXECUTABLES) ## Build the library and every test binary, and run nothing
 
@@ -945,11 +952,16 @@ test-quiet: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run every unit suite, ma
 	+@$(MAKE) --no-print-directory $(TORTURE_PARALLEL) unit-arms ARM_RUN=$(ARM_RUN)
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-arms.sh $(ARM_DIR) unit $(TEST_EXECUTABLES)
 
+# Valgrind, the sanitizers and the weak-slot poison run every place of the adversarial harness, not the spread of them that
+# `make test` takes. $(DENSE_ADVERSARIAL) goes ahead of a loop's command, which `$$dense` then begins.
+DENSE_ADVERSARIAL = dense=env; case $$test_exe in *testAdversarial*) dense='env GLECMA_TEST_DENSE=1' ;; esac
+
 test-valgrind: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run the tests under Valgrind
 ifeq ($(OS_NAME), Linux)
 	@for test_exe in $(TEST_EXECUTABLES); do \
 		printf '\n### Valgrind %s ###\n\n' "$$(basename $$test_exe)"; \
-		GLECMA_TEST_SLOW=1 GTEST_FULL_TIMEOUT=$${GTEST_FULL_TIMEOUT:-$(VALGRIND_TIMEOUT)} LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/run-gtest-full.sh valgrind $(VALGRIND_FLAGS) $$test_exe || exit 1; \
+		$(DENSE_ADVERSARIAL); \
+		GLECMA_TEST_SLOW=1 GTEST_FULL_TIMEOUT=$${GTEST_FULL_TIMEOUT:-$(VALGRIND_TIMEOUT)} LD_LIBRARY_PATH="$(TEST_LD_PATH)" $$dense tools/run-gtest-full.sh valgrind $(VALGRIND_FLAGS) $$test_exe || exit 1; \
 	done
 else
 	@printf 'Valgrind is only available on Linux\n' >&2; exit 1
@@ -1059,7 +1071,7 @@ endef
 define WEAK_ARM
 .PHONY: arm-weak-$(1)-$(2)
 arm-weak-$(1)-$(2): $(APP_DIR)/$(1)$(EXE_EXTENSION)
-	@$$(TORTURE_ENV_CLEAN) GRHEAP_WEAK_POISON=1 GRHEAP_VERIFY=2 LD_LIBRARY_PATH="$$(TEST_LD_PATH)" \
+	@$$(TORTURE_ENV_CLEAN) GRHEAP_WEAK_POISON=1 GRHEAP_VERIFY=2 $$(if $$(filter testAdversarial,$(1)),GLECMA_TEST_DENSE=1) LD_LIBRARY_PATH="$$(TEST_LD_PATH)" \
 		tools/run-arm.sh $$(ARM_DIR)/weak-$(1)-$(2).log $(call arm-shard-word,$(1),$(2)) $$<
 
 endef
@@ -1222,9 +1234,10 @@ endif
 test-asan: $(ASAN_TEST_EXECUTABLES) ## Build with ASan+UBSan and run the tests
 	@for test_exe in $(ASAN_TEST_EXECUTABLES); do \
 		printf '\n### ASan+UBSan %s ###\n\n' "$$(basename $$test_exe)"; \
+		$(DENSE_ADVERSARIAL); \
 		$(ASAN_PRELOAD) \
 		LD_LIBRARY_PATH="$(ASAN_APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(SECURITY_LIBDIR):$(LOCALE_LIBDIR):$(CHRON_LIBDIR):$(MATH_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)" \
-			tools/run-gtest-full.sh $$test_exe || exit 1; \
+			$$dense tools/run-gtest-full.sh $$test_exe || exit 1; \
 	done
 	@$(MAKE) --no-print-directory fuzz-replay-asan
 	@printf '\nASan+UBSan suite clean.\n'
@@ -1287,7 +1300,8 @@ test-tsan: $(TSAN_TEST_EXECUTABLES) ## Build with TSan and run the tests (Linux 
 ifeq ($(OS_NAME), Linux)
 	@for test_exe in $(TSAN_TEST_EXECUTABLES); do \
 		printf '\n### TSan %s ###\n\n' "$$(basename $$test_exe)"; \
-		$(TSAN_RUN_ENV) tools/run-gtest-full.sh $$test_exe || exit 1; \
+		$(DENSE_ADVERSARIAL); \
+		$(TSAN_RUN_ENV) $$dense tools/run-gtest-full.sh $$test_exe || exit 1; \
 	done
 	@printf '\nTSan suite clean.\n'
 else
