@@ -340,7 +340,9 @@ TORTURE_TIMEOUT_testRealm := 7200
 TORTURE_TIMEOUT_testBuiltinfast := 7200
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
-ECMALIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(CUTIL_LIBS)
+# -lm again, after the archive: LDFLAGS comes before it, and a linker that takes only what is wanted when it reads
+# the option (GNU ld with --as-needed, a distribution's default) has dropped libm by then.
+ECMALIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-archive $(RHEAP_LIBS) $(RCORE_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(LOCALE_LIBS) $(CHRON_LIBS) $(MATH_LIBS) $(CUTIL_LIBS) -lm
 
 ifeq ($(OS_NAME), Windows)
 TEST_LDFLAGS := -Wl,--wrap=__mingw_fprintf

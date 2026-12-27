@@ -96,12 +96,24 @@ _Static_assert(sizeof(ViewCell) == 32, "a view is two words more than a header")
 _Static_assert(GLECMA_STRING_UNITS_MAX <= UINT32_MAX && GLECMA_STRING_UNITS_MAX == INT32_MAX,
     "a length fits the header and is an int32");
 
+// A view's cell, from the pointer its header is read through. The two structs
+// share no member that both access (the header is read and written only as a
+// StringCell's, the rest only as a ViewCell's), and the conversion is here, from
+// a pointer to no type, so that it is written once.
+static const ViewCell * view_of(const void * cell) {
+  return cell;
+}
+
+static ViewCell * view_of_mut(void * cell) {
+  return cell;
+}
+
 // Where a string's text begins.
 static const unsigned char * text8(const StringCell * s) {
   if ((s->flags & FLAG_VIEW) == 0) {
     return s->text;
   }
-  const ViewCell * v = (const ViewCell *)(const void *)s;
+  const ViewCell * v = view_of(s);
   const unsigned char * owner = glecma_value_cell(v->owner);
   return owner + offsetof(StringCell, text) + (size_t)v->offset * (s->kind == GLECMA_STRING_LATIN1 ? 1u : 2u);
 }
@@ -474,7 +486,7 @@ static GLECMA_Result unwinding(GLECMA_Failure * failure) {
 }
 
 static BufferCell * buffer_of(const StringCell * s) {
-  return glecma_value_cell(((const ViewCell *)(const void *)s)->owner);
+  return glecma_value_cell(view_of(s)->owner);
 }
 
 // Copies units `from` to `end` of a string to unit `at` of the text another
@@ -552,7 +564,7 @@ static uint64_t slack_for(uint64_t length) {
 // Whether the view `s` can grow by `n` units where its text is, at the back
 // or at the front: no other view has taken the room there.
 static bool has_room(const StringCell * s, bool back, uint32_t n) {
-  const ViewCell * v = (const ViewCell *)(const void *)s;
+  const ViewCell * v = view_of(s);
   const BufferCell * b = buffer_of(s);
   return back ? v->offset + s->length == b->end && b->capacity - b->end >= n : v->offset == b->begin && b->begin >= n;
 }
@@ -574,9 +586,9 @@ static GLECMA_Result concat_shared(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA
   }
   const StringCell * x = string_of(agent, longer);
   if ((x->flags & FLAG_BUFFER) != 0 && x->kind == kind && has_room(x, back, added)) {
-    const uint32_t offset = ((const ViewCell *)(const void *)x)->offset;
-    ViewCell * v = (ViewCell *)(void *)string_of(agent, out);
-    glecma_store(agent, v, &v->owner, ((const ViewCell *)(const void *)x)->owner);
+    const uint32_t offset = view_of(x)->offset;
+    ViewCell * v = view_of_mut(string_of(agent, out));
+    glecma_store(agent, v, &v->owner, view_of(x)->owner);
     const uint32_t at = back ? offset + grown : offset - added;
     BufferCell * buffer = buffer_of(string_of(agent, out));
     v->offset = back ? offset : at;
@@ -605,7 +617,7 @@ static GLECMA_Result concat_shared(GLECMA_Agent * agent, GLECMA_Handle a, GLECMA
     buffer->begin = back ? 0u : (uint32_t)capacity - (grown + added);
     buffer->end = buffer->begin + grown + added;
     const uint32_t begin = buffer->begin;
-    ViewCell * v = (ViewCell *)(void *)string_of(agent, out);
+    ViewCell * v = view_of_mut(string_of(agent, out));
     v->offset = begin;
     glecma_store(agent, v, &v->owner, glecma_value_from_cell(GLECMA_TAG_OBJECT, buffer));
     const uint32_t first = back ? grown : added;
@@ -681,7 +693,7 @@ static uint32_t owned_units(const StringCell * s) {
   if ((s->flags & FLAG_VIEW) == 0) {
     return s->length;
   }
-  const ViewCell * v = (const ViewCell *)(const void *)s;
+  const ViewCell * v = view_of(s);
   const void * owner = glecma_value_cell(v->owner);
   return (s->flags & FLAG_BUFFER) != 0 ? ((const BufferCell *)owner)->capacity : ((const StringCell *)owner)->length;
 }
@@ -711,11 +723,11 @@ GLECMA_Result glecma_string_substring_polled(GLECMA_Agent * agent, GLECMA_Handle
     (void)glecma_handle_get(agent, h, &owner);
     x = string_of(agent, h); // found again after the GC point
     StringCell * s = string_of(agent, *out_handle);
-    ViewCell * v = (ViewCell *)(void *)s;
+    ViewCell * v = view_of_mut(s);
     v->offset = start;
     if ((x->flags & FLAG_VIEW) != 0) {
-      owner = ((const ViewCell *)(const void *)x)->owner;
-      v->offset += ((const ViewCell *)(const void *)x)->offset;
+      owner = view_of(x)->owner;
+      v->offset += view_of(x)->offset;
     }
     s->flags |= x->flags & (FLAG_BUFFER | FLAG_BUILT); // still what a loop builds: `s = s.slice(1) + x`
     s->length = length;

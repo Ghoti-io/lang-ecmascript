@@ -118,6 +118,20 @@ static inline MeasureFigure measure_figure(double * ns, int repeats, double unit
   return f;
 }
 
+/* As measure_figure(), for entries that are each the difference of two timed
+ * stretches, which is what one costs over the other. Noise makes such a
+ * difference zero or negative where the two are close (a few entries, one
+ * repeat), so no sign is asked of it. `best` is the least. */
+static inline MeasureFigure measure_difference(double * ns, int repeats, double units) {
+  qsort(ns, (size_t)repeats, sizeof(ns[0]), measure_compare_double);
+  MeasureFigure f;
+  f.best = ns[0] / units;
+  f.median = ns[repeats / 2] / units;
+  const double size = ns[repeats / 2] < 0.0 ? -ns[repeats / 2] : ns[repeats / 2];
+  f.spread = size > 0.0 ? (ns[repeats - 1] - ns[0]) / size * 100.0 : 0.0;
+  return f;
+}
+
 /* A host world: what the engine's fixture makes, without the engine. */
 typedef struct {
   GRCORE_Group * group;

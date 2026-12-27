@@ -272,7 +272,7 @@ static void measure(uint32_t n) {
       measure_once(n, table, r, &costs);
     }
     const MeasureFigure insert = measure_figure(costs.insert, repeats(), n), find = measure_figure(costs.find, repeats(), n),
-                        collect = measure_figure(costs.collect, repeats(), n);
+                        collect = measure_difference(costs.collect, repeats(), n);
     printf("%-22s n=%-7u %6.1f bytes an entry (and %.1f for the key's ID), insert %6.1f ns (spread %.1f%%), look up %6.1f ns (%.1f%%), "
            "a collection %6.1f ns (%.1f%%)\n",
         table ? "one table" : "one object an entry", n, costs.bytes, costs.id_bytes, insert.best, insert.spread, find.best, find.spread,
