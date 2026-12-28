@@ -404,6 +404,29 @@ TEST(Tree, AnEntryRefusesAnArgumentThatIsWrong) {
   EXPECT_EQ(glecma_tree_dump(b.tree, nullptr), GLECMA_ERR_INVALID);
 }
 
+#ifndef _WIN32
+// A write that fails is reported wherever in the dump it falls: a stream that holds fewer bytes than the whole text, at
+// every length short of it.
+TEST(Tree, ADumpToAStreamThatFillsUpSaysSoAtEveryPlace) {
+  glecma_test::Parsed p = glecma_test::Parse("a.b += -c++ * !d; e?.f; 'q\"\\\\\\u00e9\\u0001'; function g() { return new.target; }"
+      " x = {y: [1, , 2]}; for (;;) { break; } let [h = 1, ...i] = `t${j}`;");
+  ASSERT_EQ(p.result, GLECMA_OK);
+  GLECMA_Result dumped = GLECMA_OK;
+  const std::string whole = glecma_test::Capture([&](FILE * out) { return glecma_tree_dump(p.tree, out); }, &dumped);
+  ASSERT_EQ(dumped, GLECMA_OK);
+  // A backslash, a quote and the units outside printable ASCII are escaped.
+  EXPECT_NE(whole.find("\"q\\\"\\\\\\u00E9\\u0001\""), std::string::npos) << whole;
+  std::vector<char> room(whole.size());
+  for (size_t size = 1; size + 1 < whole.size(); size++) {
+    FILE * out = fmemopen(room.data(), size, "w");
+    ASSERT_NE(out, nullptr);
+    ASSERT_EQ(setvbuf(out, nullptr, _IONBF, 0), 0);
+    EXPECT_EQ(glecma_tree_dump(p.tree, out), GLECMA_ERR_IO) << "room for " << size << " of " << whole.size();
+    fclose(out);
+  }
+}
+#endif
+
 int main(int argc, char * * argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

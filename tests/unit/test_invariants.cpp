@@ -159,6 +159,59 @@ TEST(Invariants, ARefusedRecordIsInvalid) {
   EXPECT_EQ(glecma_invariants_check(a, record, num(a, 2), &n, &m, nullptr), GLECMA_ERR_INVALID);
 }
 
+TEST(Invariants, AChangedPrototypeOfANonExtensibleObjectIsCaught) {
+  World w;
+  Scope scope(w.agent);
+  Driver d(w.agent);
+  Check check(w.agent);
+  GLECMA_Handle x = prepared(d, check);
+  d.lie = 5;
+  EXPECT_EQ(check(x), "[[GetPrototypeOf]] of a non-extensible object changed");
+  d.lie = 0;
+}
+
+// Each thing a non-configurable property may never do, planted by removing the property past the object's methods and
+// defining it again. The control is the same removal and the same definition.
+TEST(Invariants, EveryChangeToANonConfigurablePropertyIsCaught) {
+  World w;
+  Scope scope(w.agent);
+  Driver d(w.agent);
+  GLECMA_Agent * a = w.agent;
+  GLECMA_Handle one = num(a, 1), two = num(a, 2), f = d.new_exotic(), g = d.new_exotic(), key = name_key(a, "p");
+  const auto plain = data_desc(one, false, false, false);
+  const auto accessor = [&](GLECMA_Handle get_fn, GLECMA_Handle set_fn) {
+    GLECMA_PropertyDescriptor desc = GLECMA_PROPERTY_DESCRIPTOR_INIT;
+    desc.fields = GLECMA_DESC_GET | GLECMA_DESC_SET | GLECMA_DESC_ENUMERABLE | GLECMA_DESC_CONFIGURABLE;
+    desc.get = get_fn;
+    desc.set = set_fn;
+    return desc;
+  };
+  struct Row {
+    GLECMA_PropertyDescriptor before, after;
+    const char * message;
+  };
+  const Row rows[] = {
+      {plain, plain, ""},
+      {plain, data_desc(one, false, false, true), "A property seen non-configurable was reported configurable"},
+      {plain, data_desc(one, false, true, false), "A property seen non-configurable changed [[Enumerable]]"},
+      {plain, data_desc(one, true, false, false), "A non-configurable, non-writable property was reported writable"},
+      {plain, data_desc(two, false, false, false), "A non-configurable, non-writable property changed its value"},
+      {plain, accessor(GLECMA_NO_HANDLE, GLECMA_NO_HANDLE), "A property seen non-configurable changed its kind"},
+      {accessor(f, g), accessor(f, g), ""},
+      {accessor(f, g), accessor(g, g), "A non-configurable accessor changed its getter or setter"},
+      {accessor(f, g), accessor(f, f), "A non-configurable accessor changed its getter or setter"},
+  };
+  for (const auto & row : rows) {
+    Check check(a);
+    GLECMA_Handle x = new_object(a);
+    ASSERT_TRUE(define(a, x, key, row.before));
+    EXPECT_EQ(check(x), "");
+    ASSERT_EQ(glecma_object_remove_own_property(a, x, key, nullptr), GLECMA_OK);
+    ASSERT_TRUE(define(a, x, key, row.after));
+    EXPECT_EQ(check(x), row.message) << static_cast<int>(&row - rows);
+  }
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

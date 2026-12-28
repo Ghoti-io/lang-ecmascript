@@ -96,9 +96,6 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_binding_resolver_register(GLECMA_Agent 
 GLECMA_INTERNAL_API GLECMA_Result glecma_namespace_create(GLECMA_Agent * agent, uint32_t resolver,
     GLECMA_Handle record, const GLECMA_Handle * names, uint32_t count, GLECMA_Handle * out, GLECMA_Failure * failure);
 
-/** @brief Whether `v` is a module namespace object. */
-GLECMA_INTERNAL_API bool glecma_value_is_namespace(const GLECMA_Agent * agent, GLECMA_Value v);
-
 #ifdef __cplusplus
 }
 #endif

@@ -3894,7 +3894,7 @@ static Performed check_global_declaration(Run * r, const GLECMA_Binding * b, int
   return P_DONE;
 }
 
-/* Creates one binding, in the caller's handle scope. */
+/* Creates one var or function binding, in the caller's handle scope. */
 static Performed make_global_declaration(Run * r, const GLECMA_Binding * b, GLECMA_Handle genv, GLECMA_Result * result,
     bool * declined) {
   GLECMA_Agent * agent = r->agent;
@@ -3906,28 +3906,15 @@ static Performed make_global_declaration(Run * r, const GLECMA_Binding * b, GLEC
     t = glecma_outcome_prepare(agent, &o, NULL);
   }
   if (t == GLECMA_OK) {
-    switch (b->kind) {
-    case GLECMA_BKIND_LET:
-    case GLECMA_BKIND_CLASS:
-      t = glecma_env_create_mutable_binding(agent, genv, atom, false, &o, NULL);
-      break;
-    case GLECMA_BKIND_CONST:
-      t = glecma_env_create_immutable_binding(agent, genv, atom, true, &o, NULL);
-      break;
-    case GLECMA_BKIND_FUNCTION: {
+    bool deletable = r->unit->kind == GLECMA_UNITKIND_EVAL;
+    if (b->kind == GLECMA_BKIND_FUNCTION) {
       GLECMA_Handle undef;
       t = glecma_handle_new(agent, GLECMA_UNDEFINED, &undef, NULL);
       if (t == GLECMA_OK) {
-        t = glecma_env_create_global_function_binding(agent, genv, atom, undef, r->unit->kind == GLECMA_UNITKIND_EVAL,
-            &o, NULL);
+        t = glecma_env_create_global_function_binding(agent, genv, atom, undef, deletable, &o, NULL);
       }
-      break;
-    }
-    case GLECMA_BKIND_VAR:
-      t = glecma_env_create_global_var_binding(agent, genv, atom, r->unit->kind == GLECMA_UNITKIND_EVAL, &o, NULL);
-      break;
-    default:
-      break;
+    } else {
+      t = glecma_env_create_global_var_binding(agent, genv, atom, deletable, &o, NULL);
     }
   }
   if (t != GLECMA_OK) {

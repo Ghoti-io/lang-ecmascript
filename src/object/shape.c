@@ -338,10 +338,6 @@ GLECMA_Result glecma_agent_set_shape_thresholds(GLECMA_Agent * agent, const GLEC
   return GLECMA_OK;
 }
 
-void glecma_agent_element_thresholds(const GLECMA_Agent * agent, GLECMA_ElementThresholds * out) {
-  *out = agent->element_thresholds;
-}
-
 GLECMA_Result glecma_agent_set_element_thresholds(GLECMA_Agent * agent, const GLECMA_ElementThresholds * thresholds) {
   if (agent == NULL || thresholds == NULL) {
     return GLECMA_ERR_INVALID;
@@ -374,7 +370,6 @@ static GLECMA_Result shape_alloc(GLECMA_Agent * agent, GLECMA_Handle * out, GLEC
   }
   glecma_store(agent, s, &s->proto, GLECMA_NULL);
   (void)glecma_handle_set(agent, h, glecma_value_from_cell(GLECMA_TAG_OBJECT, s));
-  agent->shapes_made++;
   *out = h;
   *out_shape = s;
   return GLECMA_OK;
@@ -758,7 +753,6 @@ GLECMA_Result glecma_shape_new_dictionary(GLECMA_Agent * agent, GLECMA_Handle li
   s->type = from->type;
   s->flags = (from->flags | GLECMA_SHAPE_DICTIONARY);
   s->made_by = GLECMA_MADE_DICTIONARY;
-  agent->shapes_made--; // counted apart, as a dictionary
   agent->dictionaries_made++;
   return GLECMA_OK;
 }
@@ -820,10 +814,6 @@ uint32_t glecma_shape_transition_count_by_read(const GLECMA_Agent * agent, GLECM
     live += glecma_weak_list_read(agent, s->transitions, i) != 0;
   }
   return live;
-}
-
-uint64_t glecma_agent_shapes_made(const GLECMA_Agent * agent) {
-  return agent->shapes_made;
 }
 
 uint64_t glecma_agent_dictionaries_made(const GLECMA_Agent * agent) {

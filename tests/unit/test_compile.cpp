@@ -409,6 +409,119 @@ TEST(CompileEntry, TheRecursionIsBoundedByNativeStackBytesAtTheBoundAndOneLevelP
   EXPECT_GT(per_level, 0.0);
 }
 
+// ModuleRequestsEqual (clause 16.2.1.3): two requests are one when they ask for the same specifier with the same
+// attributes, in whatever order they are written.
+TEST(CompileModule, RequestsAreTheSameWhateverTheOrderOfTheirAttributes) {
+  std::string source = "import x from 'm' with {a: '1', b: '2'}; import y from 'm' with {b: '2', a: '1'};"
+      "import z from 'm' with {a: '2', b: '2'}; import w from 'm' with {a: '1'};";
+  // More modules and names than any table starts with.
+  for (int i = 0; i < 70; i++) {
+    const std::string n = std::to_string(i);
+    source += "import v" + n + " from 'module" + n + "' with {k" + n + ": 'v'}; import u" + n + " from 'module" + n + "' with {k" + n + ": 'v'};";
+  }
+  Parsed p = ParseModule(source);
+  ASSERT_EQ(p.result, GLECMA_OK);
+  GLECMA_Unit * unit = nullptr;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  ASSERT_EQ(glecma_test_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK)
+      << (failure.message ? failure.message : "");
+  EXPECT_EQ(unit->module_request_count, 3u + 70u);
+  EXPECT_EQ(unit->module_entry_count, 4u + 140u);
+  // The two orders are the first request, the other values the second, the one attribute the third.
+  EXPECT_EQ(unit->module_entries[0].request, unit->module_entries[1].request);
+  EXPECT_NE(unit->module_entries[0].request, unit->module_entries[2].request);
+  EXPECT_NE(unit->module_entries[0].request, unit->module_entries[3].request);
+  for (uint32_t i = 0; i < 70; i++) {
+    EXPECT_EQ(unit->module_entries[4 + 2 * i].request, 3u + i);
+    EXPECT_EQ(unit->module_entries[5 + 2 * i].request, 3u + i);
+  }
+  glecma_unit_release(unit);
+}
+
+// Each form of `export default` binds the name of its declaration, or *default* (clause 16.2.3).
+TEST(CompileModule, ADefaultExportBindsItsDeclarationsName) {
+  const struct {
+    const char * source;
+    const char * local;
+  } rows[] = {
+      {"export default function f() {}", "f"}, {"export default class C {}", "C"}, {"export default function () {}", "*default*"},
+      {"export default class {}", "*default*"}, {"export default (class {});", "*default*"}, {"export default (function () {});", "*default*"},
+      {"export default () => 1;", "*default*"}, {"export default async function () {}", "*default*"}, {"export default function* g() {}", "g"},
+      {"export default (function named() {});", "*default*"}, {"export default 1 + 2;", "*default*"},
+  };
+  for (const auto & row : rows) {
+    Parsed p = ParseModule(row.source);
+    ASSERT_EQ(p.result, GLECMA_OK) << row.source;
+    GLECMA_Unit * unit = nullptr;
+    GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+    ASSERT_EQ(glecma_test_compile_eager(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK)
+        << row.source << ": " << (failure.message ? failure.message : "");
+    ASSERT_EQ(unit->module_entry_count, 1u) << row.source;
+    const GLECMA_ModuleEntry & e = unit->module_entries[0];
+    ASSERT_NE(e.local, GLECMA_NO_INDEX) << row.source;
+    std::string local;
+    for (uint32_t i = 0; i < unit->names[e.local].length; i++) {
+      local += static_cast<char>(unit->names[e.local].units[i]);
+    }
+    EXPECT_EQ(local, row.local) << row.source;
+    glecma_unit_release(unit);
+  }
+}
+
+// A module whose own code awaits is compiled as an async function's body (clause 16.2.1.6).
+TEST(CompileModule, OnlyTheModulesOwnAwaitMakesItAsync) {
+  const struct {
+    const char * source;
+    bool async;
+  } rows[] = {
+      {"await 1;", true}, {"for await (const x of y) {}", true}, {"if (a) { b(await c); }", true}, {"export const d = [await e];", true},
+      {"async function f() { await 1; for await (const x of y) {} }", false}, {"(async () => { await 1; });", false}, {"for (const x of y) {}", false},
+  };
+  for (const auto & row : rows) {
+    Parsed p = ParseModule(row.source);
+    ASSERT_EQ(p.result, GLECMA_OK) << row.source;
+    GLECMA_Unit * unit = nullptr;
+    GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+    ASSERT_EQ(glecma_test_compile(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK) << row.source;
+    EXPECT_EQ((unit->flags & GLECMA_UNIT_ASYNC) != 0, row.async) << row.source;
+    glecma_unit_release(unit);
+  }
+}
+
+TEST(CompileModule, TheDumpShowsTheRecordAndTheConstants) {
+  Parsed p = ParseModule("import a, * as b from 'm' with {k: 'v'}; export * from 'n'; export * as c from 'n'; export {d} from 'o'; export {a};"
+      " var e = 1.5 + 0n; e`cooked${1}\\unicode`;");
+  ASSERT_EQ(p.result, GLECMA_OK);
+  GLECMA_Unit * unit = nullptr;
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  ASSERT_EQ(glecma_test_compile_eager(p.tree, nullptr, nullptr, nullptr, &failure, &unit), GLECMA_OK);
+  char * text = nullptr;
+  size_t size = 0;
+  ASSERT_EQ(glecma_unit_dump(unit, glecma_allocator_default(), &text, &size), GLECMA_OK);
+  const std::string dump(text, size);
+  free(text);
+  for (const char * want : {" module ", "\nmodule\n  request 0 n", "=n", "\n  import request 0 name n", "\n  import-namespace request 0 local n",
+           "\n  export-star request 1\n", "\n  export-namespace request 1 name n", "\n  export-from request 2 name n", "\n  export-from request 0 name n",
+           "bigint 0x0", "number 0x3ff8000000000000"}) {
+    EXPECT_TRUE(Has(dump, want)) << want << "\n" << dump;
+  }
+  // The template's strings, cooked and undefined, are read back from the serialized unit.
+  uint8_t * bytes = nullptr;
+  ASSERT_EQ(glecma_unit_serialize(unit, GLECMA_SERIAL_CACHE, nullptr, &bytes, &size, &failure), GLECMA_OK);
+  GLECMA_Unit * loaded = nullptr;
+  GLECMA_VerifyError verify;
+  ASSERT_EQ(glecma_unit_deserialize(bytes, size, GLECMA_ORIGIN_COMPILER, nullptr, nullptr, &loaded, &verify, &failure), GLECMA_OK)
+      << (failure.message ? failure.message : "");
+  char * again = nullptr;
+  size_t again_size = 0;
+  ASSERT_EQ(glecma_unit_dump(loaded, glecma_allocator_default(), &again, &again_size), GLECMA_OK);
+  EXPECT_EQ(std::string(again, again_size), dump);
+  free(again);
+  free(bytes);
+  glecma_unit_release(loaded);
+  glecma_unit_release(unit);
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

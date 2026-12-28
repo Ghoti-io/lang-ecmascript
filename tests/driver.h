@@ -248,7 +248,7 @@ struct Driver {
   uint32_t throw_mask = 0;
   // A planted liar, for the invariant checker: 1, every property absent; 2,
   // always extensible; 3, every key named twice; 4, a key named that the
-  // object never had ("gained").
+  // object never had ("gained"); 5, a new object answered as the prototype.
   int lie = 0;
   uint64_t routine_calls[GLECMA_ROUTINE_COUNT] = {};
   uint64_t call_forms = 0;
@@ -1133,6 +1133,9 @@ inline GLECMA_Result x_gpo(GLECMA_Agent * agent, GLECMA_Handle o, GLECMA_Outcome
   }
   if (exotic_delegates(X_GPO)) {
     return glecma_delegate_call(agent, out, exotic_callee(X_GPO), o, 0, nullptr, f);
+  }
+  if (current_driver()->lie == 5) {
+    return glecma_done_value(agent, out, get(agent, new_object(agent)), f);
   }
   return glecma_ordinary_get_prototype_of(agent, o, out, f);
 }

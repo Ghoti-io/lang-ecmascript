@@ -287,10 +287,6 @@ GLECMA_INTERNAL_API uint32_t glecma_string_hash_units(uint64_t seed, const uint1
  *  each byte's value): equal to ::glecma_string_hash_units of the same units. */
 GLECMA_INTERNAL_API uint32_t glecma_string_hash_latin1(uint64_t seed, const uint8_t * units, size_t n);
 
-/** @brief The hash of a string word under a seed, not cached: what a rehash
- *  computes before it commits the seed. */
-GLECMA_INTERNAL_API uint32_t glecma_string_value_hash_under(uint64_t seed, GLECMA_Value s);
-
 /* ---- For the atom table ---------------------------------------------------- */
 
 /** @brief Whether a string word is an atom: the one string of its code units

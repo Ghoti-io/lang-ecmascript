@@ -1117,10 +1117,6 @@ uint32_t glecma_string_hash_latin1(uint64_t seed, const uint8_t * units, size_t 
   return (uint32_t)(finish(h) >> 32);
 }
 
-uint32_t glecma_string_value_hash_under(uint64_t seed, GLECMA_Value v) {
-  return hash_cell(seed, cell_of(v));
-}
-
 /* ---- Atoms ------------------------------------------------------------------------- */
 
 bool glecma_string_value_is_atom(GLECMA_Value v) {

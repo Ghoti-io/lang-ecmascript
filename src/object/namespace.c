@@ -343,10 +343,6 @@ GLECMA_Result glecma_namespace_type_register(GLECMA_Agent * agent, GLECMA_Failur
       failure);
 }
 
-bool glecma_value_is_namespace(const GLECMA_Agent * agent, GLECMA_Value v) {
-  return glecma_value_is_object(v) && glecma_methods_of(agent, v) == &namespace_methods;
-}
-
 GLECMA_Result glecma_binding_resolver_register(GLECMA_Agent * agent, const GLECMA_BindingResolver * resolver,
     void * context, uint32_t * out_id, GLECMA_Failure * failure) {
   if (agent == NULL || resolver == NULL || out_id == NULL || resolver->size != sizeof(GLECMA_BindingResolver) ||

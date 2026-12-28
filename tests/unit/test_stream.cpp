@@ -29,6 +29,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <unistd.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#endif
 #include <cstring>
 #include <deque>
 #include <string>
@@ -392,6 +396,24 @@ TEST(Stream, ABadEncodingAFailureTooSmallAndANullStreamAreRefused) {
       GLECMA_ERR_INVALID);
   glecma_stream_destroy(stream);
 }
+
+#ifndef _WIN32
+// A file whose size cannot be asked (a FIFO cannot seek) is an I/O failure, and nothing is left behind.
+TEST(Stream, AFileThatCannotSeekIsRefused) {
+  const std::filesystem::path path = std::filesystem::temp_directory_path() / ("glecma-fifo-" + std::to_string(getpid()));
+  std::filesystem::remove(path);
+  ASSERT_EQ(mkfifo(path.c_str(), 0600), 0);
+  const int held = open(path.c_str(), O_RDWR); // so that opening it to read does not wait for a writer
+  ASSERT_GE(held, 0);
+  glecma_test::CountingAllocator counting;
+  GLECMA_Stream * stream = nullptr;
+  EXPECT_EQ(glecma_stream_create_file(path.c_str(), counting.get(), &stream), GLECMA_ERR_IO);
+  EXPECT_EQ(stream, nullptr);
+  EXPECT_EQ(counting.live(), 0u);
+  close(held);
+  std::filesystem::remove(path);
+}
+#endif
 
 int main(int argc, char * * argv) {
   ::testing::InitGoogleTest(&argc, argv);

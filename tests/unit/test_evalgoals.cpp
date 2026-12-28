@@ -530,6 +530,26 @@ TEST(EvalGoals, NoPublicGoalReadsAnIntrinsicName) {
   glecma_tree_destroy(tree);
 }
 
+// A set whose size is below the header holds nothing, and a count past what it has room for is read as far as that.
+TEST(EvalGoals, AFeatureSetIsNotReadPastItsSizeByAnyOfItsReaders) {
+  GLECMA_FeatureSet set = GLECMA_FEATURE_SET_INIT;
+  ASSERT_EQ(glecma_feature_set_add(&set, "alpha"), GLECMA_OK);
+  ASSERT_EQ(glecma_feature_set_add(&set, "beta"), GLECMA_OK);
+  set.size = 4;
+  EXPECT_FALSE(glecma_feature_set_has(&set, "alpha"));
+  EXPECT_EQ(glecma_feature_set_first_unbuilt(&set), nullptr);
+  // Room for one name.
+  set.size = static_cast<uint32_t>(offsetof(GLECMA_FeatureSet, names) + GLECMA_FEATURE_NAME_MAX);
+  EXPECT_TRUE(glecma_feature_set_has(&set, "alpha"));
+  EXPECT_FALSE(glecma_feature_set_has(&set, "beta"));
+  EXPECT_STREQ(glecma_feature_set_first_unbuilt(&set), "alpha") << "this build defines no feature";
+  set.size = static_cast<uint32_t>(offsetof(GLECMA_FeatureSet, names));
+  EXPECT_FALSE(glecma_feature_set_has(&set, "alpha"));
+  EXPECT_EQ(glecma_feature_set_first_unbuilt(&set), nullptr);
+  EXPECT_FALSE(glecma_feature_built("alpha"));
+  EXPECT_FALSE(glecma_feature_built(nullptr));
+}
+
 int main(int argc, char * * argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

@@ -1043,6 +1043,32 @@ TEST(Kernels, OneCallOnAStringDoesAtMostTheStatedWork) {
   check("string_normalize", texts[4], glecma_number(2.0));
 }
 
+// string_code_point_at(string, index): the code point at the index as a string (clause 11.1.4).
+TEST(Kernels, TheCodePointAtAnIndexIsItsOneOrTwoUnits) {
+  KRig r;
+  GLECMA_Agent * agent = r.w.agent;
+  const uint16_t units[] = {'a', 0xD83D, 0xDE00, 0xD800, 'b', 0xDC00, 0xD801};
+  const uint32_t n = sizeof(units) / sizeof(units[0]);
+  GLECMA_Handle text;
+  ASSERT_EQ(glecma_string_from_utf16(agent, units, n, &text, nullptr), GLECMA_OK);
+  const struct {
+    double index;
+    std::vector<uint16_t> want;
+  } rows[] = {{0, {'a'}}, {1, {0xD83D, 0xDE00}}, {2, {0xDE00}}, {3, {0xD800}}, {4, {'b'}}, {5, {0xDC00}}, {6, {0xD801}}, {1.5, {0xD83D, 0xDE00}},
+      {-1, {}}, {static_cast<double>(n), {}}};
+  for (const auto & row : rows) {
+    const GLECMA_Value got = get(agent, called(agent, "string_code_point_at", {text, hold(agent, glecma_number(row.index))}));
+    ASSERT_TRUE(glecma_value_is_string(got));
+    std::vector<uint16_t> have;
+    for (uint32_t i = 0; i < glecma_string_value_length(got); i++) {
+      have.push_back(glecma_string_value_unit_at(got, i));
+    }
+    EXPECT_EQ(have, row.want) << row.index;
+  }
+  const GLECMA_Value none = get(agent, called(agent, "string_code_point_at", {hold(agent, GLECMA_NULL), hold(agent, glecma_number(0))}));
+  EXPECT_EQ(glecma_string_value_length(none), 0u);
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

@@ -222,10 +222,6 @@ GLECMA_INTERNAL_API const GRHEAP_Type * glecma_host_instance_heap_type(bool fina
 /** @brief The engine's heap type of host objects. */
 GLECMA_INTERNAL_API const GRHEAP_Type * glecma_host_object_heap_type(void);
 
-/** @brief Whether a heap type is one of this engine's host-instance types:
- *  the objects a host object's tail names, never seen by script. */
-GLECMA_INTERNAL_API bool glecma_heap_type_is_host_instance(const GRHEAP_Type * type);
-
 /* ---- The foreign reference -------------------------------------------------------------- */
 
 /** @brief A foreign reference's payload: one word of the other engine. */

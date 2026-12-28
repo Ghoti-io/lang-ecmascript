@@ -108,10 +108,6 @@ const GRHEAP_Type * glecma_host_instance_heap_type(bool finalized) {
   return finalized ? &host_instance_finalized_type : &host_instance_type;
 }
 
-bool glecma_heap_type_is_host_instance(const GRHEAP_Type * type) {
-  return type == &host_instance_type || type == &host_instance_finalized_type;
-}
-
 /* ---- The descriptor -------------------------------------------------------------------------- */
 
 GLECMA_HostTable * glecma_host_type_table(const GRCORE_HostType * type) {

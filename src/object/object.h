@@ -167,7 +167,6 @@ GLECMA_INTERNAL_API void glecma_agent_shape_thresholds(const GLECMA_Agent * agen
  *  most. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_agent_set_shape_thresholds(GLECMA_Agent * agent,
     const GLECMA_ShapeThresholds * thresholds);
-GLECMA_INTERNAL_API void glecma_agent_element_thresholds(const GLECMA_Agent * agent, GLECMA_ElementThresholds * out);
 /** @brief The test instrument for the element thresholds. */
 GLECMA_INTERNAL_API GLECMA_Result glecma_agent_set_element_thresholds(GLECMA_Agent * agent,
     const GLECMA_ElementThresholds * thresholds);
@@ -792,9 +791,6 @@ GLECMA_INTERNAL_API void glecma_shape_transition_stats(const GLECMA_Agent * agen
  *  heap's cleared report (::glecma_shape_transition_stats) must equal. */
 GLECMA_INTERNAL_API uint32_t glecma_shape_transition_count_by_read(const GLECMA_Agent * agent, GLECMA_Value shape);
 
-/** @brief How many shapes the agent has made, and how many dictionary
- *  objects. */
-GLECMA_INTERNAL_API uint64_t glecma_agent_shapes_made(const GLECMA_Agent * agent);
 GLECMA_INTERNAL_API uint64_t glecma_agent_dictionaries_made(const GLECMA_Agent * agent);
 
 #ifdef __cplusplus

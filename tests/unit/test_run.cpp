@@ -384,6 +384,12 @@ TEST(Run, AnEngineErrorHoldsItsCodeAndNamesTheExpressionThatFailed) {
       {"'use strict'; undefinedVariable1 = 1;", GLECMA_ERROR_REFERENCE, GLECMA_ERROR_CODE_ASSIGN_NO_BINDING,
           "Cannot assign to a binding that does not exist"},
       {"nowhere + 1;", GLECMA_ERROR_REFERENCE, GLECMA_ERROR_CODE_NOT_DEFINED, "nowhere is not defined"},
+      // An expression whose text holds a character outside printable ASCII is not quoted.
+      {"var o = {}; o['\u00e9']();", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CALLABLE, "the value is not a function"},
+      {"var o = {}; o['\t']();", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CALLABLE, "the value is not a function"},
+      {"var \u00e9t\u00e9 = 1; \u00e9t\u00e9();", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CALLABLE, "the value is not a function"},
+      {"var a = [[0]]; a[a[0][0]][0]();", GLECMA_ERROR_TYPE, GLECMA_ERROR_CODE_NOT_CALLABLE,
+          "a[a[0][0]][0] is not a function"},
   };
   for (const Row & row : rows) {
     Machine m;
@@ -1454,6 +1460,29 @@ TEST(Run, TheAdditionalBuiltInPropertiesOfAnnexB) {
       " 'abcdef'.substr(-3, 2), 'a'.anchor('\"'), 'a'.bold(), 'a'.link('u'), 'ab'.trimLeft === 'ab'.trimStart,\n"
       " 'ab'.trimRight === String.prototype.trimEnd, escape('a b\\u0100'), unescape('%u0100%20').length].join()"),
       "true,2,4,function,function,,de,<a name=\"&quot;\">a</a>,<b>a</b>,<a href=\"u\">a</a>,true,true,a%20b%u0100,2");
+}
+
+// A host's call of a script function: a run of its own, with the arguments of the slot array and `this` undefined, which
+// sloppy code sees as the global object (clause 10.2.1.2).
+TEST(Run, AHostCallsAScriptFunction) {
+  Machine m;
+  const Ran made = m.Run("(function (a, b) { return String(a * 10 + b) + (this === globalThis) + arguments.length; });");
+  ASSERT_EQ(made.result, GRCORE_OK);
+  GLECMA_Handle function = hold(m.w.agent, made.value), arguments = GLECMA_NO_HANDLE;
+  ASSERT_EQ(glecma_slots_new(m.w.agent, 2, &arguments, nullptr), GLECMA_OK);
+  GLECMA_Value words = GLECMA_UNDEFINED;
+  ASSERT_EQ(glecma_handle_get(m.w.agent, arguments, &words), GLECMA_OK);
+  ASSERT_EQ(glecma_slots_set(m.w.agent, arguments, 0, glecma_number_from_int32(4)), GLECMA_OK);
+  ASSERT_EQ(glecma_slots_set(m.w.agent, arguments, 1, glecma_number_from_int32(2)), GLECMA_OK);
+  for (GLECMA_Handle with : {arguments, static_cast<GLECMA_Handle>(GLECMA_NO_HANDLE)}) {
+    ASSERT_EQ(glecma_run_prepare_call(m.w.agent, function, GLECMA_NO_HANDLE, with, nullptr), GLECMA_OK);
+    GRCORE_Outcome outcome;
+    ASSERT_EQ(grcore_run(m.w.ctx, glecma_agent_entry, m.w.agent, &outcome), GRCORE_OK);
+    EXPECT_EQ(m.Describe(glecma_agent_root(m.w.agent, GLECMA_ROOT_RUN_RESULT)), with == arguments ? "42true2" : "NaNtrue0");
+  }
+  // What is no script function is refused.
+  GLECMA_Failure failure = GLECMA_FAILURE_INIT;
+  EXPECT_NE(glecma_run_prepare_call(m.w.agent, arguments, GLECMA_NO_HANDLE, GLECMA_NO_HANDLE, &failure), GLECMA_OK);
 }
 
 int main(int argc, char ** argv) {

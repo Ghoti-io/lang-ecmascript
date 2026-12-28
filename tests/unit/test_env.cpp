@@ -27,6 +27,7 @@
 #include "../agent_fixture.h"
 #include "../driver.h"
 
+#include "bigint/bigint.h"
 #include "env/env.h"
 #include "object/private.h"
 
@@ -877,6 +878,89 @@ TEST(Environments, TheOptionsHaveTheirDocumentedDefaults) {
   EXPECT_STREQ(glecma_option_name(GLECMA_OPTION_REALMS), "realms");
   EXPECT_EQ(glecma_option_default(GLECMA_OPTION_REALMS), UINT64_C(4096));
   EXPECT_EQ(glecma_option_max(GLECMA_OPTION_REALMS), UINT64_C(0x100000));
+}
+
+// ToBoolean of what @@unscopables holds (clause 9.1.1.2.1 step 6): every falsy kind lets the name be found, every other
+// value blocks it.
+TEST(Environments, AnUnscopablesEntryIsReadByToBoolean) {
+  World w;
+  Scope scope(w.agent);
+  Fx f(w);
+  GLECMA_Agent * a = w.agent;
+  GLECMA_Handle bo = new_object(a), u = new_object(a), env;
+  GLECMA_Handle p = name_key(a, "p");
+  ASSERT_TRUE(put(a, bo, p, 1));
+  ASSERT_TRUE(define(a, bo, unscopables_key(f), data_desc(u)));
+  ASSERT_EQ(glecma_env_new_object(a, bo, true, GLECMA_NO_HANDLE, &env, nullptr), GLECMA_OK);
+  GLECMA_Handle empty, text, zero, one;
+  const uint32_t limb = 1;
+  ASSERT_EQ(glecma_string_from_latin1(a, reinterpret_cast<const uint8_t *>(""), 0, &empty, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_string_from_latin1(a, reinterpret_cast<const uint8_t *>("x"), 1, &text, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_bigint_from_limbs(a, false, &limb, 0, &zero, nullptr), GLECMA_OK);
+  ASSERT_EQ(glecma_bigint_from_limbs(a, false, &limb, 1, &one, nullptr), GLECMA_OK);
+  const struct {
+    GLECMA_Handle value;
+    bool found;
+  } rows[] = {{empty, true}, {text, false}, {zero, true}, {one, false}, {hold(a, GLECMA_NULL), true}, {hold(a, GLECMA_UNDEFINED), true},
+      {hold(a, GLECMA_FALSE), true}, {hold(a, GLECMA_TRUE), false}, {num(a, 0), true}, {num(a, -1), false}, {new_object(a), false}};
+  for (const auto & row : rows) {
+    ASSERT_TRUE(define(a, u, p, data_desc(row.value)));
+    EXPECT_EQ(f.yes([&](GLECMA_Outcome * o) { return glecma_env_has_binding(a, env, p, o, nullptr); }), row.found)
+        << static_cast<int>(&row - rows);
+  }
+  // An entry read from an object with its own behavior is asked of it, and answers alike.
+  ASSERT_TRUE(define(a, u, p, data_desc(text)));
+  ASSERT_TRUE(define(a, bo, unscopables_key(f), data_desc(f.d.new_exotic(u))));
+  const Ans r = f.run(Kind::Bool, [&](GLECMA_Outcome * o) { return glecma_env_has_binding(a, env, p, o, nullptr); });
+  EXPECT_EQ(r.c, GLECMA_DONE);
+  EXPECT_FALSE(r.b);
+}
+
+// A global record's bindings by index are its declarative record's (clause 9.1.1.4), and InitializeBinding of a name it
+// does not hold goes to the object record.
+TEST(Environments, AGlobalRecordsSlotsAreItsLexicalBindings) {
+  World w;
+  Scope scope(w.agent);
+  Fx f(w);
+  GLECMA_Agent * a = w.agent;
+  GLECMA_Handle g = new_object(a), e;
+  ASSERT_EQ(glecma_env_new_global(a, g, g, &e, nullptr), GLECMA_OK);
+  GLECMA_Handle m = name_key(a, "m"), c = name_key(a, "c"), n = name_key(a, "n"), v = name_key(a, "v");
+  ASSERT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_create_mutable_binding(a, e, m, false, o, nullptr); }));
+  ASSERT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_create_immutable_binding(a, e, c, true, o, nullptr); }));
+  ASSERT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_create_immutable_binding(a, e, n, false, o, nullptr); }));
+  EXPECT_EQ(glecma_env_binding_count(a, e), 3u);
+  EXPECT_GE(glecma_env_table_capacity(a, e), 3u);
+  auto set = [&](uint32_t slot, int value, bool strict) {
+    return [&, slot, value, strict](GLECMA_Outcome * o) { return glecma_env_slot_set(a, e, slot, num(a, value), strict, o, nullptr); };
+  };
+  auto get_slot = [&](uint32_t slot) {
+    return f.val([&](GLECMA_Outcome * o) { return glecma_env_slot_get(a, e, slot, o, nullptr); });
+  };
+  EXPECT_EQ(f.err(Kind::Bool, set(0, 1, false)), GLECMA_ERROR_REFERENCE) << "uninitialized";
+  for (uint32_t slot = 0; slot < 3; slot++) {
+    ASSERT_TRUE(f.yes([&](GLECMA_Outcome * o) { return glecma_env_slot_initialize(a, e, slot, num(a, 1), o, nullptr); }));
+  }
+  ASSERT_TRUE(f.yes(set(0, 9, true)));
+  EXPECT_EQ(get_slot(0), glecma_number_from_int32(9));
+  EXPECT_EQ(f.err(Kind::Bool, set(1, 2, false)), GLECMA_ERROR_TYPE) << "a strict constant throws from sloppy code";
+  EXPECT_TRUE(f.yes(set(2, 2, false))) << "an assignment that sloppy code ignores";
+  EXPECT_EQ(get_slot(2), glecma_number_from_int32(1));
+  EXPECT_EQ(f.err(Kind::Bool, set(2, 2, true)), GLECMA_ERROR_TYPE);
+  bool initialized = false;
+  uint32_t flags = 0;
+  EXPECT_TRUE(glecma_env_slot_info(a, e, 0, &initialized, &flags));
+  EXPECT_TRUE(initialized);
+  EXPECT_TRUE(flags & GLECMA_BINDING_MUTABLE);
+  EXPECT_FALSE(glecma_env_slot_info(a, e, 3, &initialized, &flags));
+  GLECMA_Outcome o = GLECMA_OUTCOME_INIT;
+  GLECMA_Failure fail = GLECMA_FAILURE_INIT;
+  ASSERT_EQ(glecma_outcome_prepare(a, &o, nullptr), GLECMA_OK);
+  EXPECT_EQ(glecma_env_slot_set(a, e, 3, num(a, 1), false, &o, &fail), GLECMA_ERR_INVALID);
+  ASSERT_TRUE(f.yes([&](GLECMA_Outcome * oo) { return glecma_env_create_global_var_binding(a, e, v, false, oo, nullptr); }));
+  ASSERT_TRUE(f.yes([&](GLECMA_Outcome * oo) { return glecma_env_initialize_binding(a, e, v, num(a, 5), oo, nullptr); }));
+  EXPECT_EQ(get_value(a, g, v), glecma_number_from_int32(5));
+  EXPECT_EQ(glecma_env_binding_count(a, e), 3u) << "a var is a property, not a slot";
 }
 
 int main(int argc, char ** argv) {

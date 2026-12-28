@@ -124,14 +124,6 @@ GLECMA_INTERNAL_API GLECMA_Result glecma_fast_to_string(GLECMA_Agent * agent, GL
 GLECMA_INTERNAL_API GLECMA_Result glecma_fast_to_property_key(GLECMA_Agent * agent, GLECMA_Value v,
     GLECMA_Handle * out, GLECMA_ConvStatus * status, GLECMA_Failure * failure);
 
-/**
- * @brief The object-reading half of ToPropertyDescriptor (clause 6.2.6.5, steps 2 to 12): the six fields read as
- *   [[HasProperty]] and [[Get]] read them. DECLINED, with nothing observed, unless the object and every object on
- *   its prototype chain is ordinary and the fields found are data properties. A GC point.
- */
-GLECMA_INTERNAL_API GLECMA_Result glecma_fast_to_property_descriptor(GLECMA_Agent * agent, GLECMA_Handle object,
-    GLECMA_PropertyDescriptor * out, GLECMA_ConvStatus * status, GLECMA_Failure * failure);
-
 #ifdef __cplusplus
 }
 #endif

@@ -810,6 +810,25 @@ TEST(Open, BadArgumentsAreInvalid) {
   glecma_source_release(source);
 }
 
+// The names of kinds outside the enumeration, and a visitor that stops the walk.
+TEST(LexerDriver, AVisitorThatAnswersFalseStopsTheWalk) {
+  EXPECT_STREQ(glecma_token_kind_name(GLECMA_TOK_COUNT), "?");
+  EXPECT_STREQ(glecma_token_kind_name(static_cast<GLECMA_TokenKind>(-1)), "?");
+  EXPECT_EQ(glecma_token_punctuator(GLECMA_TOK_COUNT), nullptr);
+  EXPECT_EQ(glecma_token_punctuator(GLECMA_TOK_EOF), nullptr);
+  EXPECT_STREQ(glecma_token_punctuator(GLECMA_TOK_ARROW), "=>");
+  GLECMA_Source * source = Make("a b c ~");
+  GLECMA_Lexer lexer;
+  ASSERT_EQ(glecma_lexer_open(&lexer, source, nullptr, 0, nullptr), GLECMA_OK);
+  int seen = 0;
+  EXPECT_EQ(glecma_lexer_run(&lexer, [](void * n, const GLECMA_Token *) { return ++*static_cast<int *>(n) < 2; }, &seen), GLECMA_OK);
+  EXPECT_EQ(seen, 2);
+  GLECMA_Token token;
+  ASSERT_EQ(glecma_lexer_next(&lexer, GLECMA_GOAL_DIV, &token), GLECMA_OK);
+  EXPECT_EQ(token.kind, GLECMA_TOK_NAME) << "the third name is still there";
+  glecma_source_release(source);
+}
+
 int main(int argc, char * * argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

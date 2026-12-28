@@ -276,7 +276,6 @@ struct GLECMA_Agent {
     uint64_t swept; ///< The heap's count of collections when it was last swept.
   } shared;
   /** What the object model has made: for the measurements and the tests. */
-  uint64_t shapes_made;
   uint64_t dictionaries_made;
 
   /** The realm ordinals drawn: a 64-bit counter that only rises, so that an
