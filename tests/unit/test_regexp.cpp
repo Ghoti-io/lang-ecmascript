@@ -214,6 +214,9 @@ TEST(RegexpLiterals, APatternDeeperThanTheFrontEndAllowsIsALimitAndNeverAFault) 
   EXPECT_STREQ(tight.failure.limit, "native_stack_bytes");
   // A small literal needs little: the reserve is by the pattern's depth, not a flat sum.
   limits.native_stack_bytes = 64 * 1024; // regex's own figures: 32 KiB and 1.5 KiB a level
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+  limits.native_stack_bytes *= 4; // the parser's own frames are several times larger under a sanitizer
+#endif
   EXPECT_EQ(Parse("x = /a+(b)/g;", false, 0, &limits).result, GLECMA_OK);
   // The literal's own nesting counts against the parse's.
   GLECMA_Limits few = GLECMA_LIMITS_INIT;

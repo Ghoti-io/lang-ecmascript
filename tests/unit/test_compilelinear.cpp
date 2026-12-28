@@ -126,6 +126,12 @@ TEST(CompileLinear, DoublingTheSourceNoMoreThanDoublesWhatTheCompilerMakes) {
     // those two families are measured below it.
     size_t base = name == "if-else-chain" ? 16 : name == "long-expression" ? 256 : 2048;
     size_t top = name == "if-else-chain" ? 128 : name == "long-expression" ? 1024 : base * 4;
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    // A sanitizer's frames are several times larger, so the same stack holds a shallower nest.
+    if (name == "if-else-chain" || name == "long-expression") {
+      top /= 2;
+    }
+#endif
     Measure last;
     bool have = false;
     for (size_t n = base; n <= top; n *= 2) {

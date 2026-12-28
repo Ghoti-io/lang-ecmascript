@@ -1673,9 +1673,12 @@ TEST(Run, RunTimeTextIsCompiledInTheNativeStackTheContextLeaves) {
   // Arrays nested to the parser's nesting cap, less what Function and the script around them take.
   const std::string deep = std::string(250, '[') + "1" + std::string(250, ']');
   const std::string call = "var t = '" + deep + "'; (0, eval)(t).length + Function('return ' + t)().length;";
-  // The default grant: the parse of this text takes near half of it, and how near depends on the compiler's frames.
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+  // The default grant: the parse of this text takes near half of it, and how near depends on the compiler's frames. This
+  // is the release build's claim; a sanitizer's frames are larger, and the default cap on the stack stays what it is.
   Machine wide(world(1024u * 1024u));
   EXPECT_EQ(Eval(wide, call), "2");
+#endif
   Machine narrow(world(16u * 1024u));
   expect_cap(narrow, call, GLECMA_ERROR_CODE_CAP_NATIVE_STACK);
 }
@@ -1704,6 +1707,8 @@ static constexpr size_t kStackScale = 4; // a sanitizer's frames are several tim
 static constexpr size_t kStackScale = 1;
 #endif
 
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+// As above, the release build's frames.
 /* The smallest native stack the library supports with its default limits: a thread of 1 MiB whose context grants
  * 896 KiB of it. Every text the parser's nesting cap admits is read and compiled inside a run there, and one level
  * past the cap meets that cap and not the stack. */
@@ -1729,10 +1734,10 @@ TEST(Run, TheNestingCapIsCompiledAtRunTimeOnTheSmallestSupportedStack) {
       {"`${", "1", "}`", ""}, {"[", "x", "]", " = [1]"}, {"(a = ", "1", ") => 0", ""},
       {"function f() {", "", "}", ""}, {"class A { m() {", "", "}}", ""}, {"{", "", "}", ""}, {"if (1) ", "1;", "", ""},
   };
-  OnThreadOf(kStackScale * 1024u * 1024u, [&] {
+  OnThreadOf(1024u * 1024u, [&] {
     WorldConfig c;
     c.engine_options = [](GRCORE_Options * o) {
-      EXPECT_EQ(grcore_options_set_native_stack_bytes(o, kStackScale * 896u * 1024u), GRCORE_OK);
+      EXPECT_EQ(grcore_options_set_native_stack_bytes(o, 896u * 1024u), GRCORE_OK);
     };
     for (const auto & shape : shapes) {
       auto text = [&](size_t n) { return repeat(shape.open, shape.mid, shape.close, n) + shape.tail; };
@@ -1755,6 +1760,7 @@ TEST(Run, TheNestingCapIsCompiledAtRunTimeOnTheSmallestSupportedStack) {
     }
   });
 }
+#endif
 
 // A script recurses to the engine's depth cap on a thread with a small native stack: a call pushes a guest frame.
 TEST(Run, AScriptRecursesToTheDepthCapOnASmallNativeStack) {

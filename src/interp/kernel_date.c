@@ -70,6 +70,17 @@ static double number(const GLECMA_KernelCall * call, uint32_t i) {
   return glecma_value_is_number(v) ? glecma_number_value(v) : (double)NAN;
 }
 
+/* Which of `count` forms or setters operand `i` chooses. False when it chooses none: a Number that is none of them, or no
+ * Number, which C's conversion to an integer is not defined for. */
+static bool selector(const GLECMA_KernelCall * call, uint32_t i, uint32_t count, uint32_t * out) {
+  const double d = number(call, i);
+  if (!(d >= 0.0 && d < (double)count)) {
+    return false;
+  }
+  *out = (uint32_t)d;
+  return true;
+}
+
 static GLECMA_KernelStatus refused(GLECMA_KernelCall * call, GLECMA_Result r) {
   call->failure = r;
   return GLECMA_KSTATUS_RETRY_MEMORY;
@@ -320,7 +331,9 @@ static bool date_new_value(const GLECMA_KernelCall * call, uint32_t setter, doub
 /* date_set(object, t, setter, a, b, c, d, count): every setter's work after its arguments are Numbers. */
 GLECMA_KernelStatus glecma_kernel_date_set(GLECMA_KernelCall * call) {
   double held = 0.0;
-  if (!date_value(call, operand(call, 0), &held)) {
+  uint32_t setter = 0, count = 0;
+  if (!date_value(call, operand(call, 0), &held) || !selector(call, 2, SET_TIME + 1u, &setter) ||
+      !selector(call, 7, 5u, &count)) {
     return GLECMA_KSTATUS_NOT_APPLICABLE;
   }
   // The answer's handle first: nothing is refused after the store.
@@ -331,7 +344,7 @@ GLECMA_KernelStatus glecma_kernel_date_set(GLECMA_KernelCall * call) {
   const double v[4] = {number(call, 3), number(call, 4), number(call, 5), number(call, 6)};
   double u = (double)NAN;
   const bool store =
-      date_new_value(call, (uint32_t)number(call, 2), number(call, 1), v, (uint32_t)number(call, 7), &u);
+      date_new_value(call, setter, number(call, 1), v, count, &u);
   const GLECMA_Value word = glecma_number(u);
   (void)glecma_handle_set(call->agent, call->result, word);
   if (store) {
@@ -453,7 +466,11 @@ static GCHRON_Result write_form(Form form, const GCHRON_Instant * at, const GCHR
  * toISOString. NaN is "Invalid Date", and a RangeError from toISOString. */
 GLECMA_KernelStatus glecma_kernel_date_write(GLECMA_KernelCall * call) {
   const double t = number(call, 0);
-  const Form form = (Form)(uint32_t)number(call, 1);
+  uint32_t chosen = 0;
+  if (!selector(call, 1, (uint32_t)WRITE_ISO + 1u, &chosen)) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
+  const Form form = (Form)chosen;
   char text[GCHRON_ECMASCRIPT_STRING_MAX];
   size_t length = 0;
   if (__builtin_isnan(t)) {
@@ -486,7 +503,10 @@ GLECMA_KernelStatus glecma_kernel_date_write(GLECMA_KernelCall * call) {
 GLECMA_KernelStatus glecma_kernel_date_format_pattern(GLECMA_KernelCall * call) {
   GLECMA_Agent * agent = call->agent;
   const double t = number(call, 0);
-  const uint32_t kind = (uint32_t)number(call, 1);
+  uint32_t kind = 0;
+  if (!selector(call, 1, 3u, &kind)) {
+    return GLECMA_KSTATUS_NOT_APPLICABLE;
+  }
   if (__builtin_isnan(t)) {
     const GLECMA_Result r =
         glecma_string_from_latin1(agent, (const uint8_t *)"Invalid Date", 12u, &call->result, NULL);
