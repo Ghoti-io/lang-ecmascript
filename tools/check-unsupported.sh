@@ -46,7 +46,7 @@ allowed="src/core/core.c src/parse/entry.c src/lex/lexer.c src/lex/lexer.h src/s
 
 total=0
 found=
-for file in $(find src -type f \( -name '*.c' -o -name '*.h' \) | sort); do
+for file in $(find src -type f \( -name '*.c' -o -name '*.inc' -o -name '*.h' \) | sort); do
   total=$((total + 1))
   if grep -q 'GLECMA_ERR_UNSUPPORTED' "$file"; then
     found="$found $file"

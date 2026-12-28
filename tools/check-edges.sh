@@ -44,7 +44,7 @@ case "$mode" in
     for d in "$target/src" "$target/include" "$target/examples" "$target/bench"; do
       if [ -d "$d" ]; then
         found="$(find "$d" -type f \( -name '*.c' -o -name '*.h' \
-          -o -name '*.cpp' \) | sort)"
+          -o -name '*.cpp' -o -name '*.inc' \) | sort)"
         files="$files
 $found"
       fi

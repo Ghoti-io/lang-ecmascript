@@ -22,6 +22,11 @@ import re
 import sys
 
 
+def c_sources(root):
+    """The library's translation units and the .inc files they include."""
+    return [p for pat in ("*.c", "*.inc") for p in glob.glob(root + "/src/**/" + pat, recursive=True)]
+
+
 def fail(message):
     print("check-heap-types: %s" % message, file=sys.stderr)
     sys.exit(1)
@@ -70,7 +75,7 @@ def split_args(text):
 
 root = sys.argv[1] if len(sys.argv) > 1 else "."
 types = {}  # name -> (path, snapshot, restore)
-for path in sorted(glob.glob(root + "/src/**/*.c", recursive=True)):
+for path in sorted(c_sources(root)):
     text = read(path)
     for m in re.finditer(r"GRHEAP_TYPE_INIT_(CODEC|ALL)\(", text):
         # The two initialisers share their first eight arguments.

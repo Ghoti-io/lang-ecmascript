@@ -48,7 +48,7 @@ for want in '->fn(' '->call(' '->construct(' 'glecma_obj_call('; do
   fi
 done
 
-files="$(find "$ROOT/src/object" -type f \( -name '*.c' -o -name '*.h' \) 2>/dev/null | sort)"
+files="$(find "$ROOT/src/object" -type f \( -name '*.c' -o -name '*.inc' -o -name '*.h' \) 2>/dev/null | sort)"
 if [ -z "$files" ]; then
   printf 'check-calls: no sources under %s/src/object; this gate is measuring nothing\n' "$ROOT" >&2
   exit 1
@@ -62,7 +62,7 @@ for f in $files; do
   reads="$(grep -nE -- "$READS" "$f" | sed -E "s/$NULLTEST//g; s/$ALLOWED//g" | grep -E -- "$READS" || true)"
   types=""
   case "$f" in
-    *.c) types="$(grep -nE -- '\bGLECMA_NativeFn\b' "$f" || true)" ;;
+    *.c|*.inc) types="$(grep -nE -- '\bGLECMA_NativeFn\b' "$f" || true)" ;;
   esac
   for found in "$hits" "$reads" "$types"; do
     if [ -n "$found" ]; then

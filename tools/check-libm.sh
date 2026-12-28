@@ -50,7 +50,7 @@ check() {
     fi
   done
   if [ -d "$root/src" ]; then
-    hits=$(grep -rnE --include='*.c' --include='*.h' "$FORMAT" "$root/src" 2>/dev/null || true)
+    hits=$(grep -rnE --include='*.c' --include='*.inc' --include='*.h' "$FORMAT" "$root/src" 2>/dev/null || true)
     if [ -n "$hits" ]; then
       printf 'check-libm: a printf floating conversion in a string literal under src/:\n%s\n' "$hits" >&2
       status=1

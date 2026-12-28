@@ -382,7 +382,7 @@ static Flow intrinsic_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
         }
         break;
       default: { // DefinePropertyOrThrow (O, P, V, flags): a data descriptor; flags 0-2 values, 3-5 which are present
-        GLECMA_PropertyDescriptor d;
+        GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
         s = glecma_handle_new(agent, SLOT(r, in->operands[2]), &h2, NULL);
         if (s == GLECMA_OK) {
           s = glecma_desc_prepare(agent, &d, NULL);
@@ -641,7 +641,7 @@ static GLECMA_Result desc_from_object(GLECMA_Agent * agent, GLECMA_Handle hv, bo
     GLECMA_Handle key = GLECMA_NO_HANDLE;
     s = glecma_key_from_latin1(agent, (const uint8_t *)fields[i].name, strlen(fields[i].name), &key, NULL);
     bool has = false;
-    GLECMA_PropertyDescriptor field;
+    GLECMA_PropertyDescriptor field = GLECMA_PROPERTY_DESCRIPTOR_INIT;
     memset(&field, 0, sizeof(field));
     if (s == GLECMA_OK) {
       s = glecma_object_get_own_property(agent, object, key, &has, &field, NULL);
@@ -721,7 +721,7 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   }
   if (dispatched) {
     s = glecma_outcome_prepare(agent, &o, NULL);
-    GLECMA_PropertyDescriptor d;
+    GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
     memset(&d, 0, sizeof(d));
     d.value = d.get = d.set = GLECMA_NO_HANDLE;
     bool found = false;
@@ -764,7 +764,7 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
   switch (id) {
   case IO_VALIDATE_AND_APPLY: {
     // (O, P, extensible, descriptor, current descriptor or undefined)
-    GLECMA_PropertyDescriptor d, current;
+    GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT, current = GLECMA_PROPERTY_DESCRIPTOR_INIT;
     bool has_d = false, has_current = false;
     s = glecma_fast_to_property_key(agent, w[1], &key, &st, NULL);
     if (s == GLECMA_OK && st == GLECMA_CONV_DONE) {
@@ -852,7 +852,7 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     break;
   case IO_IS_COMPATIBLE_DESCRIPTOR: {
     // IsCompatiblePropertyDescriptor (clause 10.1.6.2): (extensible, descriptor, current or undefined).
-    GLECMA_PropertyDescriptor d, current;
+    GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT, current = GLECMA_PROPERTY_DESCRIPTOR_INIT;
     bool has_d = false, has_current = false;
     s = desc_from_object(agent, a[1], &has_d, &d);
     if (s == GLECMA_OK) {
@@ -896,7 +896,7 @@ static Flow internal_op(Run * r, const GLECMA_Instruction * in, uint32_t pc) {
     // (value, get, set, flags): flags bits 0-2 are the values of writable, enumerable, configurable; bits 3-5
     // say which of them are present; 6, 7 and 8 say that the value, the getter and the setter are.
     uint32_t f = (uint32_t)glecma_number_value(w[3]);
-    GLECMA_PropertyDescriptor d;
+    GLECMA_PropertyDescriptor d = GLECMA_PROPERTY_DESCRIPTOR_INIT;
     memset(&d, 0, sizeof(d));
     d.value = a[0];
     d.get = a[1];

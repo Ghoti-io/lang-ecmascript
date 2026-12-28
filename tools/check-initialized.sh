@@ -48,14 +48,21 @@ void f(void) {
   GLECMA_Outcome bad_five[2];
 }
 C
-control=$(scan "$tmp/control.c")
+# The list the control is read from is made as the tree's is, so a kind of file the list leaves out fails here.
+sources() {
+  find "$@" -name '*.c' -o -name '*.inc' -o -name '*.h' -o -name '*.cpp'
+}
+mkdir "$tmp/control"
+mv "$tmp/control.c" "$tmp/control/control.inc"
+# shellcheck disable=SC2046
+control=$(scan $(sources "$tmp/control"))
 if [ "$(printf '%s\n' "$control" | grep -c 'bad_')" -ne 4 ] || [ "$(printf '%s\n' "$control" | wc -l)" -ne 5 ] ||
     ! printf '%s\n' "$control" | grep -qx 'initialized 3'; then
   printf 'check-initialized: the control file was read wrongly, so this gate measures nothing:\n%s\n' "$control" >&2
   exit 1
 fi
 
-find "$root/src" "$root/tests" "$root/tools" -name '*.c' -o -name '*.h' -o -name '*.cpp' | sort > "$tmp/files"
+sources "$root/src" "$root/tests" "$root/tools" | sort > "$tmp/files"
 # shellcheck disable=SC2046
 found=$(scan $(cat "$tmp/files"))
 good=$(printf '%s\n' "$found" | sed -n 's/^initialized //p')

@@ -24,6 +24,11 @@ import re
 import sys
 
 
+def c_sources(root):
+    """The library's translation units and the .inc files they include."""
+    return [p for pat in ("*.c", "*.inc") for p in glob.glob(root + "/src/**/" + pat, recursive=True)]
+
+
 def fail(message):
     print("check-brands: %s" % message, file=sys.stderr)
     sys.exit(1)
@@ -58,7 +63,7 @@ if defs.count("GLECMA_BRAND(") != len(rows):
 # Every named heap type of src/: static const GRHEAP_Type <var> = GRHEAP_TYPE_INIT...("name"
 import glob
 named = {}   # variable -> name
-for path in glob.glob(root + "/src/**/*.c", recursive=True):
+for path in c_sources(root):
     text = read(path)
     for m in re.finditer(r"GRHEAP_Type\s+(\w+)\s*=\s*GRHEAP_TYPE_INIT\w*\(\s*\"([^\"]+)\"", text):
         named[(path, m.group(1))] = m.group(2)
@@ -67,7 +72,7 @@ if not named:
 
 # The accessor functions: `const GRHEAP_Type * glecma_X_heap_type(void) { return &var; }`
 accessors = {}
-for path in glob.glob(root + "/src/**/*.c", recursive=True):
+for path in c_sources(root):
     text = read(path)
     for m in re.finditer(r"const GRHEAP_Type \*\s*(glecma_\w+)\(void\)\s*\{\s*return\s*&(\w+);", text):
         accessors[m.group(1)] = (path, m.group(2))
@@ -121,7 +126,7 @@ for n in sorted(asked - set(r[2] for r in slot_rows)):
 
 # The brands an object type carries: the identity is one the sources register.
 identities = set()
-for path in glob.glob(root + "/src/**/*.c", recursive=True):
+for path in c_sources(root):
     identities |= set(re.findall(r"GLECMA_ObjectTypeIdentity\s+\w+\s*=\s*\{0, 0, \"([^\"]+)\"", read(path)))
 type_rows = re.findall(r"^GLECMA_TYPE_BRAND\((\w+), \"[^\"]+\", \"([^\"]+)\", \d+\)", defs, flags=re.M)
 if len(re.findall(r"^GLECMA_TYPE_BRAND\(", defs, flags=re.M)) != len(type_rows):

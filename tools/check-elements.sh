@@ -47,7 +47,7 @@ if ! grep -qE -- '->elements\b' "$LAYER"; then
   exit 1
 fi
 
-files="$(find "$ROOT/src" "$ROOT/include" "$ROOT/bench" -type f \( -name '*.c' -o -name '*.h' \) 2>/dev/null | sort)"
+files="$(find "$ROOT/src" "$ROOT/include" "$ROOT/bench" -type f \( -name '*.c' -o -name '*.inc' -o -name '*.h' \) 2>/dev/null | sort)"
 if [ -z "$files" ]; then
   printf 'check-elements: no sources under %s; this gate is measuring nothing\n' "$ROOT" >&2
   exit 1
