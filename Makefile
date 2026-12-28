@@ -330,6 +330,8 @@ TORTURE_GATES := test-torture test-mark-torture test-weak-poison
 # One test binary's run is bounded (tools/run-gtest-full.sh, GTEST_FULL_TIMEOUT,
 # 1800 s unless set); Valgrind runs the slow tests too, at many times the speed.
 VALGRIND_TIMEOUT ?= 14400
+# The sanitizers run every place of the adversarial harness, and one test of it takes them past the plain limit.
+SANITIZER_TIMEOUT ?= 43200
 # A torture arm collects at every point. The long suites are cut into shards (TORTURE_SHARDS_<suite>) so that no arm comes
 # near this limit; an arm that reaches it hangs, or its suite has grown and wants more shards.
 TORTURE_TIMEOUT ?= 1800
@@ -979,16 +981,12 @@ test-quiet: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run every unit suite, ma
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-arms.sh $(ARM_DIR) unit $(TEST_EXECUTABLES)
 
 # Valgrind, the sanitizers and the weak-slot poison run every place of the adversarial harness, not the spread of them that
-# `make test` takes. $(DENSE_ADVERSARIAL) goes ahead of a loop's command, which `$$dense` then begins.
-DENSE_ADVERSARIAL = dense=env; case $$test_exe in *testAdversarial*) dense='env GLECMA_TEST_DENSE=1' ;; esac
-
+# `make test` takes. test-valgrind, test-asan and test-tsan run their suites as arms, cut into the same shards as the torture
+# gates' (TORTURE_SHARDS_<suite>) and side by side, because one after another they do not finish.
 test-valgrind: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run the tests under Valgrind
 ifeq ($(OS_NAME), Linux)
-	@for test_exe in $(TEST_EXECUTABLES); do \
-		printf '\n### Valgrind %s ###\n\n' "$$(basename $$test_exe)"; \
-		$(DENSE_ADVERSARIAL); \
-		GLECMA_TEST_SLOW=1 GTEST_FULL_TIMEOUT=$${GTEST_FULL_TIMEOUT:-$(VALGRIND_TIMEOUT)} LD_LIBRARY_PATH="$(TEST_LD_PATH)" $$dense tools/run-gtest-full.sh valgrind $(VALGRIND_FLAGS) $$test_exe || exit 1; \
-	done
+	+@$(MAKE) --no-print-directory $(SANITIZER_PARALLEL) valgrind-arms ARM_RUN=$(ARM_RUN)
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-arms.sh $(ARM_DIR) valgrind $(TEST_EXECUTABLES)
 else
 	@printf 'Valgrind is only available on Linux\n' >&2; exit 1
 endif
@@ -1249,6 +1247,7 @@ $(foreach pair,$(TEST_PAIRS),\
 
 ASAN_TEST_EXECUTABLES := $(addprefix $(ASAN_APP_DIR)/,$(addsuffix $(EXE_EXTENSION),$(TEST_NAMES)))
 ASAN_RUNTIME := $(shell $(CXX) -print-file-name=libasan.so 2>/dev/null)
+ASAN_LD_PATH := $(ASAN_APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(SECURITY_LIBDIR):$(LOCALE_LIBDIR):$(CHRON_LIBDIR):$(MATH_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)
 # The runtime is preloaded into the test process, never into the wrapper
 # script's shell, whose own allocations LeakSanitizer would then report.
 ifneq ($(findstring clang,$(shell $(CXX) --version 2>/dev/null)),)
@@ -1258,13 +1257,8 @@ ASAN_PRELOAD = GTEST_FULL_TEST_LD_PRELOAD="$(ASAN_RUNTIME)$${LD_PRELOAD:+:$$LD_P
 endif
 
 test-asan: $(ASAN_TEST_EXECUTABLES) ## Build with ASan+UBSan and run the tests
-	@for test_exe in $(ASAN_TEST_EXECUTABLES); do \
-		printf '\n### ASan+UBSan %s ###\n\n' "$$(basename $$test_exe)"; \
-		$(DENSE_ADVERSARIAL); \
-		$(ASAN_PRELOAD) \
-		LD_LIBRARY_PATH="$(ASAN_APP_DIR):$(RHEAP_LIBDIR):$(RCORE_LIBDIR):$(UNICODE_LIBDIR):$(REGEX_LIBDIR):$(SECURITY_LIBDIR):$(LOCALE_LIBDIR):$(CHRON_LIBDIR):$(MATH_LIBDIR):$(CUTIL_LIBDIR):$(LIB_INSTALL_PATH)/$(SUITE)" \
-			$$dense tools/run-gtest-full.sh $$test_exe || exit 1; \
-	done
+	+@$(MAKE) --no-print-directory $(SANITIZER_PARALLEL) asan-arms ARM_RUN=$(ARM_RUN)
+	@LD_PRELOAD= ASAN_OPTIONS=detect_leaks=0 LD_LIBRARY_PATH="$(ASAN_LD_PATH)" tools/check-arms.sh $(ARM_DIR) asan $(ASAN_TEST_EXECUTABLES)
 	@$(MAKE) --no-print-directory fuzz-replay-asan
 	@printf '\nASan+UBSan suite clean.\n'
 
@@ -1324,15 +1318,44 @@ TSAN_RUN_ENV := GLECMA_TEST_SLOW=1 LD_PRELOAD= LD_LIBRARY_PATH="$(TSAN_APP_DIR):
 
 test-tsan: $(TSAN_TEST_EXECUTABLES) ## Build with TSan and run the tests (Linux only)
 ifeq ($(OS_NAME), Linux)
-	@for test_exe in $(TSAN_TEST_EXECUTABLES); do \
-		printf '\n### TSan %s ###\n\n' "$$(basename $$test_exe)"; \
-		$(DENSE_ADVERSARIAL); \
-		$(TSAN_RUN_ENV) $$dense tools/run-gtest-full.sh $$test_exe || exit 1; \
-	done
+	+@$(MAKE) --no-print-directory $(SANITIZER_PARALLEL) tsan-arms ARM_RUN=$(ARM_RUN)
+	@$(TSAN_RUN_ENV) tools/check-arms.sh $(ARM_DIR) tsan $(TSAN_TEST_EXECUTABLES)
 	@printf '\nTSan suite clean.\n'
 else
 	@printf 'ThreadSanitizer builds are only supported on Linux\n' >&2; exit 1
 endif
+
+# The arms of test-valgrind, test-asan and test-tsan, defined here, after the trees they run are named.
+# Arms at once when the caller gave no -j: half as many as the torture gates', for an instrumented arm is the larger.
+SANITIZER_JOBS ?= $(shell echo $$(( ($(TORTURE_JOBS) + 1) / 2 )))
+SANITIZER_PARALLEL = $(if $(filter -j% --jobserver%,$(MAKEFLAGS)),,-j$(SANITIZER_JOBS))
+
+ARM_ENV_valgrind = GLECMA_TEST_SLOW=1 LD_LIBRARY_PATH="$(TEST_LD_PATH)"
+ARM_ENV_asan = $(ASAN_PRELOAD) LD_LIBRARY_PATH="$(ASAN_LD_PATH)"
+ARM_ENV_tsan = $(TSAN_RUN_ENV)
+ARM_LIMIT_valgrind = $(VALGRIND_TIMEOUT)
+ARM_LIMIT_asan = $(SANITIZER_TIMEOUT)
+ARM_LIMIT_tsan = $(SANITIZER_TIMEOUT)
+ARM_WRAP_valgrind = valgrind $(VALGRIND_FLAGS)
+ARM_APPS_valgrind = $(APP_DIR)
+ARM_APPS_asan = $(ASAN_APP_DIR)
+ARM_APPS_tsan = $(TSAN_APP_DIR)
+
+# $(1) mode, $(2) suite, $(3) shard number.
+define CHECKED_ARM
+.PHONY: arm-$(1)-$(2)-$(3)
+arm-$(1)-$(2)-$(3): $(ARM_APPS_$(1))/$(2)$(EXE_EXTENSION)
+	@$$(if $$(filter testAdversarial,$(2)),GLECMA_TEST_DENSE=1) GTEST_FULL_TIMEOUT=$$$${GTEST_FULL_TIMEOUT:-$$(ARM_LIMIT_$(1))} $$(ARM_ENV_$(1)) \
+		tools/run-arm.sh $$(ARM_DIR)/$(1)-$(2)-$(3).log $(call arm-shard-word,$(2),$(3)) $$(ARM_WRAP_$(1)) $$<
+
+endef
+
+$(foreach m,valgrind asan tsan,$(foreach t,$(TEST_NAMES),$(foreach i,$(call arm-shards,$(t)),$(eval $(call CHECKED_ARM,$(m),$(t),$(i))))))
+
+.PHONY: valgrind-arms asan-arms tsan-arms
+valgrind-arms: $(foreach t,$(TEST_NAMES),$(foreach i,$(call arm-shards,$(t)),arm-valgrind-$(t)-$(i)))
+asan-arms: $(foreach t,$(TEST_NAMES),$(foreach i,$(call arm-shards,$(t)),arm-asan-$(t)-$(i)))
+tsan-arms: $(foreach t,$(TEST_NAMES),$(foreach i,$(call arm-shards,$(t)),arm-tsan-$(t)-$(i)))
 
 # The one suite of test-tsan that `make test` also runs: agents of separate
 # contexts on separate threads make realms, errors and bindings and collect
