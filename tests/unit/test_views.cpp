@@ -230,7 +230,8 @@ TEST(Views, TheInternalMethodsOfAnElement) {
 
 TEST(Views, AnElementIsReadAndWrittenAsItsKind) {
   const Case cases[] = {
-      {"(d[0] = 1.5, [d[0], t[7], t[6], t4[0]].join())", "1.5,63,248,1073217536"},
+      // The same three parts of the element, at the places the host's byte order gives them.
+      {"(d[0] = 1.5, le = new Uint8Array(new Uint16Array([1]).buffer)[0], [d[0], t[le ? 7 : 0], t[le ? 6 : 1], le ? t4[0] : new Int32Array(rb)[0]].join())", "1.5,63,248,1073217536"},
       {"(big[0] = -1n, [typeof big[0], big[0], t[3], d[0]].join())", "bigint,-1,255,NaN"},
       {"(big[0] = '258', big[0] += 1n, big[0])", "259"}, {"(big[0] = true, big[0])", "1"},
       {"(big[0] = 2n ** 64n + 5n, big[0])", "5"},

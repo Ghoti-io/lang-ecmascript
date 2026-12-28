@@ -259,6 +259,28 @@ TEST(TypedArray, ALengthIsReadAsItsGetterWould) {
 // The kernel itself: elements of every pair of types that hold the same kind of value, from any place to any place of one
 // buffer, against a model that reads all of the source first (MOVE) or an element at a time (FORWARD).
 TEST(TypedArray, AConversionWithinOneBufferIsAsThroughACopy) {
+  // An element of `width` bytes as the value of its bits, and back, in the host's byte order.
+  const auto load = [](const uint8_t * p, size_t width) -> uint64_t {
+    uint16_t two;
+    uint32_t four;
+    uint64_t eight;
+    switch (width) {
+      case 1: return *p;
+      case 2: std::memcpy(&two, p, 2); return two;
+      case 4: std::memcpy(&four, p, 4); return four;
+      default: std::memcpy(&eight, p, 8); return eight;
+    }
+  };
+  const auto store = [](uint8_t * p, size_t width, uint64_t bits) {
+    const uint16_t two = static_cast<uint16_t>(bits);
+    const uint32_t four = static_cast<uint32_t>(bits);
+    switch (width) {
+      case 1: *p = static_cast<uint8_t>(bits); break;
+      case 2: std::memcpy(p, &two, 2); break;
+      case 4: std::memcpy(p, &four, 4); break;
+      default: std::memcpy(p, &bits, 8); break;
+    }
+  };
   World w;
   Scope scope(w.agent);
   GLECMA_Agent * a = w.agent;
@@ -294,12 +316,11 @@ TEST(TypedArray, AConversionWithinOneBufferIsAsThroughACopy) {
               std::memcpy(want, start, kBytes);
               std::memcpy(copy, start, kBytes);
               for (size_t i = 0; i < count; i++) {
-                uint64_t bits = 0;
-                std::memcpy(&bits, (mode == GLECMA_COPY_MOVE ? copy : want) + (s + i) * fw, fw);
+                uint64_t bits = load((mode == GLECMA_COPY_MOVE ? copy : want) + (s + i) * fw, fw);
                 if (tk != fk && !glecma_kind_is_big(tk)) {
                   bits = glecma_value_to_raw(tk, glecma_raw_to_number(fk, bits));
                 }
-                std::memcpy(want + (d + i) * tw, &bits, tw);
+                store(want + (d + i) * tw, tw, bits);
               }
               std::memcpy(bytes, start, kBytes);
               Scope one(a);
