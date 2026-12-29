@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <thread>
 #include <vector>
@@ -173,7 +174,9 @@ TEST(Agent, AHeapWhoseAddressRangeIsWiderThanTheWordIsRefused) {
   // context as it was and the counters at zero when it is destroyed. Where a
   // pointer is eight bytes, mappings lie above 4 GiB, so 32 bits is such a
   // range; where it is four, 32 bits is every address and 16 bits is one.
-  {
+  // Under Valgrind, which places the program's mappings low, that is no such range.
+  const char * preload = std::getenv("LD_PRELOAD");
+  if (preload == nullptr || std::strstr(preload, "vgpreload") == nullptr) {
     WorldConfig c = steady();
     c.attach = false;
     c.address_bits = sizeof(void *) == 8 ? 32u : 16u;

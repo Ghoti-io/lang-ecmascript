@@ -323,6 +323,11 @@ struct Part {
   bool expect_taken;
 };
 
+// The test's name is what GoogleTest prints of a part; the bytes of the struct, its padding among them, are not.
+void PrintTo(const Part & part, std::ostream * os) {
+  *os << part.name;
+}
+
 // regexp-all collects some thousands of times more often than the rest when every allocation collects, so each of its first
 // patterns is a test of its own, and the last test takes whatever patterns remain.
 constexpr int kRegExpAllAlone = 12;
