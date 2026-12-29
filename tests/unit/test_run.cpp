@@ -1904,26 +1904,18 @@ TEST(MachineCopies, AStepLeavesNothingToTheNext) {
 
 #if !defined(_WIN32)
 TEST(MachineCopies, AStepThatFailsOrCrashesFailsItsTest) {
-  Copies<Machine> machines = machine_copies();
-  // Each arm is a process that runs one such step and exits with whether its test then failed.
-  EXPECT_EXIT(
-      {
-        (void)machines.step([](Machine &, StepResult &) { ADD_FAILURE() << "planted"; });
-        std::_Exit(::testing::Test::HasFailure() ? 21 : 0);
-      },
-      ::testing::ExitedWithCode(21), "");
-  EXPECT_EXIT(
-      {
-        (void)machines.step([](Machine &, StepResult &) { std::_Exit(3); });
-        std::_Exit(::testing::Test::HasFailure() ? 21 : 0);
-      },
-      ::testing::ExitedWithCode(21), "");
-  EXPECT_EXIT(
-      {
-        (void)machines.step([](Machine &, StepResult &) { raise(SIGKILL); });
-        std::_Exit(::testing::Test::HasFailure() ? 21 : 0);
-      },
-      ::testing::ExitedWithCode(21), "");
+  // Each arm is a process that runs one such step and exits with whether its test then failed. Its machines are gone by
+  // then: a checker that looks for leaks as a process exits puts its own status in place of the one asked for.
+  const auto exit_with_failure = [](void (*planted)(Machine &, StepResult &)) {
+    {
+      Copies<Machine> machines = machine_copies();
+      (void)machines.step(planted);
+    }
+    std::_Exit(::testing::Test::HasFailure() ? 21 : 0);
+  };
+  EXPECT_EXIT(exit_with_failure([](Machine &, StepResult &) { ADD_FAILURE() << "planted"; }), ::testing::ExitedWithCode(21), "");
+  EXPECT_EXIT(exit_with_failure([](Machine &, StepResult &) { std::_Exit(3); }), ::testing::ExitedWithCode(21), "");
+  EXPECT_EXIT(exit_with_failure([](Machine &, StepResult &) { raise(SIGKILL); }), ::testing::ExitedWithCode(21), "");
 }
 #endif
 

@@ -184,7 +184,8 @@ TEST_F(WaitAsyncTest, TheClockSettlesIt) {
 TEST_F(WaitAsyncTest, ThePumpWaitsForTheWaits) {
   const int64_t start = glecma_agent_now(m.w.agent);
   // The second is made well before the time of the first is up, however slow the run.
-  Eval(m, std::string("wait('x', 0, ") + (tortured() ? "20000" : "20") + "); wait('y', 0, 5);");
+  const bool slow = tortured() || std::getenv("GLECMA_TEST_SLOW") != nullptr;
+  Eval(m, std::string("wait('x', 0, ") + (slow ? "20000" : "20") + "); wait('y', 0, 5);");
   EXPECT_EQ(Pump(m), GLECMA_PUMP_IDLE);
   EXPECT_GE(glecma_agent_now(m.w.agent) - start, 20000000);
   EXPECT_EQ(Log(m), "y:timed-out x:timed-out ");
