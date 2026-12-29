@@ -846,6 +846,11 @@ def _selftest_outside_cases():
             got = outside_reference(d, "t%d.js" % i)
             if got != want:
                 fail("the outside-the-table detection answered %r for %r, which should be %r" % (got, text, want))
+        # A pass through a built-in the table lacks does not count: case 0 names one, case 1 none.
+        for name, want in (("t0.js", ("pending", "outside the table: JSON.parse")), ("t1.js", classify_answer("PASS"))):
+            got = classify_observed(d, name, "PASS")
+            if got != want:
+                fail("a passing pair %s was classified %r, which should be %r" % (name, got, want))
 
 
 def classify_observed(root, name, answer):

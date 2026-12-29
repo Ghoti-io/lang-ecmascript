@@ -647,6 +647,7 @@ def selftest():
         else:
             sys.stderr = saved
             fail("selftest: an exclusion with the reason 'slow' was accepted")
+    gate.selftest_outside()  # the score's own classification: what it counts as passing
     print("check-test262-builtins: selftest ok")
 
 
