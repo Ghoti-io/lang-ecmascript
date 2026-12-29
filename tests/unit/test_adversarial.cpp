@@ -123,6 +123,50 @@ size_t sweep_places(size_t every, size_t limit, size_t & ran, Run run) {
   return from;
 }
 
+// GLECMA_TEST_PART="i/n" runs part i (from 0) of n: of each sweep's units (a row, or a row and a program) every n-th,
+// starting at the i-th, so that n processes share the sweeps and between them take each unit once. Unset, one part.
+struct Part {
+  size_t index = 0, count = 1;
+};
+
+Part part_from(const char * v) {
+  Part out;
+  if (v == nullptr || v[0] == '\0') {
+    return out;
+  }
+  char * end = nullptr;
+  const unsigned long long i = std::strtoull(v, &end, 10);
+  const unsigned long long n = *end == '/' ? std::strtoull(end + 1, &end, 10) : 0;
+  if (*end != '\0' || i >= n) {
+    std::fprintf(stderr, "GLECMA_TEST_PART must be \"i/n\" with i below n, not \"%s\"\n", v);
+    std::exit(2);
+  }
+  out.index = static_cast<size_t>(i);
+  out.count = static_cast<size_t>(n);
+  return out;
+}
+
+const Part & part() {
+  static const Part p = part_from(std::getenv("GLECMA_TEST_PART"));
+  return p;
+}
+
+bool split() {
+  return part().count > 1;
+}
+
+// Whether this process runs unit `id` of the `count` units of a sweep, saying so when the sweeps are split:
+// tools/check-dense.py fails a split run in which a unit was taken twice or not at all.
+bool my_unit(const char * sweep, size_t id, size_t count) {
+  if (id % part().count != part().index) {
+    return false;
+  }
+  if (split()) {
+    std::printf("adversarial-unit: %s %zu of %zu\n", sweep, id, count);
+  }
+  return true;
+}
+
 // What tools/check-dense.py reads: a dense run that says it took fewer places than there are fails.
 void report_places(const char * sweep, size_t ran, size_t count) {
   std::printf("adversarial-places: %s %zu of %zu\n", sweep, ran, count);
@@ -283,8 +327,12 @@ TEST(Adversarial, EveryBuiltInUnderHostileOperandsEndsInAnAnswerOrTheLimitResult
   const std::vector<std::string> ops(
       glecma_adversarial_operands, glecma_adversarial_operands + GLECMA_ADVERSARIAL_OPERANDS);
   size_t calls = 0, stopped = 0, ran_places = 0, places = 0, index = 0;
-  for (const GLECMA_PropertyRow * row : function_rows()) {
+  const std::vector<const GLECMA_PropertyRow *> rows = function_rows();
+  for (const GLECMA_PropertyRow * row : rows) {
     const size_t phase = index++;
+    if (!my_unit("operands", phase, rows.size())) {
+      continue;
+    }
     WorldConfig config;
     config.memory = 64u * 1024u * 1024u;
     std::unique_ptr<RowMachine> r;
@@ -326,8 +374,11 @@ TEST(Adversarial, EveryBuiltInUnderHostileOperandsEndsInAnAnswerOrTheLimitResult
       }
     }
   }
-  EXPECT_GT(calls, under_torture() ? 20u : 1000u);
-  EXPECT_LT(stopped * 10, calls) << "most calls end in an answer";
+  // A part holds too few rows for figures over all of them.
+  if (!split()) {
+    EXPECT_GT(calls, under_torture() ? 20u : 1000u);
+    EXPECT_LT(stopped * 10, calls) << "most calls end in an answer";
+  }
   report_places("operands", ran_places, places);
 }
 
@@ -422,11 +473,17 @@ TEST(Adversarial, ARowMarkedEffectFreeWritesNothingToAnObjectThatExisted) {
   const std::vector<std::string> ops(
       glecma_adversarial_operands, glecma_adversarial_operands + GLECMA_ADVERSARIAL_OPERANDS);
   size_t checked = 0, ran_places = 0, places = 0, index = 0;
+  std::vector<const GLECMA_PropertyRow *> effect_free_rows;
   for (const GLECMA_PropertyRow * row : function_rows()) {
-    if (row->effect_free != GLECMA_EFFECT_YES) {
+    if (row->effect_free == GLECMA_EFFECT_YES) {
+      effect_free_rows.push_back(row);
+    }
+  }
+  for (const GLECMA_PropertyRow * row : effect_free_rows) {
+    const size_t phase = index++;
+    if (!my_unit("effect-free", phase, effect_free_rows.size())) {
       continue;
     }
-    const size_t phase = index++;
     for (size_t i = 0; i < ops.size(); i += under_torture() ? 7 : 1) {
       places += writes_by_itself(ops[i]) ? 0 : 1;
       if (!takes(i, ops.size(), taken(OPERAND_STRIDE), phase)) {
@@ -499,7 +556,9 @@ TEST(Adversarial, ARowMarkedEffectFreeWritesNothingToAnObjectThatExisted) {
                                       << ", " << b;
     }
   }
-  EXPECT_GT(checked, under_torture() ? 4u : 100u);
+  if (!split()) {
+    EXPECT_GT(checked, under_torture() ? 4u : 100u);
+  }
   report_places("effect-free", ran_places, places);
 }
 
@@ -544,11 +603,19 @@ TEST_P(AdversarialSweep, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAns
   size_t paused = 0, retried = 0, swept = 0, ran_places = 0, places = 0;
   WorldConfig config;
   config.reserve = 0;  // nothing behind the budget, so its refusal is a refusal
+  const size_t all_rows = function_rows().size();
+  size_t at_row = GetParam();  // the row's place among all of them
   for (const GLECMA_PropertyRow * row : block_rows(GetParam())) {
+    const size_t unit = at_row * 3;
+    at_row += SWEEP_BLOCKS;
     Copies<RowMachine> machines = row_machines(row, config);
+    size_t which = 0;
     for (const std::string & program : sweep_programs(row)) {
       if (under_torture() && program != sweep_programs(row)[0]) {
         break;
+      }
+      if (!my_unit("refused-steps", unit + which++, all_rows * 3)) {
+        continue;
       }
       if (!machines.original().reachable) {
         break;
@@ -597,10 +664,12 @@ TEST_P(AdversarialSweep, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAns
       places += count;
     }
   }
-  // A block of the torture arms' sample may hold no row a program reaches.
-  EXPECT_TRUE(swept > 0 || under_torture());
-  EXPECT_GE(paused, swept == 0 ? 0u : under_torture() ? 1u : 100u / taken(STEP_STRIDE));
-  EXPECT_GE(retried, swept == 0 ? 0u : under_torture() ? 1u : 100u / taken(STEP_STRIDE));
+  // A block of the torture arms' sample, or of a part, may hold no row a program reaches.
+  EXPECT_TRUE(swept > 0 || under_torture() || split());
+  if (!split()) {
+    EXPECT_GE(paused, swept == 0 ? 0u : under_torture() ? 1u : 100u / taken(STEP_STRIDE));
+    EXPECT_GE(retried, swept == 0 ? 0u : under_torture() ? 1u : 100u / taken(STEP_STRIDE));
+  }
   if (!under_torture()) {
     report_places("refused-steps", ran_places, places);
   }
@@ -608,7 +677,14 @@ TEST_P(AdversarialSweep, EveryStepRefusedForMemoryInTurnRetriesToTheUnrefusedAns
 
 TEST_P(AdversarialSweep, EveryAllocationFailingInTurnEndsInTheLimitResultAndTheAgentStillRuns) {
   size_t failures = 0, swept = 0, ran_places = 0, places = 0;
+  const size_t all_rows = function_rows().size();
+  size_t at_row = GetParam();
   for (const GLECMA_PropertyRow * row : block_rows(GetParam())) {
+    const size_t unit = at_row;
+    at_row += SWEEP_BLOCKS;
+    if (!my_unit("failed-allocations", unit, all_rows)) {
+      continue;
+    }
     const std::string program = sweep_programs(row)[0];
     Copies<RowMachine> machines = row_machines(row);
     if (!machines.original().reachable) {
@@ -642,8 +718,10 @@ TEST_P(AdversarialSweep, EveryAllocationFailingInTurnEndsInTheLimitResultAndTheA
     EXPECT_LT(count, LAST - 1) << label(row) << ": " << program;
     places += count;
   }
-  EXPECT_TRUE(swept > 0 || under_torture());
-  EXPECT_GE(failures, swept == 0 ? 0u : under_torture() ? 1u : 100u / taken(ALLOCATION_STRIDE));
+  EXPECT_TRUE(swept > 0 || under_torture() || split());
+  if (!split()) {
+    EXPECT_GE(failures, swept == 0 ? 0u : under_torture() ? 1u : 100u / taken(ALLOCATION_STRIDE));
+  }
   if (!under_torture()) {
     report_places("failed-allocations", ran_places, places);
   }
@@ -706,8 +784,12 @@ TEST(Adversarial, ATerminateDuringALongBuiltInStopsTheRunAndTheHeapVerifies) {
 // Runs every function row, after `tamper` has been applied, over a few receivers.
 static void UnderTampering(const std::string & tamper, const char * what) {
   size_t calls = 0, places = 0, index = 0;
-  for (const GLECMA_PropertyRow * row : function_rows()) {
+  const std::vector<const GLECMA_PropertyRow *> rows = function_rows();
+  for (const GLECMA_PropertyRow * row : rows) {
     const size_t phase = index++;
+    if (!my_unit(what, phase, rows.size())) {
+      continue;
+    }
     const std::vector<std::string> receivers = under_torture()
         ? std::vector<std::string>{"[1, 2]"}
         : std::vector<std::string>{"[1, 2]", "'abc'", "({length: 1, 0: 'a'})", "undefined", "5"};
@@ -733,7 +815,9 @@ static void UnderTampering(const std::string & tamper, const char * what) {
           << label(row) << " on " << thisv << ": " << answer_of(ran) << " reason " << static_cast<int>(ran.reason);
     }
   }
-  EXPECT_GT(calls, under_torture() ? 0u : 200u);
+  if (!split()) {
+    EXPECT_GT(calls, under_torture() ? 0u : 200u);
+  }
   report_places(what, calls, places);
 }
 

@@ -980,8 +980,9 @@ test-quiet: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run every unit suite, ma
 	+@$(MAKE) --no-print-directory $(TORTURE_PARALLEL) unit-arms ARM_RUN=$(ARM_RUN)
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" tools/check-arms.sh $(ARM_DIR) unit $(TEST_EXECUTABLES)
 
-# Valgrind, the sanitizers and the weak-slot poison run every place of the adversarial harness, not the spread of them that
-# `make test` takes. test-valgrind, test-asan and test-tsan run their suites as arms, cut into the same shards as the torture
+# The sanitizers and the weak-slot poison run every place of the adversarial harness; test-valgrind takes the spread of
+# them that `make test` takes, and test-valgrind-dense every place under Valgrind, which is some two hundred hours of one
+# processor, in VALGRIND_PARTS processes. test-valgrind, test-asan and test-tsan run their suites as arms, cut into the same shards as the torture
 # gates' (TORTURE_SHARDS_<suite>) and side by side, because one after another they do not finish.
 test-valgrind: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) ## Run the tests under Valgrind
 ifeq ($(OS_NAME), Linux)
@@ -1325,11 +1326,37 @@ else
 	@printf 'ThreadSanitizer builds are only supported on Linux\n' >&2; exit 1
 endif
 
+# Every place of the adversarial harness under Valgrind, the sweeps' units shared among the parts (GLECMA_TEST_PART);
+# tools/check-dense.py fails a run in which a unit was taken twice or not at all, or a place was left out.
+VALGRIND_PARTS ?= 48
+VALGRIND_DENSE_TIMEOUT ?= 43200
+VALGRIND_PART_NUMBERS := $(shell seq 0 $$(($(VALGRIND_PARTS) - 1)))
+
+# $(1) part number.
+define VALGRIND_PART
+.PHONY: arm-valgrind-dense-$(1)
+arm-valgrind-dense-$(1): $(APP_DIR)/testAdversarial$(EXE_EXTENSION)
+	@GLECMA_TEST_DENSE=1 GLECMA_TEST_PART=$(1)/$(VALGRIND_PARTS) GTEST_FULL_TIMEOUT=$$$${GTEST_FULL_TIMEOUT:-$(VALGRIND_DENSE_TIMEOUT)} $$(ARM_ENV_valgrind) \
+		tools/run-arm.sh $$(ARM_DIR)-dense/valgrind-testAdversarial-$(1).log - $$(ARM_WRAP_valgrind) $$<
+
+endef
+
+$(foreach i,$(VALGRIND_PART_NUMBERS),$(eval $(call VALGRIND_PART,$(i))))
+
+.PHONY: valgrind-dense-arms test-valgrind-dense
+valgrind-dense-arms: $(addprefix arm-valgrind-dense-,$(VALGRIND_PART_NUMBERS))
+
+test-valgrind-dense: $(APP_DIR)/testAdversarial$(EXE_EXTENSION) ## Run every place of the adversarial harness under Valgrind, in parts
+	+@$(MAKE) --no-print-directory -k $(SANITIZER_PARALLEL) valgrind-dense-arms ARM_RUN=$(ARM_RUN)
+	@python3 tools/check-dense.py --parts $(VALGRIND_PARTS) $(ARM_DIR)-dense testAdversarial
+
 # The arms of test-valgrind, test-asan and test-tsan, defined here, after the trees they run are named.
 # Arms at once when the caller gave no -j: half as many as the torture gates', for an instrumented arm is the larger.
 SANITIZER_JOBS ?= $(shell echo $$(( ($(TORTURE_JOBS) + 1) / 2 )))
 SANITIZER_PARALLEL = $(if $(filter -j% --jobserver%,$(MAKEFLAGS)),,-j$(SANITIZER_JOBS))
 
+ARM_DENSE_asan = GLECMA_TEST_DENSE=1
+ARM_DENSE_tsan = GLECMA_TEST_DENSE=1
 ARM_ENV_valgrind = GLECMA_TEST_SLOW=1 LD_LIBRARY_PATH="$(TEST_LD_PATH)"
 ARM_ENV_asan = $(ASAN_PRELOAD) LD_LIBRARY_PATH="$(ASAN_LD_PATH)"
 ARM_ENV_tsan = $(TSAN_RUN_ENV)
@@ -1345,7 +1372,7 @@ ARM_APPS_tsan = $(TSAN_APP_DIR)
 define CHECKED_ARM
 .PHONY: arm-$(1)-$(2)-$(3)
 arm-$(1)-$(2)-$(3): $(ARM_APPS_$(1))/$(2)$(EXE_EXTENSION)
-	@$$(if $$(filter testAdversarial,$(2)),GLECMA_TEST_DENSE=1) GTEST_FULL_TIMEOUT=$$$${GTEST_FULL_TIMEOUT:-$$(ARM_LIMIT_$(1))} $$(ARM_ENV_$(1)) \
+	@$$(if $$(filter testAdversarial,$(2)),$$(ARM_DENSE_$(1))) GTEST_FULL_TIMEOUT=$$$${GTEST_FULL_TIMEOUT:-$$(ARM_LIMIT_$(1))} $$(ARM_ENV_$(1)) \
 		tools/run-arm.sh $$(ARM_DIR)/$(1)-$(2)-$(3).log $(call arm-shard-word,$(2),$(3)) $$(ARM_WRAP_$(1)) $$<
 
 endef

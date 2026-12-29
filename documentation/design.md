@@ -1716,7 +1716,9 @@ Taking them all is most of the time of the unit suites, so which are taken depen
 |---|---|
 | `make test`, `test-quiet`, `check-adversarial`, `coverage` | every row and every program of every sweep; in each, the first place, the last and every sixth (operands, receivers) or ninth (rooms, allocations) between, the same ones each time |
 | `make test-adversarial-dense` (in `make test-full`) | every place |
-| `test-valgrind`, `test-asan`, `test-tsan`, `test-weak-poison` | every place |
+| `test-valgrind` | the spread of `make test` |
+| `test-asan`, `test-tsan`, `test-weak-poison` | every place |
+| `test-valgrind-dense` | every place, under Valgrind, in `VALGRIND_PARTS` processes |
 | `test-torture`, `test-mark-torture` (in `make test-full`) | every 23rd row, every operand of those (every seventh in the effect check), steps and allocations at longer strides |
 
 The first and last places of a sweep over operands or receivers are known beforehand. The last room that is refused and
