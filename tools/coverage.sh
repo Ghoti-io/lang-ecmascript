@@ -34,7 +34,7 @@ for g in $GCDA; do
   gcov -p -r -o "$(dirname "$g")" "$g" >/dev/null 2>&1 || true
 done
 
-awk '
+awk -v min="${COVERAGE_MIN:-0}" '
   FNR == 1 { src = "" }
   # The Source: header names the file this .gcov describes.
   src == "" && /Source:/ {
@@ -107,8 +107,21 @@ awk '
       f = files[i]
       printf "%-52s %8d %6.1f%%\n", f, total[f], covered[f] * 100 / total[f]
     }
-    printf "%-52s %8d %6.1f%%\n", "TOTAL", grand_total,
-      (grand_total ? grand_covered * 100 / grand_total : 0)
+    pct = (grand_total ? grand_covered * 100 / grand_total : 0)
+    printf "%-52s %8d %6.1f%%\n", "TOTAL", grand_total, pct
+
+    # A floor, off unless COVERAGE_MIN is set. A report over no lines fails rather than passing any floor.
+    if (grand_total == 0) {
+      print "coverage: no src/ lines were measured" > "/dev/stderr"
+      exit 1
+    }
+    if (min > 0) {
+      if (pct + 0.05 < min) {
+        printf "\ncoverage: %.1f%% is below the floor of %s%%\n", pct, min > "/dev/stderr"
+        exit 1
+      }
+      printf "\ncoverage: %.1f%% meets the floor of %s%%\n", pct, min
+    }
 
     if (gap_count > 0) {
       printf "\n%d growth/capacity lines never executed:\n", gap_count

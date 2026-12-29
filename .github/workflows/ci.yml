@@ -158,6 +158,20 @@ jobs:
         working-directory: lang-ecmascript
         run: make test-valgrind -j"$(nproc)" PREFIX="$PREFIX"
 
+  # A floor, so that coverage can only be argued upward: raise it when the figure rises, never lower it to pass.
+  coverage:
+    name: Coverage floor
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lang-ecmascript
+      - uses: ./lang-ecmascript/.github/actions/setup
+      - name: Line coverage
+        working-directory: lang-ecmascript
+        run: make coverage -j"$(nproc)" COVERAGE_MIN=94 PREFIX="$PREFIX"
+
   # The committed corpus of each fuzz harness through its entry point once;
   # the campaign (`make fuzz-campaign`) is run by hand for a day per harness.
   fuzz-replay:
