@@ -342,7 +342,8 @@ TORTURE_TIMEOUT_testRealm := 7200
 TORTURE_TIMEOUT_testArraybuiltins := 7200
 # Its RegExp programs run some thousands of matches each.
 TORTURE_TIMEOUT_testBuiltinfast := 7200
-VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
+# Fair scheduling: without it a thread that spins on another's store keeps Valgrind's one running place for long stretches.
+VALGRIND_FLAGS := --fair-sched=try --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
 # -lm again, after the archive: LDFLAGS comes before it, and a linker that takes only what is wanted when it reads
 # the option (GNU ld with --as-needed, a distribution's default) has dropped libm by then.
