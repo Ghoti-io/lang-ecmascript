@@ -1,2 +1,3 @@
 # Pairs that answer differently with the extensions on than with them off (the default-on run beside the edition score), each with the reason.
 # selector	mode	reason
+test/built-ins/Function/prototype/toString/built-in-function-object.js	*	The legacy RegExp statics, an extension, include accessors whose initial names ("get $&" and the like) no NativeFunction PropertyName can spell, so their toString cannot both have that syntax and carry the name; the engine carries the name, as browser engines do.
