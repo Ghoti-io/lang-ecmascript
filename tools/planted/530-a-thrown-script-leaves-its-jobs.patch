@@ -1,11 +1,18 @@
 --- a/src/interp/interp.c
 +++ b/src/interp/interp.c
-@@ -1368,7 +1368,7 @@
+@@ -1433,13 +1433,13 @@
          pop_top(r);
          return next_job(r);
        }
 -      if (glecma_job_queue_empty(r->agent)) {
 +      if (true) {
          glecma_clear_kept_objects(r->agent);
-         return end_guest(r);
+         if (glecma_registry_scan(r->agent) != GLECMA_OK) {
+           // The exception is the run's result all the same; the agent's next run looks for the cleanup jobs again.
+           return end_guest(r);
+         }
+-        if (glecma_job_queue_empty(r->agent)) {
++        if (true) {
+           return end_guest(r);
+         }
        }
