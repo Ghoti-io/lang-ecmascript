@@ -342,6 +342,8 @@ TORTURE_TIMEOUT_testRealm := 7200
 TORTURE_TIMEOUT_testArraybuiltins := 7200
 # Its RegExp programs run some thousands of matches each.
 TORTURE_TIMEOUT_testBuiltinfast := 7200
+# Its sweep that replaces the properties the built-ins read, one test, takes some 1,700 s.
+TORTURE_TIMEOUT_testAdversarial := 7200
 # Fair scheduling: without it a thread that spins on another's store keeps Valgrind's one running place for long stretches.
 VALGRIND_FLAGS := --fair-sched=try --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
