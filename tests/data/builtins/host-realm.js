@@ -15,3 +15,4 @@ check(other !== $262 && other.global !== this, "a new realm has its own global")
 other.evalScript("var inOther = 1;");
 check(other.global.inOther === 1 && typeof inOther === "undefined", "evalScript runs in its realm");
 check(other.global.Object !== Object, "a new realm has its own intrinsics");
+check(other.evalScript("Object.getPrototypeOf([])") === other.global.Array.prototype, "what evalScript makes is of its realm");

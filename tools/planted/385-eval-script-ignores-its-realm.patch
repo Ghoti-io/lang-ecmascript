@@ -1,11 +1,11 @@
 --- a/tests/t262/t262_exec.c
 +++ b/tests/t262/t262_exec.c
-@@ -297,7 +297,7 @@
-     s = glecma_slots_new(agent, 0, &none, NULL);
+@@ -378,7 +378,7 @@ static GLECMA_Result native_eval_script(GLECMA_Agent * agent, GLECMA_Handle call
+                 evaluation = GLECMA_NO_HANDLE, proto = GLECMA_NO_HANDLE, global = GLECMA_NO_HANDLE,
+                 fn = GLECMA_NO_HANDLE, none = GLECMA_NO_HANDLE;
+   if (s == GLECMA_OK) {
+-    s = glecma_handle_new(agent, rv, &realm, NULL);
++    s = glecma_realm_current(agent, &realm, NULL);
    }
    if (s == GLECMA_OK) {
--    s = glecma_realm_set_current(agent, realm, NULL);
-+    s = glecma_realm_set_current(agent, previous, NULL);
-   }
-   if (s == GLECMA_OK) {
-     s = glecma_interp_reenter(agent, fn, global, none, NULL, NULL, out, failure);
+     s = glecma_realm_current(agent, &previous, NULL);
