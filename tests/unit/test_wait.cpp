@@ -139,7 +139,8 @@ TEST_F(WaitTest, ATimeoutIsNotCutShort) {
 
 // Two agents hand a turn to and fro and wait with no timeout, so a wakeup that is lost is a test that hangs.
 TEST_F(WaitTest, NoWakeupIsLost) {
-  const std::string rounds = std::to_string(tortured() ? 50 : 100000);
+  // Under an emulator or a checker every handover costs milliseconds.
+  const std::string rounds = std::to_string(tortured() ? 50 : std::getenv("GLECMA_TEST_SLOW") != nullptr ? 5000 : 100000);
   for (const char * kind : {"Int32Array", "BigInt64Array"}) {
     const std::string big = std::string(kind) == "BigInt64Array" ? "BigInt" : "Number";
     Eval(m, "a.fill(0); 0;");

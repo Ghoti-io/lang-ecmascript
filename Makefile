@@ -1037,7 +1037,8 @@ TORTURE_SHARDS_testRun := 24
 TORTURE_SHARDS_testBuiltinpause := 96
 TORTURE_SHARDS_testKernels := 8
 TORTURE_SHARDS_testProxy := 8
-TORTURE_SHARDS_testAdversarial := 16
+# Its sweeps are a test each: in 32 shards no arm holds more than one of them beside a short test.
+TORTURE_SHARDS_testAdversarial := 32
 TORTURE_SHARDS_testIterator := 4
 TORTURE_SHARDS_testPromise := 4
 TORTURE_SHARDS_testNumber := 4
