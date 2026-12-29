@@ -338,6 +338,8 @@ TORTURE_TIMEOUT ?= 1800
 # Suites with a single test, which no shard divides, that comes near it. The limit ends a hang; it does not choose what is tested.
 TORTURE_TIMEOUT_testBuiltinpause := 7200
 TORTURE_TIMEOUT_testRealm := 7200
+# Its sort comparison counts, one test, take some 1,700 s.
+TORTURE_TIMEOUT_testArraybuiltins := 7200
 # Its RegExp programs run some thousands of matches each.
 TORTURE_TIMEOUT_testBuiltinfast := 7200
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
