@@ -10,7 +10,10 @@
 # compile is refused, not counted. Each test binary is bounded by
 # PLANT_TEST_TIMEOUT seconds (default 1800; passed on as GTEST_FULL_TIMEOUT):
 # a plant that makes a binary hang is stopped and reported as caught by the
-# time limit, rather than blocking the run forever.
+# time limit, rather than blocking the run forever. The gates made of arms
+# (the torture gates, test-weak-poison and arm-...) keep the Makefile's limit
+# for each suite unless PLANT_TEST_TIMEOUT is set: some suites need more than
+# the default on a sound tree.
 #
 # Usage: check-planted.sh [--only ID[,ID...]] ; PREFIX and PKG_CONFIG_PATH as for make;
 # PLANT_JOBS=N runs each gate with make -jN.
@@ -27,8 +30,14 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/glecma-planted.XXXXXX") || fail "no scratch
 trap 'rm -r "$scratch"' EXIT
 # A signal ends the run: an interrupted gate is never recorded as a catch.
 trap 'exit 130' INT TERM
-GTEST_FULL_TIMEOUT=${PLANT_TEST_TIMEOUT:-1800}
-export GTEST_FULL_TIMEOUT
+
+# $1: the gate about to run. An exported GTEST_FULL_TIMEOUT overrides the Makefile's limit of every arm.
+bound_tests() {
+  case ${PLANT_TEST_TIMEOUT:-}:$1 in
+    :test-torture|:test-mark-torture|:test-weak-poison|:arm-*) unset GTEST_FULL_TIMEOUT ;;
+    *) GTEST_FULL_TIMEOUT=${PLANT_TEST_TIMEOUT:-1800}; export GTEST_FULL_TIMEOUT ;;
+  esac
+}
 
 fresh_copy() {
   work=$scratch/tree
@@ -57,6 +66,7 @@ while IFS='|' read -r id name defect patch gate; do
     *) continue ;;
   esac
   total=$((total + 1))
+  bound_tests "$gate"
   fresh_copy
   case $controlled in
     *" $gate "*) ;;
@@ -82,7 +92,8 @@ while IFS='|' read -r id name defect patch gate; do
     fail "$id ($name): gate '$gate' PASSED with the defect planted: $defect"
   fi
   if grep -q '^run-gtest-full: TIMEOUT' "$scratch/plant.log"; then
-    printf 'check-planted: %s %s: gate %s failed by a test binary running past %s s, as it must\n' "$id" "$name" "$gate" "$GTEST_FULL_TIMEOUT"
+    limit=$(sed -n 's/^run-gtest-full: TIMEOUT: .* ran past its limit of \([0-9]*\) s .*/\1/p' "$scratch/plant.log" | head -n 1)
+    printf 'check-planted: %s %s: gate %s failed by a test binary running past %s s, as it must\n' "$id" "$name" "$gate" "$limit"
   else
     printf 'check-planted: %s %s: gate %s failed, as it must\n' "$id" "$name" "$gate"
   fi
