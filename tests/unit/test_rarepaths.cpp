@@ -41,9 +41,9 @@ struct Case {
 // Each case is a function's body, so that its declarations are the function's, under the fast paths and the general
 // ones.
 template <size_t N>
-void check_bodies(const Case (&cases)[N], const char * prelude = "") {
+void check_bodies(const Case (&cases)[N], const char * prelude = "", const WorldConfig & config = WorldConfig()) {
   for (bool general : {false, true}) {
-    Machine m;
+    Machine m(config);
     glecma_agent_set_slow_paths_only(m.w.agent, general);
     Eval(m, std::string(prelude) + ";0;");
     for (const Case & c : cases) {
@@ -502,13 +502,21 @@ TEST(RarePaths, MillisecondsAndAccessorsThatAreNoFunctions) {
 // Depth a program can reach through generators and JSON text, lengths that are no array length, and times past the range
 // of a time value (clauses 27.5.3.3, 25.5.1, 10.4.2.4 and 21.4.1.31).
 TEST(RarePaths, DepthLengthsAndTimesPastTheirRanges) {
-  check_bodies({
+  // The first case recurses to the depth cap. A collection at every GC point traces every frame below it, so under
+  // torture the cost grows with the square of the depth, hours at the default: the cap is brought near there.
+  const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+  WorldConfig config;
+  if (tortured) {
+    config.engine_options = [](GRCORE_Options * o) { EXPECT_EQ(glecma_options_set(o, GLECMA_OPTION_CALL_DEPTH, 200), GLECMA_OK); };
+  }
+  const Case cases[] = {
       {"var r = function (n) { var g = (function* () { r(n + 1); })(); g.next(); }; return r(0);", "RangeError"},
       {"var a = []; a.length = -1; return a.length;", "RangeError"},
       {"var a = []; Object.defineProperty(a, 'length', {value: -4294967295}); return a.length;", "RangeError"},
       {"return [new Date(1e9, 0).getTime(), Date.UTC(275760, 8, 14), new Date(275760, 8, 14).getTime(), Date.UTC(275760, 8, 13)].join();",
        "NaN,NaN,NaN,8640000000000000"},
-  });
+  };
+  check_bodies(cases, "", config);
 }
 
 // What a delegated operation answers, judged where the instruction goes on: GetMethod of what is not callable (clause
