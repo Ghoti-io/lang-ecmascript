@@ -380,17 +380,19 @@ TEST(RarePaths, EarlyErrors) {
 // JSON.stringify (clause 25.5.2) of plain values on both sides of the sizes at which the text is no longer written at
 // once: long, deep, with a long gap, and with a prototype chain to look for toJSON on. The expected texts are built here.
 TEST(RarePaths, StringifyingPlainValuesOfEverySize) {
-  // A collection at every GC point makes a size's cost grow with its square, and 20000 alone then takes hours: a torture
-  // run stops at the sizes either side of the last boundary, 4096.
+  // A collection at every GC point makes an array's cost grow with the square of its length, and the longest ones then
+  // take hours: a torture run stops the arrays at 2048 elements and keeps every size of the strings.
   const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
-  const std::string sizes = std::string("var SIZES = [1, 10, 100, 1000, 2000, 2047, 2048, 4095, 4096")
-      + (tortured ? "]" : ", 5000, 20000]");
+  const std::string sizes = std::string("var SIZES = [1, 10, 100, 1000, 2000, 2047, 2048, 4095, 4096, 5000, 20000], ARRAYS = ")
+      + (tortured ? "2048" : "20000");
   const Case cases[] = {
       {"var bad = [];"
        "for (var n of SIZES) {"
+       "  if (n <= ARRAYS) {"
        "  var a = [], e = []; for (var i = 0; i < n; i++) { a.push(1); e.push('1'); }"
        "  if (JSON.stringify(a) !== '[' + e.join(',') + ']') bad.push('array ' + n);"
        "  if (JSON.stringify(a, null, 1) !== '[\\n ' + e.join(',\\n ') + '\\n]') bad.push('indented ' + n);"
+       "  }"
        "  var s = 'x'.repeat(n);"
        "  if (JSON.stringify(s) !== '\"' + s + '\"') bad.push('string ' + n);"
        "  if (JSON.stringify([s, s]) !== '[\"' + s + '\",\"' + s + '\"]') bad.push('two strings ' + n);"

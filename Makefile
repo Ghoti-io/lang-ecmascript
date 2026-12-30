@@ -348,7 +348,9 @@ TORTURE_TIMEOUT_testAdversarial := 7200
 TORTURE_TIMEOUT_testRun := 7200
 # Its refusal at every allocation is one test of well over a thousand seconds.
 TORTURE_TIMEOUT_testBignum := 7200
-TORTURE_TIMEOUT_testRarepaths := 7200
+# Its stringifying sizes are one test of some 700 s on an idle host and many times that on a loaded one.
+TORTURE_SHARDS_testRarepaths := 4
+TORTURE_TIMEOUT_testRarepaths := 14400
 # Fair scheduling: without it a thread that spins on another's store keeps Valgrind's one running place for long stretches.
 VALGRIND_FLAGS := --fair-sched=try --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
