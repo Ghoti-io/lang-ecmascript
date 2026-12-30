@@ -26,6 +26,9 @@
 
 #include <ghoti.io/lang-ecmascript/lang-ecmascript.h>
 
+#include <cstdlib>
+#include <string>
+
 using namespace glecma_test;
 
 namespace {
@@ -377,9 +380,14 @@ TEST(RarePaths, EarlyErrors) {
 // JSON.stringify (clause 25.5.2) of plain values on both sides of the sizes at which the text is no longer written at
 // once: long, deep, with a long gap, and with a prototype chain to look for toJSON on. The expected texts are built here.
 TEST(RarePaths, StringifyingPlainValuesOfEverySize) {
-  check_bodies({
+  // A collection at every GC point makes a size's cost grow with its square, and 20000 alone then takes hours: a torture
+  // run stops at the sizes either side of the last boundary, 4096.
+  const bool tortured = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+  const std::string sizes = std::string("var SIZES = [1, 10, 100, 1000, 2000, 2047, 2048, 4095, 4096")
+      + (tortured ? "]" : ", 5000, 20000]");
+  const Case cases[] = {
       {"var bad = [];"
-       "for (var n of [1, 10, 100, 1000, 2000, 2047, 2048, 4095, 4096, 5000, 20000]) {"
+       "for (var n of SIZES) {"
        "  var a = [], e = []; for (var i = 0; i < n; i++) { a.push(1); e.push('1'); }"
        "  if (JSON.stringify(a) !== '[' + e.join(',') + ']') bad.push('array ' + n);"
        "  if (JSON.stringify(a, null, 1) !== '[\\n ' + e.join(',\\n ') + '\\n]') bad.push('indented ' + n);"
@@ -405,7 +413,8 @@ TEST(RarePaths, StringifyingPlainValuesOfEverySize) {
       {"var p = {}; for (var i = 0; i < 6; i++) p = Object.create(p); var o = Object.create(p); o.x = 1; return JSON.stringify([o]);", "[{\"x\":1}]"},
       {"var p = {toJSON() { return 'seen'; }}; for (var i = 0; i < 6; i++) p = Object.create(p); return JSON.stringify([p]);", "[\"seen\"]"},
       {"return JSON.stringify([[1, 2], [], {}, [{}]], null, 2);", "[\n  [\n    1,\n    2\n  ],\n  [],\n  {},\n  [\n    {}\n  ]\n]"},
-  });
+  };
+  check_bodies(cases, sizes.c_str());
 }
 
 // Caps a program can reach: each is a RangeError, and a result exactly at a cap is answered. The String cap is the
