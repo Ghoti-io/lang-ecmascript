@@ -8,6 +8,12 @@ check(Object.getPrototypeOf(b) === Boolean.prototype, "Boolean prototype");
 check(Number() === 0 && Number("12") === 12 && Number(undefined) !== Number(undefined), "Number as a function");
 var n = new Number(7);
 check(typeof n === "object" && n.valueOf() === 7 && n.toString() === "7", "Number wrapper");
+// ToObject, which Object() reaches: each kind of primitive gets the wrapper of its own prototype.
+[[true, Boolean], [5, Number], ["s", String], [Symbol.iterator, Symbol], [1n, BigInt]].forEach(function (pair) {
+  var w = Object(pair[0]);
+  check(typeof w === "object" && Object.getPrototypeOf(w) === pair[1].prototype && w.valueOf() === pair[0],
+      "ToObject of a " + typeof pair[0]);
+});
 check((5).toString() === "5" && (5).valueOf() === 5, "a primitive Number's properties");
 check(true.toString() === "true", "a primitive Boolean's properties");
 check(typeof Symbol() === "symbol" && typeof Symbol("d") === "symbol", "Symbol()");
