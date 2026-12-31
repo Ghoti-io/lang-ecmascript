@@ -44,13 +44,16 @@ fresh_copy() {
   rm -rf "$work"
   mkdir -p "$work"
   if (cd "$root" && git rev-parse --git-dir >/dev/null 2>&1); then
-    (cd "$root" && git ls-files -z --cached --others --exclude-standard | xargs -0 cp --parents -t "$work")
+    (cd "$root" && git ls-files -z --cached --others --exclude-standard | xargs -0 cp -p --parents -t "$work")
   else
     # A tree shipped without its repository: everything but the build output and the fetched corpora.
-    (cd "$root" && find . -type f -not -path './build/*' -not -path './third_party/*' -print0 | xargs -0 cp --parents -t "$work")
+    (cd "$root" && find . -type f -not -path './build/*' -not -path './third_party/*' -print0 | xargs -0 cp -p --parents -t "$work")
   fi
-  # Reuse the built objects so a plant rebuilds only what it touches.
-  [ -d "$root/build" ] && cp -a "$root/build" "$work/build"
+  # Reuse built objects so a plant rebuilds only what it touches. They are the
+  # ones this run's control runs built from these sources, never the tree's own
+  # build/: that one may be stale (a source put back with an older time is not
+  # rebuilt), and a control run on stale objects would pass for them.
+  [ -d "$scratch/built" ] && cp -a "$scratch/built" "$work/build"
   # The fetched corpora are read through a link: a plant is a patch to a
   # tracked file, and never touches the real corpus.
   [ -d "$root/third_party" ] && ln -s "$root/third_party" "$work/third_party"
@@ -74,9 +77,14 @@ while IFS='|' read -r id name defect patch gate; do
       (cd "$work" && make ${PLANT_JOBS:+-j$PLANT_JOBS} "$gate" PREFIX="$PREFIX" >"$scratch/control.log" 2>&1) ||
         { tail -20 "$scratch/control.log" >&2; fail "gate '$gate' fails on the unmodified tree, so it proves nothing"; }
       controlled="$controlled$gate "
+      if [ -d "$work/build" ]; then
+        rm -rf "$scratch/built" && mv "$work/build" "$scratch/built" || fail "the control's build output could not be kept"
+      fi
       fresh_copy ;;
   esac
   (cd "$work" && patch -p1 -s -f -N -i "$root/tools/planted/$patch" </dev/null) || fail "$id ($name): the patch does not apply"
+  # A compile rule is no prerequisite of the objects it made.
+  if grep -q '^+++ [^/]*/Makefile' "$root/tools/planted/$patch"; then rm -rf "$work/build"; fi
   case $gate in
     test-quiet|test-torture|test-mark-torture|test-weak-poison|test-timing|arm-*)
       (cd "$work" && make ${PLANT_JOBS:+-j$PLANT_JOBS} test-build PREFIX="$PREFIX" >"$scratch/build.log" 2>&1) ||

@@ -763,7 +763,7 @@ check-refusals: ## Fail if a kernel, instruction, internal operation or hook has
 	@python3 tools/check-refusals.py
 
 check-lazy: $(APP_DIR)/testLazy$(EXE_EXTENSION) ## Fail if the eager and the lazy compile disagree, a cap is not a RangeError, or a compile is not polled
-	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLazy$(EXE_EXTENSION) >/dev/null || { LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLazy$(EXE_EXTENSION) 2>&1 | tail -40; exit 1; }
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLazy$(EXE_EXTENSION) >$(APP_DIR)/check-lazy.log 2>&1 || { status=$$?; tail -40 $(APP_DIR)/check-lazy.log; exit $$status; }
 	@printf 'check-lazy: the lazy compile agrees with the eager one\n'
 
 EXCEPTION_TESTS = Run.Finally*:Run.An*:Run.TheThrowSite*:Run.TheCallDepth*:Run.TheStackBytes*:Run.TheErrorCode*:Run.Throw*:Run.Memory*:Run.Exceptions*:Run.AHost*
