@@ -27,6 +27,8 @@
 #include "../parse_test_support.h"
 #include "../test_helpers.h"
 
+#include <cstddef>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -124,6 +126,28 @@ TEST(DynamicFunction, AFailureIsPlacedInThePieceTheCallerGaveInItsOwnUnits) {
   ASSERT_EQ(glecma_parse_dynamic_function(&function, nullptr, nullptr, &failure, &tree), GLECMA_ERR_SYNTAX);
   EXPECT_EQ(failure.location.offset, 5u);
   glecma_source_release(wide);
+}
+
+// Placing the failure in the caller's own piece writes the location, so it must
+// not happen for a record too short to hold one.
+TEST(DynamicFunction, ARecordShorterThanTheLocationIsNotWrittenPastItsSize) {
+  GLECMA_Source * body = Utf8("x +");
+  GLECMA_DynamicFunction function = GLECMA_DYNAMIC_FUNCTION_INIT;
+  function.body = body;
+  const size_t whole = offsetof(GLECMA_Failure, location) + sizeof(GLECMA_Location);
+  for (size_t size = 8; size < whole; size += 8) {
+    alignas(GLECMA_Failure) unsigned char buffer[sizeof(GLECMA_Failure)];
+    std::memset(buffer, 0xAB, sizeof buffer);
+    auto * failure = reinterpret_cast<GLECMA_Failure *>(buffer);
+    failure->size = static_cast<uint32_t>(size);
+    GLECMA_Tree * tree = nullptr;
+    ASSERT_EQ(glecma_parse_dynamic_function(&function, nullptr, nullptr, failure, &tree), GLECMA_ERR_SYNTAX);
+    EXPECT_EQ(failure->result, static_cast<uint32_t>(GLECMA_ERR_SYNTAX));
+    for (size_t i = size; i < sizeof buffer; i++) {
+      ASSERT_EQ(buffer[i], 0xAB) << "byte " << i << " past a record of " << size << " was written";
+    }
+  }
+  glecma_source_release(body);
 }
 
 TEST(DynamicFunction, AnAllocatorWithoutAFunctionIsRefusedNotCalled) {

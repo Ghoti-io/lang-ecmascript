@@ -36,6 +36,7 @@
 
 #include "parse/parser.h"
 
+#include <stddef.h>
 #include <string.h>
 
 /* ---- The three readings ---------------------------------------------------------- */
@@ -240,7 +241,8 @@ static size_t piece_offset(const GLECMA_Source * piece, size_t units16) {
 // as an offset, a line and a column of the caller's own source.
 static void place_in_piece(GLECMA_Failure * failure, const GLECMA_Source * piece,
     size_t leading) {
-  if (failure == NULL || failure->size < GLECMA_FAILURE_HEADER_SIZE ||
+  // Only a record that holds the whole location has one to place.
+  if (failure == NULL || failure->size < offsetof(GLECMA_Failure, location) + sizeof(failure->location) ||
       (failure->result != GLECMA_ERR_SYNTAX && failure->result != GLECMA_ERR_LIMIT)) {
     return;
   }
