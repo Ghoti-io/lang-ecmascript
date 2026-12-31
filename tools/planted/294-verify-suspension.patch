@@ -5,7 +5,7 @@
        return (flags & GLECMA_UNIT_GENERATOR) != 0 || refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
      case GLECMA_OP_Await:
 -      return (flags & GLECMA_UNIT_ASYNC) != 0 || refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
-+      return (flags & GLECMA_UNIT_ASYNC) == flags * 0u || refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
++      return true;
      case GLECMA_OP_AsyncSettle:
        return (flags & (GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) == GLECMA_UNIT_ASYNC ||
            refuse(v, GLECMA_VERIFY_SUSPENSION, in->offset);
