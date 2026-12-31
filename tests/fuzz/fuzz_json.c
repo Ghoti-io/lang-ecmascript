@@ -44,6 +44,10 @@
 #include <ghoti.io/runtime-heap/options.h>
 
 #define MAX_UNITS 4096u
+/* With records, each record holds its value, so comparing two results walks the value under every record again: the
+ * cost grows with the square of the nesting. This many units keeps the deepest text far inside a fuzzing run's limit
+ * for one input. */
+#define MAX_RECORD_UNITS 1024u
 
 static bool no_work(void * context, uint64_t units) {
   (void)context;
@@ -78,7 +82,8 @@ int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
   const uint8_t flags = data[0];
   const bool wide = (flags & 1u) != 0, records = (flags & 4u) != 0;
   size_t n = (size - 1u) / (wide ? 2u : 1u);
-  n = n < MAX_UNITS ? n : MAX_UNITS;
+  const size_t most = records ? MAX_RECORD_UNITS : MAX_UNITS;
+  n = n < most ? n : most;
   for (size_t i = 0; i < n; i++) {
     units[i] = wide ? (uint16_t)(data[1u + 2u * i] | (data[2u + 2u * i] << 8)) : data[1u + i];
   }
