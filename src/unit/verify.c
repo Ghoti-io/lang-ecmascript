@@ -304,6 +304,12 @@ static bool check_header(V * v) {
       u->source_start > u->source_end) {
     return refuse(v, GLECMA_VERIFY_HEADER, 0);
   }
+  /* A slot no instruction names is still read: the dump names its kind from a table. */
+  for (uint32_t i = 0; i < u->feedback_count; i++) {
+    if (u->feedback[i] == GLECMA_SITE_NONE || u->feedback[i] >= GLECMA_SITE_KIND_COUNT) {
+      return refuse(v, GLECMA_VERIFY_FEEDBACK, 0);
+    }
+  }
   /* Only a plain function of sloppy code, which is never a built-in, keeps its arguments for `arguments`. */
   if ((u->flags & GLECMA_UNIT_KEEPS_ARGUMENTS) != 0 && (u->kind != GLECMA_FNKIND_FUNCTION || u->privileged != 0 ||
           (u->flags & (GLECMA_UNIT_STRICT | GLECMA_UNIT_GENERATOR | GLECMA_UNIT_ASYNC)) != 0)) {

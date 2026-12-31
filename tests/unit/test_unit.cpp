@@ -399,6 +399,18 @@ TEST(Verifier, RefusesHeaderFieldsOutOfRange) {
   }
 }
 
+TEST(Verifier, RefusesAFeedbackSlotOfNoSiteKindEvenIfNoInstructionNamesIt) {
+  const uint8_t kinds[] = {GLECMA_SITE_NONE, GLECMA_SITE_KIND_COUNT, 255};
+  for (const uint8_t kind : kinds) {
+    SCOPED_TRACE(static_cast<int>(kind));
+    Asm a;
+    minimal(a);
+    ASSERT_EQ(glecma_unit_add_feedback(a.u, GLECMA_SITE_NONE), GLECMA_OK);
+    a.u->feedback[0] = kind;
+    expect_rule(a, GLECMA_VERIFY_FEEDBACK);
+  }
+}
+
 TEST(Verifier, RefusesSlotsThatDoNotFitTheFrame) {
   {
     Asm a(2);
@@ -1427,17 +1439,16 @@ TEST(FuzzSeeds, EveryCommittedSeedIsAUnitThisBuildReads) {
   if (std::strstr(GLECMA_VERSION_STRING, "-debug") != nullptr) {
     GTEST_SKIP() << "the seeds are written by the release build, and a debug build is another build, which refuses them";
   }
-  size_t seeds = 0;
-  for (const auto & entry : std::filesystem::directory_iterator(directory)) {
-    std::ifstream file(entry.path(), std::ios::binary);
+  // The other files of the directory are inputs a campaign found something with,
+  // which the reader may well refuse.
+  for (const char * name : {"minimal.bin", "every-table.bin", "privileged.bin"}) {
+    std::ifstream file(directory / name, std::ios::binary);
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     GLECMA_Unit * loaded = nullptr;
     GLECMA_VerifyError error;
-    EXPECT_EQ(load(bytes, &loaded, &error, nullptr, GLECMA_ORIGIN_IMAGE), GLECMA_OK) << entry.path();
+    EXPECT_EQ(load(bytes, &loaded, &error, nullptr, GLECMA_ORIGIN_IMAGE), GLECMA_OK) << name;
     glecma_unit_release(loaded);
-    seeds++;
   }
-  EXPECT_GE(seeds, 3u);
 }
 
 int main(int argc, char ** argv) {
