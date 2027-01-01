@@ -51,6 +51,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <tuple>
 
 #include "../machine_copies.h"
@@ -1947,4 +1948,21 @@ TEST(Run, AFuelScopeThatRunsOutInsideAKernelEndsTheRunInTheLimit) {
       EXPECT_EQ(Eval(m, "'again';"), "again") << program << " with " << fuel;
     }
   }
+}
+
+// A context is not tied to the thread a script ended on: another acquires it and runs the next script in the same
+// realm, whose jobs run there too, and the first takes it back.
+TEST(Run, AScriptRunsOnAnotherThreadAfterOneHasEnded) {
+  Machine m;
+  ASSERT_EQ(Eval(m, "var log = ['a']; Promise.resolve().then(function () { log.push('b'); }); 'first';"), "first");
+  ASSERT_EQ(grcore_context_release(m.w.ctx), GRCORE_OK);
+  std::string there;
+  std::thread([&] {
+    ASSERT_EQ(grcore_context_acquire(m.w.ctx), GRCORE_OK);
+    there = Eval(m, "Promise.resolve().then(function () { log.push('d'); }); log.push('c'); log.join();");
+    EXPECT_EQ(grcore_context_release(m.w.ctx), GRCORE_OK);
+  }).join();
+  EXPECT_EQ(there, "a,b,c");
+  ASSERT_EQ(grcore_context_acquire(m.w.ctx), GRCORE_OK);
+  EXPECT_EQ(Eval(m, "log.join();"), "a,b,c,d");
 }
