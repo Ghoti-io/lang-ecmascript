@@ -238,7 +238,10 @@ int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
   } else if (r == GLECMA_ERR_LIMIT) {
     check(out.limit != NULL &&
         (strcmp(out.limit, "tokens") == 0 ||
-            strcmp(out.limit, "literal_length") == 0));
+            strcmp(out.limit, "literal_length") == 0 ||
+            // The driver's own: templates nested past what it follows.
+            (variant == 0 &&
+                strcmp(out.limit, "nesting") == 0)));
     check(out.rule == 0);
   } else {
     check(out.rule == 0 && out.limit == NULL);

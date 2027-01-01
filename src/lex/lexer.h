@@ -450,7 +450,8 @@ typedef bool (*GLECMA_LexVisitor)(void * context, const GLECMA_Token * token);
  * @param visit Called for each token, the end of input included; may be NULL.
  * @param context Passed to @p visit.
  * @return ::GLECMA_OK when the end of input was reached or @p visit stopped,
- *   else the failing result (the details are in the lexer's error).
+ *   else the failing result (the details are in the lexer's error). Templates
+ *   nested deeper than it follows are a ::GLECMA_ERR_LIMIT naming `nesting`.
  */
 GLECMA_INTERNAL_API GLECMA_Result glecma_lexer_run(GLECMA_Lexer * lexer,
     GLECMA_LexVisitor visit, void * context);
