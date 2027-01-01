@@ -1966,3 +1966,74 @@ TEST(Run, AScriptRunsOnAnotherThreadAfterOneHasEnded) {
   ASSERT_EQ(grcore_context_acquire(m.w.ctx), GRCORE_OK);
   EXPECT_EQ(Eval(m, "log.join();"), "a,b,c,d");
 }
+
+// Each allocation a script makes, refused in turn, across the instructions that allocate and the kernels that make
+// objects of their own: error objects, symbols, bound functions, code made at run time and BigInt results. A refusal
+// as out of memory either leaves the run unaffected or ends it with the memory unwind, which nothing catches; a budget
+// refusal that the host answers by raising the budget leaves the answer what it was. A machine is made for each place,
+// so a run takes the first place, the last and one in each stride between; GLECMA_TEST_DENSE=1 takes every place.
+TEST(Run, EveryAllocationOfAScriptRefusedInTurn) {
+  const char * dense = std::getenv("GLECMA_TEST_DENSE");
+  const bool torture = std::getenv("GRHEAP_TORTURE") != nullptr || std::getenv("GRHEAP_MARK_TORTURE") != nullptr;
+  const uint64_t stride = dense != nullptr && std::strcmp(dense, "0") != 0 ? 1 : torture ? 211 : 17;
+  const char * scripts[] = {
+      "var o = {a: 1, 'b': [1, 2, 3]}; o.c = 'x' + o.a; var [p, ...q] = o.b; var {a, ...rest} = o; var s = [...q, ...'yz'];"
+      " `${o.c}${q.length}${s.length}${p}${Object.keys(rest).join()}`;",
+      "var r = []; for (let i = 0; i < 3; i++) { r.push(function () { return arguments.length + i; }); }"
+      " var k = ''; for (var n in {x: 1, y: 2}) k += n; k + r[0](1) + r[2](1, 2) + /a+b/.test('aab');",
+      "class A { #v = 1; static s = 2; get v() { return this.#v; } m() { return 10; } }"
+      " class B extends A { m() { return super.m() + 1; } } var b = new B(); '' + b.v + b.m() + A.s;",
+      "var out = ''; try { null.x; } catch (e) { out += e.name; } try { undefinedName; } catch (e) { out += e.name; }"
+      " try { throw new RangeError('m', {cause: 1}); } catch (e) { out += e.message + e.cause; } out;",
+      "var s = Symbol('d'); var o = {[s]: 1}; function f(x, y) { return this.z + x + y; } var g = f.bind({z: 'z'}, 'a');"
+      " var h = g.bind(null, 'b'); String(s) + o[s] + h() + new (function C(v) { this.v = v; }.bind(null, 4))().v;",
+      "var x = 123456789012345678901234567890n; var y = x * x + 7n; var z = (y / x) ** 2n; String(-z % 1000000n) + "
+      "(x << 70n > y) + BigInt('99999999999999999999') + (y & x);",
+      "var k = eval('var t = 5; (function () { return t + 1; })')(); var F = Function('a', 'return a + ' + k);"
+      " eval('({q: F(1)})').q + (0, eval)('`r${2}`');",
+      "function* g() { var a = yield 1; yield a + 1; } var it = g(); it.next(); var v = it.next(5).value;"
+      " var m = new Map([[1, {}]]); var w = new Set('ab'); var p = new Proxy({}, {get: function () { return 3; }});"
+      " '' + v + m.size + w.size + p.any + [3, 1, 2].sort().join('') + JSON.stringify(JSON.parse('{\"a\":[1]}'));",
+  };
+  for (const char * source : scripts) {
+    SCOPED_TRACE(source);
+    std::string expected;
+    {
+      Machine m;
+      expected = Eval(m, source);
+    }
+    for (GLECMA_FaultKind kind : {GLECMA_FAULT_OOM, GLECMA_FAULT_BUDGET}) {
+      uint64_t unwound = 0;
+      // The places are those below a count found by running: a place past the end is one whose fault never fired.
+      // After the first such the last place is found by halving, and taken.
+      uint64_t below = 0, past = 0;  // every place up to `below` is one, and `past` (once found) is not
+      auto place = [&](uint64_t n) {
+        Machine m;
+        const Ran r = m.Run(source, false, kind, n);
+        const bool fired = m.fault_left == 0;
+        if (r.result == GRCORE_OK) {
+          ASSERT_EQ(r.outcome, GRCORE_OUTCOME_FINISHED) << "kind " << kind << " n " << n;
+          ASSERT_EQ(r.text, expected) << "kind " << kind << " n " << n;
+        }
+        else {
+          ASSERT_EQ(grcore_context_unwind_reason(m.w.ctx), GRCORE_UNWIND_OUT_OF_MEMORY)
+              << "kind " << kind << " n " << n << " result " << r.result;
+          ASSERT_EQ(grcore_stack_frame_count(grcore_context_stack(m.w.ctx)), 0u) << "n " << n;
+          unwound++;
+        }
+        (fired ? below : past) = n;
+      };
+      for (uint64_t n = 1; past == 0 && n <= 20000 && !HasFailure(); n += stride) {
+        place(n);
+      }
+      while (past > below + 1 && !HasFailure()) {
+        place(below + (past - below) / 2);
+      }
+      EXPECT_GT(past, 0u) << "kind " << kind;
+      EXPECT_GT(below, 0u) << "kind " << kind;
+      if (kind == GLECMA_FAULT_OOM) {
+        EXPECT_GT(unwound, 0u);
+      }
+    }
+  }
+}
