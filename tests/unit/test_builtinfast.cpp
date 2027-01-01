@@ -146,6 +146,9 @@ const Program programs[] = {
     {"push-no-value", "var a = [1, 2]; var r = a.push(); r + '/' + a.join();", false},
     {"push-onto-a-long-array",
         "var a = []; for (var i = 0; i < 40; i++) a.push(i); a.length + '/' + a[39];", true},
+    // The interpreter answers `a.push(x)` itself, so the built-in's own fast path is reached only by another kind of call.
+    {"push-called-through-reflect",
+        "var a = []; var r; for (var i = 0; i < 8; i++) r = Reflect.apply(Array.prototype.push, a, [i]); r + '/' + a.join();", true},
     {"push-sees-an-indexed-setter-on-the-prototype",
         "var log = []; Object.defineProperty(Array.prototype, '1', {set(v) { log.push('set ' + v); }, configurable: true});"
         " var a = [0]; var r = a.push('x'); var out = r + '/' + a.length + '/' + log.join(); delete Array.prototype[1]; out;",
@@ -394,6 +397,7 @@ TEST(BuiltinFast, TheAnswersAreTheSpecificationsOwn) {
       {"push-several-values", "value 4/1,2,3,4"},
       {"push-no-value", "value 2/1,2"},
       {"push-onto-a-long-array", "value 40/39"},
+      {"push-called-through-reflect", "value 8/0,1,2,3,4,5,6,7"},
       {"push-sees-an-indexed-setter-on-the-prototype", "value 2/2/set x"},
       {"push-sees-an-indexed-value-on-object-prototype", "value 3/0,1,own"},
       {"push-onto-an-array-whose-length-is-read-only", "value true/2/1,2"},
