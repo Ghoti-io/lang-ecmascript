@@ -846,3 +846,4 @@
 719|matrix-pair-with-no-verdict|a class of attack has no verdict for one built-in group|719-matrix-pair-with-no-verdict.patch|check-adversarial-matrix
 718|a-structural-gate-leaves-make-test|a gate that holds the engine's structure is dropped from TEST_GATES|718-a-structural-gate-leaves-make-test.patch|check-test-gates
 929|verify-unused-feedback-kind|A feedback slot no instruction names may hold any byte, which the dump reads a table with|929-verify-unused-feedback-kind.patch|test-quiet
+1200|refused-key-registration-asked-again|A run after a refused key registration registers the keys it already holds and is refused for ever|1200-refused-key-registration-asked-again.patch|test-quiet

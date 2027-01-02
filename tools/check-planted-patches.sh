@@ -25,7 +25,7 @@ check() { # tree
       say "row $id does not have the five fields"
       continue
     fi
-    case $id in [0-9][0-9][0-9]) ;; *) say "row $id: the id is not three digits" ;; esac
+    case $id in [0-9][0-9][0-9] | [1-9][0-9][0-9][0-9]) ;; *) say "row $id: the id is not three digits, or four" ;; esac
     case $ids in *" $id "*) say "row $id: the id is registered twice" ;; esac
     ids="$ids$id "
     # A patch carries the number of the row it was made for. A later row may

@@ -1,0 +1,10 @@
+--- a/src/interp/interp.c
++++ b/src/interp/interp.c
+@@ -229,6 +229,7 @@
+     // A refusal part of the way is asked again by the next run, which goes on from the key that was refused: a key
+     // takes one registration.
+     const GRCORE_Key * const keys[] = {&guest_key, &limit_key, &async_key};
++    interp->keys_held = 0;
+     while (c == GRCORE_OK && interp->keys_held < sizeof(keys) / sizeof(keys[0])) {
+       c = grcore_context_register(context, keys[interp->keys_held], agent);
+       if (c == GRCORE_OK) {

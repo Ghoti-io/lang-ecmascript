@@ -115,6 +115,7 @@ struct GLECMA_Interp {
   GRCORE_RequestKind guest_kind; ///< An uncaught exception: unwind with GRCORE_ERR_GUEST.
   GRCORE_RequestKind limit_kind; ///< The engine's own limit: unwind with GRCORE_ERR_LIMIT.
   GRCORE_Port * port;
+  uint32_t keys_held;   ///< How many keys are registered: a refused registration is gone on from.
   bool keys_registered;
   bool dead_frames; ///< The last run ended by a poll's unwind verdict and left frames, which never run again.
   GLECMA_InterpStats stats;
@@ -222,17 +223,17 @@ GLECMA_Result glecma_interp_setup(GLECMA_Agent * agent, GLECMA_Failure * failure
     if (c == GRCORE_OK) {
       c = grcore_context_request_kind(context, &async_key, &agent->async.kind);
     }
-    if (c == GRCORE_OK) {
+    if (c == GRCORE_OK && interp->port == NULL) {
       c = grcore_context_port(context, &interp->port);
     }
-    if (c == GRCORE_OK) {
-      c = grcore_context_register(context, &guest_key, agent);
-    }
-    if (c == GRCORE_OK) {
-      c = grcore_context_register(context, &limit_key, agent);
-    }
-    if (c == GRCORE_OK) {
-      c = grcore_context_register(context, &async_key, agent);
+    // A refusal part of the way is asked again by the next run, which goes on from the key that was refused: a key
+    // takes one registration.
+    const GRCORE_Key * const keys[] = {&guest_key, &limit_key, &async_key};
+    while (c == GRCORE_OK && interp->keys_held < sizeof(keys) / sizeof(keys[0])) {
+      c = grcore_context_register(context, keys[interp->keys_held], agent);
+      if (c == GRCORE_OK) {
+        interp->keys_held++;
+      }
     }
     if (c != GRCORE_OK) {
       GLECMA_Result mapped = glecma_result_from_grcore(c);

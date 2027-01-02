@@ -2037,3 +2037,26 @@ TEST(Run, EveryAllocationOfAScriptRefusedInTurn) {
     }
   }
 }
+
+// The interpreter's setup refused at each allocation it makes, then asked again: a key takes one registration, so the
+// next ask goes on from the key that was refused. An agent once kept refusing every run from then on.
+TEST(Run, ASetupRefusedPartWayIsFinishedByTheNextAsk) {
+  uint64_t refused = 0;
+  for (size_t n = 0;; n++) {
+    ASSERT_LT(n, 200u);
+    World w;
+    w.allocator.reset();
+    w.allocator.fail_at(n);
+    const GLECMA_Result r = glecma_interp_setup(w.agent, nullptr);
+    const bool reached = w.allocator.calls() > n;
+    w.allocator.fail_at(SIZE_MAX);
+    if (r != GLECMA_OK) {
+      refused++;
+      ASSERT_EQ(glecma_interp_setup(w.agent, nullptr), GLECMA_OK) << "refusal " << n;
+    }
+    if (!reached) {
+      break;
+    }
+  }
+  EXPECT_GT(refused, 3u);
+}
